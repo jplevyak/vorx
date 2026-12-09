@@ -19,12 +19,13 @@ import {
 import {
   meshChunk, meshLathe, meshCoral, meshTubes, meshFluke, meshShip,
   meshManta, meshFish, meshBarracuda, meshDolphin, meshTuna, meshShark,
-  meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshRabbit, meshDeer, meshWolf, meshLeopard,
+  meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard,
 } from './world/meshes.js';
 import { initAudio, sound, mute, playSfx } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
 import { ITEMS } from './game/items.js';
-import { BUILD_PIECES, PIECE_MAP, buildingsD, buildingPieceD, snapPlacement } from './game/buildings.js';
+import { BUILD_PIECES, PIECE_MAP, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, POWER_MAST_Y, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
+import { POWER_GEN, POWER_USE, isMachineType, ensureMachineState, tickFactory } from './game/factory.js';
 import { createHud } from './ui/hud.js';
 import { loadSave, writeSave, clearSave, markHarvested } from './engine/save.js';
 
@@ -404,6 +405,10 @@ async function boot() {
 
   const player = createPlayer();
   let invOpen = false;
+  let machOpen = null;
+  let suppressMenuUntil = 0;
+  let lastGrid = { gen: 0, demand: 0, eff: 0, machineCount: 0, beltItems: [] };
+  let beltItemBuf = null, beltItemCap = 0, beltItemCount = 0;
   let saveTimer = null;
   let buildings = []; // placed modular structures: { id, type, x, y, z, rot }
   let buildPieceIdx = 0;
@@ -412,15 +417,33 @@ async function boot() {
   let buildYOff = 0;
   let buildLocked = false;
   let buildPreview = null; // { x, y, z, rot, snapped, ok, piece }
+  let beltStart = null; // { x, y, z, dx, dz, buildingId, label }
   const bBufs = BUILD_PIECES.map(() => ({ n: 0, buf: null }));
-  const ghostData = new Float32Array(12);
-  const ghostBuf = device.createBuffer({ size: 48, usage: BU.VERTEX | BU.COPY_DST });
+  const beltSegBuf = { n: 0, buf: null };
+  const cableBuf = { n: 0, buf: null };
+  const MAX_GHOST = 32;
+  const ghostData = new Float32Array(MAX_GHOST * 12);
+  const ghostBuf = device.createBuffer({ size: MAX_GHOST * 48, usage: BU.VERTEX | BU.COPY_DST });
+  let ghostCount = 0;
+  let ghostIsBeltSeg = false;
+  const MAX_CABLE_GHOST = 128;
+  const cableGhostData = new Float32Array(MAX_CABLE_GHOST * 12);
+  const cableGhostBuf = device.createBuffer({ size: MAX_CABLE_GHOST * 48, usage: BU.VERTEX | BU.COPY_DST });
+  let cableGhostCount = 0;
 
   function rebuildBuildingBuffers() {
     const groups = BUILD_PIECES.map(() => []);
+    const beltSegs = [];
     for (const b of buildings) {
       const def = PIECE_MAP[b.type];
       if (!def) continue;
+      if (b.type === 'conveyor' && Array.isArray(b.segs) && b.segs.length) {
+        for (let j = 0; j < b.segs.length; j++) {
+          const s = b.segs[j];
+          beltSegs.push(s.x, s.y, s.z, 1, s.q[0], s.q[1], s.q[2], s.q[3], 19, 0.42, 1, 0);
+        }
+        continue;
+      }
       const q = qAxis(0, 1, 0, b.rot);
       groups[def.idx].push(b.x, b.y, b.z, 1, q[0], q[1], q[2], q[3], def.mat, 0.42, 1, 0);
     }
@@ -430,6 +453,27 @@ async function boot() {
       bBufs[i].n = g.length / 12;
       if (bBufs[i].n > 0) bBufs[i].buf = buf(new Float32Array(g), BU.VERTEX);
     }
+    if (beltSegBuf.buf) { beltSegBuf.buf.destroy(); beltSegBuf.buf = null; }
+    beltSegBuf.n = beltSegs.length / 12;
+    if (beltSegBuf.n > 0) beltSegBuf.buf = buf(new Float32Array(beltSegs), BU.VERTEX);
+
+    // Rebuild sagging catenary power cables for all auto-linked power nodes
+    const net = computePowerLinks(buildings, POWER_GEN, POWER_USE);
+    const cables = [];
+    for (let i = 0; i < net.links.length; i++) {
+      const lk = net.links[i];
+      const p0 = [lk.a.x, lk.a.y + POWER_MAST_Y[lk.a.type], lk.a.z];
+      const p1 = [lk.b.x, lk.b.y + POWER_MAST_Y[lk.b.type], lk.b.z];
+      const segs = catenarySegments(p0, p1);
+      const live = lk.powered ? 1 : 0;
+      for (let j = 0; j < segs.length; j++) {
+        const s = segs[j];
+        cables.push(s.x, s.y, s.z, 1, s.q[0], s.q[1], s.q[2], s.q[3], 20, 0.5, live, 0);
+      }
+    }
+    if (cableBuf.buf) { cableBuf.buf.destroy(); cableBuf.buf = null; }
+    cableBuf.n = cables.length / 12;
+    if (cableBuf.n > 0) cableBuf.buf = buf(new Float32Array(cables), BU.VERTEX);
   }
 
   const doSave = async (toast = false) => {
@@ -450,21 +494,36 @@ async function boot() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => { doSave(false); }, 1200);
   };
-  const toggleInv = (open = !invOpen) => {
+  const toggleInv = (open = !invOpen, reCapture = true) => {
     if (menu || dead) return;
     invOpen = open;
     hudUI.setInventoryOpen(invOpen);
     if (invOpen) {
       release();
       if (document.pointerLockElement) document.exitPointerLock?.();
-    } else if (!mob) {
-      capture();
+    } else {
+      suppressMenuUntil = performance.now() + 400;
+      if (reCapture && !mob) capture();
+    }
+  };
+  const toggleMach = (b, reCapture = true) => {
+    if (menu || dead) return;
+    machOpen = b || null;
+    hudUI.setMachineOpen(machOpen, lastGrid);
+    if (machOpen) {
+      release();
+      if (document.pointerLockElement) document.exitPointerLock?.();
+    } else {
+      suppressMenuUntil = performance.now() + 400;
+      if (reCapture && !mob) capture();
     }
   };
   const hudUI = createHud(player, {
     onCraft: () => { playSfx('craft'); scheduleSave(); },
     onInventoryClose: () => toggleInv(false),
-    onSelectBuildPiece: (idx) => { buildPieceIdx = idx; hudUI.syncBuild(true, buildPieceIdx, false); },
+    onSelectBuildPiece: (idx) => { beltStart = null; buildPieceIdx = idx; hudUI.syncBuild(true, buildPieceIdx, false); },
+    onMachineClose: () => toggleMach(null),
+    onMachineChanged: () => scheduleSave(),
   });
   initAudio(() => [F[CX], F[CY], F[CZ]], $('vs'), $('vn'));
 
@@ -493,6 +552,9 @@ async function boot() {
     meshJelly().build(), meshPine(0).build(), meshPine(1).build(), meshPine(2).build(), meshOak(0).build(), meshOak(1).build(), meshCrystal().build(),
     meshRabbit().build(), meshDeer(0).build(), meshDeer(1).build(), meshWolf().build(), meshLeopard().build(),
     ...BUILD_PIECES.map((p) => meshBuilding(p.id).build()),
+    meshBeltItem().build(),
+    meshBeltSeg().build(),
+    meshCableSeg().build(),
   );
 
   let nV = 0, nI = 0;
@@ -501,8 +563,11 @@ async function boot() {
   for (const m of meshes) { allV.set(new Uint8Array(m.vb), m.v0 * 16); allI.set(m.ib, m.i0); }
   const vbMesh = buf(allV, BU.VERTEX), ibMesh = buf(allI, BU.INDEX);
   const NB_PIECES = BUILD_PIECES.length;
-  const BMESH = meshes.slice(-NB_PIECES);
-  const M_PRE = meshes.slice(0, -NB_PIECES);
+  const CABLE_SEG = meshes[meshes.length - 1];
+  const BELT_SEG = meshes[meshes.length - 2];
+  const BELT_ITEM = meshes[meshes.length - 3];
+  const BMESH = meshes.slice(-NB_PIECES - 3, -3);
+  const M_PRE = meshes.slice(0, -NB_PIECES - 3);
   const LEOPARD = M_PRE[M_PRE.length - 1], WOLF = M_PRE[M_PRE.length - 2];
   const DEER = M_PRE.slice(-4, -2), RABBIT = M_PRE[M_PRE.length - 5];
   const CRYSTAL = M_PRE[M_PRE.length - 6];
@@ -800,9 +865,10 @@ async function boot() {
     if (heldId === 'torch' && air) {
       const flk = 0.88 + 0.12 * sin(F[TIME] * 11.3) * cos(F[TIME] * 17.7) + 0.06 * sin(F[TIME] * 29.1);
       m[68] = 3.2 * flk; m[69] = 1.55 * flk; m[70] = 0.48 * flk; m[71] = 18.0;
-    } else if (heldId === 'staff') {
+    } else if (heldId === 'staff' || heldId === 'arcane_conduit') {
       const pls = 0.88 + 0.12 * sin(F[TIME] * 3.2);
-      m[68] = 0.45 * pls; m[69] = 1.65 * pls; m[70] = 2.4 * pls; m[71] = 14.0;
+      const isT2 = heldId === 'arcane_conduit';
+      m[68] = (isT2 ? 0.85 : 0.45) * pls; m[69] = (isT2 ? 2.1 : 1.65) * pls; m[70] = (isT2 ? 3.2 : 2.4) * pls; m[71] = isT2 ? 22.0 : 14.0;
     } else {
       m[68] = 0; m[69] = 0; m[70] = 0; m[71] = 0;
     }
@@ -849,6 +915,9 @@ async function boot() {
     for (let k = 0; k < 2; k++) for (const c of vis) if (c.oaks[k].n) { r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(OAK[k].ib.length, c.oaks[k].n, OAK[k].i0, OAK[k].v0, 0); }
     for (const c of vis) if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
     for (let k = 0; k < NB_PIECES; k++) if (bBufs[k].n) { r.setVertexBuffer(1, bBufs[k].buf); r.drawIndexed(BMESH[k].ib.length, bBufs[k].n, BMESH[k].i0, BMESH[k].v0, 0); }
+    if (beltSegBuf.n > 0 && beltSegBuf.buf) { r.setVertexBuffer(1, beltSegBuf.buf); r.drawIndexed(BELT_SEG.ib.length, beltSegBuf.n, BELT_SEG.i0, BELT_SEG.v0, 0); }
+    if (cableBuf.n > 0 && cableBuf.buf) { r.setVertexBuffer(1, cableBuf.buf); r.drawIndexed(CABLE_SEG.ib.length, cableBuf.n, CABLE_SEG.i0, CABLE_SEG.v0, 0); }
+    if (beltItemCount > 0 && beltItemBuf) { r.setVertexBuffer(1, beltItemBuf); r.drawIndexed(BELT_ITEM.ib.length, beltItemCount, BELT_ITEM.i0, BELT_ITEM.v0, 0); }
     for (let k = 0; k < 4; k++) for (const c of vis) { const o = c.shells[k]; if (o.n) { r.setVertexBuffer(1, o.buf); drawCells(r, c, o.start, o.lo, o.hi, 1, SHELL[k], 0, 0, 25); } }
     for (let i = 0; i < NCHUNK; i++) {
       const big = i > 2 && i < 6;
@@ -894,10 +963,14 @@ async function boot() {
       r.setPipeline(pBack); r.draw(4);
       r.setPipeline(pJelly); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
       for (const c of vis) if (c.jellies.n) { r.setVertexBuffer(1, c.jellies.buf); r.drawIndexed(JELLY.ib.length, c.jellies.n, JELLY.i0, JELLY.v0, 0); }
-      if (buildPreview) {
-        const bm = BMESH[buildPreview.piece.idx];
+      if (buildPreview && ghostCount > 0) {
+        const bm = ghostIsBeltSeg ? BELT_SEG : BMESH[buildPreview.piece.idx];
         r.setPipeline(pGhost); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ghostBuf); r.setIndexBuffer(ibMesh, 'uint32');
-        r.drawIndexed(bm.ib.length, 1, bm.i0, bm.v0, 0);
+        r.drawIndexed(bm.ib.length, ghostCount, bm.i0, bm.v0, 0);
+      }
+      if (buildPreview && cableGhostCount > 0) {
+        r.setPipeline(pGhost); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, cableGhostBuf); r.setIndexBuffer(ibMesh, 'uint32');
+        r.drawIndexed(CABLE_SEG.ib.length, cableGhostCount, CABLE_SEG.i0, CABLE_SEG.v0, 0);
       }
       r.setPipeline(pSurfA); r.draw(SURF_R * SURF_S * 6);
     } else {
@@ -905,10 +978,14 @@ async function boot() {
       r.setPipeline(pBack); r.draw(4);
       r.setPipeline(pJelly); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
       for (const c of vis) if (c.jellies.n) { r.setVertexBuffer(1, c.jellies.buf); r.drawIndexed(JELLY.ib.length, c.jellies.n, JELLY.i0, JELLY.v0, 0); }
-      if (buildPreview) {
-        const bm = BMESH[buildPreview.piece.idx];
+      if (buildPreview && ghostCount > 0) {
+        const bm = ghostIsBeltSeg ? BELT_SEG : BMESH[buildPreview.piece.idx];
         r.setPipeline(pGhost); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ghostBuf); r.setIndexBuffer(ibMesh, 'uint32');
-        r.drawIndexed(bm.ib.length, 1, bm.i0, bm.v0, 0);
+        r.drawIndexed(bm.ib.length, ghostCount, bm.i0, bm.v0, 0);
+      }
+      if (buildPreview && cableGhostCount > 0) {
+        r.setPipeline(pGhost); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, cableGhostBuf); r.setIndexBuffer(ibMesh, 'uint32');
+        r.drawIndexed(CABLE_SEG.ib.length, cableGhostCount, CABLE_SEG.i0, CABLE_SEG.v0, 0);
       }
       r.setPipeline(pBub); for (const c of vis) if (c.bubbles.n) { r.setVertexBuffer(0, c.bubbles.buf); r.draw(4, c.bubbles.n); }
       r.setPipeline(pGl); for (const c of vis) if (c.glints.n) { r.setVertexBuffer(0, c.glints.buf); r.draw(4, c.glints.n); }
@@ -1245,9 +1322,10 @@ async function boot() {
     const ox = F[CX], oy = F[CY], oz = F[CZ];
     const dx = F[FX], dy = F[FY], dz = F[FZ];
     const maxDist = 6.8;
+    const faunaDist = player.getSelectedDef()?.range || maxDist;
     const ci = floor(ox / CHK), cj = floor(oz / CHK);
     const t = F[TIME];
-    let best = null, bestT = maxDist;
+    let best = null, bestT = faunaDist;
     for (let dj = -1; dj <= 1; dj++) {
       for (let di = -1; di <= 1; di++) {
         const ch = chunks.get(ckey(ci + di, cj + dj));
@@ -1256,30 +1334,31 @@ async function boot() {
           if (nd.dead) continue;
           const bx = nd.x - ox, bz = nd.z - oz;
           if (bx * bx + bz * bz > (maxDist + nd.r + 1) * (maxDist + nd.r + 1)) continue;
+          const limT = min(bestT, maxDist);
           if (nd.h > 0) {
-            const tProj = clamp((bx * dx + (nd.y + nd.h * 0.4 - oy) * dy + bz * dz), 0.2, bestT);
+            const tProj = clamp((bx * dx + (nd.y + nd.h * 0.4 - oy) * dy + bz * dz), 0.2, limT);
             const px = ox + dx * tProj, py = oy + dy * tProj, pz = oz + dz * tProj;
             const cy = clamp(py, nd.y, nd.y + nd.h);
             const dist2 = (px - nd.x) ** 2 + (py - cy) ** 2 + (pz - nd.z) ** 2;
-            if (dist2 <= nd.r * nd.r && tProj < bestT) { bestT = tProj; best = { chunk: ch, node: nd, dist: tProj }; }
+            if (dist2 <= nd.r * nd.r && tProj < limT) { bestT = tProj; best = { chunk: ch, node: nd, dist: tProj }; }
           } else {
             const by = nd.y - oy;
             const proj = bx * dx + by * dy + bz * dz;
-            if (proj < 0.2 || proj > bestT) continue;
+            if (proj < 0.2 || proj > limT) continue;
             const d2 = (bx * bx + by * by + bz * bz) - proj * proj;
             if (d2 <= nd.r * nd.r) {
               const tHit = proj - sqrt(nd.r * nd.r - d2);
-              if (tHit >= 0.15 && tHit < bestT) { bestT = tHit; best = { chunk: ch, node: nd, dist: tHit }; }
+              if (tHit >= 0.15 && tHit < limT) { bestT = tHit; best = { chunk: ch, node: nd, dist: tHit }; }
             }
           }
         }
-        // Also raycast live rabbits & deer for hunting
+        // Also raycast live land fauna (extended up to 24 m when holding Hunter's Bow)
         if (ch.fauna) for (const f of ch.fauna) {
           if (f.dead) continue;
           const p = faunaPos(f, t);
           const bx = p[0] - ox, by = p[1] - oy, bz = p[2] - oz;
           const rad = f.kind === 'deer' ? 0.95 * f.sz : (f.kind === 'wolf' || f.kind === 'leopard') ? 0.78 * f.sz : 0.42 * f.sz;
-          if (bx * bx + bz * bz > (maxDist + rad + 1) * (maxDist + rad + 1)) continue;
+          if (bx * bx + bz * bz > (faunaDist + rad + 1) * (faunaDist + rad + 1)) continue;
           const proj = bx * dx + by * dy + bz * dz;
           if (proj < 0.2 || proj > bestT) continue;
           const d2 = (bx * bx + by * by + bz * bz) - proj * proj;
@@ -1290,8 +1369,43 @@ async function boot() {
         }
       }
     }
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!isMachineType(b.type) && b.type !== 'workbench') continue;
+      const bx = b.x - ox, bz = b.z - oz;
+      const reach = maxDist + 3 + (b.length || 0) * 0.6;
+      if (bx * bx + bz * bz > reach * reach) continue;
+      const limT = min(bestT, maxDist);
+      for (let s = 0.5; s < limT; s += 0.25) {
+        if (buildingPieceD(b, ox + dx * s, oy + dy * s, oz + dz * s) > -0.12) {
+          bestT = s;
+          best = { chunk: null, node: { id: b.id, name: PIECE_MAP[b.type].name, type: b.type === 'workbench' ? 'workbench' : 'machine', hp: 1, maxHp: 1, building: b }, dist: s };
+          break;
+        }
+      }
+    }
     aimTarget = best;
     hudUI.setTarget(best ? best.node : null);
+  }
+
+  function uploadBeltItems(items) {
+    beltItemCount = items.length;
+    if (!beltItemCount) return;
+    if (beltItemCount > beltItemCap) {
+      if (beltItemBuf) beltItemBuf.destroy();
+      beltItemCap = max(32, beltItemCount * 2);
+      beltItemBuf = device.createBuffer({ size: beltItemCap * 48, usage: BU.VERTEX | BU.COPY_DST });
+    }
+    const arr = new Float32Array(beltItemCount * 12);
+    for (let i = 0; i < beltItemCount; i++) {
+      const [wx, wy, wz, rot] = items[i];
+      const q = qAxis(0, 1, 0, rot);
+      const o = i * 12;
+      arr[o] = wx; arr[o + 1] = wy; arr[o + 2] = wz; arr[o + 3] = 1;
+      arr[o + 4] = q[0]; arr[o + 5] = q[1]; arr[o + 6] = q[2]; arr[o + 7] = q[3];
+      arr[o + 8] = 18; arr[o + 9] = 0.5; arr[o + 10] = 1; arr[o + 11] = 0;
+    }
+    Q.writeBuffer(beltItemBuf, 0, arr);
   }
 
   function removeNodeFromChunk(ch, nd) {
@@ -1321,22 +1435,103 @@ async function boot() {
   }
 
   function updateBuildPreview() {
-    const isBuild = player.getSelectedDef()?.kind === 'build' && !menu && !invOpen;
+    const isBuild = player.getSelectedDef()?.kind === 'build' && !menu && !invOpen && !machOpen;
     if (!isBuild) {
       buildPreview = null;
       buildLocked = false;
-      hudUI.syncBuild(false, buildPieceIdx, false, buildMode, false, 0);
+      beltStart = null;
+      ghostCount = 0;
+      cableGhostCount = 0;
+      hudUI.syncBuild(false, buildPieceIdx, false, buildMode, false, 0, null);
       return;
     }
     const piece = BUILD_PIECES[buildPieceIdx];
+    const ox = F[CX], oy = F[CY], oz = F[CZ];
+    const dx = F[FX], dy = F[FY], dz = F[FZ];
+
+    // Rubberband click-to-click Conveyor Belt placement with IN/OUT port snapping
+    if (piece.id === 'conveyor') {
+      cableGhostCount = 0;
+      const maxR = beltStart ? 18.0 : 12.0;
+      let hitT = -1;
+      for (let t = 1.6; t <= maxR; t += 0.25) {
+        if (rockD(ox + dx * t, oy + dy * t, oz + dz * t) > 0) {
+          let lo = t - 0.25, hi = t;
+          for (let k = 0; k < 4; k++) {
+            const m = (lo + hi) * 0.5;
+            if (rockD(ox + dx * m, oy + dy * m, oz + dz * m) > 0) hi = m; else lo = m;
+          }
+          hitT = hi;
+          break;
+        }
+      }
+      if (hitT < 0) hitT = beltStart ? 10.0 : 7.0;
+      let hx = ox + dx * hitT, hy = oy + dy * hitT, hz = oz + dz * hitT;
+      if (!beltStart) {
+        const port = findNearestPort(buildings, hx, hy, hz, 'out', null, 2.3);
+        let sx = hx, sy = hy, sz = hz, sdx = null, sdz = null, rot = buildRot;
+        if (port) {
+          sx = port.x; sy = port.y; sz = port.z;
+          sdx = port.dx; sdz = port.dz;
+          rot = atan2(-port.dx, -port.dz);
+        } else {
+          const gy = ground(hx, hy + 4, hz, 18);
+          if (gy > -1e8 && gy < 1e8) sy = gy + 0.30;
+        }
+        const ok = player.hasIngredients(piece.cost);
+        const q = qAxis(0, 1, 0, rot);
+        ghostData.set([sx, sy - 0.16, sz, 1, q[0], q[1], q[2], q[3], 19, 0.5, ok ? 1 : 0, 0], 0);
+        Q.writeBuffer(ghostBuf, 0, ghostData.subarray(0, 12));
+        ghostCount = 1;
+        ghostIsBeltSeg = true;
+        buildPreview = { x: sx, y: sy, z: sz, dx: sdx, dz: sdz, rot, snapped: !!port, ok, piece, startPort: port };
+        hudUI.syncBuild(true, buildPieceIdx, !!port, buildMode, false, 0, { phase: 'start', snapLabel: port ? port.label : null, cost: piece.cost, ok });
+      } else {
+        const port = findNearestPort(buildings, hx, hy, hz, 'in', beltStart.buildingId, 2.3);
+        let ex = hx, ey = hy, ez = hz;
+        if (port) {
+          ex = port.x; ey = port.y; ez = port.z;
+        } else {
+          const gy = ground(hx, hy + 4, hz, 18);
+          if (gy > -1e8 && gy < 1e8) ey = gy + 0.30;
+        }
+        const sp = buildBeltSpline(
+          [beltStart.x, beltStart.y, beltStart.z],
+          beltStart.dx != null ? [beltStart.dx, 0, beltStart.dz] : null,
+          [ex, ey, ez],
+          port ? [port.dx, 0, port.dz] : null,
+        );
+        if (sp) {
+          const ok = player.hasIngredients(sp.cost);
+          const n = min(sp.segs.length, MAX_GHOST);
+          for (let i = 0; i < n; i++) {
+            const s = sp.segs[i];
+            const o = i * 12;
+            ghostData[o] = s.x; ghostData[o + 1] = s.y; ghostData[o + 2] = s.z; ghostData[o + 3] = 1;
+            ghostData[o + 4] = s.q[0]; ghostData[o + 5] = s.q[1]; ghostData[o + 6] = s.q[2]; ghostData[o + 7] = s.q[3];
+            ghostData[o + 8] = 19; ghostData[o + 9] = 0.5; ghostData[o + 10] = ok ? 1 : 0; ghostData[o + 11] = 0;
+          }
+          Q.writeBuffer(ghostBuf, 0, ghostData.subarray(0, n * 12));
+          ghostCount = n;
+          ghostIsBeltSeg = true;
+          buildPreview = { x: ex, y: ey, z: ez, rot: 0, snapped: !!port, ok, piece, spline: sp, endPort: port };
+          hudUI.syncBuild(true, buildPieceIdx, !!port, buildMode, false, 0, { phase: 'drag', snapLabel: port ? port.label : 'Ground', cost: sp.cost, segs: sp.segs.length, ok });
+        } else {
+          ghostCount = 0;
+          buildPreview = { x: ex, y: ey, z: ez, rot: 0, snapped: false, ok: false, piece, spline: null, endPort: port };
+          hudUI.syncBuild(true, buildPieceIdx, false, buildMode, false, 0, { phase: 'drag', snapLabel: 'Move further (1–36 m)', cost: piece.cost, segs: 0, ok: false });
+        }
+      }
+      return;
+    }
+
+    beltStart = null;
     const ok = player.hasIngredients(piece.cost);
     if (buildLocked && buildPreview) {
       buildPreview.piece = piece;
       buildPreview.ok = ok;
       buildPreview.rot = buildRot;
     } else {
-      const ox = F[CX], oy = F[CY], oz = F[CZ];
-      const dx = F[FX], dy = F[FY], dz = F[FZ];
       let hitT = -1;
       for (let t = 1.8; t <= 12.0; t += 0.25) {
         if (rockD(ox + dx * t, oy + dy * t, oz + dz * t) > 0) {
@@ -1361,9 +1556,31 @@ async function boot() {
       buildPreview = { ...pl, ok, piece };
     }
     const q = qAxis(0, 1, 0, buildPreview.rot);
-    ghostData.set([buildPreview.x, buildPreview.y, buildPreview.z, 1, q[0], q[1], q[2], q[3], piece.mat, 0.5, ok ? 1 : 0, 0]);
-    Q.writeBuffer(ghostBuf, 0, ghostData);
-    hudUI.syncBuild(true, buildPieceIdx, buildPreview.snapped, buildMode, buildLocked, buildYOff);
+    ghostData.set([buildPreview.x, buildPreview.y, buildPreview.z, 1, q[0], q[1], q[2], q[3], piece.mat, 0.5, ok ? 1 : 0, 0], 0);
+    Q.writeBuffer(ghostBuf, 0, ghostData.subarray(0, 12));
+    ghostCount = 1;
+    ghostIsBeltSeg = false;
+    cableGhostCount = 0;
+    if (isPowerNode(piece.id)) {
+      const targets = previewPowerTargets(buildings, piece.id, buildPreview.x, buildPreview.y, buildPreview.z);
+      const p0 = [buildPreview.x, buildPreview.y + POWER_MAST_Y[piece.id], buildPreview.z];
+      let n = 0;
+      for (let ti = 0; ti < targets.length && n < MAX_CABLE_GHOST; ti++) {
+        const t = targets[ti];
+        const segs = catenarySegments(p0, [t.x, t.y + POWER_MAST_Y[t.type], t.z]);
+        for (let si = 0; si < segs.length && n < MAX_CABLE_GHOST; si++) {
+          const s = segs[si];
+          const o = n * 12;
+          cableGhostData[o] = s.x; cableGhostData[o + 1] = s.y; cableGhostData[o + 2] = s.z; cableGhostData[o + 3] = 1;
+          cableGhostData[o + 4] = s.q[0]; cableGhostData[o + 5] = s.q[1]; cableGhostData[o + 6] = s.q[2]; cableGhostData[o + 7] = s.q[3];
+          cableGhostData[o + 8] = 20; cableGhostData[o + 9] = 0.5; cableGhostData[o + 10] = 1; cableGhostData[o + 11] = 0;
+          n++;
+        }
+      }
+      if (n > 0) Q.writeBuffer(cableGhostBuf, 0, cableGhostData.subarray(0, n * 12));
+      cableGhostCount = n;
+    }
+    hudUI.syncBuild(true, buildPieceIdx, buildPreview.snapped, buildMode, buildLocked, buildYOff, null);
   }
 
   function nudgeBuild(forwardStep, rightStep, upStep = 0) {
@@ -1390,10 +1607,12 @@ async function boot() {
       for (let i = buildings.length - 1; i >= 0; i--) {
         if (buildingPieceD(buildings[i], px, py, pz) > -0.15) {
           const removed = buildings.splice(i, 1)[0];
+          if (machOpen && machOpen.id === removed.id) toggleMach(null);
           const def = PIECE_MAP[removed.type];
           if (def) {
+            const refund = removed.cost || def.cost;
             const parts = [];
-            for (const [id, qty] of Object.entries(def.cost)) {
+            for (const [id, qty] of Object.entries(refund)) {
               player.addItem(id, qty);
               parts.push(`+${qty} ${ITEMS[id].icon}`);
             }
@@ -1413,20 +1632,76 @@ async function boot() {
     const def = player.getSelectedDef();
     if (def.kind === 'build') {
       if (!buildPreview) return;
+      if (buildPreview.piece.id === 'conveyor') {
+        if (!beltStart) {
+          beltStart = {
+            x: buildPreview.x,
+            y: buildPreview.y,
+            z: buildPreview.z,
+            dx: buildPreview.dx ?? null,
+            dz: buildPreview.dz ?? null,
+            buildingId: buildPreview.startPort?.building?.id || null,
+            label: buildPreview.startPort?.label || 'Ground',
+          };
+          playSfx('mine');
+          player.setStatus(`Belt anchored at ${beltStart.label} — click destination`, 1.6);
+          hudUI.sync();
+          return;
+        }
+        if (!buildPreview.spline) {
+          player.setStatus('Aim 1.5–36 m away to complete belt', 1.3);
+          hudUI.sync();
+          return;
+        }
+        if (!buildPreview.ok) {
+          player.setStatus('Not enough materials', 1.2);
+          hudUI.sync();
+          return;
+        }
+        const sp = buildPreview.spline;
+        if (!player.consumeIngredients(sp.cost)) return;
+        const mid = sp.segs[floor(sp.segs.length / 2)];
+        const newB = {
+          id: `b_${Date.now().toString(36)}_${buildings.length}`,
+          type: 'conveyor',
+          x: mid.x,
+          y: mid.y,
+          z: mid.z,
+          rot: mid.yaw,
+          pts: sp.pts,
+          segs: sp.segs,
+          length: sp.length,
+          fromId: beltStart.buildingId || null,
+          toId: buildPreview.endPort?.building?.id || null,
+          cost: sp.cost,
+        };
+        ensureMachineState(newB);
+        buildings.push(newB);
+        const dstLbl = buildPreview.endPort?.label || 'Ground';
+        player.showLoot(`Connected ➡ Belt (${beltStart.label} → ${dstLbl})`);
+        beltStart = null;
+        rebuildBuildingBuffers();
+        playSfx('chop');
+        scheduleSave();
+        hudUI.sync();
+        return;
+      }
       if (!buildPreview.ok) {
         player.setStatus('Not enough materials', 1.2);
         hudUI.sync();
         return;
       }
       if (!player.consumeIngredients(buildPreview.piece.cost)) return;
-      buildings.push({
+      const newB = {
         id: `b_${Date.now().toString(36)}_${buildings.length}`,
         type: buildPreview.piece.id,
         x: buildPreview.x,
         y: buildPreview.y,
         z: buildPreview.z,
         rot: buildPreview.rot,
-      });
+      };
+      ensureMachineState(newB);
+      buildings.push(newB);
       buildLocked = false;
       rebuildBuildingBuffers();
       playSfx('chop');
@@ -1439,7 +1714,7 @@ async function boot() {
       if (player.useSelected()) { playSfx('craft'); scheduleSave(); hudUI.sync(); }
       return;
     }
-    if (aimTarget && !aimTarget.node.dead) {
+    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench') {
       const { chunk, node } = aimTarget;
       const isManaHarvest = def.kind === 'mana' && node.type === 'crystal';
       if (isManaHarvest) {
@@ -1518,7 +1793,7 @@ async function boot() {
     else b.onclick = () => { keep('vorx', 2 - i); location.reload(); };
   });
   document.addEventListener('pointerlockchange', () => {
-    if (!document.pointerLockElement && !invOpen) ui(true);
+    if (!document.pointerLockElement && !invOpen && !machOpen && performance.now() > suppressMenuUntil) ui(true);
     else if (document.pointerLockElement) ui(false);
   });
 
@@ -1563,7 +1838,13 @@ async function boot() {
       case 'KeyS': kb = v; break;
       case 'KeyA': kl = v; break;
       case 'KeyD': kr = v; break;
-      case 'KeyE': ku = v; break;
+      case 'KeyE':
+        if (v && !e.repeat) {
+          if (machOpen) { toggleMach(null); break; }
+          if (!invOpen && (aimTarget?.node?.type === 'machine' || aimTarget?.node?.type === 'workbench')) { toggleMach(aimTarget.node.building); break; }
+        }
+        ku = v;
+        break;
       case 'Space': kj = v; break;
       case 'KeyQ': kd = v; break;
       case 'ShiftLeft': case 'ShiftRight': ks = v; break;
@@ -1574,11 +1855,17 @@ async function boot() {
           else if (e.code === 'KeyM') bmBox.hidden = !bmBox.hidden;
           else if (e.code === 'KeyN') mmBox.hidden = !mmBox.hidden;
           else if (e.code === 'Tab' || e.code === 'KeyI') { e.preventDefault(); toggleInv(); }
-          else if (e.code === 'Escape') { if (invOpen) toggleInv(false); else { doSave(false); ui(true); } }
-          else if (e.code >= 'Digit1' && e.code <= 'Digit9') { player.selectSlot(e.code.charCodeAt(5) - 49); hudUI.sync(); }
+          else if (e.code === 'Escape') {
+            e.preventDefault();
+            if (machOpen) toggleMach(null, false);
+            else if (invOpen) toggleInv(false, false);
+            else if (beltStart) { beltStart = null; player.setStatus('Belt cancelled', 1.1); }
+            else { doSave(false); ui(true); }
+          }
+          else if (e.code >= 'Digit1' && e.code <= 'Digit9') { beltStart = null; player.selectSlot(e.code.charCodeAt(5) - 49); hudUI.sync(); }
           else if (e.code === 'KeyF') { primaryAction(); }
-          else if (e.code === 'KeyZ' && player.getSelectedDef()?.kind === 'build') { buildPieceIdx = (buildPieceIdx + BUILD_PIECES.length - 1) % BUILD_PIECES.length; }
-          else if (e.code === 'KeyC' && player.getSelectedDef()?.kind === 'build') { buildPieceIdx = (buildPieceIdx + 1) % BUILD_PIECES.length; }
+          else if (e.code === 'KeyZ' && player.getSelectedDef()?.kind === 'build') { beltStart = null; buildPieceIdx = (buildPieceIdx + BUILD_PIECES.length - 1) % BUILD_PIECES.length; }
+          else if (e.code === 'KeyC' && player.getSelectedDef()?.kind === 'build') { beltStart = null; buildPieceIdx = (buildPieceIdx + 1) % BUILD_PIECES.length; }
           else if (e.code === 'KeyG' && player.getSelectedDef()?.kind === 'build') {
             buildMode = buildMode === 'snap' ? 'grid' : buildMode === 'grid' ? 'free' : 'snap';
             player.setStatus(`Build Mode: ${buildMode.toUpperCase()}`, 1.2);
@@ -1616,18 +1903,20 @@ async function boot() {
   addEventListener('keydown', (e) => {
     if (menu && e.code !== 'KeyH' && e.code !== 'KeyP') return;
     if (invOpen && e.code !== 'Tab' && e.code !== 'KeyI' && e.code !== 'Escape') return;
+    if (machOpen && e.code !== 'KeyE' && e.code !== 'Escape') return;
     if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
     sound(); key(e, 1);
   });
   addEventListener('keyup', (e) => key(e, 0));
   addEventListener('wheel', (e) => {
-    if (menu || invOpen) return;
+    if (menu || invOpen || machOpen) return;
     if (abs(e.deltaY) > 0) { player.cycleSlot(e.deltaY); hudUI.sync(); }
   }, { passive: true });
   canvas.addEventListener('mousedown', (e) => {
-    if (menu || invOpen) return;
+    if (menu || invOpen || machOpen) return;
     if (document.pointerLockElement !== canvas) { capture(); return; }
     if (e.button === 0) primaryAction();
+    else if (e.button === 2 && beltStart) { beltStart = null; player.setStatus('Belt cancelled', 1.1); hudUI.sync(); }
     else if (e.button === 2 && player.getSelectedDef()?.kind === 'build') dismantleAimedBuilding();
   });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1741,7 +2030,14 @@ async function boot() {
         if (g > -1e8 && g < 1e8 && w - g < 1.6) { F[WALK] = 1; F[GND] = g; }
       }
 
-      if (!menu && !invOpen) {
+      if (!menu) {
+        lastGrid = tickFactory(buildings, dt);
+        uploadBeltItems(lastGrid.beltItems);
+        hudUI.syncPower(lastGrid);
+        if (machOpen) hudUI.syncMachine(lastGrid);
+      }
+
+      if (!menu && !invOpen && !machOpen) {
         player.tick(dt, {
           sprinting: Boolean(F[WALK] && wantFast),
           swimmingFast: Boolean(!F[WALK] && wantFast),

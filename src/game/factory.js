@@ -1,0 +1,252 @@
+// ============================================================================
+// chunk-independent factory automation, power grid & conveyor belt simulation
+// ============================================================================
+import { atan2, cos, floor, hypot, max, min, sin } from '../engine/math.js';
+import { biomeAt } from '../world/terrain.js';
+import { computePowerLinks, findNearestPort } from './buildings.js';
+
+export const POWER_GEN = { generator: 40 };
+export const POWER_USE = { miner: 10, smelter: 12, assembler: 15 };
+
+export const MACHINE_RECIPES = {
+  miner: [
+    { id: 'm_stone', name: 'Extract Stone', in: {}, out: { stone: 1 }, time: 2.8 },
+    { id: 'm_copper', name: 'Extract Copper Ore', in: {}, out: { ore_copper: 1 }, time: 3.2 },
+    { id: 'm_mana', name: 'Extract Mana Shard', in: {}, out: { mana_shard: 1 }, time: 4.0 },
+  ],
+  smelter: [
+    { id: 's_copper', name: 'Smelt Copper Ingot', in: { ore_copper: 1 }, out: { copper_ingot: 1 }, time: 3.0 },
+    { id: 's_brick', name: 'Fire Stone Brick', in: { stone: 2 }, out: { stone_brick: 1 }, time: 3.0 },
+    { id: 's_meat', name: 'Roast Meat', in: { raw_meat: 1 }, out: { cooked_meat: 1 }, time: 2.4 },
+  ],
+  assembler: [
+    { id: 'a_wire', name: 'Draw Copper Wire', in: { copper_ingot: 1 }, out: { copper_wire: 2 }, time: 3.2 },
+    { id: 'a_core', name: 'Assemble Mana Core', in: { mana_shard: 2, copper_wire: 2 }, out: { mana_core: 1 }, time: 4.5 },
+    { id: 'a_frame', name: 'Build Mech Frame', in: { copper_ingot: 2, stone_brick: 2 }, out: { mech_frame: 1 }, time: 4.5 },
+    { id: 'a_elixir', name: 'Brew Mana Elixir', in: { mana_shard: 2, berries: 2 }, out: { mana_elixir: 1 }, time: 3.5 },
+  ],
+};
+
+export function isMachineType(type) {
+  return type === 'generator' || type === 'pole' || type === 'miner' || type === 'smelter' || type === 'assembler' || type === 'storage' || type === 'conveyor';
+}
+
+export function ensureMachineState(b) {
+  if (!isMachineType(b.type)) return null;
+  if (!b.state) {
+    let defaultRec = null;
+    if (b.type === 'miner') {
+      const bio = biomeAt(b.x, b.z);
+      defaultRec = bio.mystic > 0.45 ? 'm_mana' : bio.h > 11 ? 'm_copper' : 'm_stone';
+    } else if (MACHINE_RECIPES[b.type]) {
+      defaultRec = MACHINE_RECIPES[b.type][0].id;
+    }
+    b.state = {
+      recipe: defaultRec,
+      progress: 0,
+      inBuf: {},
+      outBuf: {},
+      items: [], // conveyor moving items: { id, t }
+    };
+  }
+  b.state.inBuf ||= {};
+  b.state.outBuf ||= {};
+  b.state.items ||= [];
+  return b.state;
+}
+
+export function getRecipe(b) {
+  const list = MACHINE_RECIPES[b.type];
+  if (!list) return null;
+  const st = ensureMachineState(b);
+  return list.find((r) => r.id === st.recipe) || list[0];
+}
+
+function bufTotal(buf) {
+  let n = 0;
+  for (const k in buf) n += buf[k] || 0;
+  return n;
+}
+
+function hasInputs(buf, req) {
+  for (const [id, need] of Object.entries(req)) {
+    if ((buf[id] || 0) < need) return false;
+  }
+  return true;
+}
+
+function canAcceptItem(target, itemId) {
+  const st = ensureMachineState(target);
+  if (!st) return false;
+  if (target.type === 'storage') return bufTotal(st.outBuf) < 500;
+  if (target.type === 'conveyor') {
+    const len = target.length || 3.0;
+    const cap = max(3, floor(len / 0.95));
+    const minGap = min(0.32, 0.95 / len);
+    if (st.items.length >= cap) return false;
+    return st.items.every((it) => it.t > minGap);
+  }
+  const rec = getRecipe(target);
+  if (!rec || !rec.in[itemId]) return false;
+  return (st.inBuf[itemId] || 0) < 50;
+}
+
+function pushItemTo(target, itemId) {
+  const st = ensureMachineState(target);
+  if (!st) return false;
+  if (target.type === 'storage') {
+    st.outBuf[itemId] = (st.outBuf[itemId] || 0) + 1;
+    return true;
+  }
+  if (target.type === 'conveyor') {
+    st.items.push({ id: itemId, t: 0 });
+    return true;
+  }
+  st.inBuf[itemId] = (st.inBuf[itemId] || 0) + 1;
+  return true;
+}
+
+function takeOneOutput(source, filterTarget) {
+  const st = ensureMachineState(source);
+  if (!st) return null;
+  for (const [id, qty] of Object.entries(st.outBuf)) {
+    if (qty > 0 && (!filterTarget || canAcceptItem(filterTarget, id))) {
+      st.outBuf[id] = qty - 1;
+      if (st.outBuf[id] <= 0) delete st.outBuf[id];
+      return id;
+    }
+  }
+  return null;
+}
+
+// Forward (-z local) and Backward (+z local) world port positions
+function portPos(b, localZ) {
+  const c = cos(b.rot), s = sin(b.rot);
+  return [b.x + localZ * s, b.y, b.z + localZ * c];
+}
+
+export function tickFactory(buildings, dt) {
+  let machineCount = 0;
+
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!isMachineType(b.type)) continue;
+    ensureMachineState(b);
+    machineCount++;
+  }
+
+  const net = computePowerLinks(buildings, POWER_GEN, POWER_USE);
+  const { links, nodeGrid, totalGen: gen, totalDemand: demand, totalEff: eff } = net;
+  const beltItems = [];
+
+  if (machineCount === 0) return { gen, demand, eff, machineCount, beltItems, nodeGrid, links };
+
+  // 1) Advance machine production (each machine runs on its own connected power grid's efficiency)
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    const rec = getRecipe(b);
+    if (!rec) continue;
+    const st = b.state;
+    const localEff = nodeGrid.get(b.id)?.eff || 0;
+    const outFull = bufTotal(st.outBuf) >= 99;
+    if (localEff > 0 && !outFull && hasInputs(st.inBuf, rec.in)) {
+      st.progress += (dt * localEff) / rec.time;
+      if (st.progress >= 1) {
+        st.progress -= 1;
+        for (const [id, need] of Object.entries(rec.in)) {
+          st.inBuf[id] -= need;
+          if (st.inBuf[id] <= 0) delete st.inBuf[id];
+        }
+        for (const [id, qty] of Object.entries(rec.out)) {
+          st.outBuf[id] = (st.outBuf[id] || 0) + qty;
+        }
+      }
+    } else if (!hasInputs(st.inBuf, rec.in)) {
+      st.progress = 0;
+    }
+  }
+
+  // 2) Conveyor belt pulling, movement & pushing (explicit port links + spline traversal)
+  const byId = new Map();
+  for (let i = 0; i < buildings.length; i++) byId.set(buildings[i].id, buildings[i]);
+
+  const findNear = (wx, wy, wz, skip) => {
+    let best = null, bestD = 1.25;
+    for (let j = 0; j < buildings.length; j++) {
+      const o = buildings[j];
+      if (o === skip || !isMachineType(o.type) || o.type === 'generator') continue;
+      const d = hypot(o.x - wx, (o.y - wy) * 1.5, o.z - wz);
+      if (d < bestD) { bestD = d; best = o; }
+    }
+    return best;
+  };
+
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (b.type !== 'conveyor') continue;
+    const st = b.state;
+    const isSpline = Array.isArray(b.pts) && b.pts.length >= 2;
+
+    if (isSpline) {
+      const pts = b.pts;
+      const p0 = pts[0], pe = pts[pts.length - 1];
+      const len = b.length || 3.0;
+      const minGap = min(0.32, 0.95 / len);
+      const src = (b.fromId && byId.get(b.fromId)) || findNearestPort(buildings, p0[0], p0[1], p0[2], 'out', b.id, 1.15)?.building || null;
+      if (src && src.type !== 'conveyor' && canAcceptItem(b, null)) {
+        const pulled = takeOneOutput(src, null);
+        if (pulled) st.items.push({ id: pulled, t: 0 });
+      }
+      const dst = (b.toId && byId.get(b.toId)) || findNearestPort(buildings, pe[0], pe[1], pe[2], 'in', b.id, 1.15)?.building || null;
+      // Keep items ordered front-to-back so backed-up items queue neatly along the belt
+      st.items.sort((a, b2) => b2.t - a.t);
+      const stepT = (dt * 1.85) / len;
+      for (let k = 0; k < st.items.length; k++) {
+        const it = st.items[k];
+        const maxT = k === 0 ? 1.0 : max(0, st.items[k - 1].t - minGap);
+        it.t = min(maxT, it.t + stepT);
+      }
+      for (let k = st.items.length - 1; k >= 0; k--) {
+        const it = st.items[k];
+        if (it.t >= 0.99 && dst && canAcceptItem(dst, it.id)) {
+          pushItemTo(dst, it.id);
+          st.items.splice(k, 1);
+          continue;
+        }
+        const f = it.t * (pts.length - 1);
+        const idx = min(pts.length - 2, floor(f));
+        const u = f - idx;
+        const a = pts[idx], b2 = pts[idx + 1];
+        const wx = a[0] + (b2[0] - a[0]) * u;
+        const wy = a[1] + (b2[1] - a[1]) * u;
+        const wz = a[2] + (b2[2] - a[2]) * u;
+        const yaw = atan2(-(b2[0] - a[0]), -(b2[2] - a[2]));
+        beltItems.push([wx, wy + 0.08, wz, yaw, it.id]);
+      }
+    } else {
+      // Legacy 3 m tile conveyor support
+      const [ix, iy, iz] = portPos(b, 1.85);
+      const src = findNear(ix, iy, iz, b);
+      if (src && src.type !== 'conveyor' && canAcceptItem(b, null)) {
+        const pulled = takeOneOutput(src, null);
+        if (pulled) st.items.push({ id: pulled, t: 0 });
+      }
+      const [ox, oy, oz] = portPos(b, -1.85);
+      const dst = findNear(ox, oy, oz, b);
+      const c = cos(b.rot), s = sin(b.rot);
+      for (let k = st.items.length - 1; k >= 0; k--) {
+        const it = st.items[k];
+        it.t = min(1, it.t + dt * 0.55);
+        if (it.t >= 0.99 && dst && canAcceptItem(dst, it.id)) {
+          pushItemTo(dst, it.id);
+          st.items.splice(k, 1);
+          continue;
+        }
+        const lz = 1.3 - it.t * 2.6;
+        beltItems.push([b.x + lz * s, b.y + 0.28, b.z + lz * c, b.rot, it.id]);
+      }
+    }
+  }
+
+  return { gen, demand, eff, machineCount, beltItems, nodeGrid, links };
+}

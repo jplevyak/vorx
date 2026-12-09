@@ -1,11 +1,12 @@
 // ============================================================================
 // first-person HUD, target prompt, inventory & crafting modal
 // ============================================================================
-import { ITEMS, RECIPES } from '../game/items.js';
+import { ITEMS, RECIPES, WORKBENCH_RECIPES } from '../game/items.js';
 import { SLOT_COUNT } from '../game/player.js';
-import { BUILD_PIECES } from '../game/buildings.js';
+import { BUILD_PIECES, PIECE_MAP } from '../game/buildings.js';
+import { MACHINE_RECIPES, ensureMachineState, getRecipe } from '../game/factory.js';
 
-export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiece } = {}) {
+export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiece, onMachineClose, onMachineChanged } = {}) {
   const hpFill = document.getElementById('hp-fill');
   const hpVal = document.getElementById('hp-val');
   const staFill = document.getElementById('sta-fill');
@@ -32,8 +33,20 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   const buildBar = document.getElementById('build-bar');
   const buildPiecesEl = document.getElementById('build-pieces');
   const buildInfoEl = document.getElementById('build-info');
+  const powerPill = document.getElementById('power-pill');
+  const machModal = document.getElementById('mach-modal');
+  const machTitle = document.getElementById('mach-title');
+  const machSub = document.getElementById('mach-sub');
+  const machBody = document.getElementById('mach-body');
+  const machCloseBtn = document.getElementById('mach-close');
+  if (machCloseBtn) machCloseBtn.addEventListener('click', () => onMachineClose?.());
 
   const buildBtns = BUILD_PIECES.map((p, idx) => {
+    if (idx > 0 && p.cat !== BUILD_PIECES[idx - 1].cat) {
+      const sep = document.createElement('span');
+      sep.className = 'bp-sep';
+      buildPiecesEl.appendChild(sep);
+    }
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'bp-btn';
@@ -188,7 +201,13 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       lastTargetHp = node.hp;
       targetBox.hidden = false;
       targetName.textContent = node.name;
-      targetHint.textContent = node.type === 'tree' ? '[LMB] Chop' : node.type === 'crystal' ? '[LMB] Harvest' : node.type === 'fauna' ? '[LMB] Hunt' : '[LMB] Mine';
+      targetHint.textContent =
+        node.type === 'tree' ? '[LMB] Chop' :
+        node.type === 'crystal' ? '[LMB] Harvest' :
+        node.type === 'fauna' ? '[LMB] Hunt' :
+        node.type === 'workbench' ? '[E] Open Workbench' :
+        node.type === 'machine' ? '[E] Configure / Collect' :
+        '[LMB] Mine';
       const damaged = node.hp < node.maxHp;
       targetHpWrap.hidden = !damaged;
       if (damaged) targetHpFill.style.transform = `scaleX(${Math.max(0, node.hp / node.maxHp)})`;
@@ -250,27 +269,230 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   }
 
   let lastBuildKey = '';
-  function syncBuild(active, pieceIdx, snapped, mode = 'snap', locked = false, yOff = 0) {
+  function syncBuild(active, pieceIdx, snapped, mode = 'snap', locked = false, yOff = 0, beltInfo = null) {
     buildBar.hidden = !active || invOpen;
     if (buildBar.hidden) return;
     const p = BUILD_PIECES[pieceIdx];
-    const costStr = Object.entries(p.cost)
+    const costObj = (beltInfo && beltInfo.cost) || p.cost;
+    const costStr = Object.entries(costObj)
       .map(([id, need]) => {
         const have = player.countItem(id);
         return `<span class="${have >= need ? 'ok' : 'no'}">${ITEMS[id].icon}${have}/${need}</span>`;
       })
       .join(' ');
     const yStr = Math.abs(yOff) > 0.01 ? `${yOff > 0 ? '+' : ''}${yOff.toFixed(2)}m` : '';
-    const key = `${pieceIdx}:${snapped}:${mode}:${locked}:${yStr}:${costStr}`;
+    const bKey = beltInfo ? `${beltInfo.phase}:${beltInfo.snapLabel || ''}:${beltInfo.segs || 0}` : '';
+    const key = `${pieceIdx}:${snapped}:${mode}:${locked}:${yStr}:${costStr}:${bKey}`;
     if (key === lastBuildKey) return;
     lastBuildKey = key;
     buildBtns.forEach((b, i) => b.classList.toggle('active', i === pieceIdx));
+    if (beltInfo) {
+      if (beltInfo.phase === 'drag') {
+        const dst = beltInfo.snapLabel || 'Ground';
+        const tag = `<span class="bp-tag mode-lock">DRAG BELT → ${dst}</span>`;
+        buildInfoEl.innerHTML = `<div class="bp-meta">${tag} <strong>${p.name} (${beltInfo.segs || 0} segs)</strong> ${costStr}</div><div class="bp-hint">[LMB] Connect &amp; Build · [RMB / Esc] Cancel Belt</div>`;
+      } else {
+        const tag = beltInfo.snapLabel ? `<span class="bp-tag">SNAP: ${beltInfo.snapLabel}</span>` : `<span class="bp-tag">BELT START</span>`;
+        buildInfoEl.innerHTML = `<div class="bp-meta">${tag} <strong>${p.name}</strong> ${costStr}</div><div class="bp-hint">[LMB] Anchor on OUT port (amber), belt, or ground · [Z/C] Piece · [X] Dismantle</div>`;
+      }
+      return;
+    }
     const modeTag = `<span class="bp-tag mode-${mode}">${mode.toUpperCase()}</span>`;
     const lockTag = locked ? `<span class="bp-tag mode-lock">LOCKED</span>` : '';
     const yTag = yStr ? `<span class="bp-tag">${yStr}</span>` : '';
-    buildInfoEl.innerHTML = `${modeTag}${lockTag}${yTag} <strong>${p.name}</strong> ${costStr} <span class="bp-hint">· [G] Mode · [Z/C] Piece · [R/Shift+R] Rot · [-/=] Elev · [V+Arrows] Lock/Nudge · [X] Dismantle</span>`;
+    buildInfoEl.innerHTML = `<div class="bp-meta">${modeTag}${lockTag}${yTag} <strong>${p.name}</strong> ${costStr}</div><div class="bp-hint">[G] Mode · [Z/C] Piece · [R/Shift+R] Rot · [-/=] Elev · [V+Arrows] Lock/Nudge · [X] Dismantle</div>`;
+  }
+
+  let lastPowerStr = '';
+  function syncPower(grid) {
+    if (!grid || grid.machineCount === 0) {
+      if (!powerPill.hidden) powerPill.hidden = true;
+      return;
+    }
+    powerPill.hidden = false;
+    const pct = Math.round(grid.eff * 100);
+    const txt = `⚡ ${grid.demand}/${grid.gen} W · ${pct}%`;
+    if (txt !== lastPowerStr) {
+      lastPowerStr = txt;
+      powerPill.textContent = txt;
+      powerPill.className = grid.gen === 0 && grid.demand > 0 ? 'dead' : grid.demand > grid.gen ? 'warn' : '';
+    }
+  }
+
+  let openMachine = null;
+  let lastMachGrid = null;
+  let lastMachHtml = '';
+  function setMachineOpen(b, grid) {
+    openMachine = b || null;
+    lastMachGrid = grid || null;
+    machModal.hidden = !openMachine;
+    lastMachHtml = '';
+    if (openMachine) syncMachine(grid);
+  }
+
+  machBody.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !openMachine) return;
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    e.preventDefault();
+    const b = openMachine;
+    if (btn.dataset.wbCraft) {
+      if (player.craftWorkbench(btn.dataset.wbCraft)) {
+        onCraft?.();
+        lastMachHtml = '';
+        sync();
+        syncMachine(lastMachGrid);
+      }
+      return;
+    }
+    const st = ensureMachineState(b);
+    if (btn.dataset.rec) {
+      st.recipe = btn.dataset.rec;
+      st.progress = 0;
+      lastMachHtml = '';
+      syncMachine(lastMachGrid);
+      onMachineChanged?.();
+    } else if (btn.dataset.dep) {
+      const id = btn.dataset.dep;
+      const amt = Math.min(player.countItem(id), 10);
+      if (amt > 0 && player.consumeIngredients({ [id]: amt })) {
+        st.inBuf[id] = (st.inBuf[id] || 0) + amt;
+        lastMachHtml = '';
+        sync();
+        syncMachine(lastMachGrid);
+        onMachineChanged?.();
+      }
+    } else if (btn.dataset.depStore) {
+      const id = btn.dataset.depStore;
+      const amt = Math.min(player.countItem(id), 10);
+      if (amt > 0 && player.consumeIngredients({ [id]: amt })) {
+        st.outBuf[id] = (st.outBuf[id] || 0) + amt;
+        lastMachHtml = '';
+        sync();
+        syncMachine(lastMachGrid);
+        onMachineChanged?.();
+      }
+    } else if (btn.dataset.collectAll) {
+      const parts = [];
+      for (const [id, qty] of Object.entries(st.outBuf)) {
+        if (qty <= 0) continue;
+        const rem = player.addItem(id, qty);
+        const got = qty - rem;
+        if (got > 0) parts.push(`+${got} ${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id}`);
+        if (rem <= 0) delete st.outBuf[id]; else st.outBuf[id] = rem;
+      }
+      if (parts.length) player.showLoot(parts.join(' · '));
+      else player.setStatus('Inventory full!', 1.2);
+      lastMachHtml = '';
+      sync();
+      syncMachine(lastMachGrid);
+      onMachineChanged?.();
+    }
+  });
+
+  function syncMachine(grid) {
+    if (!openMachine) return;
+    lastMachGrid = grid || lastMachGrid;
+    const b = openMachine;
+    const def = PIECE_MAP[b.type];
+    machTitle.textContent = `${def.icon} ${def.name}`;
+    if (b.type === 'workbench') {
+      machSub.textContent = 'Tier-2 Forging & Permanent Upgrades · E / Esc to close';
+      const rows = WORKBENCH_RECIPES.map((r) => {
+        const owned = r.upgrade && player.state.upgrades[r.upgrade];
+        const can = !owned && player.hasIngredients(r.cost);
+        const ico = r.upgrade ? r.icon : ITEMS[r.out].icon;
+        const nm = r.upgrade ? r.name : ITEMS[r.out].name;
+        const costs = Object.entries(r.cost).map(([id, need]) => {
+          const have = player.countItem(id);
+          return `<span class="${have >= need ? 'ok' : 'no'}">${ITEMS[id].icon} ${have}/${need}</span>`;
+        }).join('');
+        const actBtn = owned
+          ? `<button class="m-btn" disabled>✓ Equipped</button>`
+          : `<button class="m-btn primary" data-wb-craft="${r.id}" ${can ? '' : 'disabled'}>${r.upgrade ? 'Equip' : 'Craft'}</button>`;
+        return `<div class="craft-row"><div class="cr-ico">${ico}</div><div><div class="cr-name">${nm}</div><div class="cr-desc">${r.desc}</div><div class="cr-cost">${costs}</div></div>${actBtn}</div>`;
+      }).join('');
+      const html = `<div style="display:flex;flex-direction:column;gap:7px;max-height:56vh;overflow-y:auto;padding-right:4px">${rows}</div>`;
+      if (html !== lastMachHtml) {
+        lastMachHtml = html;
+        machBody.innerHTML = html;
+      }
+      return;
+    }
+    const st = ensureMachineState(b);
+    const rec = getRecipe(b);
+    const localGrid = grid?.nodeGrid?.get(b.id) || grid;
+    const pct = localGrid ? Math.round(localGrid.eff * 100) : 0;
+    machSub.textContent = localGrid ? `Network ⚡ ${localGrid.demand}/${localGrid.gen} W (${pct}%) · E / Esc to close` : 'E / Esc to close';
+
+    let html = '';
+    if (b.type === 'generator') {
+      const sz = localGrid?.size || 1;
+      html = `<div class="m-sec"><h4>Power Output</h4><div class="m-row"><span class="m-chip">⚡ Generating +40 W Clean Wind/Mana Power</span><span class="m-chip">🔌 ${sz} connected node${sz === 1 ? '' : 's'} (auto-links within 26 m)</span></div></div>`;
+    } else if (b.type === 'pole') {
+      const sz = localGrid?.size || 1;
+      html = `<div class="m-sec"><h4>Power Relay Network</h4><div class="m-row"><span class="m-chip">⚡ ${localGrid ? `${localGrid.demand}/${localGrid.gen} W (${pct}%)` : '0/0 W'}</span><span class="m-chip">🔌 ${sz} connected node${sz === 1 ? '' : 's'} · Chains poles ≤ 26 m &amp; machines ≤ 20 m</span></div></div>`;
+    } else if (b.type === 'conveyor') {
+      const cap = Math.max(3, Math.floor((b.length || 3.0) / 0.95));
+      const items = st.items.map((it) => `<span class="m-chip">${ITEMS[it.id]?.icon || ''} ${ITEMS[it.id]?.name || it.id}</span>`).join('');
+      html = `<div class="m-sec"><h4>Belt Cargo (${st.items.length}/${cap})</h4><div class="m-row">${items || '<span class="m-chip">Empty — transports items from OUT port to IN port</span>'}</div></div>`;
+    } else if (b.type === 'storage') {
+      const stored = Object.entries(st.outBuf).filter(([, q]) => q > 0);
+      const chips = stored.map(([id, q]) => `<span class="m-chip">${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id} ×${q}</span>`).join('');
+      const invMats = [];
+      for (const id of Object.keys(ITEMS)) {
+        if (ITEMS[id].maxStack > 1 && player.countItem(id) > 0) invMats.push(id);
+      }
+      const depBtns = invMats.map((id) => `<button class="m-btn" data-dep-store="${id}">+ ${ITEMS[id].icon} ${ITEMS[id].name} (${player.countItem(id)})</button>`).join('');
+      html = `
+        <div class="m-sec">
+          <h4>Stored Items</h4>
+          <div class="m-row">${chips || '<span class="m-chip">Empty</span>'}</div>
+          <div class="m-row"><button class="m-btn primary" data-collect-all="1" ${stored.length ? '' : 'disabled'}>Collect All</button></div>
+        </div>
+        <div class="m-sec">
+          <h4>Deposit From Inventory</h4>
+          <div class="m-row">${depBtns || '<span class="m-chip">No stackable items in backpack</span>'}</div>
+        </div>
+      `;
+    } else {
+      // miner / smelter / assembler
+      const recs = MACHINE_RECIPES[b.type] || [];
+      const recBtns = recs.map((r) => `<button class="m-btn ${r.id === rec.id ? 'active' : ''}" data-rec="${r.id}">${r.name}</button>`).join('');
+      const inEntries = Object.entries(rec.in);
+      const inHtml = inEntries.length
+        ? inEntries.map(([id, need]) => {
+            const inB = st.inBuf[id] || 0;
+            const have = player.countItem(id);
+            return `<span class="m-chip">${ITEMS[id].icon} ${ITEMS[id].name}: ${inB} buffered (uses ${need}/craft)</span>` +
+              (have > 0 ? `<button class="m-btn" data-dep="${id}">+ Deposit (${Math.min(have, 10)})</button>` : '');
+          }).join('')
+        : '<span class="m-chip">Automatic extraction (no input required)</span>';
+      const outs = Object.entries(st.outBuf).filter(([, q]) => q > 0);
+      const outHtml = outs.map(([id, q]) => `<span class="m-chip">${ITEMS[id].icon} ${ITEMS[id].name} ×${q}</span>`).join('');
+      html = `
+        <div class="m-sec">
+          <h4>Production Progress ${localGrid && localGrid.eff <= 0 ? '· NO POWER (Connect ⚡ Generator or 🔌 Pole within 20 m)' : ''}</h4>
+          <div class="m-prog-wrap"><div class="m-prog-fill"></div></div>
+        </div>
+        <div class="m-sec"><h4>Recipe</h4><div class="m-row">${recBtns}</div></div>
+        <div class="m-sec"><h4>Input Buffer</h4><div class="m-row">${inHtml}</div></div>
+        <div class="m-sec">
+          <h4>Output Buffer</h4>
+          <div class="m-row">${outHtml || '<span class="m-chip">Empty</span>'}</div>
+          <div class="m-row"><button class="m-btn primary" data-collect-all="1" ${outs.length ? '' : 'disabled'}>Collect All</button></div>
+        </div>
+      `;
+    }
+
+    if (html !== lastMachHtml) {
+      lastMachHtml = html;
+      machBody.innerHTML = html;
+    }
+    const progFill = machBody.querySelector('.m-prog-fill');
+    if (progFill) progFill.style.transform = `scaleX(${(st.progress || 0).toFixed(3)})`;
   }
 
   sync();
-  return { sync, syncInventory, setInventoryOpen, setTarget, syncBuild };
+  return { sync, syncInventory, setInventoryOpen, setTarget, syncBuild, syncPower, setMachineOpen, syncMachine };
 }

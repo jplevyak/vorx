@@ -407,7 +407,14 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   var o: VO;
   var sc = i.a.w;
   if (i.c.x < 1.5 && i.c.z > 1.5 && g.res.x > 0.) { sc *= 1. - ss(i.c.z * .7, i.c.z, distance(i.a.xyz, g.cam.xyz) / g.mis.z); }
-  var w = i.a.xyz + qrot(i.b, i.p * sc);
+  var lp_ = i.p;
+  if (abs(i.c.x - 18.) < .5 && i.n.w < -.45 && i.n.w > -.72) { // spin wind generator turbine blades around hub (0, 4.15, 0.74)
+    let a = g.cam.w * 2.4 + i.c.y * 20.;
+    let ca = cos(a); let sa = sin(a);
+    let dx = lp_.x; let dy = lp_.y - 4.15;
+    lp_ = vec3f(dx * ca - dy * sa, dx * sa + dy * ca + 4.15, lp_.z);
+  }
+  var w = i.a.xyz + qrot(i.b, lp_ * sc);
   w.y += sin(g.cam.w * .3 + i.c.y * 40.) * i.c.w;
   if (abs(i.c.x - 6.) < .5 || abs(i.c.x - 12.) < .5 || abs(i.c.x - 14.) < .5) { // palm, pine & oak wind sway
     let t = g.cam.w; let ph = i.c.y * 40.; let h = max(i.p.y, 0.) * sc;
@@ -567,8 +574,12 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       gloss = .16; bump = .65; flu = .45;
     }
   } else if (mat == 15) {
-    // crafted timber planks (ao > .45 = iron anvil/tool detail on workbench)
-    if (i.ao > .45) {
+    // crafted timber planks (ao < -.78 = green IN port, ao > .78 = amber OUT port, ao > .45 = iron framing/anvil)
+    if (i.ao < -.78) {
+      alb = vec3f(.25, .98, .55); emi = vec3f(.16, 1.35, .52); gloss = .8; bump = .1;
+    } else if (i.ao > .78) {
+      alb = vec3f(1.0, .62, .18); emi = vec3f(1.6, .75, .15); gloss = .8; bump = .1;
+    } else if (i.ao > .45) {
       alb = vec3f(.16, .18, .20) * (.75 + .4 * B.h);
       gloss = .75; bump = .35;
     } else {
@@ -599,6 +610,46 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       alb = vec3f(.75, .96, 1.0);
       emi = vec3f(1.4, 2.2, 2.6) * pulse;
       gloss = .95; bump = .05;
+    }
+  } else if (mat == 18) {
+    // industrial machine metal: steel hull, hazard-copper trim, molten firebox (.75..90), cyan mana-power core (>= .92)
+    if (i.ao > .92) {
+      let pls = .85 + .15 * sin(g.cam.w * 4. + sd * 12.);
+      alb = vec3f(.55, .95, 1.0); emi = vec3f(.65, 1.85, 2.4) * pls; gloss = .95; bump = .05;
+    } else if (i.ao > .75) {
+      let flk = .85 + .15 * sin(g.cam.w * 11. + sd * 15.);
+      alb = vec3f(1.0, .55, .15); emi = vec3f(2.6, 1.05, .20) * flk; gloss = .4; bump = .15;
+    } else if (i.ao > .35) {
+      alb = vec3f(.72, .38, .12) * (.78 + .35 * B.h); gloss = .55; bump = .35;
+    } else if (i.ao < -.78) {
+      alb = vec3f(.25, .98, .55); emi = vec3f(.16, 1.35, .52); gloss = .8; bump = .1; // glowing emerald IN port
+    } else if (i.ao < -.4) {
+      alb = vec3f(.86, .89, .92) * (.85 + .2 * B.h); gloss = .5; bump = .15; // white turbine blades
+    } else {
+      alb = vec3f(.20, .24, .28) * (.75 + .4 * B.h); gloss = .65; bump = .4;
+    }
+  } else if (mat == 19) {
+    // conveyor belt: steel rails (ao < .5) + animated scrolling chevron belt (ao >= .5)
+    if (i.ao < .5) {
+      alb = vec3f(.24, .28, .32) * (.8 + .3 * B.h); gloss = .6; bump = .35;
+    } else {
+      let lp = i.op - sd * 37.;
+      let scroll = fract(-lp.z * 1.4 - g.cam.w * 1.3 + abs(lp.x) * 1.6);
+      let chev = ss(.08, .16, scroll) * ss(.30, .22, scroll) * ss(.42, .30, abs(lp.x));
+      alb = mix(vec3f(.07, .08, .09), vec3f(.15, .72, .88), chev);
+      emi = vec3f(.12, .75, .95) * chev * .85;
+      gloss = .25; bump = .25;
+    }
+  } else if (mat == 20) {
+    // power cable: subtle animated cyan energy pulse when live (i.m.z > .5), matte charcoal when unpowered
+    if (i.m.z > .5) {
+      let pulse = .45 + .55 * pow(.5 + .5 * sin((i.wp.x + i.wp.z + i.wp.y) * 1.4 - g.cam.w * 5.2), 3.);
+      alb = vec3f(.14, .22, .28);
+      emi = vec3f(.12, .85, 1.15) * (.35 + .85 * pulse);
+      gloss = .7; bump = .1;
+    } else {
+      alb = vec3f(.14, .15, .17);
+      gloss = .2; bump = .2;
     }
   } else if (mat >= 8 && mat <= 11) {
     // shells (8 scallop, 9 whelk, 10 cowrie, 11 moon snail); lp is the place on the mesh (m.z is 1 / scale)
@@ -1857,8 +1908,11 @@ struct VI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f,
 struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) @interpolate(flat) ok: f32 };
 @vertex fn vsGhost(i: VI) -> VO {
   var o: VO;
-  let w = i.a.xyz + qrot(i.b, i.p * i.a.w);
-  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = qrot(i.b, i.n.xyz); o.ok = i.c.z;
+  let wn = qrot(i.b, i.n.xyz);
+  let w = i.a.xyz + qrot(i.b, i.p * i.a.w) + wn * .006;
+  o.cp = g.vp * vec4f(w, 1.);
+  o.cp.z += .00012 * o.cp.w; // slight reversed-Z bias so overlapping holograms never Z-fight
+  o.wp = w; o.n = wn; o.ok = i.c.z;
   return o;
 }
 @fragment fn fsGhost(i: VO) -> @location(0) vec4f {

@@ -2,7 +2,7 @@
 // player state: vitals (health, stamina, mana), 27-slot inventory & crafting
 // ============================================================================
 import { clamp } from '../engine/math.js';
-import { ITEMS, RECIPES, makeStack } from './items.js';
+import { ITEMS, RECIPES, WORKBENCH_RECIPES, makeStack } from './items.js';
 
 export const SLOT_COUNT = 27; // 0..8 = hotbar, 9..26 = backpack
 
@@ -31,6 +31,7 @@ export function createPlayer() {
     actionCooldown: 0,
     selected: 0,
     slots,
+    upgrades: { tunic: false, satchel: false, amulet: false },
     statusMsg: '',
     statusTimer: 0,
     lootToast: '',
@@ -239,7 +240,7 @@ export function createPlayer() {
     } else if (state.staminaDelay > 0) {
       state.staminaDelay = max0(state.staminaDelay - dt);
     } else {
-      const rate = inWater ? 12 : moving ? 16 : 24;
+      const rate = (inWater ? 12 : moving ? 16 : 24) * (state.upgrades.satchel ? 1.35 : 1);
       state.stamina = clamp(state.stamina + rate * dt, 0, state.maxStamina);
       if (state.exhausted && state.stamina >= 25) state.exhausted = false;
     }
@@ -247,12 +248,47 @@ export function createPlayer() {
     if (state.manaDelay > 0) {
       state.manaDelay = max0(state.manaDelay - dt);
     } else {
-      state.mana = clamp(state.mana + 6 * dt, 0, state.maxMana);
+      const mRate = state.upgrades.amulet ? 9 : 6;
+      state.mana = clamp(state.mana + mRate * dt, 0, state.maxMana);
     }
 
     if (state.health < state.maxHealth && state.stamina > 50) {
       state.health = clamp(state.health + 1.2 * dt, 0, state.maxHealth);
     }
+  }
+
+  function applyUpgrades() {
+    state.maxHealth = state.upgrades.tunic ? 150 : 100;
+    state.maxStamina = state.upgrades.satchel ? 150 : 100;
+    state.maxMana = state.upgrades.amulet ? 160 : 100;
+  }
+
+  function craftWorkbench(recipeId) {
+    const rec = WORKBENCH_RECIPES.find((r) => r.id === recipeId);
+    if (!rec) return false;
+    if (rec.upgrade && state.upgrades[rec.upgrade]) {
+      setStatus('Already equipped', 1.2);
+      return false;
+    }
+    if (!hasIngredients(rec.cost)) {
+      setStatus('Not enough materials', 1.2);
+      return false;
+    }
+    if (!consumeIngredients(rec.cost)) return false;
+    if (rec.upgrade) {
+      state.upgrades[rec.upgrade] = true;
+      applyUpgrades();
+      if (rec.upgrade === 'tunic') state.health = state.maxHealth;
+      if (rec.upgrade === 'satchel') state.stamina = state.maxStamina;
+      if (rec.upgrade === 'amulet') state.mana = state.maxMana;
+      showLoot(`Equipped ${rec.icon} ${rec.name}`);
+      return true;
+    }
+    const left = addItem(rec.out, rec.count || 1);
+    const def = ITEMS[rec.out];
+    if (left > 0) showLoot(`Inventory full — ${def.name} partially lost`);
+    else showLoot(`Forged ${def.icon} ${def.name}`);
+    return true;
   }
 
   function exportState() {
@@ -261,12 +297,19 @@ export function createPlayer() {
       stamina: state.stamina,
       mana: state.mana,
       selected: state.selected,
+      upgrades: { ...state.upgrades },
       slots: state.slots.map((s) => (s ? { id: s.id, count: s.count } : null)),
     };
   }
 
   function loadState(data) {
     if (!data) return;
+    if (data.upgrades) {
+      state.upgrades.tunic = !!data.upgrades.tunic;
+      state.upgrades.satchel = !!data.upgrades.satchel;
+      state.upgrades.amulet = !!data.upgrades.amulet;
+      applyUpgrades();
+    }
     if (typeof data.health === 'number') state.health = clamp(data.health, 1, state.maxHealth);
     if (typeof data.stamina === 'number') state.stamina = clamp(data.stamina, 0, state.maxStamina);
     if (typeof data.mana === 'number') state.mana = clamp(data.mana, 0, state.maxMana);
@@ -293,6 +336,7 @@ export function createPlayer() {
     hasIngredients,
     consumeIngredients,
     craft,
+    craftWorkbench,
     swapSlots,
     useSelected: () => useSlot(state.selected),
     useSlot,

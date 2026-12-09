@@ -8,16 +8,23 @@ export const ITEMS = {
   copper_axe: { id: 'copper_axe', name: 'Copper Axe', icon: '🪓', kind: 'tool', maxStack: 1, treeDmg: 70, rockDmg: 18, crystalDmg: 24, huntDmg: 45 },
   copper_pickaxe: { id: 'copper_pickaxe', name: 'Copper Pickaxe', icon: '⛏', kind: 'tool', maxStack: 1, treeDmg: 20, rockDmg: 72, crystalDmg: 70, huntDmg: 34 },
   bone_spear: { id: 'bone_spear', name: 'Bone Hunting Spear', icon: '🔱', kind: 'tool', maxStack: 1, treeDmg: 14, rockDmg: 12, crystalDmg: 16, huntDmg: 58 },
+  hunter_bow: { id: 'hunter_bow', name: "Hunter's Bow", icon: '🏹', kind: 'tool', maxStack: 1, treeDmg: 8, rockDmg: 6, crystalDmg: 10, huntDmg: 62, range: 24 },
   antler_pickaxe: { id: 'antler_pickaxe', name: 'Antler Pickaxe', icon: '⛏', kind: 'tool', maxStack: 1, treeDmg: 18, rockDmg: 55, crystalDmg: 52, huntDmg: 32 },
   hammer: { id: 'hammer', name: 'Build Hammer', icon: '🔨', kind: 'build', maxStack: 1, treeDmg: 10, rockDmg: 10, crystalDmg: 10, huntDmg: 12 },
   staff: { id: 'staff', name: 'Mana Focus', icon: '✦', kind: 'mana', maxStack: 1, treeDmg: 10, rockDmg: 18, crystalDmg: 50, huntDmg: 36 },
+  arcane_conduit: { id: 'arcane_conduit', name: 'Arcane Conduit', icon: '🔮', kind: 'mana', maxStack: 1, treeDmg: 16, rockDmg: 28, crystalDmg: 95, huntDmg: 48, lightR: 22 },
   torch: { id: 'torch', name: 'Torch', icon: '🔥', kind: 'tool', maxStack: 1, treeDmg: 10, rockDmg: 8, crystalDmg: 10, huntDmg: 16 },
 
   wood: { id: 'wood', name: 'Wood', icon: '🪵', kind: 'mat', maxStack: 99 },
   fiber: { id: 'fiber', name: 'Plant Fiber', icon: '🌿', kind: 'mat', maxStack: 99 },
   stone: { id: 'stone', name: 'Stone', icon: '🪨', kind: 'mat', maxStack: 99 },
   ore_copper: { id: 'ore_copper', name: 'Copper Ore', icon: '🟠', kind: 'mat', maxStack: 99 },
+  copper_ingot: { id: 'copper_ingot', name: 'Copper Ingot', icon: '🟧', kind: 'mat', maxStack: 99 },
+  copper_wire: { id: 'copper_wire', name: 'Copper Wire', icon: '〰️', kind: 'mat', maxStack: 99 },
+  stone_brick: { id: 'stone_brick', name: 'Stone Brick', icon: '🧱', kind: 'mat', maxStack: 99 },
   mana_shard: { id: 'mana_shard', name: 'Mana Shard', icon: '💎', kind: 'mat', maxStack: 99 },
+  mana_core: { id: 'mana_core', name: 'Mana Core', icon: '🔮', kind: 'mat', maxStack: 99 },
+  mech_frame: { id: 'mech_frame', name: 'Mech Frame', icon: '⚙️', kind: 'mat', maxStack: 99 },
   hide: { id: 'hide', name: 'Hide', icon: '🧶', kind: 'mat', maxStack: 99 },
   sinew: { id: 'sinew', name: 'Sinew', icon: '🧵', kind: 'mat', maxStack: 99 },
   bone: { id: 'bone', name: 'Bone', icon: '🦴', kind: 'mat', maxStack: 99 },
@@ -43,6 +50,20 @@ export const RECIPES = [
   { id: 'r_elixir', out: 'mana_elixir', count: 1, cost: { mana_shard: 2, berries: 2 }, desc: '+50 MP, +15 HP' },
   { id: 'r_copper_axe', out: 'copper_axe', count: 1, cost: { wood: 4, ore_copper: 4 }, desc: '2× tree chopping power' },
   { id: 'r_copper_pick', out: 'copper_pickaxe', count: 1, cost: { wood: 4, ore_copper: 5 }, desc: '2× rock & crystal mining' },
+  { id: 'r_ingot', out: 'copper_ingot', count: 1, cost: { ore_copper: 1, wood: 1 }, desc: 'Smelted copper bar' },
+  { id: 'r_wire', out: 'copper_wire', count: 2, cost: { copper_ingot: 1 }, desc: 'Conductive factory wiring' },
+  { id: 'r_mana_core', out: 'mana_core', count: 1, cost: { mana_shard: 2, copper_wire: 2 }, desc: 'High-tier energy core' },
+];
+
+export const WORKBENCH_RECIPES = [
+  { id: 'wb_bow', out: 'hunter_bow', count: 1, cost: { wood: 3, sinew: 2, bone: 2 }, desc: 'Ranged hunting bow (24 m range, 62 dmg)' },
+  { id: 'wb_conduit', out: 'arcane_conduit', count: 1, cost: { mana_core: 1, copper_ingot: 2, antler: 1 }, desc: 'Tier-2 Mana staff (95 crystal dmg, 22 m light)' },
+  { id: 'wb_copper_axe', out: 'copper_axe', count: 1, cost: { copper_ingot: 3, wood: 2, sinew: 1 }, desc: 'Forged Copper Axe (70 tree dmg)' },
+  { id: 'wb_copper_pick', out: 'copper_pickaxe', count: 1, cost: { copper_ingot: 3, wood: 2, sinew: 1 }, desc: 'Forged Copper Pickaxe (72 rock dmg)' },
+  { id: 'wb_frame', out: 'mech_frame', count: 1, cost: { copper_ingot: 2, stone_brick: 2 }, desc: 'Heavy industrial chassis' },
+  { id: 'wb_tunic', upgrade: 'tunic', icon: '🦺', name: 'Leather Tunic', cost: { hide: 4, sinew: 2 }, desc: 'Permanent +50 Max HP & full heal' },
+  { id: 'wb_satchel', upgrade: 'satchel', icon: '🎒', name: "Hunter's Satchel", cost: { hide: 4, copper_wire: 2 }, desc: 'Permanent +50 Max Stamina & +35% regen' },
+  { id: 'wb_amulet', upgrade: 'amulet', icon: '🧿', name: 'Mana Amulet', cost: { mana_core: 1, copper_wire: 2, antler: 1 }, desc: 'Permanent +60 Max Mana & +50% regen' },
 ];
 
 export function makeStack(id, count = 1) {
