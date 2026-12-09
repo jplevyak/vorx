@@ -1,7 +1,7 @@
 // ============================================================================
 // first-person HUD, target prompt, inventory & crafting modal
 // ============================================================================
-import { ITEMS, RECIPES, WORKBENCH_RECIPES } from '../game/items.js';
+import { ITEMS, RECIPES, WORKBENCH_RECIPES, RESEARCH_TIERS } from '../game/items.js';
 import { SLOT_COUNT } from '../game/player.js';
 import { BUILD_PIECES, PIECE_MAP } from '../game/buildings.js';
 import { MACHINE_RECIPES, ensureMachineState, getRecipe } from '../game/factory.js';
@@ -13,6 +13,11 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   const staVal = document.getElementById('sta-val');
   const mpFill = document.getElementById('mp-fill');
   const mpVal = document.getElementById('mp-val');
+  const o2Bar = document.getElementById('o2-bar');
+  const o2Fill = document.getElementById('o2-fill');
+  const o2Val = document.getElementById('o2-val');
+  const dmgFlash = document.getElementById('dmg-flash');
+  const actionPill = document.getElementById('action-pill');
   const staBar = document.getElementById('sta-bar');
   const hotbarEl = document.getElementById('hotbar');
   const statusEl = document.getElementById('hud-status');
@@ -206,6 +211,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'crystal' ? '[LMB] Harvest' :
         node.type === 'fauna' ? '[LMB] Hunt' :
         node.type === 'workbench' ? '[E] Open Workbench' :
+        node.type === 'hub' ? '[E] Open Research Hub' :
+        node.type === 'raft' ? '[E] Board Sailing Raft' :
         node.type === 'machine' ? '[E] Configure / Collect' :
         '[LMB] Mine';
       const damaged = node.hp < node.maxHp;
@@ -266,6 +273,30 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
 
     const sc = 1 + s.hitPulse * 0.42;
     crosshairEl.style.transform = `translate(-50%, -50%) scale(${sc.toFixed(2)})`;
+
+    // Underwater breath bar & red damage vignette
+    const showO2 = s.oxygen < 99.5;
+    if (o2Bar.hidden === showO2) o2Bar.hidden = !showO2;
+    if (showO2) {
+      o2Fill.style.transform = `scaleX(${s.oxygen / s.maxOxygen})`;
+      o2Val.textContent = `${Math.round(s.oxygen)}%`;
+      o2Bar.classList.toggle('low', s.oxygen < 25);
+    }
+    dmgFlash.style.opacity = s.damagePulse > 0.01 ? s.damagePulse.toFixed(2) : '0';
+  }
+
+  let lastActionTxt = '';
+  function syncActionHint(txt) {
+    if (!txt) {
+      if (!actionPill.hidden) actionPill.hidden = true;
+      lastActionTxt = '';
+      return;
+    }
+    actionPill.hidden = false;
+    if (txt !== lastActionTxt) {
+      lastActionTxt = txt;
+      actionPill.textContent = txt;
+    }
   }
 
   let lastBuildKey = '';
@@ -345,6 +376,37 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       }
       return;
     }
+    if (btn.dataset.resUnlock) {
+      if (player.completeResearch(btn.dataset.resUnlock)) {
+        onCraft?.();
+        lastMachHtml = '';
+        sync();
+        syncMachine(lastMachGrid);
+        onMachineChanged?.();
+      }
+      return;
+    }
+    if (b.type === 'hub') {
+      machSub.textContent = 'Orbital Research Milestones · E / Esc to close';
+      const rows = RESEARCH_TIERS.map((r) => {
+        const done = player.state.research[r.id];
+        const can = !done && player.hasIngredients(r.cost);
+        const costs = Object.entries(r.cost).map(([id, need]) => {
+          const have = player.countItem(id);
+          return `<span class="${have >= need ? 'ok' : 'no'}">${ITEMS[id].icon} ${have}/${need}</span>`;
+        }).join('');
+        const actBtn = done
+          ? `<button class="m-btn" disabled>✓ Unlocked</button>`
+          : `<button class="m-btn primary" data-res-unlock="${r.id}" ${can ? '' : 'disabled'}>Unlock</button>`;
+        return `<div class="craft-row"><div class="cr-ico">${r.icon}</div><div><div class="cr-name">${r.name}</div><div class="cr-desc">${r.desc}</div><div class="cr-cost">${costs}</div></div>${actBtn}</div>`;
+      }).join('');
+      const html = `<div style="display:flex;flex-direction:column;gap:8px;max-height:56vh;overflow-y:auto;padding-right:4px">${rows}</div>`;
+      if (html !== lastMachHtml) {
+        lastMachHtml = html;
+        machBody.innerHTML = html;
+      }
+      return;
+    }
     const st = ensureMachineState(b);
     if (btn.dataset.rec) {
       st.recipe = btn.dataset.rec;
@@ -419,6 +481,27 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       }
       return;
     }
+    if (b.type === 'hub') {
+      machSub.textContent = 'Orbital Research Milestones · E / Esc to close';
+      const rows = RESEARCH_TIERS.map((r) => {
+        const done = player.state.research[r.id];
+        const can = !done && player.hasIngredients(r.cost);
+        const costs = Object.entries(r.cost).map(([id, need]) => {
+          const have = player.countItem(id);
+          return `<span class="${have >= need ? 'ok' : 'no'}">${ITEMS[id].icon} ${have}/${need}</span>`;
+        }).join('');
+        const actBtn = done
+          ? `<button class="m-btn" disabled>✓ Unlocked</button>`
+          : `<button class="m-btn primary" data-res-unlock="${r.id}" ${can ? '' : 'disabled'}>Unlock</button>`;
+        return `<div class="craft-row"><div class="cr-ico">${r.icon}</div><div><div class="cr-name">${r.name}</div><div class="cr-desc">${r.desc}</div><div class="cr-cost">${costs}</div></div>${actBtn}</div>`;
+      }).join('');
+      const html = `<div style="display:flex;flex-direction:column;gap:8px;max-height:56vh;overflow-y:auto;padding-right:4px">${rows}</div>`;
+      if (html !== lastMachHtml) {
+        lastMachHtml = html;
+        machBody.innerHTML = html;
+      }
+      return;
+    }
     const st = ensureMachineState(b);
     const rec = getRecipe(b);
     const localGrid = grid?.nodeGrid?.get(b.id) || grid;
@@ -432,6 +515,10 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     } else if (b.type === 'pole') {
       const sz = localGrid?.size || 1;
       html = `<div class="m-sec"><h4>Power Relay Network</h4><div class="m-row"><span class="m-chip">⚡ ${localGrid ? `${localGrid.demand}/${localGrid.gen} W (${pct}%)` : '0/0 W'}</span><span class="m-chip">🔌 ${sz} connected node${sz === 1 ? '' : 's'} · Chains poles ≤ 26 m &amp; machines ≤ 20 m</span></div></div>`;
+    } else if (b.type === 'splitter') {
+      const buf = Object.entries(st.outBuf).filter(([, q]) => q > 0);
+      const chips = buf.map(([id, q]) => `<span class="m-chip">${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id} ×${q}</span>`).join('');
+      html = `<div class="m-sec"><h4>Conveyor Splitter (1 IN → 3 OUT Round-Robin)</h4><div class="m-row">${chips || '<span class="m-chip">Buffer empty — connect 1 IN belt &amp; up to 3 OUT belts</span>'}</div></div>`;
     } else if (b.type === 'conveyor') {
       const cap = Math.max(3, Math.floor((b.length || 3.0) / 0.95));
       const items = st.items.map((it) => `<span class="m-chip">${ITEMS[it.id]?.icon || ''} ${ITEMS[it.id]?.name || it.id}</span>`).join('');
@@ -494,5 +581,5 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   }
 
   sync();
-  return { sync, syncInventory, setInventoryOpen, setTarget, syncBuild, syncPower, setMachineOpen, syncMachine };
+  return { sync, syncInventory, setInventoryOpen, setTarget, syncBuild, syncPower, syncActionHint, setMachineOpen, syncMachine };
 }

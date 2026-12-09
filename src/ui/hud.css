@@ -100,15 +100,28 @@ p { margin: 0; }
 .g #o { display: flex; }
 .p #o { display: none; }
 
-/* Minimap & Big Map */
-#nm { position: absolute; right: 1em; top: 1em; display: none; justify-items: center; gap: .35em; pointer-events: none; z-index: 5; }
-.g #nm:not([hidden]) { display: grid; }
+/* Minimap, Wind Gauge & Big Map */
+#map-dock {
+  position: absolute; right: 1em; top: 1em; display: none; align-items: start; gap: .7em;
+  pointer-events: none; z-index: 5;
+}
+.g #map-dock { display: flex; }
+.g:not(.p) #map-dock { top: 3.6em; }
+#nm { display: grid; justify-items: center; gap: .35em; }
+#nm[hidden] { display: none; }
 #nm canvas {
   position: static; width: clamp(120px, 11em, 240px); height: auto; aspect-ratio: 1; cursor: default;
   filter: drop-shadow(0 .3em .8em #0009);
 }
-.g:not(.p) #nm { top: 3.6em; }
 #nc { margin: 0; font: 600 .7em/1.45 ui-monospace, Consolas, monospace; text-align: center; white-space: pre; text-shadow: 0 1px 4px #000; }
+
+#wg { display: grid; justify-items: center; gap: .25em; margin-top: .35em; }
+#wg[hidden] { display: none; }
+#wg canvas {
+  position: static; width: clamp(68px, 5.6em, 96px); height: auto; aspect-ratio: 1; cursor: default;
+  filter: drop-shadow(0 .25em .6em #0009);
+}
+#wt { margin: 0; font: 700 .65em/1.35 ui-monospace, Consolas, monospace; text-align: center; white-space: pre; color: #c7f6ff; text-shadow: 0 1px 4px #000; }
 
 #bm { position: absolute; inset: 0; display: none; place-items: center; background: #03131c66; pointer-events: none; z-index: 12; }
 .g #bm:not([hidden]) { display: grid; }
@@ -300,8 +313,8 @@ p { margin: 0; }
 #build-bar[hidden] { display: none; }
 #build-pieces { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; max-width: 100%; overflow-x: auto; }
 .bp-btn {
-  flex: 0 0 auto; width: 36px; height: 36px; border-radius: 7px; border: 1px solid #ffffff22;
-  background: #0b2636aa; color: #e8fbff; font-size: 21px; line-height: 1; cursor: pointer; padding: 0;
+  flex: 0 0 auto; width: 32px; height: 32px; border-radius: 6px; border: 1px solid #ffffff22;
+  background: #0b2636aa; color: #e8fbff; font-size: 19px; line-height: 1; cursor: pointer; padding: 0;
   display: grid; place-items: center; transition: border-color .1s, transform .1s;
 }
 .bp-btn:hover { background: #143d52cc; border-color: #7ff3ff66; }
@@ -363,3 +376,21 @@ p { margin: 0; }
   display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 6px;
   background: #0a2433; border: 1px solid #7ff3ff28; font-size: 12px; font-weight: 700;
 }
+
+/* Underwater Breath Bar, Damage Vignette & Spell/Sailing Action Pill */
+#o2-bar { width: min(260px, 60vw); height: 15px; margin-bottom: 4px; border-color: #38bdf877; }
+#o2-bar[hidden] { display: none; }
+#o2-fill { background: linear-gradient(90deg, #0284c7, #38bdf8); }
+#o2-bar.low #o2-fill { background: linear-gradient(90deg, #dc2626, #fb923c); }
+#dmg-flash {
+  position: fixed; inset: 0; pointer-events: none; z-index: 12; opacity: 0;
+  background: radial-gradient(circle at center, transparent 48%, rgba(220, 38, 38, 0.72) 100%);
+  transition: opacity .08s linear;
+}
+#action-pill {
+  position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 8px;
+  padding: 7px 14px; border-radius: 999px; background: #051824e0; max-width: 72vw; white-space: nowrap;
+  border: 1px solid #7ff3ff55; box-shadow: 0 4px 18px #0009; backdrop-filter: blur(6px);
+  font: 700 12px/1.2 system-ui, sans-serif; color: #e8fbff; pointer-events: none; z-index: 8;
+}
+.g #action-pill:not([hidden]) { display: flex; }

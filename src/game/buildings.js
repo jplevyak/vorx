@@ -22,7 +22,10 @@ export const BUILD_PIECES = [
   { id: 'smelter', name: 'Smelter (-12W)', icon: '🔥', mat: 18, cost: { stone: 4, wood: 2 }, snap: 'prop', cat: 'factory', machine: true },
   { id: 'assembler', name: 'Constructor (-15W)', icon: '⚙', mat: 18, cost: { wood: 4, stone: 3 }, snap: 'prop', cat: 'factory', machine: true },
   { id: 'storage', name: 'Storage Crate', icon: '📦', mat: 15, cost: { wood: 4, stone: 2 }, snap: 'prop', cat: 'factory', machine: true },
+  { id: 'splitter', name: 'Belt Splitter', icon: '🔀', mat: 18, cost: { wood: 2, copper_ingot: 2 }, snap: 'prop', cat: 'factory', machine: true },
   { id: 'conveyor', name: 'Conveyor Belt', icon: '➡', mat: 19, cost: { wood: 2, stone: 1 }, snap: 'belt', cat: 'factory', machine: true },
+  { id: 'hub', name: 'Research Hub', icon: '📡', mat: 18, cost: { stone: 4, wood: 4, mana_shard: 2 }, snap: 'prop', cat: 'factory', machine: true },
+  { id: 'raft', name: 'Sailing Raft', icon: '⛵', mat: 15, cost: { wood: 6, fiber: 2 }, snap: 'prop', cat: 'factory' },
 ].map((p, idx) => ({ ...p, idx }));
 
 export const PIECE_MAP = Object.fromEntries(BUILD_PIECES.map((p) => [p.id, p]));
@@ -207,6 +210,12 @@ export const MACHINE_PORTS = {
   storage: [
     { kind: 'in', lx: 0, ly: 0.42, lz: 0.98, dx: 0, dz: 1, label: 'IN' },
     { kind: 'out', lx: 0, ly: 0.42, lz: -0.98, dx: 0, dz: -1, label: 'OUT' },
+  ],
+  splitter: [
+    { kind: 'in', lx: 0, ly: 0.42, lz: 0.85, dx: 0, dz: 1, label: 'IN' },
+    { kind: 'out', lx: 0, ly: 0.42, lz: -0.85, dx: 0, dz: -1, label: 'OUT F' },
+    { kind: 'out', lx: -0.85, ly: 0.42, lz: 0, dx: -1, dz: 0, label: 'OUT L' },
+    { kind: 'out', lx: 0.85, ly: 0.42, lz: 0, dx: 1, dz: 0, label: 'OUT R' },
   ],
 };
 
@@ -412,6 +421,15 @@ export function buildingPieceD(b, px, py, pz) {
       return boxD(lx, ly, lz, 0, 1.0, 0, 1.15, 1.0, 0.95);
     case 'storage':
       return boxD(lx, ly, lz, 0, 0.75, 0, 0.9, 0.75, 0.9);
+    case 'splitter':
+      return boxD(lx, ly, lz, 0, 0.48, 0, 0.82, 0.48, 0.82);
+    case 'hub':
+      return boxD(lx, ly, lz, 0, 1.25, 0, 1.05, 1.25, 0.95);
+    case 'raft': {
+      const dDeck = boxD(lx, ly, lz, 0, 0.14, 0, 1.35, 0.22, 2.05);
+      const dMast = boxD(lx, ly, lz, 0, 2.05, -0.65, 0.34, 1.95, 0.34);
+      return max(dDeck, dMast);
+    }
     case 'conveyor':
       return boxD(lx, ly, lz, 0, 0.24, 0, 0.55, 0.24, 1.5);
     default:

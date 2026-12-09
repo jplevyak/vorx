@@ -19,7 +19,7 @@ import {
 import {
   meshChunk, meshLathe, meshCoral, meshTubes, meshFluke, meshShip,
   meshManta, meshFish, meshBarracuda, meshDolphin, meshTuna, meshShark,
-  meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard,
+  meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard,
 } from './world/meshes.js';
 import { initAudio, sound, mute, playSfx } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
@@ -430,6 +430,18 @@ async function boot() {
   const cableGhostData = new Float32Array(MAX_CABLE_GHOST * 12);
   const cableGhostBuf = device.createBuffer({ size: MAX_CABLE_GHOST * 48, usage: BU.VERTEX | BU.COPY_DST });
   let cableGhostCount = 0;
+  let sailingRaft = null;
+  let raftSpeed = 0;
+  let windAngle = 0.75; // direction wind blows toward (0 = N, PI/2 = E)
+  let windStr = 0.82;
+  let sailPowerPct = 0;
+  let predAtkCd = 0;
+  const bolts = [];
+  const lightOrbs = [];
+  const MAX_ORBS = 24;
+  const orbData = new Float32Array(MAX_ORBS * 12);
+  const orbBuf = device.createBuffer({ size: MAX_ORBS * 48, usage: BU.VERTEX | BU.COPY_DST });
+  let orbCount = 0;
 
   function rebuildBuildingBuffers() {
     const groups = BUILD_PIECES.map(() => []);
@@ -445,7 +457,8 @@ async function boot() {
         continue;
       }
       const q = qAxis(0, 1, 0, b.rot);
-      groups[def.idx].push(b.x, b.y, b.z, 1, q[0], q[1], q[2], q[3], def.mat, 0.42, 1, 0);
+      const auxW = b.type === 'raft' ? (b.sailVis ?? ((b.sail || 0) / 3)) : 0;
+      groups[def.idx].push(b.x, b.y, b.z, 1, q[0], q[1], q[2], q[3], def.mat, 0.42, 1, auxW);
     }
     for (let i = 0; i < BUILD_PIECES.length; i++) {
       if (bBufs[i].buf) { bBufs[i].buf.destroy(); bBufs[i].buf = null; }
@@ -523,7 +536,7 @@ async function boot() {
     onInventoryClose: () => toggleInv(false),
     onSelectBuildPiece: (idx) => { beltStart = null; buildPieceIdx = idx; hudUI.syncBuild(true, buildPieceIdx, false); },
     onMachineClose: () => toggleMach(null),
-    onMachineChanged: () => scheduleSave(),
+    onMachineChanged: () => { rebuildBuildingBuffers(); scheduleSave(); },
   });
   initAudio(() => [F[CX], F[CY], F[CZ]], $('vs'), $('vn'));
 
@@ -555,6 +568,7 @@ async function boot() {
     meshBeltItem().build(),
     meshBeltSeg().build(),
     meshCableSeg().build(),
+    meshSpellOrb().build(),
   );
 
   let nV = 0, nI = 0;
@@ -563,11 +577,12 @@ async function boot() {
   for (const m of meshes) { allV.set(new Uint8Array(m.vb), m.v0 * 16); allI.set(m.ib, m.i0); }
   const vbMesh = buf(allV, BU.VERTEX), ibMesh = buf(allI, BU.INDEX);
   const NB_PIECES = BUILD_PIECES.length;
-  const CABLE_SEG = meshes[meshes.length - 1];
-  const BELT_SEG = meshes[meshes.length - 2];
-  const BELT_ITEM = meshes[meshes.length - 3];
-  const BMESH = meshes.slice(-NB_PIECES - 3, -3);
-  const M_PRE = meshes.slice(0, -NB_PIECES - 3);
+  const SPELL_ORB = meshes[meshes.length - 1];
+  const CABLE_SEG = meshes[meshes.length - 2];
+  const BELT_SEG = meshes[meshes.length - 3];
+  const BELT_ITEM = meshes[meshes.length - 4];
+  const BMESH = meshes.slice(-NB_PIECES - 4, -4);
+  const M_PRE = meshes.slice(0, -NB_PIECES - 4);
   const LEOPARD = M_PRE[M_PRE.length - 1], WOLF = M_PRE[M_PRE.length - 2];
   const DEER = M_PRE.slice(-4, -2), RABBIT = M_PRE[M_PRE.length - 5];
   const CRYSTAL = M_PRE[M_PRE.length - 6];
@@ -872,15 +887,20 @@ async function boot() {
     } else {
       m[68] = 0; m[69] = 0; m[70] = 0; m[71] = 0;
     }
-    // Nearest placed Mana Lantern light (baseL: xyz + radius)
+    // Nearest placed Mana Lantern or player-cast Light Orb (baseL: xyz + radius)
     let nearL = null, nearD2 = 34 * 34;
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if (b.type !== 'lantern') continue;
       const d2 = (b.x - cx) ** 2 + (b.y + 1.3 - cy) ** 2 + (b.z - cz) ** 2;
-      if (d2 < nearD2) { nearD2 = d2; nearL = b; }
+      if (d2 < nearD2) { nearD2 = d2; nearL = [b.x, b.y + 1.3, b.z, 20.0]; }
     }
-    if (nearL) { m[72] = nearL.x; m[73] = nearL.y + 1.3; m[74] = nearL.z; m[75] = 20.0; }
+    for (let i = 0; i < lightOrbs.length; i++) {
+      const o = lightOrbs[i];
+      const d2 = (o.x - cx) ** 2 + (o.y - cy) ** 2 + (o.z - cz) ** 2;
+      if (d2 < nearD2) { nearD2 = d2; nearL = [o.x, o.y, o.z, 24.0]; }
+    }
+    if (nearL) { m[72] = nearL[0]; m[73] = nearL[1]; m[74] = nearL[2]; m[75] = nearL[3]; }
     else { m[72] = 0; m[73] = 0; m[74] = 0; m[75] = 0; }
     const act = shAct;
     UB.set(UBS[act].subarray(16, 32), 16);
@@ -917,6 +937,7 @@ async function boot() {
     for (let k = 0; k < NB_PIECES; k++) if (bBufs[k].n) { r.setVertexBuffer(1, bBufs[k].buf); r.drawIndexed(BMESH[k].ib.length, bBufs[k].n, BMESH[k].i0, BMESH[k].v0, 0); }
     if (beltSegBuf.n > 0 && beltSegBuf.buf) { r.setVertexBuffer(1, beltSegBuf.buf); r.drawIndexed(BELT_SEG.ib.length, beltSegBuf.n, BELT_SEG.i0, BELT_SEG.v0, 0); }
     if (cableBuf.n > 0 && cableBuf.buf) { r.setVertexBuffer(1, cableBuf.buf); r.drawIndexed(CABLE_SEG.ib.length, cableBuf.n, CABLE_SEG.i0, CABLE_SEG.v0, 0); }
+    if (orbCount > 0) { r.setVertexBuffer(1, orbBuf); r.drawIndexed(SPELL_ORB.ib.length, orbCount, SPELL_ORB.i0, SPELL_ORB.v0, 0); }
     if (beltItemCount > 0 && beltItemBuf) { r.setVertexBuffer(1, beltItemBuf); r.drawIndexed(BELT_ITEM.ib.length, beltItemCount, BELT_ITEM.i0, BELT_ITEM.v0, 0); }
     for (let k = 0; k < 4; k++) for (const c of vis) { const o = c.shells[k]; if (o.n) { r.setVertexBuffer(1, o.buf); drawCells(r, c, o.start, o.lo, o.hi, 1, SHELL[k], 0, 0, 25); } }
     for (let i = 0; i < NCHUNK; i++) {
@@ -1238,6 +1259,121 @@ async function boot() {
   }
 
   const mmC = $('n'), mg = mmC.getContext('2d'), mmBox = $('nm'), mmTxt = $('nc'), MMR = 420;
+  const wgC = $('wc'), wg = wgC.getContext('2d'), wgBox = $('wg'), wgTxt = $('wt');
+  let wgPx = 0, wgT = 0;
+  function windGauge(dtr) {
+    if (wgBox.hidden || menu) return;
+    const S = (wgC.clientWidth * devicePixelRatio) | 0; if (!S) return;
+    if (S !== wgPx) { wgC.width = wgC.height = wgPx = S; }
+    const c = S / 2, dp = S / 84, rOuter = c - 4 * dp, rInner = c - 11 * dp;
+    wg.setTransform(1, 0, 0, 1, 0, 0);
+    wg.clearRect(0, 0, S, S);
+
+    // Dial background
+    wg.beginPath(); wg.arc(c, c, rOuter, 0, TAU);
+    wg.fillStyle = '#051824d8'; wg.fill();
+    wg.lineWidth = 1.5 * dp; wg.strokeStyle = '#7ff3ff44'; wg.stroke();
+
+    // Polar wind-efficiency gradient ring: shows exact relative boat speed at every heading angle
+    // Pure black in the headwind dead-zone -> smooth shaded falloff peaking at tailwind (windAngle)
+    const rRing = rOuter - 3.2 * dp;
+    const NSEG = 48;
+    const stepA = TAU / NSEG;
+    wg.lineWidth = 6.2 * dp;
+    for (let k = 0; k < NSEG; k++) {
+      const midH = (k + 0.5) * stepA; // compass heading (0 = N)
+      const wDot = cos(midH - windAngle); // +1 tailwind, 0 crosswind, -1 headwind
+      let col;
+      if (wDot < -0.52) {
+        col = '#02060a'; // black no-go headwind zone (boat will not sail here)
+      } else {
+        const eff = clamp((wDot + 0.52) / 1.52, 0, 1); // 0 at edge of no-go -> 1 at pure tailwind
+        const e2 = eff * eff * (0.45 + 0.55 * windStr);
+        // Smooth gradient from near-black -> muted teal -> vivid saturated emerald/cyan at peak speed
+        const r = round(mix(6, 18, eff) * (1 - 0.3 * e2));
+        const g = round(mix(24, 225, e2));
+        const b = round(mix(34, 195, eff * (0.5 + 0.5 * windStr)));
+        col = `rgb(${r},${g},${b})`;
+      }
+      const a0 = k * stepA - PI * 0.5 - 0.015;
+      const a1 = (k + 1) * stepA - PI * 0.5 + 0.015;
+      wg.beginPath();
+      wg.arc(c, c, rRing, a0, a1);
+      wg.strokeStyle = col;
+      wg.stroke();
+    }
+    // Thin inner bezel separator
+    wg.beginPath(); wg.arc(c, c, rInner, 0, TAU);
+    wg.lineWidth = 1 * dp; wg.strokeStyle = '#7ff3ff38'; wg.stroke();
+
+    // Subtle cardinal ticks inside bezel
+    wg.strokeStyle = '#7ff3ff55'; wg.lineWidth = 1.2 * dp;
+    for (let k = 0; k < 8; k++) {
+      const a = k * PI * 0.25;
+      const len = k % 2 === 0 ? 5 * dp : 2.5 * dp;
+      wg.beginPath();
+      wg.moveTo(c + cos(a) * (rInner - len), c + sin(a) * (rInner - len));
+      wg.lineTo(c + cos(a) * rInner, c + sin(a) * rInner);
+      wg.stroke();
+    }
+
+    // Wind direction arrow (points in direction wind is blowing, scaled by windStr)
+    wg.save();
+    wg.translate(c, c);
+    wg.rotate(windAngle);
+    const aLen = rInner * (0.52 + 0.34 * windStr);
+    wg.beginPath();
+    wg.moveTo(0, -aLen);
+    wg.lineTo(6.5 * dp, 2 * dp);
+    wg.lineTo(2 * dp, 0);
+    wg.lineTo(2 * dp, aLen * 0.62);
+    wg.lineTo(-2 * dp, aLen * 0.62);
+    wg.lineTo(-2 * dp, 0);
+    wg.lineTo(-6.5 * dp, 2 * dp);
+    wg.closePath();
+    wg.fillStyle = '#38bdf8';
+    wg.fill();
+    wg.lineWidth = 1 * dp; wg.strokeStyle = '#e0f7ff'; wg.stroke();
+    wg.restore();
+
+    // Sail / Boat direction pointer on the rim (raft heading when sailing, player heading on foot)
+    const heading = sailingRaft ? (-sailingRaft.rot) : F[YAW];
+    wg.save();
+    wg.translate(c, c);
+    wg.rotate(heading);
+    wg.beginPath();
+    wg.moveTo(0, -(rOuter + 1.5 * dp));
+    wg.lineTo(4.8 * dp, -(rInner - 2 * dp));
+    wg.lineTo(-4.8 * dp, -(rInner - 2 * dp));
+    wg.closePath();
+    wg.fillStyle = sailingRaft ? '#fbbf24' : '#ffffffcc';
+    wg.fill();
+    wg.lineWidth = 1 * dp; wg.strokeStyle = '#031b26'; wg.stroke();
+    wg.restore();
+
+    // 3 Sail-level pips at bottom inside dial when sailing
+    if (sailingRaft) {
+      const sLvl = sailingRaft.sail || 0;
+      for (let i = 0; i < 3; i++) {
+        wg.beginPath();
+        wg.arc(c + (i - 1) * 7 * dp, c + rInner - 5.5 * dp, 2.3 * dp, 0, TAU);
+        wg.fillStyle = i < sLvl ? '#4ade80' : '#ffffff2e';
+        wg.fill();
+      }
+    }
+
+    if ((wgT += dtr) > 200) {
+      wgT = 0;
+      const mph = round(5 + windStr * 17);
+      const kph = round(mph * 1.609);
+      if (sailingRaft) {
+        const sTag = ['REEFED', 'LOW', 'HALF', 'FULL'][sailingRaft.sail || 0];
+        wgTxt.textContent = `${mph} mph · ${kph} kph\n${sTag} · ${round(sailPowerPct * 100)}%`;
+      } else {
+        wgTxt.textContent = `${mph} mph · ${kph} kph`;
+      }
+    }
+  }
   const mmOff = document.createElement('canvas');
   const mmF = ['', ''];
   let mmPx = 0, mmCx = 1e9, mmCz = 1e9, mmT = 0;
@@ -1371,15 +1507,17 @@ async function boot() {
     }
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (!isMachineType(b.type) && b.type !== 'workbench') continue;
+      if (sailingRaft && b === sailingRaft) continue;
+      if (!isMachineType(b.type) && b.type !== 'workbench' && b.type !== 'raft') continue;
       const bx = b.x - ox, bz = b.z - oz;
       const reach = maxDist + 3 + (b.length || 0) * 0.6;
       if (bx * bx + bz * bz > reach * reach) continue;
       const limT = min(bestT, maxDist);
       for (let s = 0.5; s < limT; s += 0.25) {
-        if (buildingPieceD(b, ox + dx * s, oy + dy * s, oz + dz * s) > -0.12) {
+        if (buildingPieceD(b, ox + dx * s, oy + dy * s, oz + dz * s) > -0.15) {
           bestT = s;
-          best = { chunk: null, node: { id: b.id, name: PIECE_MAP[b.type].name, type: b.type === 'workbench' ? 'workbench' : 'machine', hp: 1, maxHp: 1, building: b }, dist: s };
+          const nt = b.type === 'workbench' ? 'workbench' : b.type === 'hub' ? 'hub' : b.type === 'raft' ? 'raft' : 'machine';
+          best = { chunk: null, node: { id: b.id, name: PIECE_MAP[b.type].name, type: nt, hp: 1, maxHp: 1, building: b }, dist: s };
           break;
         }
       }
@@ -1548,7 +1686,11 @@ async function boot() {
       const hx = ox + dx * hitT, hz = oz + dz * hitT;
       const hy = oy + dy * hitT;
       const pl = snapPlacement(piece.id, hx, hy, hz, buildRot, buildings, buildMode);
-      if (!pl.snapped && buildMode !== 'grid') {
+      if (piece.id === 'raft') {
+        const wy = swellY(pl.x, pl.z, F[TIME]);
+        const gy = ground(pl.x, hy + 4, pl.z, 18);
+        pl.y = gy > wy + 0.15 && gy < 1e8 ? gy + 0.15 : wy + 0.05;
+      } else if (!pl.snapped && buildMode !== 'grid') {
         const gy = ground(pl.x, hy + 4, pl.z, 18);
         if (gy > -1e8 && gy < 1e8) pl.y = piece.id === 'foundation' ? gy + 0.55 : gy;
       }
@@ -1714,7 +1856,7 @@ async function boot() {
       if (player.useSelected()) { playSfx('craft'); scheduleSave(); hudUI.sync(); }
       return;
     }
-    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench') {
+    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'raft') {
       const { chunk, node } = aimTarget;
       const isManaHarvest = def.kind === 'mana' && node.type === 'crystal';
       if (isManaHarvest) {
@@ -1754,8 +1896,55 @@ async function boot() {
       hudUI.sync();
       return;
     }
+    if (def.kind === 'mana') {
+      const sp = player.getActiveSpell();
+      const cost = Math.round(sp.cost * (player.state.research.t3 ? 0.75 : 1));
+      if (player.state.actionCooldown > 0) return;
+      if (player.state.mana < cost) { player.setStatus(`Need ${cost} Mana`, 1.1); hudUI.sync(); return; }
+      player.state.mana = max(0, player.state.mana - cost);
+      player.state.manaDelay = 0.85;
+      player.state.actionCooldown = 0.35;
+      player.state.hitPulse = 1.0;
+      const isT2 = def.id === 'arcane_conduit';
+      if (sp.id === 'bolt') {
+        bolts.push({
+          x: F[CX] + F[FX] * 0.9, y: F[CY] + F[FY] * 0.9 - 0.1, z: F[CZ] + F[FZ] * 0.9,
+          vx: F[FX] * 32, vy: F[FY] * 32, vz: F[FZ] * 32,
+          life: 2.2, dmg: isT2 ? 82 : 55,
+        });
+        playSfx('bolt');
+      } else if (sp.id === 'orb') {
+        if (lightOrbs.length >= 6) lightOrbs.shift();
+        lightOrbs.push({ x: F[CX] + F[FX] * 2.6, y: F[CY] + F[FY] * 2.6 + 0.35, z: F[CZ] + F[FZ] * 2.6, life: 60 });
+        playSfx('mana');
+        player.setStatus('Light Orb summoned (60 s)', 1.5);
+      } else if (sp.id === 'pulse') {
+        const rad = 8.5, pDmg = isT2 ? 68 : 42;
+        const ci = floor(F[CX] / CHK), cj = floor(F[CZ] / CHK);
+        let hits = 0;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+          const ch = chunks.get(ckey(ci + di, cj + dj));
+          if (!ch || !ch.nodes) continue;
+          for (const nd of ch.nodes) {
+            if (nd.dead) continue;
+            if (hypot(nd.x - F[CX], nd.y - F[CY], nd.z - F[CZ]) <= rad) {
+              nd.hp = max(0, nd.hp - pDmg);
+              hits++;
+              if (nd.hp <= 0) {
+                removeNodeFromChunk(ch, nd);
+                for (const [id, qty] of Object.entries(nd.drops)) player.addItem(id, qty);
+              }
+            }
+          }
+        }
+        playSfx('crystal');
+        player.showLoot(hits ? `🌀 Harvest Pulse struck ${hits} node${hits === 1 ? '' : 's'}` : '🌀 Harvest Pulse (no nodes in 8 m)');
+        if (hits) scheduleSave();
+      }
+      hudUI.sync();
+      return;
+    }
     if (player.useSelected()) {
-      if (def.kind === 'mana') playSfx('mana');
       hudUI.sync();
     }
   }
@@ -1840,12 +2029,37 @@ async function boot() {
       case 'KeyD': kr = v; break;
       case 'KeyE':
         if (v && !e.repeat) {
+          if (sailingRaft) {
+            sailingRaft.sail = 0;
+            sailingRaft.sailVis = 0;
+            sailingRaft = null; raftSpeed = 0;
+            rebuildBuildingBuffers();
+            playSfx('splash');
+            player.setStatus('Disembarked Raft (Sail Down)', 1.4);
+            break;
+          }
           if (machOpen) { toggleMach(null); break; }
-          if (!invOpen && (aimTarget?.node?.type === 'machine' || aimTarget?.node?.type === 'workbench')) { toggleMach(aimTarget.node.building); break; }
+          if (!invOpen && aimTarget?.node?.type === 'raft') {
+            sailingRaft = aimTarget.node.building;
+            raftSpeed = 0;
+            playSfx('splash');
+            player.setStatus('Boarded Sailing Raft · W/S Sail · A/D Steer · E Disembark', 2.2);
+            break;
+          }
+          if (!invOpen && (aimTarget?.node?.type === 'machine' || aimTarget?.node?.type === 'workbench' || aimTarget?.node?.type === 'hub')) { toggleMach(aimTarget.node.building); break; }
         }
         ku = v;
         break;
-      case 'Space': kj = v; break;
+      case 'Space':
+        if (v && !e.repeat && sailingRaft) {
+          sailingRaft.sail = ((sailingRaft.sail || 0) + 1) % 4;
+          const lbl = ['Reefed (Rowing)', 'Low Sail (1/3)', 'Half Sail (2/3)', 'Full Sail (3/3)'][sailingRaft.sail];
+          playSfx('splash');
+          player.setStatus(`⛵ ${lbl}`, 1.4);
+          break;
+        }
+        kj = v;
+        break;
       case 'KeyQ': kd = v; break;
       case 'ShiftLeft': case 'ShiftRight': ks = v; break;
       default:
@@ -1869,6 +2083,16 @@ async function boot() {
           else if (e.code === 'KeyG' && player.getSelectedDef()?.kind === 'build') {
             buildMode = buildMode === 'snap' ? 'grid' : buildMode === 'grid' ? 'free' : 'snap';
             player.setStatus(`Build Mode: ${buildMode.toUpperCase()}`, 1.2);
+          }
+          else if (e.code === 'KeyR' && sailingRaft) {
+            sailingRaft.sail = ((sailingRaft.sail || 0) + 1) % 4;
+            const lbl = ['Reefed (Rowing)', 'Low Sail (1/3)', 'Half Sail (2/3)', 'Full Sail (3/3)'][sailingRaft.sail];
+            playSfx('splash');
+            player.setStatus(`⛵ ${lbl}`, 1.4);
+          }
+          else if (e.code === 'KeyR' && player.getSelectedDef()?.kind === 'mana') {
+            player.cycleSpell();
+            hudUI.sync();
           }
           else if (e.code === 'KeyR' && player.getSelectedDef()?.kind === 'build') {
             const fine = e.shiftKey || buildMode === 'free';
@@ -1975,7 +2199,7 @@ async function boot() {
       lkx += mdx * 0.0022; lky += mdy * 0.0022; mdx = 0; mdy = 0;
       const ax = lkx * kq, ay = lky * kq; lkx -= ax; lky -= ay; l2x += ax; l2y += ay;
       const dyw = l2x * kq, dpt = l2y * kq; l2x -= dyw; l2y -= dpt;
-      const yaw = F[YAW] + dyw;
+      let yaw = F[YAW] + dyw;
       let pitch = F[PIT] - dpt;
       pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
 
@@ -1987,10 +2211,63 @@ async function boot() {
       const cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
 
       let vx, vy, vz, x, y, z;
-      if (F[WALK] && !chunkAt(F[CX], F[CZ])) {
+      let gliding = false;
+      const moveMult = player.state.research.t4 ? 1.2 : 1.0;
+      // Slowly shifting world wind direction & strength
+      if (!menu) {
+        windAngle = (windAngle + (sin(F[TIME] * 0.027) * 0.045 + cos(F[TIME] * 0.013) * 0.025) * dt + TAU) % TAU;
+        windStr = 0.65 + 0.35 * sin(F[TIME] * 0.038 + 0.9);
+      }
+      const windX = sin(windAngle), windZ = -cos(windAngle);
+      let sailWindLbl = '';
+      if (sailingRaft) {
+        const dRot = (kl - kr) * 1.45 * dt;
+        sailingRaft.rot = (sailingRaft.rot + dRot) % TAU;
+        yaw -= dRot; // rotate player view with the raft so mouse look is relative to the boat
+        const sailLvl = sailingRaft.sail || 0; // 0 = reefed, 1 = low, 2 = half, 3 = full
+        const targetVis = sailLvl / 3;
+        sailingRaft.sailVis = (sailingRaft.sailVis ?? targetVis) + (targetVis - (sailingRaft.sailVis ?? targetVis)) * (1 - exp(-dt * 6));
+        const rfx = -sin(sailingRaft.rot), rfz = -cos(sailingRaft.rot);
+        const wDot = rfx * windX + rfz * windZ; // +1 tailwind, 0 crosswind, -1 headwind
+        let tgtSp = 0;
+        if (sailLvl === 0) {
+          // Reefed: W rows forward, S rows backward in any direction with a rhythmic oar stroke
+          const stroke = 0.86 + 0.14 * sin(F[TIME] * 5.2);
+          tgtSp = (kf > 0 ? 5.8 * stroke : kb > 0 ? -3.8 * stroke : 0) * moveMult;
+          sailPowerPct = 0;
+          sailWindLbl = kf > 0 ? 'Rowing Fwd' : kb > 0 ? 'Rowing Back' : 'Rowing';
+        } else {
+          const sailFrac = [0, 0.38, 0.70, 1.0][sailLvl];
+          if (wDot < -0.52) {
+            tgtSp = (0.7 + (kf > 0 ? 1.4 : 0)) * moveMult;
+            sailPowerPct = 0.08;
+            sailWindLbl = 'Headwind!';
+          } else {
+            const windFactor = clamp(0.45 + 0.55 * (wDot + 0.52) / 1.52, 0.35, 1.0);
+            sailPowerPct = clamp(sailFrac * windStr * windFactor, 0, 1);
+            tgtSp = 17.5 * sailPowerPct * moveMult;
+            if (kb > 0) tgtSp *= 0.35; // gentle brake
+            sailWindLbl = wDot > 0.45 ? 'Tailwind' : 'Crosswind';
+          }
+        }
+        raftSpeed += (tgtSp - raftSpeed) * (1 - exp(-dt * 2.8));
+        const nx = sailingRaft.x + rfx * raftSpeed * dt;
+        const nz = sailingRaft.z + rfz * raftSpeed * dt;
+        if (chunkAt(nx, nz) && biomeAt(nx, nz).h < 0.45) {
+          sailingRaft.x = nx; sailingRaft.z = nz;
+        } else {
+          raftSpeed *= 0.25;
+        }
+        sailingRaft.y = swellY(sailingRaft.x, sailingRaft.z, F[TIME]) + 0.05;
+        rebuildBuildingBuffers();
+        // Helm position at stern (+0.95 m local z), eye height 1.65 m looking cleanly under the high-cut sail
+        x = sailingRaft.x - rfx * 0.95; y = sailingRaft.y + 1.65; z = sailingRaft.z - rfz * 0.95;
+        vx = rfx * raftSpeed; vy = 0; vz = rfz * raftSpeed;
+        F[WALK] = 1; F[GND] = sailingRaft.y + 0.25;
+      } else if (F[WALK] && !chunkAt(F[CX], F[CZ])) {
         vx = vy = vz = 0; x = F[CX]; y = F[CY]; z = F[CZ];
       } else if (F[WALK]) {
-        const sp = fast ? 9.2 : 4.4, k = 1 - exp(-dt * 8);
+        const sp = (fast ? 9.2 : 4.4) * moveMult, k = 1 - exp(-dt * 8);
         vx = F[VX] + ((sy * mf + cw * mr) * sp - F[VX]) * k;
         vz = F[VZ] + ((-cw * mf + sy * mr) * sp - F[VZ]) * k;
         vy = F[VY];
@@ -2008,7 +2285,18 @@ async function boot() {
         } else {
           const tgt = g + EYE;
           if (vy > 0 || y > tgt + 0.4) {
-            vy -= 16 * dt; y += vy * dt;
+            if ((kj || ku) && vy < -0.4 && player.hasGlider() && player.state.mana > 2) {
+              gliding = true;
+              vy = max(vy - 16 * dt, -2.2);
+              const gSp = 11.5 * moveMult;
+              vx = sy * gSp; vz = -cw * gSp;
+              x = F[CX] + vx * dt; z = F[CZ] + vz * dt;
+              player.state.mana = max(0, player.state.mana - (player.state.research.t3 ? 5.2 : 7.0) * dt);
+              player.state.manaDelay = 0.5;
+            } else {
+              vy -= 16 * dt;
+            }
+            y += vy * dt;
             if (y < tgt) { y = tgt; vy = 0; }
           } else {
             y += (tgt - y) * (1 - exp(-dt * (tgt - y > 0.4 ? 5 : 14)));
@@ -2031,31 +2319,145 @@ async function boot() {
       }
 
       if (!menu) {
-        lastGrid = tickFactory(buildings, dt);
+        lastGrid = tickFactory(buildings, dt, {
+          beltMult: player.state.research.t1 ? 1.45 : 1.0,
+          genBonus: player.state.research.t2 ? 20 : 0,
+        });
         uploadBeltItems(lastGrid.beltItems);
         hudUI.syncPower(lastGrid);
         if (machOpen) hudUI.syncMachine(lastGrid);
+
+        // Update flying Arcane Bolts & hovering Light Orbs
+        const tNow = F[TIME];
+        for (let i = bolts.length - 1; i >= 0; i--) {
+          const b = bolts[i];
+          b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+          b.life -= dt;
+          let hit = b.life <= 0 || rockD(b.x, b.y, b.z) > 0;
+          if (!hit) {
+            const ci = floor(b.x / CHK), cj = floor(b.z / CHK);
+            for (let dj = -1; dj <= 1 && !hit; dj++) for (let di = -1; di <= 1 && !hit; di++) {
+              const ch = chunks.get(ckey(ci + di, cj + dj));
+              if (!ch || !ch.fauna) continue;
+              for (const f of ch.fauna) {
+                if (f.dead) continue;
+                const p = faunaPos(f, tNow);
+                if (hypot(b.x - p[0], b.y - p[1], b.z - p[2]) < 1.35 * f.sz) {
+                  hit = true;
+                  f.hp = max(0, f.hp - b.dmg);
+                  playSfx('crystal');
+                  if (f.hp <= 0) {
+                    removeNodeFromChunk(ch, f);
+                    const parts = [];
+                    for (const [id, qty] of Object.entries(f.drops)) {
+                      const got = qty - player.addItem(id, qty);
+                      if (got > 0) parts.push(`+${got} ${ITEMS[id].icon} ${ITEMS[id].name}`);
+                    }
+                    playSfx('break');
+                    player.showLoot(parts.length ? parts.join(' · ') : 'Inventory full!');
+                    scheduleSave();
+                  }
+                  break;
+                }
+              }
+            }
+          }
+          if (hit) bolts.splice(i, 1);
+        }
+        for (let i = lightOrbs.length - 1; i >= 0; i--) {
+          lightOrbs[i].life -= dt;
+          if (lightOrbs[i].life <= 0) lightOrbs.splice(i, 1);
+        }
+        orbCount = min(MAX_ORBS, bolts.length + lightOrbs.length);
+        if (orbCount > 0) {
+          let k = 0;
+          for (let i = 0; i < bolts.length && k < MAX_ORBS; i++, k++) {
+            const b = bolts[i], o = k * 12;
+            orbData[o] = b.x; orbData[o + 1] = b.y; orbData[o + 2] = b.z; orbData[o + 3] = 0.85;
+            orbData[o + 4] = 0; orbData[o + 5] = 0; orbData[o + 6] = 0; orbData[o + 7] = 1;
+            orbData[o + 8] = 17; orbData[o + 9] = 0.5; orbData[o + 10] = 1; orbData[o + 11] = 0;
+          }
+          for (let i = 0; i < lightOrbs.length && k < MAX_ORBS; i++, k++) {
+            const lo = lightOrbs[i], o = k * 12;
+            orbData[o] = lo.x; orbData[o + 1] = lo.y + sin(tNow * 2.5 + i) * 0.12; orbData[o + 2] = lo.z; orbData[o + 3] = 1.15;
+            orbData[o + 4] = 0; orbData[o + 5] = 0; orbData[o + 6] = 0; orbData[o + 7] = 1;
+            orbData[o + 8] = 17; orbData[o + 9] = 0.5; orbData[o + 10] = 1; orbData[o + 11] = 0;
+          }
+          Q.writeBuffer(orbBuf, 0, orbData.subarray(0, orbCount * 12));
+        }
+
+        // Territorial predators (Timber Wolves & Snow Leopards bite if approached closely)
+        if (predAtkCd > 0) predAtkCd = max(0, predAtkCd - dt);
+        if (predAtkCd <= 0 && !sailingRaft && !invOpen && !machOpen) {
+          const ci = floor(F[CX] / CHK), cj = floor(F[CZ] / CHK);
+          for (let dj = -1; dj <= 1 && predAtkCd <= 0; dj++) for (let di = -1; di <= 1 && predAtkCd <= 0; di++) {
+            const ch = chunks.get(ckey(ci + di, cj + dj));
+            if (!ch || !ch.fauna) continue;
+            for (const f of ch.fauna) {
+              if (f.dead || (f.kind !== 'wolf' && f.kind !== 'leopard')) continue;
+              const p = faunaPos(f, tNow);
+              if (hypot(F[CX] - p[0], F[CY] - p[1] - 0.8, F[CZ] - p[2]) < 2.2) {
+                const dmg = f.kind === 'leopard' ? 18 : 12;
+                player.takeDamage(dmg, `${f.name} attacked! (-${dmg} HP)`);
+                playSfx('hurt');
+                predAtkCd = 1.5;
+                break;
+              }
+            }
+          }
+        }
+        // Safe respawn if HP drops to 0 (predators or drowning)
+        if (player.state.health <= 0) {
+          sailingRaft = null; raftSpeed = 0;
+          player.state.health = player.state.maxHealth;
+          player.state.stamina = player.state.maxStamina;
+          player.state.mana = player.state.maxMana;
+          player.state.oxygen = player.state.maxOxygen;
+          F[CX] = SPAWN_XZ[0]; F[CZ] = SPAWN_XZ[1];
+          const gy = landH(SPAWN_XZ[0], SPAWN_XZ[1]);
+          F[CY] = max(gy, 1.5) + EYE; F[WALK] = 1; F[GND] = max(gy, 1.5);
+          F[VX] = F[VY] = F[VZ] = 0;
+          player.showLoot('💫 Respawned at Safe Shore', 2.6);
+        }
       }
 
       if (!menu && !invOpen && !machOpen) {
         player.tick(dt, {
-          sprinting: Boolean(F[WALK] && wantFast),
+          sprinting: Boolean(F[WALK] && wantFast && !sailingRaft),
           swimmingFast: Boolean(!F[WALK] && wantFast),
           moving,
-          inWater: !F[WALK],
+          inWater: !F[WALK] && !sailingRaft,
         });
         raycastNodes();
         updateBuildPreview();
+        const selDef = player.getSelectedDef();
+        if (sailingRaft) {
+          const sName = ['REEFED', 'LOW SAIL', 'HALF SAIL', 'FULL SAIL'][sailingRaft.sail || 0];
+          let wDeg = (windAngle * 180 / PI) % 360; if (wDeg < 0) wDeg += 360;
+          const wDir = COMPASS[round(wDeg / 45) % 8];
+          const ctrl = (sailingRaft.sail || 0) === 0 ? '[W/S] Row Fwd/Back · [SPACE] Raise Sail' : '[SPACE] Sail · [A/D] Steer';
+          hudUI.syncActionHint(`⛵ ${sName} · ${abs(raftSpeed).toFixed(1)} m/s · 🌬 Wind ${wDir} (${sailWindLbl}) · ${ctrl} · [E] Disembark`);
+        } else if (gliding) {
+          hudUI.syncActionHint('🪂 Mana Gliding · Release [SPACE] to drop');
+        } else if (selDef?.kind === 'mana') {
+          const sp = player.getActiveSpell();
+          const c = Math.round(sp.cost * (player.state.research.t3 ? 0.75 : 1));
+          hudUI.syncActionHint(`${sp.icon} ${sp.name} (${c} MP) · [LMB] Cast · [R] Switch`);
+        } else {
+          hudUI.syncActionHint('');
+        }
         hudUI.sync();
       }
 
       F[YAW] = yaw; F[PIT] = pitch; F[VX] = vx; F[VY] = vy; F[VZ] = vz;
       F[MX] = x - F[CX]; F[MY] = y - F[CY]; F[MZ] = z - F[CZ];
-      collide();
+      if (!sailingRaft) collide();
+      else { F[CX] = x; F[CY] = y; F[CZ] = z; }
     }
 
     render();
     minimap(dtr);
+    windGauge(dtr);
     bigMap();
 
     if (hudStats) {

@@ -11,6 +11,7 @@
 </head>
 <body class="l">
 <canvas id="c"></canvas>
+<div id="dmg-flash" aria-hidden="true"></div>
 <div id="crosshair" aria-hidden="true"></div>
 <div id="target-box" hidden>
   <div id="target-name"></div>
@@ -19,6 +20,7 @@
 </div>
 <div id="loot-toast" aria-live="polite"></div>
 <div id="power-pill" hidden></div>
+<div id="action-pill" hidden></div>
 <div id="build-bar" hidden>
   <div id="build-pieces"></div>
   <div id="build-info"></div>
@@ -56,6 +58,10 @@
 
 <div id="hud" aria-label="Player HUD">
   <div id="hud-status"></div>
+  <div id="o2-bar" class="v-bar" hidden>
+    <div id="o2-fill" class="v-fill"></div>
+    <div class="v-meta"><span class="v-lbl">O₂ BREATH</span><span id="o2-val">100%</span></div>
+  </div>
   <div id="vitals">
     <div id="hp-bar" class="v-bar">
       <div id="hp-fill" class="v-fill"></div>
@@ -74,7 +80,10 @@
 </div>
 
 <div id="bm" hidden><canvas id="bc"></canvas></div>
-<div id="nm"><canvas id="n"></canvas><p id="nc"></p></div>
+<div id="map-dock">
+  <div id="wg"><canvas id="wc"></canvas><p id="wt"></p></div>
+  <div id="nm"><canvas id="n"></canvas><p id="nc"></p></div>
+</div>
 
 <div id="m">
   <h1>Vorx</h1>

@@ -28,7 +28,7 @@ export const MACHINE_RECIPES = {
 };
 
 export function isMachineType(type) {
-  return type === 'generator' || type === 'pole' || type === 'miner' || type === 'smelter' || type === 'assembler' || type === 'storage' || type === 'conveyor';
+  return type === 'generator' || type === 'pole' || type === 'miner' || type === 'smelter' || type === 'assembler' || type === 'storage' || type === 'splitter' || type === 'hub' || type === 'conveyor';
 }
 
 export function ensureMachineState(b) {
@@ -79,6 +79,7 @@ function canAcceptItem(target, itemId) {
   const st = ensureMachineState(target);
   if (!st) return false;
   if (target.type === 'storage') return bufTotal(st.outBuf) < 500;
+  if (target.type === 'splitter') return bufTotal(st.outBuf) < 12;
   if (target.type === 'conveyor') {
     const len = target.length || 3.0;
     const cap = max(3, floor(len / 0.95));
@@ -94,7 +95,7 @@ function canAcceptItem(target, itemId) {
 function pushItemTo(target, itemId) {
   const st = ensureMachineState(target);
   if (!st) return false;
-  if (target.type === 'storage') {
+  if (target.type === 'storage' || target.type === 'splitter') {
     st.outBuf[itemId] = (st.outBuf[itemId] || 0) + 1;
     return true;
   }
@@ -125,7 +126,7 @@ function portPos(b, localZ) {
   return [b.x + localZ * s, b.y, b.z + localZ * c];
 }
 
-export function tickFactory(buildings, dt) {
+export function tickFactory(buildings, dt, opts = {}) {
   let machineCount = 0;
 
   for (let i = 0; i < buildings.length; i++) {
@@ -135,9 +136,11 @@ export function tickFactory(buildings, dt) {
     machineCount++;
   }
 
-  const net = computePowerLinks(buildings, POWER_GEN, POWER_USE);
+  const genTable = opts.genBonus ? { generator: POWER_GEN.generator + opts.genBonus } : POWER_GEN;
+  const net = computePowerLinks(buildings, genTable, POWER_USE);
   const { links, nodeGrid, totalGen: gen, totalDemand: demand, totalEff: eff } = net;
   const beltItems = [];
+  const beltSpeed = 1.85 * (opts.beltMult || 1);
 
   if (machineCount === 0) return { gen, demand, eff, machineCount, beltItems, nodeGrid, links };
 
@@ -166,9 +169,39 @@ export function tickFactory(buildings, dt) {
     }
   }
 
-  // 2) Conveyor belt pulling, movement & pushing (explicit port links + spline traversal)
+  // 2) Conveyor belt pulling, movement & pushing (explicit port links + splitter round-robin)
   const byId = new Map();
   for (let i = 0; i < buildings.length; i++) byId.set(buildings[i].id, buildings[i]);
+
+  // Round-robin distribution for Conveyor Splitters -> outgoing belts
+  const splitOuts = new Map();
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (b.type !== 'conveyor' || !Array.isArray(b.pts) || b.pts.length < 2) continue;
+    const p0 = b.pts[0];
+    const src = (b.fromId && byId.get(b.fromId)) || findNearestPort(buildings, p0[0], p0[1], p0[2], 'out', b.id, 1.15)?.building || null;
+    if (src && src.type === 'splitter') {
+      if (!splitOuts.has(src.id)) splitOuts.set(src.id, []);
+      splitOuts.get(src.id).push(b);
+    }
+  }
+  for (const [sid, outs] of splitOuts) {
+    const sp = byId.get(sid);
+    if (!sp || !outs.length || bufTotal(sp.state.outBuf) <= 0) continue;
+    const n = outs.length;
+    const start = (sp.state.rr || 0) % n;
+    for (let k = 0; k < n; k++) {
+      const targetBelt = outs[(start + k) % n];
+      if (canAcceptItem(targetBelt, null)) {
+        const item = takeOneOutput(sp, null);
+        if (item) {
+          targetBelt.state.items.push({ id: item, t: 0 });
+          sp.state.rr = (start + k + 1) % n;
+        }
+        break;
+      }
+    }
+  }
 
   const findNear = (wx, wy, wz, skip) => {
     let best = null, bestD = 1.25;
@@ -193,14 +226,14 @@ export function tickFactory(buildings, dt) {
       const len = b.length || 3.0;
       const minGap = min(0.32, 0.95 / len);
       const src = (b.fromId && byId.get(b.fromId)) || findNearestPort(buildings, p0[0], p0[1], p0[2], 'out', b.id, 1.15)?.building || null;
-      if (src && src.type !== 'conveyor' && canAcceptItem(b, null)) {
+      if (src && src.type !== 'conveyor' && src.type !== 'splitter' && canAcceptItem(b, null)) {
         const pulled = takeOneOutput(src, null);
         if (pulled) st.items.push({ id: pulled, t: 0 });
       }
       const dst = (b.toId && byId.get(b.toId)) || findNearestPort(buildings, pe[0], pe[1], pe[2], 'in', b.id, 1.15)?.building || null;
       // Keep items ordered front-to-back so backed-up items queue neatly along the belt
       st.items.sort((a, b2) => b2.t - a.t);
-      const stepT = (dt * 1.85) / len;
+      const stepT = (dt * beltSpeed) / len;
       for (let k = 0; k < st.items.length; k++) {
         const it = st.items[k];
         const maxT = k === 0 ? 1.0 : max(0, st.items[k - 1].t - minGap);

@@ -414,8 +414,16 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
     let dx = lp_.x; let dy = lp_.y - 4.15;
     lp_ = vec3f(dx * ca - dy * sa, dx * sa + dy * ca + 4.15, lp_.z);
   }
+  if (abs(i.c.x - 15.) < .5 && i.n.w < -.2 && i.n.w > -.5) { // raft canvas sail furling & wind billow (i.c.w = 0..1 sailOpen)
+    let sail = clamp(i.c.w, .08, 1.);
+    let topY = 3.90;
+    let drop = topY - lp_.y;
+    lp_.y = topY - drop * sail;
+    let billow = sin(clamp(drop / 1.75, 0., 1.) * 3.14159) * sail;
+    lp_.z -= billow * (.18 + .07 * sin(g.cam.w * 4.2 + lp_.x * 2.5));
+  }
   var w = i.a.xyz + qrot(i.b, lp_ * sc);
-  w.y += sin(g.cam.w * .3 + i.c.y * 40.) * i.c.w;
+  if (abs(i.c.x - 15.) > .5) { w.y += sin(g.cam.w * .3 + i.c.y * 40.) * i.c.w; }
   if (abs(i.c.x - 6.) < .5 || abs(i.c.x - 12.) < .5 || abs(i.c.x - 14.) < .5) { // palm, pine & oak wind sway
     let t = g.cam.w; let ph = i.c.y * 40.; let h = max(i.p.y, 0.) * sc;
     let sw = select(.0018, .00075, i.c.x > 10.);
@@ -574,9 +582,11 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       gloss = .16; bump = .65; flu = .45;
     }
   } else if (mat == 15) {
-    // crafted timber planks (ao < -.78 = green IN port, ao > .78 = amber OUT port, ao > .45 = iron framing/anvil)
+    // crafted timber planks (ao < -.78 = green IN port, -.5..-.2 = cream sail cloth, ao > .78 = amber OUT port, ao > .45 = iron)
     if (i.ao < -.78) {
       alb = vec3f(.25, .98, .55); emi = vec3f(.16, 1.35, .52); gloss = .8; bump = .1;
+    } else if (i.ao < -.2 && i.ao > -.5) {
+      alb = vec3f(.92, .88, .76) * (.88 + .18 * B.h); gloss = .08; bump = .25; // cream canvas sail
     } else if (i.ao > .78) {
       alb = vec3f(1.0, .62, .18); emi = vec3f(1.6, .75, .15); gloss = .8; bump = .1;
     } else if (i.ao > .45) {

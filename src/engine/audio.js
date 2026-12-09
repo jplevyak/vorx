@@ -193,5 +193,14 @@ export function playSfx(kind) {
   } else if (kind === 'mana') {
     tone('sine', 440, 880, 0.35, 0.5);
     tone('triangle', 660, 1100, 0.3, 0.3, 0.04);
+  } else if (kind === 'bolt') {
+    tone('sawtooth', 740, 260, 0.18, 0.45);
+    tone('sine', 1120, 480, 0.22, 0.4, 0.02);
+  } else if (kind === 'hurt') {
+    tone('sawtooth', 145, 52, 0.24, 0.9);
+    tone('square', 92, 38, 0.16, 0.5, 0.03);
+  } else if (kind === 'splash') {
+    tone('triangle', 260, 110, 0.20, 0.6);
+    tone('sine', 420, 190, 0.24, 0.35, 0.04);
   }
 }

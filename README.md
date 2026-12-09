@@ -41,10 +41,10 @@ npm run build      # single-file production bundle -> dist/index.html
 - [x] **Milestone 3 — Survival, Gathering & Persistence**: Raycast harvesting, 27-slot inventory, hand-crafting, held Torch & Mana Focus lighting, procedural SFX, and IndexedDB auto-save with JSON export/import.
 - [x] **Milestone 4 — Base Building & Biome Fauna**: Modular structures with `SNAP`/`GRID`/`FREE` modes, hologram lock & nudge, OBB/ramp collision, Mana Lanterns, and huntable land & ocean fauna (rabbits, deer, shore crabs, snow hares, wolves, snow leopards, jellyfish, turtles, fish).
 - [x] **Milestone 5 — Factory Automation, Power & Logistics**: Wind Generators, Power Poles with auto-connecting sagging catenary power lines and connected grid simulation, Auto-Miners, Smelters, Constructors, Storage Crates, color-coded IN/OUT machine ports, rubberband spline conveyor belts with live moving cargo, and Tier-2 Workbench forging & permanent upgrades.
-- [ ] **Milestone 6 — Exploration, Combat/Magic & Polish**:
-  - Craftable boat/raft for ocean traversal and mana-powered movement/gliding.
-  - Hostile creature AI, expanded Mana spells, weather/storms, and underwater breath.
-  - Research/Milestone progression terminal, multi-tier logistics (splitters/mergers), and deeper audio/LOD polish.
+- [x] **Milestone 6 — Exploration, Combat/Magic & Polish**:
+  - Craftable **Sailing Raft** (`⛵`) for ocean traversal and **Mana Glider** (`🪂`) for highland gliding.
+  - Active Mana spells (**Arcane Bolt**, **Light Orb**, **Harvest Pulse**), territorial predators (Timber Wolves & Snow Leopards), underwater breath bar (`O₂`), and safe shore respawn.
+  - **Research Hub** (`📡`) 4-tier progression terminal, **Conveyor Splitter** (`🔀`) round-robin routing, and expanded procedural Web Audio SFX.
 
 ## License
 

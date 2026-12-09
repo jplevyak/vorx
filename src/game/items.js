@@ -61,9 +61,23 @@ export const WORKBENCH_RECIPES = [
   { id: 'wb_copper_axe', out: 'copper_axe', count: 1, cost: { copper_ingot: 3, wood: 2, sinew: 1 }, desc: 'Forged Copper Axe (70 tree dmg)' },
   { id: 'wb_copper_pick', out: 'copper_pickaxe', count: 1, cost: { copper_ingot: 3, wood: 2, sinew: 1 }, desc: 'Forged Copper Pickaxe (72 rock dmg)' },
   { id: 'wb_frame', out: 'mech_frame', count: 1, cost: { copper_ingot: 2, stone_brick: 2 }, desc: 'Heavy industrial chassis' },
+  { id: 'wb_glider', upgrade: 'glider', icon: '🪂', name: 'Mana Glider', cost: { hide: 4, sinew: 2, mana_core: 1 }, desc: 'Hold SPACE while falling to glide using Mana' },
   { id: 'wb_tunic', upgrade: 'tunic', icon: '🦺', name: 'Leather Tunic', cost: { hide: 4, sinew: 2 }, desc: 'Permanent +50 Max HP & full heal' },
   { id: 'wb_satchel', upgrade: 'satchel', icon: '🎒', name: "Hunter's Satchel", cost: { hide: 4, copper_wire: 2 }, desc: 'Permanent +50 Max Stamina & +35% regen' },
   { id: 'wb_amulet', upgrade: 'amulet', icon: '🧿', name: 'Mana Amulet', cost: { mana_core: 1, copper_wire: 2, antler: 1 }, desc: 'Permanent +60 Max Mana & +50% regen' },
+];
+
+export const RESEARCH_TIERS = [
+  { id: 't1', name: 'Tier 1: Belt Overclock', icon: '⚡', cost: { copper_ingot: 4, copper_wire: 4 }, desc: 'All Conveyor Belts run +45% faster' },
+  { id: 't2', name: 'Tier 2: Wind Mastery', icon: '🌀', cost: { stone_brick: 4, copper_wire: 4, mana_shard: 4 }, desc: 'Wind Generators output +60 W (up from +40 W)' },
+  { id: 't3', name: 'Tier 3: Arcane Aether', icon: '🪂', cost: { mana_core: 2, copper_wire: 4 }, desc: 'Unlocks Mana Gliding & cuts spell Mana cost by 25%' },
+  { id: 't4', name: 'Tier 4: Master Surveyor', icon: '👑', cost: { mech_frame: 2, mana_core: 2 }, desc: 'Permanent +30 Max HP/STA/MP & +20% sailing/sprint speed' },
+];
+
+export const SPELLS = [
+  { id: 'bolt', name: 'Arcane Bolt', icon: '☄️', cost: 14, desc: 'Ranged mana projectile (55–80 dmg)' },
+  { id: 'orb', name: 'Light Orb', icon: '💡', cost: 18, desc: 'Floating 60 s beacon light' },
+  { id: 'pulse', name: 'Harvest Pulse', icon: '🌀', cost: 22, desc: '8 m AoE crystal/rock/tree shockwave' },
 ];
 
 export function makeStack(id, count = 1) {

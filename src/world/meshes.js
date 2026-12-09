@@ -1205,6 +1205,39 @@ export function meshBuilding(type) {
     addBox(m, 0, 0.42, 0.96, 0.40, 0.28, 0.10, -0.90);  // glowing emerald IN rim
     addBox(m, 0, 0.42, -0.88, 0.58, 0.46, 0.20, 0.5);   // OUT collar
     addBox(m, 0, 0.42, -0.96, 0.40, 0.28, 0.10, 0.85);  // glowing amber OUT rim
+  } else if (type === 'splitter') {
+    // Conveyor Splitter: compact routing housing with 1 green IN (+z) and 3 amber OUT (-z, -x, +x)
+    addBox(m, 0, 0.44, 0, 1.48, 0.88, 1.48, 0.15);
+    addBox(m, 0, 0.90, 0, 1.15, 0.10, 1.15, 0.45);
+    addBox(m, 0, 0.98, 0, 0.36, 0.10, 0.36, 1.0); // cyan routing status node
+    // IN (+z)
+    addBox(m, 0, 0.42, 0.78, 0.58, 0.46, 0.18, 0.1);
+    addBox(m, 0, 0.42, 0.85, 0.40, 0.28, 0.10, -0.90);
+    // OUT Front (-z)
+    addBox(m, 0, 0.42, -0.78, 0.58, 0.46, 0.18, 0.1);
+    addBox(m, 0, 0.42, -0.85, 0.40, 0.28, 0.10, 0.85);
+    // OUT Left (-x) & Right (+x)
+    for (const sx of [-1, 1]) {
+      addBox(m, sx * 0.78, 0.42, 0, 0.18, 0.46, 0.58, 0.1);
+      addBox(m, sx * 0.85, 0.42, 0, 0.10, 0.28, 0.40, 0.85);
+    }
+  } else if (type === 'hub') {
+    // Research Hub / Milestone Terminal: steel console deck, dual screens, glowing holographic dish & beacon
+    addBox(m, 0, 0.45, 0, 2.05, 0.90, 1.85, 0.15);
+    addBox(m, 0, 0.94, 0, 1.80, 0.12, 1.60, 0.45);
+    addBox(m, 0, 1.38, -0.45, 1.45, 0.78, 0.16, 0.1);
+    addBox(m, 0, 1.40, -0.35, 1.18, 0.54, 0.08, 1.0); // glowing cyan terminal display
+    addBox(m, 0.65, 2.15, -0.45, 0.22, 1.65, 0.22, 0.15); // comms mast
+    addBox(m, 0.65, 3.05, -0.45, 0.52, 0.34, 0.52, 1.0);  // glowing orbital beacon
+  } else if (type === 'raft') {
+    // Sailing Raft: 5 lashed hull logs, deck planks, stern tiller, tall mast & high-cut canvas sail (clear forward sightline!)
+    for (const sx of [-1.05, -0.52, 0, 0.52, 1.05]) addBox(m, sx, 0.02, 0, 0.42, 0.32, 3.95, 0);
+    addBox(m, 0, 0.22, 0, 2.55, 0.12, 3.35, 0.2);       // lashed deck planks
+    addBox(m, 0, 0.42, 1.55, 0.16, 0.52, 0.42, 0.5);    // stern rudder post
+    addBox(m, 0, 2.15, -0.65, 0.16, 3.85, 0.16, 0.2);   // forward mast (clear of helm)
+    addBox(m, 0, 3.92, -0.65, 2.45, 0.12, 0.12, 0.2);   // upper yardarm
+    addBox(m, 0, 2.18, -0.65, 2.35, 0.10, 0.10, 0.2);   // high-cut lower boom (well above 1.65 m eye height)
+    addBox(m, 0, 3.05, -0.78, 2.25, 1.72, 0.08, -0.35); // billowing cream canvas sail above sightline
   } else if (type === 'conveyor') {
     // 3 m modular conveyor belt carrying items from +z -> -z
     addBox(m, 0, 0.22, 0, 0.86, 0.12, 3.0, 0.85); // moving belt surface (aux = 0.85)
@@ -1232,6 +1265,25 @@ export function meshCableSeg() {
   // 1.25 m slender power cable segment along local Z (overlaps slightly along catenary curves)
   const m = new Mesh();
   addBox(m, 0, 0, 0, 0.055, 0.055, 1.25, 0.5);
+  return m;
+}
+
+export function meshSpellOrb() {
+  // Glowing arcane bolt / floating light orb (UV sphere, aux = 1.0)
+  const m = new Mesh();
+  const s = 0.24, N = 12, M = 8, g = [];
+  for (let i = 0; i <= M; i++) {
+    const th = (i / M) * PI, row = [];
+    for (let k = 0; k < N; k++) {
+      const ph = (k / N) * TAU;
+      row.push(m.v(s * sin(th) * cos(ph), s * cos(th), s * sin(th) * sin(ph), 1.0));
+    }
+    g.push(row);
+  }
+  for (let i = 0; i < M; i++) for (let k = 0; k < N; k++) {
+    const k2 = (k + 1) % N;
+    m.quad(g[i][k], g[i + 1][k], g[i + 1][k2], g[i][k2]);
+  }
   return m;
 }
 
