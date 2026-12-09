@@ -1,0 +1,52 @@
+// ============================================================================
+// item definitions & hand-crafting recipes
+// ============================================================================
+export const ITEMS = {
+  hands: { id: 'hands', name: 'Hands', icon: '✊', kind: 'tool', maxStack: 1, treeDmg: 14, rockDmg: 10, crystalDmg: 12, huntDmg: 14 },
+  axe: { id: 'axe', name: 'Stone Axe', icon: '🪓', kind: 'tool', maxStack: 1, treeDmg: 38, rockDmg: 12, crystalDmg: 16, huntDmg: 28 },
+  pickaxe: { id: 'pickaxe', name: 'Stone Pickaxe', icon: '⛏', kind: 'tool', maxStack: 1, treeDmg: 14, rockDmg: 38, crystalDmg: 36, huntDmg: 22 },
+  copper_axe: { id: 'copper_axe', name: 'Copper Axe', icon: '🪓', kind: 'tool', maxStack: 1, treeDmg: 70, rockDmg: 18, crystalDmg: 24, huntDmg: 45 },
+  copper_pickaxe: { id: 'copper_pickaxe', name: 'Copper Pickaxe', icon: '⛏', kind: 'tool', maxStack: 1, treeDmg: 20, rockDmg: 72, crystalDmg: 70, huntDmg: 34 },
+  bone_spear: { id: 'bone_spear', name: 'Bone Hunting Spear', icon: '🔱', kind: 'tool', maxStack: 1, treeDmg: 14, rockDmg: 12, crystalDmg: 16, huntDmg: 58 },
+  antler_pickaxe: { id: 'antler_pickaxe', name: 'Antler Pickaxe', icon: '⛏', kind: 'tool', maxStack: 1, treeDmg: 18, rockDmg: 55, crystalDmg: 52, huntDmg: 32 },
+  hammer: { id: 'hammer', name: 'Build Hammer', icon: '🔨', kind: 'build', maxStack: 1, treeDmg: 10, rockDmg: 10, crystalDmg: 10, huntDmg: 12 },
+  staff: { id: 'staff', name: 'Mana Focus', icon: '✦', kind: 'mana', maxStack: 1, treeDmg: 10, rockDmg: 18, crystalDmg: 50, huntDmg: 36 },
+  torch: { id: 'torch', name: 'Torch', icon: '🔥', kind: 'tool', maxStack: 1, treeDmg: 10, rockDmg: 8, crystalDmg: 10, huntDmg: 16 },
+
+  wood: { id: 'wood', name: 'Wood', icon: '🪵', kind: 'mat', maxStack: 99 },
+  fiber: { id: 'fiber', name: 'Plant Fiber', icon: '🌿', kind: 'mat', maxStack: 99 },
+  stone: { id: 'stone', name: 'Stone', icon: '🪨', kind: 'mat', maxStack: 99 },
+  ore_copper: { id: 'ore_copper', name: 'Copper Ore', icon: '🟠', kind: 'mat', maxStack: 99 },
+  mana_shard: { id: 'mana_shard', name: 'Mana Shard', icon: '💎', kind: 'mat', maxStack: 99 },
+  hide: { id: 'hide', name: 'Hide', icon: '🧶', kind: 'mat', maxStack: 99 },
+  sinew: { id: 'sinew', name: 'Sinew', icon: '🧵', kind: 'mat', maxStack: 99 },
+  bone: { id: 'bone', name: 'Bone', icon: '🦴', kind: 'mat', maxStack: 99 },
+  antler: { id: 'antler', name: 'Antler', icon: '🦌', kind: 'mat', maxStack: 99 },
+
+  berries: { id: 'berries', name: 'Wild Berries', icon: '🫐', kind: 'food', maxStack: 50, healHp: 15, healSta: 25, healMp: 0 },
+  raw_meat: { id: 'raw_meat', name: 'Raw Meat', icon: '🥩', kind: 'food', maxStack: 40, healHp: 12, healSta: 15, healMp: 0 },
+  cooked_meat: { id: 'cooked_meat', name: 'Roasted Meat', icon: '🍖', kind: 'food', maxStack: 40, healHp: 45, healSta: 50, healMp: 0 },
+  poultice: { id: 'poultice', name: 'Hide Poultice', icon: '🩹', kind: 'food', maxStack: 20, healHp: 65, healSta: 15, healMp: 0 },
+  mana_elixir: { id: 'mana_elixir', name: 'Mana Elixir', icon: '🧪', kind: 'food', maxStack: 20, healHp: 15, healSta: 10, healMp: 50 },
+};
+
+export const RECIPES = [
+  { id: 'r_axe', out: 'axe', count: 1, cost: { wood: 3, stone: 2 }, desc: 'Chops trees quickly' },
+  { id: 'r_pickaxe', out: 'pickaxe', count: 1, cost: { wood: 3, stone: 3 }, desc: 'Mines boulders, ore & crystals' },
+  { id: 'r_hammer', out: 'hammer', count: 1, cost: { wood: 4, stone: 3 }, desc: 'Base building tool' },
+  { id: 'r_torch', out: 'torch', count: 1, cost: { wood: 2, fiber: 1 }, desc: 'Light source for night' },
+  { id: 'r_cook_meat', out: 'cooked_meat', count: 1, cost: { raw_meat: 1, wood: 1 }, desc: '+45 HP, +50 STA' },
+  { id: 'r_spear', out: 'bone_spear', count: 1, cost: { wood: 2, bone: 2, sinew: 1 }, desc: 'High hunting damage (58)' },
+  { id: 'r_antler_pick', out: 'antler_pickaxe', count: 1, cost: { wood: 3, antler: 2, sinew: 1 }, desc: 'Strong antler mining pick' },
+  { id: 'r_poultice', out: 'poultice', count: 1, cost: { hide: 2, berries: 2 }, desc: '+65 HP healing wrap' },
+  { id: 'r_staff', out: 'staff', count: 1, cost: { wood: 3, mana_shard: 3 }, desc: 'Channels Mana & harvests crystals' },
+  { id: 'r_elixir', out: 'mana_elixir', count: 1, cost: { mana_shard: 2, berries: 2 }, desc: '+50 MP, +15 HP' },
+  { id: 'r_copper_axe', out: 'copper_axe', count: 1, cost: { wood: 4, ore_copper: 4 }, desc: '2× tree chopping power' },
+  { id: 'r_copper_pick', out: 'copper_pickaxe', count: 1, cost: { wood: 4, ore_copper: 5 }, desc: '2× rock & crystal mining' },
+];
+
+export function makeStack(id, count = 1) {
+  const def = ITEMS[id];
+  if (!def) return null;
+  return { id: def.id, count: def.maxStack === 1 ? 1 : count };
+}

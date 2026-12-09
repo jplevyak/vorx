@@ -1,0 +1,1831 @@
+// ============================================================================
+// Vorx — Pure WebGPU First-Person Renderer, World Streamer & Game Loop
+// ============================================================================
+import { LV, SV, SHADOW, AA, WATER, mob, keep } from './engine/quality.js';
+import {
+  sin, cos, sqrt, min, max, abs, floor, ceil, PI, atan2, hypot, exp, round,
+  TAU, rnd, rseed, clamp, mix, sstep, qAxis,
+  NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, RAD, KS, NCHUNK,
+  SURF_R, SURF_S, swellY,
+} from './engine/math.js';
+import { biomeAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
+import {
+  W_DENS, W_DETAIL, W_BLIT, W_WATER, W_SOLID, W_LEAF, W_ANIM, W_BIRD,
+  W_SURF, W_SPR, W_RAYS, W_RBLUR, W_POST, W_GHOST,
+} from './shaders/wgsl.js';
+import {
+  chunkPrims, buildTerrain, buildCollide, makeChunk, zoneP, BX, BY, SPAWN_XZ,
+} from './world/world.js';
+import {
+  meshChunk, meshLathe, meshCoral, meshTubes, meshFluke, meshShip,
+  meshManta, meshFish, meshBarracuda, meshDolphin, meshTuna, meshShark,
+  meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshRabbit, meshDeer, meshWolf, meshLeopard,
+} from './world/meshes.js';
+import { initAudio, sound, mute, playSfx } from './engine/audio.js';
+import { createPlayer } from './game/player.js';
+import { ITEMS } from './game/items.js';
+import { BUILD_PIECES, PIECE_MAP, buildingsD, buildingPieceD, snapPlacement } from './game/buildings.js';
+import { createHud } from './ui/hud.js';
+import { loadSave, writeSave, clearSave, markHarvested } from './engine/save.js';
+
+const $ = (id) => document.getElementById(id);
+
+async function boot() {
+  const canvas = $('c');
+  const info = $('i');
+  const body = document.body;
+  const rot = matchMedia('(orientation:portrait) and (pointer:coarse)');
+
+  let loaded = 0;
+  let dead = false;
+  const say = (m, to, ms) => {
+    if (!dead) $('s').textContent = m;
+    const a = $('b').animate(
+      { transform: [`scaleX(${loaded})`, `scaleX(${to})`] },
+      { duration: ms, fill: 'forwards', easing: 'cubic-bezier(.3,.5,.5,1)' },
+    );
+    loaded = to;
+    return new Promise((r) => {
+      a.ready.then(() => setTimeout(r));
+      setTimeout(r, document.hidden ? 0 : 1e3);
+    });
+  };
+  const fail = (m) => { throw new Error(m, { cause: 1 }); };
+
+  if (!navigator.gpu) fail('Vorx requires WebGPU. Please use a recent Chrome or Edge browser.');
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter) fail('No WebGPU adapter found.');
+  $('w').hidden = !!navigator.userAgentData;
+
+  const hasTS = adapter.features.has('timestamp-query');
+  const device = await adapter.requestDevice({ requiredFeatures: hasTS ? ['timestamp-query'] : [] });
+  device.addEventListener('uncapturederror', (e) => console.error('GPU:', e.error.message));
+  device.lost.then((l) => {
+    if (l.reason === 'destroyed') return;
+    if (LV < 2) { keep('vorx', LV + 1); location.reload(); }
+    dead = true;
+    body.className = 'l e';
+    $('s').textContent = 'The graphics device was lost. Reload the page to try again.';
+  });
+
+  const ctx = canvas.getContext('webgpu');
+  const FMT = navigator.gpu.getPreferredCanvasFormat();
+  const Q = device.queue;
+  const HDR = 'rgba16float';
+  const DEPTH = 'depth32float';
+  const TU = GPUTextureUsage, BU = GPUBufferUsage, SS = GPUShaderStage;
+
+  const mod = (code) => device.createShaderModule({ code });
+  const buf = (data, usage) => {
+    const b = device.createBuffer({ size: (data.byteLength + 3) & ~3, usage: usage | BU.COPY_DST });
+    Q.writeBuffer(b, 0, data.buffer || data, data.byteOffset || 0, data.byteLength);
+    return b;
+  };
+  const tex = (w, h, format, usage, o = {}) =>
+    device.createTexture({
+      size: [w, h, o.d || 1],
+      format,
+      usage,
+      mipLevelCount: o.mips || 1,
+      sampleCount: o.samples || 1,
+      dimension: o.d ? '3d' : '2d',
+    });
+
+  // ---------------------------------------------------------------- static resources
+  const sRep = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: LV > 1 ? 1 : 8 });
+  const sClamp = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+  const sCmp = device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' });
+  const sVol = device.createSampler({ addressModeU: 'repeat', addressModeW: 'repeat', magFilter: 'linear', minFilter: 'linear' });
+  const sMap = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear' });
+
+  const tShadow = [0, 1].map(() => tex(SHADOW, SHADOW, DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING));
+  const tDummy = tex(1, 1, DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
+  const tWater = tex(WATER, WATER, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { mips: 5 });
+  const tDetail = tex(1024, 1024, 'rgba8unorm', TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { mips: 11 });
+  const tVol = tex(KS * CVX / 2, NY / 2, 'rg8unorm', TU.TEXTURE_BINDING | TU.COPY_DST, { d: KS * CVX / 2 });
+  const tMap = tex(KS * 128, KS * 128, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST);
+
+  const UB = new Float32Array(76), UBS = [new Float32Array(76), new Float32Array(76)];
+  const ubo = device.createBuffer({ size: 304, usage: BU.UNIFORM | BU.COPY_DST });
+  const uboS = [0, 1].map(() => device.createBuffer({ size: 304, usage: BU.UNIFORM | BU.COPY_DST }));
+  const WT = new Float32Array(4);
+  const uboW = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
+
+  const VF = SS.VERTEX | SS.FRAGMENT;
+  const bgl0 = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: VF, buffer: {} },
+      { binding: 1, visibility: VF, sampler: {} },
+      { binding: 2, visibility: VF, sampler: {} },
+      { binding: 3, visibility: VF, sampler: { type: 'comparison' } },
+      { binding: 4, visibility: VF, texture: { sampleType: 'depth' } },
+      { binding: 5, visibility: VF, texture: {} },
+      { binding: 6, visibility: VF, texture: {} },
+      { binding: 7, visibility: VF, texture: { viewDimension: '3d' } },
+      { binding: 8, visibility: VF, texture: {} },
+      { binding: 9, visibility: VF, sampler: {} },
+      { binding: 10, visibility: VF, sampler: {} },
+    ],
+  });
+  const mkBG0 = (u, sh) => device.createBindGroup({
+    layout: bgl0,
+    entries: [
+      { binding: 0, resource: { buffer: u } },
+      { binding: 1, resource: sRep },
+      { binding: 2, resource: sClamp },
+      { binding: 3, resource: sCmp },
+      { binding: 4, resource: sh.createView() },
+      { binding: 5, resource: tWater.createView() },
+      { binding: 6, resource: tDetail.createView() },
+      { binding: 7, resource: tVol.createView() },
+      { binding: 8, resource: tMap.createView() },
+      { binding: 9, resource: sVol },
+      { binding: 10, resource: sMap },
+    ],
+  });
+  const bg0 = [0, 1].map((k) => mkBG0(ubo, tShadow[k]));
+  const bg0s = [0, 1].map((k) => mkBG0(uboS[k], tDummy));
+  const pl0 = device.createPipelineLayout({ bindGroupLayouts: [bgl0] });
+
+  const bglBlit = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: SS.FRAGMENT, texture: {} },
+      { binding: 1, visibility: SS.FRAGMENT, sampler: {} },
+    ],
+  });
+  const plBlit = device.createPipelineLayout({ bindGroupLayouts: [bglBlit] });
+  const mBlit = mod(W_BLIT);
+  const blitPipe = (entry, format, add) => device.createRenderPipeline({
+    layout: plBlit,
+    vertex: { module: mBlit, entryPoint: 'vs' },
+    fragment: {
+      module: mBlit,
+      entryPoint: entry,
+      targets: [{ format, blend: add ? { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } } : undefined }],
+    },
+  });
+  const pMip8 = blitPipe('fsMip', 'rgba8unorm');
+  const pMip16 = blitPipe('fsMip', HDR);
+  const pDown0 = blitPipe('fsDown0', HDR);
+  const pDown = blitPipe('fsDown', HDR);
+  const pUp = blitPipe('fsUp', HDR, true);
+  const blitBG = (view) => device.createBindGroup({ layout: bglBlit, entries: [{ binding: 0, resource: view }, { binding: 1, resource: sClamp }] });
+  const colorAtt = (view, clear) => ({ view, loadOp: clear ? 'clear' : 'load', storeOp: 'store', clearValue: [0, 0, 0, 0] });
+
+  // vertex layouts
+  const A = (shaderLocation, offset, format) => ({ shaderLocation, offset, format });
+  const vbSolid = { arrayStride: 16, attributes: [A(0, 0, 'float32x3'), A(1, 12, 'snorm8x4')] };
+  const ibSolid = { arrayStride: 48, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4'), A(4, 32, 'float32x4')] };
+  const ibLeaf = { arrayStride: 36, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4'), A(2, 32, 'unorm8x4')] };
+  const ibAnim = { arrayStride: 32, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4')] };
+  const ibBub = { arrayStride: 32, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4')] };
+  const ibSnow = { arrayStride: 16, stepMode: 'instance', attributes: [A(0, 0, 'float32x4')] };
+
+  const scenePipe = (m, vsE, fsE, buffers, o = {}) => device.createRenderPipeline({
+    layout: pl0,
+    vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
+    fragment: { module: m, entryPoint: fsE, constants: o.fc, targets: [{ format: HDR, blend: o.blend }] },
+    primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },
+    depthStencil: { format: DEPTH, depthWriteEnabled: !o.blend, depthCompare: 'greater' },
+    multisample: { count: AA },
+  });
+  const shadowPipe = (m, vsE, buffers, o = {}) => device.createRenderPipeline({
+    layout: pl0,
+    vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
+    primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },
+    depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 1.5 },
+  });
+
+  await say('Compiling WebGPU shaders…', 0.08, 300);
+  const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM + W_BIRD), mSurf = mod(W_SURF), mSpr = mod(W_SPR);
+  const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back' });
+  const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
+  const pLeaf = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 9 } });
+  const pLeaf5 = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 5 } });
+  const pLeafS = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3, FAR: 70 } });
+  const pLeafF = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3 } });
+  const pFish = scenePipe(mAnim, 'vsFish', 'fsFish', [vbSolid, ibAnim]);
+  const pManta = scenePipe(mAnim, 'vsManta', 'fsManta', [vbSolid, ibAnim]);
+  const pShark = scenePipe(mAnim, 'vsShark', 'fsShark', [vbSolid, ibAnim]);
+  const pBarra = [scenePipe(mAnim, 'vsBarra', 'fsGreatBarra', [vbSolid, ibAnim]), scenePipe(mAnim, 'vsBarra', 'fsChevronBarra', [vbSolid, ibAnim])];
+  const pCrawl = [scenePipe(mAnim, 'vsCrab', 'fsCrab', [vbSolid, ibAnim]), scenePipe(mAnim, 'vsLobster', 'fsLobster', [vbSolid, ibAnim])];
+  const pDolphin = scenePipe(mAnim, 'vsDolphin', 'fsDolphin', [vbSolid, ibAnim]);
+  const pTuna = scenePipe(mAnim, 'vsTuna', 'fsTuna', [vbSolid, ibAnim]);
+  const pReef = [
+    scenePipe(mAnim, 'vsFish', 'fsIdol', [vbSolid, ibAnim]),
+    scenePipe(mAnim, 'vsFish', 'fsButterfly', [vbSolid, ibAnim]),
+    scenePipe(mAnim, 'vsFish', 'fsBoxBrown', [vbSolid, ibAnim]),
+    scenePipe(mAnim, 'vsFish', 'fsBoxBlue', [vbSolid, ibAnim]),
+  ];
+  const pTurtle = [0, 1, 2].map((sp) => scenePipe(mAnim, 'vsTurtle', 'fsTurtle', [vbSolid, ibAnim], { fc: { SP: sp } }));
+  const pBird = [0, 1, 2].map((sp) => scenePipe(mAnim, 'vsBird', 'fsBird', [vbSolid, ibAnim], { constants: { SP: sp }, fc: { SP: sp } }));
+  const pRabbit = scenePipe(mAnim, 'vsRabbit', 'fsRabbit', [vbSolid, ibAnim]);
+  const pDeer = scenePipe(mAnim, 'vsDeer', 'fsDeer', [vbSolid, ibAnim]);
+  const pShoreCrab = scenePipe(mAnim, 'vsShoreCrab', 'fsShoreCrab', [vbSolid, ibAnim]);
+  const pWolf = scenePipe(mAnim, 'vsPredator', 'fsWolf', [vbSolid, ibAnim]);
+  const pLeopard = scenePipe(mAnim, 'vsPredator', 'fsLeopard', [vbSolid, ibAnim]);
+  const pSurf = scenePipe(mSurf, 'vs', 'fs', []);
+  const pBack = scenePipe(mSurf, 'vsB', 'fsB', [], { strip: true });
+  const PRE = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } };
+  const pGhost = scenePipe(mod(W_GHOST), 'vsGhost', 'fsGhost', [vbSolid, ibSolid], { blend: PRE });
+  const pJelly = scenePipe(mAnim, 'vsJelly', 'fsJelly', [vbSolid, ibAnim], { blend: PRE });
+  const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: PRE });
+  const pSurfA = scenePipe(mSurf, 'vs', 'fsA', [], { blend: PRE });
+  const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
+  const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD });
+  const pGl = scenePipe(mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, constants: { ROWS: 7 } });
+  const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]);
+  const pTerrSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid], { cull: 'front' });
+  const pLeafSh = shadowPipe(mLeaf, 'vs', [ibLeaf], { strip: true, constants: { ROWS: 3 } });
+
+  const mWater = mod(W_WATER);
+  const pWater = device.createRenderPipeline({ layout: 'auto', vertex: { module: mWater, entryPoint: 'vs' }, fragment: { module: mWater, entryPoint: 'fs', targets: [{ format: HDR }] } });
+  const bgWater = device.createBindGroup({ layout: pWater.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uboW } }] });
+  const waterViews = [0, 1, 2, 3, 4].map((m) => tWater.createView({ baseMipLevel: m, mipLevelCount: 1 }));
+  const waterBG = waterViews.map((v) => blitBG(v));
+  const waterPass = waterViews.map((v) => ({ colorAttachments: [colorAtt(v, true)] }));
+
+  const mRays = mod(W_RAYS), mPost = mod(W_POST), mRB = mod(W_RBLUR);
+  const pRB = device.createRenderPipeline({ layout: 'auto', vertex: { module: mRB, entryPoint: 'vs' }, fragment: { module: mRB, entryPoint: 'fs', targets: [{ format: HDR }] } });
+  const pRays = device.createRenderPipeline({ layout: 'auto', vertex: { module: mRays, entryPoint: 'vs' }, fragment: { module: mRays, entryPoint: 'fs', targets: [{ format: HDR }] } });
+  const pPost = device.createRenderPipeline({ layout: 'auto', vertex: { module: mPost, entryPoint: 'vs' }, fragment: { module: mPost, entryPoint: 'fs', targets: [{ format: FMT }] } });
+
+  // ---------------------------------------------------------------- dynamic day-night sun & shadow matrix
+  let dayTime = 0.32; // 0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset; start at bright morning ~07:40
+  const DAY_LEN = 720; // 12 minutes per full day-night cycle
+  const SUN = [0.27, 0.92, -0.24];
+  let lastSunSh = [0, 1, 0];
+
+  function updateSunUniforms() {
+    const ang = (dayTime - 0.25) * TAU; // 0 at sunrise, PI/2 at noon, PI at sunset
+    const sunY = sin(ang);
+    const sunX = cos(ang);
+    const sunZ = -0.32;
+    const isNight = sunY < 0.04;
+    // During night, point shadow/glint light from a high moon so shadows stay crisp and never invert
+    let lx = isNight ? -sunX * 0.7 : sunX;
+    let ly = isNight ? max(-sunY * 0.85, 0.35) : max(sunY, 0.14);
+    let lz = isNight ? 0.28 : sunZ;
+    const ll = hypot(lx, ly, lz) || 1;
+    SUN[0] = lx / ll; SUN[1] = ly / ll; SUN[2] = lz / ll;
+
+    const dayF = sstep(-0.08, 0.22, sunY);
+    const duskF = sstep(-0.12, 0.05, sunY) * sstep(0.32, 0.06, sunY);
+    const starF = sstep(0.08, -0.10, sunY);
+
+    // Horizon / haze color (UB[60..63]: rgb + dayF)
+    const hr = mix(0.035, 0.80, dayF) + duskF * 0.42;
+    const hg = mix(0.06, 0.99, dayF) + duskF * 0.05;
+    const hb = mix(0.14, 1.25, dayF) - duskF * 0.28;
+    UB[60] = max(hr, 0.02); UB[61] = max(hg, 0.03); UB[62] = max(hb, 0.06); UB[63] = dayF;
+
+    // Sun / moon color (UB[64..67]: rgb + starF)
+    const sr = mix(0.28, 1.70, dayF) + duskF * 0.45;
+    const sg = mix(0.38, 1.60, dayF) - duskF * 0.22;
+    const sb = mix(0.62, 1.45, dayF) - duskF * 0.55;
+    UB[64] = max(sr, 0.12); UB[65] = max(sg, 0.14); UB[66] = max(sb, 0.20); UB[67] = starF;
+
+    for (let i = 0; i < 3; i++) UB[48 + i] = SUN[i];
+  }
+
+  function shadowMat(k, cx, cz) {
+    const L = SUN;
+    let lrx = L[1], lry = -L[0], lrz = 0;
+    const lrl = hypot(lrx, lry, lrz) || 1;
+    lrx /= lrl; lry /= lrl;
+    const lux = L[1] * lrz - L[2] * lry, luy = L[2] * lrx - L[0] * lrz, luz = L[0] * lry - L[1] * lrx;
+    const R = 225, d0 = -175, d1 = 125, m = UBS[k];
+    m[16] = lrx / R; m[20] = lry / R; m[24] = lrz / R; m[28] = -(lrx * cx + lrz * cz) / R;
+    m[17] = lux / R; m[21] = luy / R; m[25] = luz / R; m[29] = -(lux * cx + luz * cz) / R;
+    m[18] = -L[0] / (d1 - d0); m[22] = -L[1] / (d1 - d0); m[26] = -L[2] / (d1 - d0); m[30] = (L[0] * cx + L[2] * cz + d1) / (d1 - d0);
+    m[19] = 0; m[23] = 0; m[27] = 0; m[31] = 1;
+    for (let i = 0; i < 3; i++) m[48 + i] = SUN[i];
+    Q.writeBuffer(uboS[k], 0, m);
+  }
+  updateSunUniforms();
+  for (const k of [0, 1]) {
+    for (let i = 0; i < 3; i++) UBS[k][48 + i] = SUN[i];
+    UBS[k][32] = 0; UBS[k][33] = -20; UBS[k][34] = 0; UBS[k][35] = 0; UBS[k][58] = 1;
+  }
+
+  // ---------------------------------------------------------------- compute density & frame-sliced chunking
+  keep('vorxLoad', 1);
+  addEventListener('pagehide', () => keep('vorxLoad', ''));
+
+  let deadline = 1e9, blocking = true;
+  const waiters = [];
+  const nextFrame = () => (blocking ? Promise.resolve() : new Promise((r) => waiters.push(r)));
+  async function drive(g) {
+    let r;
+    while (!(r = g.next()).done) if (performance.now() > deadline) await nextFrame();
+    return r.value;
+  }
+
+  const pDens = device.createComputePipeline({ layout: 'auto', compute: { module: mod(W_DENS), entryPoint: 'main' } });
+  const bdD = device.createBuffer({ size: GN * NY * GN * 4, usage: BU.STORAGE | BU.COPY_SRC });
+  const brD = device.createBuffer({ size: GN * NY * GN * 4, usage: BU.MAP_READ | BU.COPY_DST });
+
+  async function density(nx, ny, nz, ox, oy, oz, pr, slab) {
+    const size = nx * ny * nz * 4, bp = buf(pr.data, BU.STORAGE);
+    for (let z = 0; z < nz; z += slab) {
+      const u = new ArrayBuffer(64), uu = new Uint32Array(u), uf = new Float32Array(u);
+      uu[0] = nx; uu[1] = ny; uu[2] = nz; uu[3] = z;
+      uf[4] = ox; uf[5] = oy; uf[6] = oz; uf[7] = VS;
+      uu[8] = pr.n[0]; uu[9] = pr.n[1]; uu[10] = pr.n[2]; uu[11] = pr.n[3]; uu[12] = pr.n[4];
+      const bu = buf(new Uint8Array(u), BU.UNIFORM);
+      const bg = device.createBindGroup({
+        layout: pDens.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: bu } },
+          { binding: 1, resource: { buffer: bdD } },
+          { binding: 2, resource: { buffer: bp } },
+        ],
+      });
+      const e = device.createCommandEncoder(), c = e.beginComputePass();
+      c.setPipeline(pDens); c.setBindGroup(0, bg);
+      c.dispatchWorkgroups(ceil(nx / 4), ceil(ny / 4), ceil(min(slab, nz - z) / 4));
+      c.end();
+      const last = z + slab >= nz;
+      if (last) e.copyBufferToBuffer(bdD, 0, brD, 0, size);
+      Q.submit([e.finish()]);
+      bu.destroy();
+      if (!last) await nextFrame();
+    }
+    await brD.mapAsync(GPUMapMode.READ, 0, size);
+    const D = new Float32Array(brD.getMappedRange(0, size).slice(0));
+    brD.unmap();
+    bp.destroy();
+    return D;
+  }
+
+  async function groundY(x, z) {
+    const D = await density(1, NY, 1, x, OY, z, chunkPrims(floor(x / CHK), floor(z / CHK)), NY);
+    let y = -45;
+    for (let g = NY - 2; g >= 0; g--) {
+      if (D[g + 1] <= 0 && D[g] > 0) {
+        y = OY + (g + D[g] / (D[g] - D[g + 1])) * VS;
+        break;
+      }
+    }
+    return y;
+  }
+
+  function* clean(D) {
+    const S = GN * NY, R = new Uint8Array(D.length), O = [1, -1, GN, -GN, S, -S], b = new Uint8Array(GN), L = [];
+    for (let i = 0, z = 0; i < D.length; z++) {
+      yield;
+      b.fill(1);
+      for (let y = 0; y < NY; y++) {
+        for (let x = 0; x < GN; x++, i++) {
+          if (D[i] <= 0) b[x] = 0;
+          else if (b[x] || x === 0 || x === GN - 1 || z === 0 || z === GN - 1) R[i] = 1;
+          else L.push(i);
+        }
+      }
+    }
+    for (let k = 1; k; L.reverse()) {
+      yield;
+      k = 0;
+      for (const i of L) if (!R[i] && O.some((o) => R[i + o])) R[i] = k = 1;
+    }
+    for (const i of L) if (!R[i]) D[i] = -D[i];
+  }
+
+  // ---------------------------------------------------------------- camera & player state
+  const F = new Float64Array(32);
+  const CX = 0, CY = 1, CZ = 2, YAW = 3, PIT = 4, FX = 5, FY = 6, FZ = 7, RX = 8, RZ = 9, UX = 10, UY = 11, UZ = 12, VX = 13, VY = 14, VZ = 15, TIME = 16, LAST = 18, GPU = 19, HUDT = 20, MX = 22, MY = 23, MZ = 24, WALK = 25, GND = 26;
+
+  function lookAt(x, y, z, tx, ty, tz) {
+    const dx = tx - x, dy = ty - y, dz = tz - z;
+    F[CX] = x; F[CY] = y; F[CZ] = z;
+    F[YAW] = atan2(dx, -dz);
+    F[PIT] = atan2(dy, sqrt(dx * dx + dz * dz));
+  }
+
+  const player = createPlayer();
+  let invOpen = false;
+  let saveTimer = null;
+  let buildings = []; // placed modular structures: { id, type, x, y, z, rot }
+  let buildPieceIdx = 0;
+  let buildRot = 0;
+  let buildMode = 'snap'; // 'snap' | 'grid' | 'free'
+  let buildYOff = 0;
+  let buildLocked = false;
+  let buildPreview = null; // { x, y, z, rot, snapped, ok, piece }
+  const bBufs = BUILD_PIECES.map(() => ({ n: 0, buf: null }));
+  const ghostData = new Float32Array(12);
+  const ghostBuf = device.createBuffer({ size: 48, usage: BU.VERTEX | BU.COPY_DST });
+
+  function rebuildBuildingBuffers() {
+    const groups = BUILD_PIECES.map(() => []);
+    for (const b of buildings) {
+      const def = PIECE_MAP[b.type];
+      if (!def) continue;
+      const q = qAxis(0, 1, 0, b.rot);
+      groups[def.idx].push(b.x, b.y, b.z, 1, q[0], q[1], q[2], q[3], def.mat, 0.42, 1, 0);
+    }
+    for (let i = 0; i < BUILD_PIECES.length; i++) {
+      if (bBufs[i].buf) { bBufs[i].buf.destroy(); bBufs[i].buf = null; }
+      const g = groups[i];
+      bBufs[i].n = g.length / 12;
+      if (bBufs[i].n > 0) bBufs[i].buf = buf(new Float32Array(g), BU.VERTEX);
+    }
+  }
+
+  const doSave = async (toast = false) => {
+    await writeSave({
+      seed: WORLD_SEED,
+      dayTime,
+      pos: [F[CX], F[CY], F[CZ]],
+      yaw: F[YAW],
+      pitch: F[PIT],
+      walk: F[WALK],
+      gnd: F[GND],
+      player: player.exportState(),
+      buildings,
+    });
+    if (toast) { player.showLoot('💾 Game Saved', 1.6); hudUI.sync(); }
+  };
+  const scheduleSave = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { doSave(false); }, 1200);
+  };
+  const toggleInv = (open = !invOpen) => {
+    if (menu || dead) return;
+    invOpen = open;
+    hudUI.setInventoryOpen(invOpen);
+    if (invOpen) {
+      release();
+      if (document.pointerLockElement) document.exitPointerLock?.();
+    } else if (!mob) {
+      capture();
+    }
+  };
+  const hudUI = createHud(player, {
+    onCraft: () => { playSfx('craft'); scheduleSave(); },
+    onInventoryClose: () => toggleInv(false),
+    onSelectBuildPiece: (idx) => { buildPieceIdx = idx; hudUI.syncBuild(true, buildPieceIdx, false); },
+  });
+  initAudio(() => [F[CX], F[CY], F[CZ]], $('vs'), $('vn'));
+
+  // ---------------------------------------------------------------- procedural meshes
+  await say('Building procedural geometry…', 0.14, 900);
+  const meshes = [
+    meshChunk(1, 3), meshChunk(7, 3), meshChunk(13, 3), meshChunk(22, 3),
+    meshLathe([[0, 0, 0.5], [0.34, 0, 0.6], [0.5, 0.2, 0.85], [0.6, 0.6, 1], [0.55, 0.95, 1], [0.47, 1.08, 1], [0.38, 1.1, 0.9], [0.3, 1.0, 0.45], [0.26, 0.6, 0.15], [0, 0.35, 0.05]], 18, 0.3, 9),
+    meshLathe([[0, 0, 0.5], [0.2, 0, 0.6], [0.26, 0.5, 0.85], [0.4, 1.25, 1], [0.4, 1.42, 1], [0.33, 1.48, 0.9], [0.26, 1.38, 0.4], [0.18, 0.8, 0.12], [0, 0.5, 0.05]], 16, 0.35, 8),
+    meshLathe([[0, 0, 0.5], [0.5, 0, 0.7], [0.72, 0.18, 1], [0.74, 0.38, 1], [0.62, 0.5, 0.9], [0.48, 0.42, 0.45], [0.4, 0.2, 0.15], [0, 0.14, 0.06]], 18, 0.25, 10),
+    meshCoral(0), meshCoral(1), meshTubes(),
+  ].map((m) => m.build());
+
+  meshes.push(
+    meshFluke(), meshShip().build(), meshManta().build(), meshFish().build(),
+    meshChunk(3).build(), meshChunk(11).build(), meshChunk(29).build(),
+    meshChunk(5, 3).build(), meshChunk(17, 3).build(), meshChunk(41, 3).build(),
+    meshChunk(9, 1).build(), meshCoral(0, 1).build(), meshCoral(1, 1).build(),
+    meshChunk(5, 2, 1).build(), meshChunk(17, 2, 1).build(), meshChunk(41, 2, 1).build(),
+    meshBarracuda(0).build(), meshBarracuda(1).build(), meshDolphin().build(), meshTuna().build(),
+    meshShark().build(), meshTurtle(0).build(), meshTurtle(1).build(), meshTurtle(2).build(),
+    meshReef(0).build(), meshReef(1).build(), meshBoxfish().build(),
+    meshCrawler(0).build(), meshCrawler(1).build(), meshPalm().build(),
+    meshBird(0).build(), meshBird(1).build(), meshBird(2).build(),
+    meshShell(0).build(), meshShell(1).build(), meshShell(2).build(), meshShell(3).build(),
+    meshJelly().build(), meshPine(0).build(), meshPine(1).build(), meshPine(2).build(), meshOak(0).build(), meshOak(1).build(), meshCrystal().build(),
+    meshRabbit().build(), meshDeer(0).build(), meshDeer(1).build(), meshWolf().build(), meshLeopard().build(),
+    ...BUILD_PIECES.map((p) => meshBuilding(p.id).build()),
+  );
+
+  let nV = 0, nI = 0;
+  for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
+  const allV = new Uint8Array(nV * 16), allI = new Uint32Array(nI);
+  for (const m of meshes) { allV.set(new Uint8Array(m.vb), m.v0 * 16); allI.set(m.ib, m.i0); }
+  const vbMesh = buf(allV, BU.VERTEX), ibMesh = buf(allI, BU.INDEX);
+  const NB_PIECES = BUILD_PIECES.length;
+  const BMESH = meshes.slice(-NB_PIECES);
+  const M_PRE = meshes.slice(0, -NB_PIECES);
+  const LEOPARD = M_PRE[M_PRE.length - 1], WOLF = M_PRE[M_PRE.length - 2];
+  const DEER = M_PRE.slice(-4, -2), RABBIT = M_PRE[M_PRE.length - 5];
+  const CRYSTAL = M_PRE[M_PRE.length - 6];
+  const OAK = M_PRE.slice(-8, -6), PINE = M_PRE.slice(-11, -8), JELLY = M_PRE[M_PRE.length - 12];
+  const SHELL = M_PRE.slice(-16, -12), BIRD = M_PRE.slice(-19, -16), PALM = M_PRE[M_PRE.length - 20], M0 = M_PRE.slice(0, -20);
+  const MANTA = M0[12], FISH = M0[13], BARRA = M0.slice(-13, -11), DOLPHIN = M0[M0.length - 11], TUNA = M0[M0.length - 10], SHARK = M0[M0.length - 9], TURTLE = M0.slice(-8, -5), REEF = [...M0.slice(-5, -3), M0[M0.length - 3], M0[M0.length - 3]], CRAWL = M0.slice(-2);
+
+  rseed(15);
+  const ibSnowB = buf(Float32Array.from({ length: 9000 * 4 }, rnd), BU.VERTEX), nSnow = 9000;
+
+  // ---------------------------------------------------------------- bake rock detail texture
+  {
+    const m = mod(W_DETAIL);
+    const p = device.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] } });
+    const e = device.createCommandEncoder();
+    let r = e.beginRenderPass({ colorAttachments: [colorAtt(tDetail.createView({ baseMipLevel: 0, mipLevelCount: 1 }), true)] });
+    r.setPipeline(p); r.draw(3); r.end();
+    for (let i = 1; i < 11; i++) {
+      r = e.beginRenderPass({ colorAttachments: [colorAtt(tDetail.createView({ baseMipLevel: i, mipLevelCount: 1 }), true)] });
+      r.setPipeline(pMip8); r.setBindGroup(0, blitBG(tDetail.createView({ baseMipLevel: i - 1, mipLevelCount: 1 }))); r.draw(3); r.end();
+    }
+    Q.submit([e.finish()]);
+  }
+
+  // ---------------------------------------------------------------- chunk streaming
+  const chunks = new Map();
+  const ckey = (i, j) => (i + 32768) * 65536 + (j + 32768);
+  const slot = (i) => ((i % KS) + KS) % KS;
+  let building = false, chunkVer = 0;
+
+  async function buildChunk(ci, cj) {
+    const D = await density(GN, NY, GN, ci * CHK - MG * VS, OY, cj * CHK - MG * VS, chunkPrims(ci, cj), 36);
+    await drive(clean(D));
+    const col = await drive(buildCollide(D));
+    const T = await drive(buildTerrain(D, ci, cj));
+    const Wd = await drive(makeChunk(D, T, ci, cj));
+    await nextFrame();
+    return uploadChunk(ci, cj, col, T, Wd);
+  }
+
+  function uploadChunk(ci, cj, col, T, Wd) {
+    const c = { ci, cj, key: ckey(ci, cj), col, propCol: Wd.propCol, nodes: Wd.nodes, fauna: Wd.fauna, bufs: [], nv: T.nv, nIdx: T.ib.length, T: { start: T.start, lo: T.lo, hi: T.hi }, dist: 0 };
+    const mk = (data, usage) => { const b = buf(data, usage); c.bufs.push(b); return b; };
+    if (T.nv) { c.vbT = mk(new Uint8Array(T.vb), BU.VERTEX); c.ibT = mk(T.ib, BU.INDEX); }
+    const nSolid = Wd.solids.data.length / 12;
+    const solidData = new Float32Array((nSolid + 1) * 12);
+    solidData.set(Wd.solids.data);
+    solidData.set([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0], nSolid * 12);
+    c.ibS = mk(solidData, BU.VERTEX); c.nSolid = nSolid; c.solids = Wd.solids.ranges;
+    const inst = (o, data) => ({ n: o.n, start: o.start, lo: o.lo, hi: o.hi, buf: o.n ? mk(data, BU.VERTEX) : null });
+    c.shells = Wd.shells.map((o) => inst(o, o.data));
+    c.rk = Wd.chunks.map((o) => inst(o, o.data));
+    c.pr = Wd.props.map((o) => inst(o, o.data));
+    c.big = inst(Wd.big, new Uint8Array(Wd.big.buf));
+    c.bigF = inst(Wd.bigF, new Uint8Array(Wd.bigF.buf));
+    c.small = inst(Wd.small, new Uint8Array(Wd.small.buf));
+    const list = (data, w) => ({ n: data.length / w, buf: data.length ? mk(data, BU.VERTEX) : null });
+    c.fish = list(Wd.fish, 8); c.mantas = list(Wd.mantas, 8); c.sharks = list(Wd.sharks, 8);
+    c.dolphins = list(Wd.dolphins, 8); c.tunas = list(Wd.tunas, 8);
+    c.crawl = Wd.crawl.map((b) => list(b, 8)); c.barras = Wd.barras.map((b) => list(b, 8));
+    c.turtles = Wd.turtles.map((t) => list(t, 8)); c.reef = Wd.reef.map((t) => list(t, 8));
+    c.bubbles = list(Wd.bubbles, 8); c.palms = list(Wd.palms, 12);
+    c.pines = Wd.pines.map((p) => list(p, 12)); c.oaks = Wd.oaks.map((o) => list(o, 12)); c.crystals = list(Wd.crystals, 12);
+    c.birds = Wd.birds.map((b) => list(b, 8)); c.glints = list(Wd.glints, 8);
+    c.jellies = list(Wd.jellies, 8);
+    c.rabbits = list(Wd.rabbits, 8);
+    c.deer = Wd.deer.map((d) => list(d, 8));
+    c.shoreCrabs = list(Wd.shoreCrabs, 8);
+    c.wolves = list(Wd.wolves, 8);
+    c.leopards = list(Wd.leopards, 8);
+    Q.writeTexture({ texture: tVol, origin: [slot(ci) * CVX / 2, 0, slot(cj) * CVX / 2] }, Wd.volD, { bytesPerRow: CVX, rowsPerImage: NY / 2 }, [CVX / 2, NY / 2, CVX / 2]);
+    Q.writeTexture({ texture: tMap, origin: [slot(ci) * 128, slot(cj) * 128] }, Wd.gm, { bytesPerRow: 512 }, [128, 128]);
+    return c;
+  }
+
+  const addChunk = (c) => { chunks.set(c.key, c); chunkVer++; };
+  function dropChunk(c) { for (const b of c.bufs) b.destroy(); chunks.delete(c.key); chunkVer++; }
+  const chunkAt = (x, z) => chunks.get(ckey(floor(x / CHK), floor(z / CHK)));
+
+  function wanted(x, z) {
+    const ci = floor(x / CHK), cj = floor(z / CHK);
+    let best = null, bd = 1e9;
+    for (let j = cj - RAD; j <= cj + RAD; j++) {
+      for (let i = ci - RAD; i <= ci + RAD; i++) {
+        if (chunks.has(ckey(i, j))) continue;
+        const d = hypot((i + 0.5) * CHK - x, (j + 0.5) * CHK - z);
+        if (d < bd) { bd = d; best = [i, j]; }
+      }
+    }
+    return best;
+  }
+
+  function stream() {
+    const ci = floor(F[CX] / CHK), cj = floor(F[CZ] / CHK);
+    for (const c of [...chunks.values()]) if (abs(c.ci - ci) > RAD + 1 || abs(c.cj - cj) > RAD + 1) dropChunk(c);
+    if (building) return;
+    const w = wanted(F[CX], F[CZ]);
+    if (!w) return;
+    building = true;
+    buildChunk(w[0], w[1]).then(addChunk).catch((e) => console.error(e)).finally(() => { building = false; });
+  }
+
+  // ---------------------------------------------------------------- rolling shadow maps
+  const shS = [0, 1].map(() => ({ cx: 0, cz: 0, set: new Set(), clear: true, view: null }));
+  shS[0].view = tShadow[0].createView(); shS[1].view = tShadow[1].createView();
+  let shAct = 0, shPend = -1;
+
+  function bakeChunk(e, k, c) {
+    const r = e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shS[k].view, depthLoadOp: 'load', depthStoreOp: 'store' } });
+    r.setBindGroup(0, bg0s[k]);
+    if (c.nv) { r.setPipeline(pTerrSh); r.setVertexBuffer(0, c.vbT); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(c.ibT, 'uint32'); r.drawIndexed(c.nIdx, 1, 0, 0, c.nSolid); }
+    r.setPipeline(pSolidSh); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(ibMesh, 'uint32');
+    for (let i = 0; i < 12; i++) { const g = c.solids[i]; if (g[1]) r.drawIndexed(meshes[i].ib.length, g[1], meshes[i].i0, meshes[i].v0, g[0]); }
+    if (c.palms.n) { r.setVertexBuffer(1, c.palms.buf); r.drawIndexed(PALM.ib.length, c.palms.n, PALM.i0, PALM.v0, 0); }
+    for (let k = 0; k < 3; k++) if (c.pines[k].n) { r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(PINE[k].ib.length, c.pines[k].n, PINE[k].i0, PINE[k].v0, 0); }
+    for (let k = 0; k < 2; k++) if (c.oaks[k].n) { r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(OAK[k].ib.length, c.oaks[k].n, OAK[k].i0, OAK[k].v0, 0); }
+    if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
+    if (!LV) for (let i = 0; i < NCHUNK; i++) if (c.rk[i].n) { r.setVertexBuffer(1, c.rk[i].buf); r.drawIndexed(meshes[14 + i].ib.length, c.rk[i].n, meshes[14 + i].i0, meshes[14 + i].v0, 0); }
+    if (!LV) for (let i = 0; i < 6; i++) if (c.pr[i].n) { r.setVertexBuffer(1, c.pr[i].buf); r.drawIndexed(meshes[4 + i].ib.length, c.pr[i].n, meshes[4 + i].i0, meshes[4 + i].v0, 0); }
+    if (c.big.n) { r.setPipeline(pLeafSh); r.setVertexBuffer(0, c.big.buf); r.draw(6, c.big.n); }
+    r.end();
+  }
+
+  function updateShadow(e, per) {
+    const sunShift = SUN[0] * lastSunSh[0] + SUN[1] * lastSunSh[1] + SUN[2] * lastSunSh[2];
+    if (shPend < 0 && (hypot(F[CX] - shS[shAct].cx, F[CZ] - shS[shAct].cz) > 70 || sunShift < 0.992)) {
+      shPend = 1 - shAct;
+      const p = shS[shPend];
+      p.cx = (floor(F[CX] / CHK) + 0.5) * CHK; p.cz = (floor(F[CZ] / CHK) + 0.5) * CHK;
+      p.set.clear(); p.clear = true; shadowMat(shPend, p.cx, p.cz);
+      lastSunSh = [SUN[0], SUN[1], SUN[2]];
+    }
+    const ready = [...chunks.values()].sort((a, b) => hypot(a.ci * CHK - F[CX], a.cj * CHK - F[CZ]) - hypot(b.ci * CHK - F[CX], b.cj * CHK - F[CZ]));
+    for (const k of [shAct, shPend]) {
+      if (k < 0) continue;
+      const s = shS[k]; let n = 0;
+      if (s.clear) { e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: s.view, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } }).end(); s.clear = false; }
+      for (const c of ready) if (n < per && !s.set.has(c.key)) { bakeChunk(e, k, c); s.set.add(c.key); n++; }
+    }
+    if (shPend >= 0 && ready.every((c) => shS[shPend].set.has(c.key))) { shAct = shPend; shPend = -1; }
+  }
+
+  // ---------------------------------------------------------------- render targets
+  const PIXMAX = 2560 * 1440, PIXMIN = mob ? 25e4 : 5e5, DETMIN = 0.4;
+  let W = 0, H = 0, DW = 0, DH = 0;
+  let pix = +SV[1] || (LV > 1 ? 41e4 : mob ? 1280 * 720 : PIXMAX);
+  let det = +SV[2] || 1;
+  let dynN = 0, dynT = 0, dynG = 0, dynGN = 0, dynBad = 0, dynOk = 0, dynWait = 3;
+  let passScene, passRays, passBlur, bgBlur, passPost, bgRays = [], bgPost, bloomPass = [], bloomBG = [], targets = [];
+  const NB = 6;
+
+  function resize() {
+    DW = max(2, round(canvas.clientWidth * devicePixelRatio));
+    DH = max(2, round(canvas.clientHeight * devicePixelRatio));
+    const s = min(1, sqrt(pix / (DW * DH)));
+    const w = max(2, round(DW * s) & ~1), h = max(2, round(DH * s) & ~1);
+    if (w === W && h === H) return;
+    dynN = dynG = dynGN = 0; dynT = -300;
+    W = w; H = h; canvas.width = W; canvas.height = H;
+    ctx.configure({ device, format: FMT, alphaMode: 'opaque' });
+    for (const t of targets) t.destroy();
+    const tMS = tex(AA > 1 ? W : 1, H, HDR, TU.RENDER_ATTACHMENT, { samples: AA });
+    const tDp = tex(W, H, DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { samples: AA });
+    const tRes = tex(W, H, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
+    const tRay = tex(W / 2, H / 2, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
+    const tRay2 = tex(W / 2, H / 2, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
+    targets = [tMS, tDp, tRes, tRay, tRay2];
+    const bl = [];
+    for (let i = 0; i < NB; i++) {
+      const t = tex(max(1, W >> (i + 1)), max(1, H >> (i + 1)), HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
+      bl.push(t); targets.push(t);
+    }
+    const vDp = tDp.createView(), vRes = tRes.createView(), vRay = tRay.createView(), vRay2 = tRay2.createView(), vBl = bl.map((t) => t.createView());
+    passScene = {
+      colorAttachments: [{ view: AA > 1 ? tMS.createView() : vRes, resolveTarget: AA > 1 ? vRes : undefined, loadOp: 'clear', storeOp: AA > 1 ? 'discard' : 'store', clearValue: [0, 0, 0, 1] }],
+      depthStencilAttachment: { view: vDp, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
+    };
+    passRays = { colorAttachments: [colorAtt(vRay, true)] };
+    passBlur = { colorAttachments: [colorAtt(vRay2, true)] };
+    bgBlur = device.createBindGroup({ layout: pRB.getBindGroupLayout(0), entries: [{ binding: 0, resource: vRay }] });
+    passPost = { colorAttachments: [{ view: null, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] };
+    bgRays = [0, 1].map((k) => device.createBindGroup({
+      layout: pRays.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: ubo } }, { binding: 1, resource: sRep }, { binding: 2, resource: sCmp },
+        { binding: 3, resource: shS[k].view }, { binding: 4, resource: tWater.createView() }, { binding: 5, resource: vDp },
+        { binding: 6, resource: tVol.createView() }, { binding: 7, resource: sVol },
+      ],
+    }));
+    bgPost = device.createBindGroup({
+      layout: pPost.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: ubo } }, { binding: 1, resource: sClamp }, { binding: 2, resource: vRes },
+        { binding: 3, resource: vRay2 }, { binding: 4, resource: vBl[0] }, { binding: 5, resource: vDp },
+      ],
+    });
+    bloomPass = []; bloomBG = [];
+    for (let i = 0; i < NB; i++) { bloomPass.push({ colorAttachments: [colorAtt(vBl[i], true)] }); bloomBG.push(blitBG(i ? vBl[i - 1] : vRes)); }
+    for (let i = NB - 1; i > 0; i--) { bloomPass.push({ colorAttachments: [colorAtt(vBl[i - 1], false)] }); bloomBG.push(blitBG(vBl[i])); }
+    UB[52] = W; UB[53] = H; UB[54] = 1 / W; UB[55] = 1 / H;
+  }
+  resize();
+  addEventListener('resize', resize);
+
+  // ---------------------------------------------------------------- GPU timestamp queries
+  let qs, qResolve, qRead = [], tsBegin, tsEnd;
+  if (hasTS) {
+    qs = device.createQuerySet({ type: 'timestamp', count: 2 });
+    qResolve = device.createBuffer({ size: 16, usage: BU.QUERY_RESOLVE | BU.COPY_SRC });
+    for (let i = 0; i < 6; i++) {
+      const b = device.createBuffer({ size: 16, usage: BU.MAP_READ | BU.COPY_DST });
+      const o = { b, busy: false, done: null };
+      o.done = () => {
+        const a = new BigInt64Array(b.getMappedRange());
+        const ms = Number(a[1] - a[0]) / 1e6;
+        F[GPU] = ms; b.unmap(); o.busy = false;
+        if (dynT > 0 && ms > 0 && ms < 1e3) { dynG += ms; dynGN++; }
+      };
+      qRead.push(o);
+    }
+    tsBegin = { querySet: qs, beginningOfPassWriteIndex: 0 };
+    tsEnd = { querySet: qs, endOfPassWriteIndex: 1 };
+  }
+
+  // ---------------------------------------------------------------- render pass
+  const TANH = 0.6, NEAR = 0.1, EXPO = 0.62, EXPO_A = 0.27, RAYS = 0.54;
+  const submitList = [null];
+  const rowOrd = new Uint8Array(CELLS);
+
+  function drawCells(r, ch, start, lo, hi, mar, indexed, verts, minD, maxD) {
+    const cx = F[CX], cy = F[CY], cz = F[CZ], fx = F[FX], fy = F[FY], fz = F[FZ], rx = F[RX], rz = F[RZ], ux = F[UX], uy = F[UY], uz = F[UZ];
+    const ox = ch.ci * CHK, oz = ch.cj * CHK, ds = indexed === 1 ? 1 : det * det;
+    const tx = TANH * W / H, hw = CELLW * 0.5, ex = hw + mar, min2 = minD * minD * ds, max2 = maxD * maxD * ds;
+    {
+      let cr = floor((cz - oz) / CELLW) | 0;
+      cr = cr < 0 ? 0 : cr > CELLS - 1 ? CELLS - 1 : cr;
+      let n = 0; rowOrd[n++] = cr;
+      for (let d = 1; d < CELLS; d++) { if (cr - d >= 0) rowOrd[n++] = cr - d; if (cr + d < CELLS) rowOrd[n++] = cr + d; }
+    }
+    for (let k = 0; k < CELLS; k++) {
+      const rw = rowOrd[k], row = rw * CELLS, pz = oz + (rw + 0.5) * CELLW - cz, hz = max(abs(pz) - hw, 0);
+      let run = -1;
+      for (let x = 0; x <= CELLS; x++) {
+        const c = row + x; let v = false;
+        if (x < CELLS) {
+          const l = lo[c], h = hi[c];
+          if (l <= h) {
+            const px = ox + (x + 0.5) * CELLW - cx, py = (l + h) * 0.5 - cy, ey = (h - l) * 0.5 + mar;
+            const hx = max(abs(px) - hw, 0), h2 = hx * hx + hz * hz;
+            if (h2 < max2 && h2 >= min2) {
+              const lim = px * fx + py * fy + pz * fz + ex * abs(fx) + ey * abs(fy) + ex * abs(fz);
+              if (lim >= 0 && abs(px * rx + pz * rz) - ex * (abs(rx) + abs(rz)) <= lim * tx) {
+                v = abs(px * ux + py * uy + pz * uz) - ex * (abs(ux) + abs(uz)) - ey * abs(uy) <= lim * TANH;
+              }
+            }
+          }
+        }
+        if (v) { if (run < 0) run = c; }
+        else if (run >= 0) {
+          const a = start[run], n = start[c] - a;
+          if (n > 0) {
+            if (indexed === 1) r.drawIndexed(n * 6, 1, a * 6, 0, ch.nSolid);
+            else if (indexed) r.drawIndexed(indexed.ib.length, n, indexed.i0, indexed.v0, a);
+            else r.draw(verts, n, 0, a);
+          }
+          run = -1;
+        }
+      }
+    }
+  }
+
+  const vis = [];
+  function render() {
+    const cx = F[CX], cy = F[CY], cz = F[CZ], pitch = F[PIT], yaw = F[YAW];
+    const cp = cos(pitch), fy = sin(pitch), rx = cos(yaw), rz = sin(yaw), fx = cp * rz, fz = -cp * rx;
+    const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
+    F[FX] = fx; F[FY] = fy; F[FZ] = fz; F[RX] = rx; F[RZ] = rz; F[UX] = ux; F[UY] = uy; F[UZ] = uz;
+
+    const asp = W / H, sx = 1 / (TANH * asp), sy = 1 / TANH, m = UB;
+    m[0] = rx * sx; m[4] = 0; m[8] = rz * sx; m[12] = -(rx * cx + rz * cz) * sx;
+    m[1] = ux * sy; m[5] = uy * sy; m[9] = uz * sy; m[13] = -(ux * cx + uy * cy + uz * cz) * sy;
+    m[2] = 0; m[6] = 0; m[10] = 0; m[14] = NEAR;
+    m[3] = fx; m[7] = fy; m[11] = fz; m[15] = -(fx * cx + fy * cy + fz * cz);
+    m[32] = cx; m[33] = cy; m[34] = cz; m[35] = F[TIME];
+    m[36] = rx; m[37] = 0; m[38] = rz; m[39] = TANH * asp;
+    m[40] = ux; m[41] = uy; m[42] = uz; m[43] = TANH;
+    m[44] = fx; m[45] = fy; m[46] = fz; m[47] = NEAR;
+    m[51] = zoneP(cx, cz);
+    let ek = (-cy - 8) / 26; ek = ek < 0 ? 0 : ek > 1 ? 1 : ek;
+    const air = cy > swellY(cx, cz, F[TIME]);
+    m[56] = air ? EXPO_A : EXPO * (0.6 + 0.4 * ek); m[57] = RAYS; m[58] = det; m[59] = +air;
+    updateSunUniforms();
+    // Held light source (Torch emits warm flickering firelight above water; Mana Focus emits cool cyan glow anywhere)
+    const heldId = player.getSelectedDef()?.id;
+    if (heldId === 'torch' && air) {
+      const flk = 0.88 + 0.12 * sin(F[TIME] * 11.3) * cos(F[TIME] * 17.7) + 0.06 * sin(F[TIME] * 29.1);
+      m[68] = 3.2 * flk; m[69] = 1.55 * flk; m[70] = 0.48 * flk; m[71] = 18.0;
+    } else if (heldId === 'staff') {
+      const pls = 0.88 + 0.12 * sin(F[TIME] * 3.2);
+      m[68] = 0.45 * pls; m[69] = 1.65 * pls; m[70] = 2.4 * pls; m[71] = 14.0;
+    } else {
+      m[68] = 0; m[69] = 0; m[70] = 0; m[71] = 0;
+    }
+    // Nearest placed Mana Lantern light (baseL: xyz + radius)
+    let nearL = null, nearD2 = 34 * 34;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (b.type !== 'lantern') continue;
+      const d2 = (b.x - cx) ** 2 + (b.y + 1.3 - cy) ** 2 + (b.z - cz) ** 2;
+      if (d2 < nearD2) { nearD2 = d2; nearL = b; }
+    }
+    if (nearL) { m[72] = nearL.x; m[73] = nearL.y + 1.3; m[74] = nearL.z; m[75] = 20.0; }
+    else { m[72] = 0; m[73] = 0; m[74] = 0; m[75] = 0; }
+    const act = shAct;
+    UB.set(UBS[act].subarray(16, 32), 16);
+    Q.writeBuffer(ubo, 0, UB);
+    WT[0] = F[TIME]; Q.writeBuffer(uboW, 0, WT);
+
+    vis.length = 0;
+    for (const c of chunks.values()) {
+      const dx = max(abs((c.ci + 0.5) * CHK - cx) - CHK / 2, 0), dz = max(abs((c.cj + 0.5) * CHK - cz) - CHK / 2, 0);
+      if (dx * dx + dz * dz < 205 * 205) { c.dist = dx * dx + dz * dz; vis.push(c); }
+    }
+    vis.sort((a, b) => a.dist - b.dist);
+
+    const e = device.createCommandEncoder();
+    updateShadow(e, blocking ? 1e9 : 3);
+    let tsSlot = null;
+    if (hasTS) { for (let i = 0; i < qRead.length; i++) if (!qRead[i].busy) { tsSlot = qRead[i]; break; } }
+    waterPass[0].timestampWrites = tsSlot ? tsBegin : undefined;
+    passPost.timestampWrites = tsSlot ? tsEnd : undefined;
+
+    let r = e.beginRenderPass(waterPass[0]); r.setPipeline(pWater); r.setBindGroup(0, bgWater); r.draw(3); r.end();
+    for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
+
+    r = e.beginRenderPass(passScene);
+    r.setBindGroup(0, bg0[act]);
+    r.setPipeline(pTerrain);
+    for (const c of vis) if (c.nv) { r.setVertexBuffer(0, c.vbT); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(c.ibT, 'uint32'); drawCells(r, c, c.T.start, c.T.lo, c.T.hi, 1.5, 1, 0, 0, 200); }
+    r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+    for (const c of vis) { r.setVertexBuffer(1, c.ibS); for (let i = 0; i < 12; i++) { const g = c.solids[i]; if (g[1]) r.drawIndexed(meshes[i].ib.length, g[1], meshes[i].i0, meshes[i].v0, g[0]); } }
+    for (const c of vis) if (c.palms.n) { r.setVertexBuffer(1, c.palms.buf); r.drawIndexed(PALM.ib.length, c.palms.n, PALM.i0, PALM.v0, 0); }
+    for (let k = 0; k < 3; k++) for (const c of vis) if (c.pines[k].n) { r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(PINE[k].ib.length, c.pines[k].n, PINE[k].i0, PINE[k].v0, 0); }
+    for (let k = 0; k < 2; k++) for (const c of vis) if (c.oaks[k].n) { r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(OAK[k].ib.length, c.oaks[k].n, OAK[k].i0, OAK[k].v0, 0); }
+    for (const c of vis) if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
+    for (let k = 0; k < NB_PIECES; k++) if (bBufs[k].n) { r.setVertexBuffer(1, bBufs[k].buf); r.drawIndexed(BMESH[k].ib.length, bBufs[k].n, BMESH[k].i0, BMESH[k].v0, 0); }
+    for (let k = 0; k < 4; k++) for (const c of vis) { const o = c.shells[k]; if (o.n) { r.setVertexBuffer(1, o.buf); drawCells(r, c, o.start, o.lo, o.hi, 1, SHELL[k], 0, 0, 25); } }
+    for (let i = 0; i < NCHUNK; i++) {
+      const big = i > 2 && i < 6;
+      for (const c of vis) {
+        const o = c.rk[i]; if (!o.n) continue;
+        r.setVertexBuffer(1, o.buf);
+        drawCells(r, c, o.start, o.lo, o.hi, 3, meshes[14 + i], 0, 0, i > 5 ? 30 : big ? 40 : 96);
+        if (big) drawCells(r, c, o.start, o.lo, o.hi, 3, meshes[20 + i], 0, 40, 150);
+      }
+    }
+    for (let i = 0; i < 6; i++) {
+      const lod = i === 3 || i === 4;
+      for (const c of vis) {
+        const o = c.pr[i]; if (!o.n) continue;
+        r.setVertexBuffer(1, o.buf);
+        drawCells(r, c, o.start, o.lo, o.hi, 3, meshes[4 + i], 0, 0, lod ? 6 : 110);
+        if (lod) drawCells(r, c, o.start, o.lo, o.hi, 3, meshes[18 + i], 0, 6, 110);
+      }
+    }
+    r.setPipeline(pManta); for (const c of vis) if (c.mantas.n) { r.setVertexBuffer(1, c.mantas.buf); r.drawIndexed(MANTA.ib.length, c.mantas.n, MANTA.i0, MANTA.v0, 0); }
+    r.setPipeline(pShark); for (const c of vis) if (c.sharks.n) { r.setVertexBuffer(1, c.sharks.buf); r.drawIndexed(SHARK.ib.length, c.sharks.n, SHARK.i0, SHARK.v0, 0); }
+    for (let k = 0; k < 2; k++) { r.setPipeline(pBarra[k]); for (const c of vis) if (c.barras[k].n) { r.setVertexBuffer(1, c.barras[k].buf); r.drawIndexed(BARRA[k].ib.length, c.barras[k].n, BARRA[k].i0, BARRA[k].v0, 0); } }
+    for (let k = 0; k < 2; k++) { r.setPipeline(pCrawl[k]); for (const c of vis) if (c.crawl[k].n) { r.setVertexBuffer(1, c.crawl[k].buf); r.drawIndexed(CRAWL[k].ib.length, c.crawl[k].n, CRAWL[k].i0, CRAWL[k].v0, 0); } }
+    r.setPipeline(pDolphin); for (const c of vis) if (c.dolphins.n) { r.setVertexBuffer(1, c.dolphins.buf); r.drawIndexed(DOLPHIN.ib.length, c.dolphins.n, DOLPHIN.i0, DOLPHIN.v0, 0); }
+    r.setPipeline(pTuna); for (const c of vis) if (c.tunas.n) { r.setVertexBuffer(1, c.tunas.buf); r.drawIndexed(TUNA.ib.length, c.tunas.n, TUNA.i0, TUNA.v0, 0); }
+    for (let k = 0; k < 3; k++) { r.setPipeline(pTurtle[k]); for (const c of vis) if (c.turtles[k].n) { r.setVertexBuffer(1, c.turtles[k].buf); r.drawIndexed(TURTLE[k].ib.length, c.turtles[k].n, TURTLE[k].i0, TURTLE[k].v0, 0); } }
+    for (let k = 0; k < 4; k++) { r.setPipeline(pReef[k]); for (const c of vis) if (c.reef[k].n) { r.setVertexBuffer(1, c.reef[k].buf); r.drawIndexed(REEF[k].ib.length, c.reef[k].n, REEF[k].i0, REEF[k].v0, 0); } }
+    if (air) {
+      for (let k = 0; k < 3; k++) { r.setPipeline(pBird[k]); for (const c of vis) if (c.birds[k].n) { r.setVertexBuffer(1, c.birds[k].buf); r.drawIndexed(BIRD[k].ib.length, c.birds[k].n, BIRD[k].i0, BIRD[k].v0, 0); } }
+      r.setPipeline(pRabbit); for (const c of vis) if (c.rabbits.n) { r.setVertexBuffer(1, c.rabbits.buf); r.drawIndexed(RABBIT.ib.length, c.rabbits.n, RABBIT.i0, RABBIT.v0, 0); }
+      r.setPipeline(pDeer); for (let k = 0; k < 2; k++) for (const c of vis) if (c.deer[k].n) { r.setVertexBuffer(1, c.deer[k].buf); r.drawIndexed(DEER[k].ib.length, c.deer[k].n, DEER[k].i0, DEER[k].v0, 0); }
+      r.setPipeline(pShoreCrab); for (const c of vis) if (c.shoreCrabs.n) { r.setVertexBuffer(1, c.shoreCrabs.buf); r.drawIndexed(CRAWL[0].ib.length, c.shoreCrabs.n, CRAWL[0].i0, CRAWL[0].v0, 0); }
+      r.setPipeline(pWolf); for (const c of vis) if (c.wolves.n) { r.setVertexBuffer(1, c.wolves.buf); r.drawIndexed(WOLF.ib.length, c.wolves.n, WOLF.i0, WOLF.v0, 0); }
+      r.setPipeline(pLeopard); for (const c of vis) if (c.leopards.n) { r.setVertexBuffer(1, c.leopards.buf); r.drawIndexed(LEOPARD.ib.length, c.leopards.n, LEOPARD.i0, LEOPARD.v0, 0); }
+    }
+    r.setPipeline(pFish); for (const c of vis) if (c.fish.n) { r.setVertexBuffer(1, c.fish.buf); r.drawIndexed(FISH.ib.length, c.fish.n, FISH.i0, FISH.v0, 0); }
+    r.setPipeline(pLeaf); for (const c of vis) if (c.big.n) { r.setVertexBuffer(0, c.big.buf); drawCells(r, c, c.big.start, c.big.lo, c.big.hi, 5, false, 18, 0, 24); }
+    r.setPipeline(pLeaf5); for (const c of vis) if (c.big.n) { r.setVertexBuffer(0, c.big.buf); drawCells(r, c, c.big.start, c.big.lo, c.big.hi, 5, false, 10, 24, 58); }
+    r.setPipeline(pLeafF); for (const c of vis) if (c.bigF.n) { r.setVertexBuffer(0, c.bigF.buf); drawCells(r, c, c.bigF.start, c.bigF.lo, c.bigF.hi, 5, false, 6, 58, 150); }
+    r.setPipeline(pLeafS); for (const c of vis) if (c.small.n) { r.setVertexBuffer(0, c.small.buf); drawCells(r, c, c.small.start, c.small.lo, c.small.hi, 1.5, false, 6, 0, 70); }
+
+    if (air) {
+      r.setPipeline(pBack); r.draw(4);
+      r.setPipeline(pJelly); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+      for (const c of vis) if (c.jellies.n) { r.setVertexBuffer(1, c.jellies.buf); r.drawIndexed(JELLY.ib.length, c.jellies.n, JELLY.i0, JELLY.v0, 0); }
+      if (buildPreview) {
+        const bm = BMESH[buildPreview.piece.idx];
+        r.setPipeline(pGhost); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ghostBuf); r.setIndexBuffer(ibMesh, 'uint32');
+        r.drawIndexed(bm.ib.length, 1, bm.i0, bm.v0, 0);
+      }
+      r.setPipeline(pSurfA); r.draw(SURF_R * SURF_S * 6);
+    } else {
+      r.setPipeline(pSurf); r.draw(SURF_R * SURF_S * 6);
+      r.setPipeline(pBack); r.draw(4);
+      r.setPipeline(pJelly); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+      for (const c of vis) if (c.jellies.n) { r.setVertexBuffer(1, c.jellies.buf); r.drawIndexed(JELLY.ib.length, c.jellies.n, JELLY.i0, JELLY.v0, 0); }
+      if (buildPreview) {
+        const bm = BMESH[buildPreview.piece.idx];
+        r.setPipeline(pGhost); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ghostBuf); r.setIndexBuffer(ibMesh, 'uint32');
+        r.drawIndexed(bm.ib.length, 1, bm.i0, bm.v0, 0);
+      }
+      r.setPipeline(pBub); for (const c of vis) if (c.bubbles.n) { r.setVertexBuffer(0, c.bubbles.buf); r.draw(4, c.bubbles.n); }
+      r.setPipeline(pGl); for (const c of vis) if (c.glints.n) { r.setVertexBuffer(0, c.glints.buf); r.draw(4, c.glints.n); }
+      r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow);
+    }
+    r.end();
+
+    r = e.beginRenderPass(passRays); if (!air) { r.setPipeline(pRays); r.setBindGroup(0, bgRays[act]); r.draw(3); } r.end();
+    r = e.beginRenderPass(passBlur); r.setPipeline(pRB); r.setBindGroup(0, bgBlur); r.draw(3); r.end();
+    for (let i = 0; i < bloomPass.length; i++) {
+      r = e.beginRenderPass(bloomPass[i]); r.setPipeline(i === 0 ? pDown0 : i < NB ? pDown : pUp); r.setBindGroup(0, bloomBG[i]); r.draw(3); r.end();
+    }
+    passPost.colorAttachments[0].view = ctx.getCurrentTexture().createView();
+    r = e.beginRenderPass(passPost); r.setPipeline(pPost); r.setBindGroup(0, bgPost); r.draw(3); r.end();
+
+    if (tsSlot) { e.resolveQuerySet(qs, 0, 2, qResolve, 0); e.copyBufferToBuffer(qResolve, 0, tsSlot.b, 0, 16); }
+    submitList[0] = e.finish();
+    Q.submit(submitList);
+    if (tsSlot) { tsSlot.busy = true; tsSlot.b.mapAsync(GPUMapMode.READ).then(tsSlot.done); }
+  }
+
+  // ---------------------------------------------------------------- terrain collision
+  const CE = new Float64Array([0, 0, 0, 0.375, 0, 0, -0.375, 0, 0, 0, 0.375, 0, 0, -0.375, 0, 0, 0, 0.375, 0, 0, -0.375]);
+  const CS = new Float64Array(7);
+  let cvC = null, cvK = -1, cvV = -1;
+  const cv = (x, y, z) => {
+    if (y < 0) return 127;
+    if (y >= NY) return -127;
+    const k = ckey(x >> 7, z >> 7);
+    if (k !== cvK || cvV !== chunkVer) { cvK = k; cvV = chunkVer; cvC = chunks.get(k); }
+    if (!cvC) return -127;
+    const lx = x & 127, lz = z & 127, b = cvC.col.CI[(lx >> 2) + BX * ((y >> 2) + BY * (lz >> 2))];
+    return b > 1 ? cvC.col.CG[b * 64 - 128 + (lx & 3) + 4 * (y & 3) + 16 * (lz & 3)] : b * 254 - 127;
+  };
+  function propDChunk(c, px, py, pz) {
+    const pc = c.propCol;
+    if (!pc) return -1e3;
+    const lx = px - c.ci * CHK, lz = pz - c.cj * CHK;
+    const cx = floor(lx / CELLW), cz = floor(lz / CELLW);
+    const ix = cx < 0 ? 0 : cx >= CELLS ? CELLS - 1 : cx;
+    const iz = cz < 0 ? 0 : cz >= CELLS ? CELLS - 1 : cz;
+    const cell = ix + CELLS * iz;
+    let best = -1e3;
+    const sph = pc.sph[cell];
+    for (let i = 0; i < sph.length; i += 4) {
+      const d = sph[i + 3] - hypot(px - sph[i], py - sph[i + 1], pz - sph[i + 2]);
+      if (d > best) best = d;
+    }
+    const cap = pc.cap[cell];
+    for (let i = 0; i < cap.length; i += 7) {
+      const ax = cap[i], ay = cap[i + 1], az = cap[i + 2];
+      const bx = cap[i + 3] - ax, by = cap[i + 4] - ay, bz = cap[i + 5] - az;
+      const pax = px - ax, pay = py - ay, paz = pz - az;
+      const bb = bx * bx + by * by + bz * bz;
+      let h = bb > 1e-6 ? (pax * bx + pay * by + paz * bz) / bb : 0;
+      if (h < 0) h = 0; else if (h > 1) h = 1;
+      const d = cap[i + 6] - hypot(pax - bx * h, pay - by * h, paz - bz * h);
+      if (d > best) best = d;
+    }
+    return best;
+  }
+  // Live world position of a roaming land creature (matches vsRabbit & vsDeer in wgsl.js)
+  const FPOS = [0, 0, 0];
+  function faunaPos(f, t) {
+    if (f.kind === 'rabbit') {
+      const cyc = t * 0.22 + f.sd * 13;
+      const fl = floor(cyc), fr = cyc - fl;
+      const runT = fl * 0.70 + min(fr, 0.70);
+      const ta = runT * f.spd * 4.5 + f.ph;
+      const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.75 * sin(ta);
+      FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.22 * f.sz; FPOS[2] = pz;
+    } else if (f.kind === 'shoreCrab') {
+      const ta = t * f.spd + f.ph;
+      const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.7 * sin(ta);
+      FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.14 * f.sz; FPOS[2] = pz;
+    } else if (f.kind === 'wolf' || f.kind === 'leopard') {
+      const cyc = t * 0.09 + f.sd * 11;
+      const fl = floor(cyc), fr = cyc - fl;
+      const walkT = fl * 0.78 + min(fr, 0.78);
+      const ta = walkT * f.spd * 11 + f.ph;
+      const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.75 * sin(ta);
+      FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.62 * f.sz; FPOS[2] = pz;
+    } else {
+      const cyc = t * 0.075 + f.sd * 9;
+      const fl = floor(cyc), fr = cyc - fl;
+      const walkT = fl * 0.72 + min(fr, 0.72);
+      const ta = walkT * f.spd * 13 + f.ph;
+      const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.72 * sin(ta);
+      FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.95 * f.sz; FPOS[2] = pz;
+    }
+    return FPOS;
+  }
+
+  function faunaD(px, py, pz) {
+    const ci = floor(px / CHK), cj = floor(pz / CHK);
+    const t = F[TIME];
+    let best = -1e3;
+    for (let dj = -1; dj <= 1; dj++) {
+      for (let di = -1; di <= 1; di++) {
+        const ch = chunks.get(ckey(ci + di, cj + dj));
+        if (!ch || !ch.fauna || !ch.fauna.length) continue;
+        for (let i = 0; i < ch.fauna.length; i++) {
+          const f = ch.fauna[i];
+          if (f.dead) continue;
+          const p = faunaPos(f, t);
+          const dx = px - p[0], dz = pz - p[2];
+          if (dx * dx + dz * dz > 4) continue;
+          const r = f.kind === 'deer' ? 0.62 * f.sz : (f.kind === 'wolf' || f.kind === 'leopard') ? 0.52 * f.sz : 0.24 * f.sz;
+          const d = r - hypot(dx, (py - p[1]) * 0.65, dz);
+          if (d > best) best = d;
+        }
+      }
+    }
+    return best;
+  }
+
+  function propD(px, py, pz) {
+    const ci = floor(px / CHK), cj = floor(pz / CHK);
+    let best = -1e3;
+    const c0 = chunks.get(ckey(ci, cj));
+    if (c0) best = propDChunk(c0, px, py, pz);
+    const lx = px - ci * CHK, lz = pz - cj * CHK;
+    const ox = lx < 4 ? -1 : lx > CHK - 4 ? 1 : 0;
+    const oz = lz < 4 ? -1 : lz > CHK - 4 ? 1 : 0;
+    if (ox) { const c = chunks.get(ckey(ci + ox, cj)); if (c) { const d = propDChunk(c, px, py, pz); if (d > best) best = d; } }
+    if (oz) { const c = chunks.get(ckey(ci, cj + oz)); if (c) { const d = propDChunk(c, px, py, pz); if (d > best) best = d; } }
+    if (ox && oz) { const c = chunks.get(ckey(ci + ox, cj + oz)); if (c) { const d = propDChunk(c, px, py, pz); if (d > best) best = d; } }
+    if (buildings.length) {
+      const bd = buildingsD(buildings, px, py, pz);
+      if (bd > best) best = bd;
+    }
+    const fd = faunaD(px, py, pz);
+    if (fd > best) best = fd;
+    return best;
+  }
+  function rockD(px, py, pz) {
+    const x = px / VS, y = (py - OY) / VS, z = pz / VS;
+    const ix = floor(x), iy = floor(y), iz = floor(z), u = x - ix, v = y - iy;
+    const a = cv(ix, iy, iz), b = cv(ix, iy + 1, iz), c = cv(ix, iy, iz + 1), d = cv(ix, iy + 1, iz + 1);
+    const p = a + (cv(ix + 1, iy, iz) - a) * u, q = b + (cv(ix + 1, iy + 1, iz) - b) * u;
+    const r = c + (cv(ix + 1, iy, iz + 1) - c) * u, s = d + (cv(ix + 1, iy + 1, iz + 1) - d) * u;
+    const e = p + (q - p) * v;
+    const td = (e + (r + (s - r) * v - e) * (z - iz)) / 127;
+    const pd = propD(px, py, pz);
+    return pd > td ? pd : td;
+  }
+  const sd = (j) => { CS[j] = rockD(F[CX] + CE[j * 3], F[CY] + CE[j * 3 + 1], F[CZ] + CE[j * 3 + 2]); };
+  function ground(x, y0, z, range) {
+    if (rockD(x, y0, z) > 0) return 1e9;
+    for (let hi = y0, y = y0 - 0.3; y > y0 - range; hi = y, y -= 0.3) {
+      if (rockD(x, y, z) > 0) {
+        let lo = y;
+        for (let i = 0; i < 6; i++) { const m = (lo + hi) * 0.5; if (rockD(x, m, z) > 0) lo = m; else hi = m; }
+        return (lo + hi) * 0.5;
+      }
+    }
+    return -1e9;
+  }
+
+  const CR = 0.5, EYE = 1.7;
+  function collide() {
+    const n = floor(sqrt(F[MX] * F[MX] + F[MY] * F[MY] + F[MZ] * F[MZ]) / 0.4) + 1;
+    for (let i = 0; i < n; i++) {
+      F[CX] += F[MX] / n; F[CY] += F[MY] / n; F[CZ] += F[MZ] / n;
+      for (let k = 0; k < 2; k++) {
+        sd(0);
+        const s = CS[0] + CR;
+        if (s <= 0) break;
+        for (let j = 1; j < 7; j++) sd(j);
+        let gx = CS[1] - CS[2], gy = CS[3] - CS[4], gz = CS[5] - CS[6];
+        const l = sqrt(gx * gx + gy * gy + gz * gz);
+        if (l < 0.075) break;
+        gx /= l; gy /= l; gz /= l;
+        const vn = F[VX] * gx + F[VY] * gy + F[VZ] * gz;
+        F[CX] -= gx * s; F[CY] -= gy * s; F[CZ] -= gz * s;
+        if (vn > 0) { F[VX] -= gx * vn; F[VY] -= gy * vn; F[VZ] -= gz * vn; }
+      }
+      if (F[WALK]) {
+        const wy = F[CY] - 0.72, wr = 0.38, e = 0.2;
+        for (let k = 0; k < 2; k++) {
+          const s = propD(F[CX], wy, F[CZ]) + wr;
+          if (s <= 0) break;
+          let gx = propD(F[CX] + e, wy, F[CZ]) - propD(F[CX] - e, wy, F[CZ]);
+          let gz = propD(F[CX], wy, F[CZ] + e) - propD(F[CX], wy, F[CZ] - e);
+          const l = hypot(gx, gz);
+          if (l < 1e-4) break;
+          gx /= l; gz /= l;
+          const vn = F[VX] * gx + F[VZ] * gz;
+          F[CX] -= gx * s; F[CZ] -= gz * s;
+          if (vn > 0) { F[VX] -= gx * vn; F[VZ] -= gz * vn; }
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- biome minimap & world map
+  const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const num = (v) => (v < 0 ? '−' : '') + abs(round(v));
+  const fmtClock = (t) => {
+    const mins = floor(((t % 1) + 1) % 1 * 24 * 60);
+    return `${String(floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+  };
+
+  function paintBiomeMap(canvasEl, cx, cz, radius, res) {
+    if (canvasEl.width !== res) { canvasEl.width = res; canvasEl.height = res; }
+    const g = canvasEl.getContext('2d');
+    const img = g.createImageData(res, res);
+    const d = img.data;
+    const span = radius * 2;
+    for (let py = 0; py < res; py++) {
+      const wz = cz - radius + (py + 0.5) / res * span;
+      for (let px = 0; px < res; px++) {
+        const wx = cx - radius + (px + 0.5) / res * span;
+        const b = biomeAt(wx, wz);
+        const h = b.h;
+        let r, gr, bl;
+        if (h < 0) {
+          const t = clamp(-h / 36, 0, 1);
+          const sh = sstep(-5, 0, h);
+          r = mix(10, 44, sh) * (1 - 0.35 * t);
+          gr = mix(54, 178, sh) * (1 - 0.35 * t);
+          bl = mix(78, 188, sh) * (1 - 0.25 * t);
+          if (b.mystic > 0.5) { r = mix(r, 72, 0.35); bl = mix(bl, 145, 0.35); }
+        } else if (h < 2.8) {
+          r = 228; gr = 208; bl = 158;
+        } else if (b.mystic > 0.52) {
+          r = 74; gr = 86; bl = 152;
+        } else if (h > 24.5) {
+          r = 222; gr = 232; bl = 240;
+        } else if (h > 15.5) {
+          const t = clamp((h - 15.5) / 9, 0, 1);
+          r = mix(116, 152, t); gr = mix(120, 154, t); bl = mix(118, 156, t);
+        } else {
+          r = mix(98, 48, b.moist);
+          gr = mix(148, 118, b.moist);
+          bl = mix(64, 58, b.moist);
+        }
+        const o = (px + py * res) * 4;
+        d[o] = r; d[o + 1] = gr; d[o + 2] = bl; d[o + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+  }
+
+  function arrow(g, c, a) {
+    g.setTransform(1, 0, 0, 1, c, c); g.rotate(F[YAW]);
+    g.beginPath(); g.moveTo(0, -9 * a); g.lineTo(6 * a, 7 * a); g.lineTo(0, 3.5 * a); g.lineTo(-6 * a, 7 * a); g.closePath();
+    g.fillStyle = '#fff'; g.fill(); g.lineWidth = 1.5 * a; g.strokeStyle = '#03222d'; g.stroke();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  const mmC = $('n'), mg = mmC.getContext('2d'), mmBox = $('nm'), mmTxt = $('nc'), MMR = 420;
+  const mmOff = document.createElement('canvas');
+  const mmF = ['', ''];
+  let mmPx = 0, mmCx = 1e9, mmCz = 1e9, mmT = 0;
+  function minimap(dtr) {
+    if (mmBox.hidden || menu) return;
+    const S = (mmC.clientWidth * devicePixelRatio) | 0; if (!S) return;
+    const c = S / 2, dp = S / 160, s = (c - 14 * dp) / MMR;
+    if (S !== mmPx) { mmC.width = mmC.height = mmPx = S; mmF[0] = `800 ${9 * dp}px system-ui, sans-serif`; mmF[1] = `900 ${12 * dp}px system-ui, sans-serif`; }
+    const px = F[CX], pz = F[CZ];
+    if (abs(px - mmCx) > 28 || abs(pz - mmCz) > 28) {
+      mmCx = px; mmCz = pz;
+      paintBiomeMap(mmOff, mmCx, mmCz, MMR + 60, 128);
+    }
+    mg.setTransform(1, 0, 0, 1, 0, 0); mg.clearRect(0, 0, S, S);
+    mg.save(); mg.beginPath(); mg.arc(c, c, c - dp, 0, TAU); mg.clip();
+    const ox = (mmCx - px) * s, oz = (mmCz - pz) * s, half = (MMR + 60) * s;
+    mg.drawImage(mmOff, c + ox - half, c + oz - half, half * 2, half * 2);
+    mg.lineWidth = dp; mg.strokeStyle = '#7ff3ff26';
+    for (let k = 200; k < MMR + 200; k += 200) { mg.beginPath(); mg.arc(c, c, k * s, 0, TAU); mg.stroke(); }
+    mg.restore();
+    mg.beginPath(); mg.arc(c, c, c - dp, 0, TAU); mg.lineWidth = 1.5 * dp; mg.strokeStyle = '#7ff3ffb3'; mg.stroke();
+    mg.font = mmF[1]; mg.textAlign = 'center'; mg.textBaseline = 'middle';
+    const e = c - 8 * dp;
+    mg.fillStyle = '#ff6b6b'; mg.fillText('N', c, c - e);
+    mg.fillStyle = '#e8fbff'; mg.fillText('S', c, c + e); mg.fillText('E', c + e, c); mg.fillText('W', c - e, c);
+    arrow(mg, c, dp);
+    if ((mmT += dtr) > 250) {
+      mmT = 0;
+      let hd = (F[YAW] * 180 / PI) % 360; if (hd < 0) hd += 360;
+      const y = F[CY];
+      mmTxt.textContent = `${regionName(px, pz)} · ${fmtClock(dayTime)}\nx ${num(px)} z ${num(pz)} · ${y < 0 ? `${round(-y)}m deep` : `${y.toFixed(1)}m`} · ${COMPASS[round(hd / 45) % 8]}`;
+    }
+  }
+
+  const bmC = $('bc'), bg = bmC.getContext('2d'), bmBox = $('bm'), BMR = 2000, BMG = 500;
+  const bmOff = document.createElement('canvas');
+  const bmF = ['', '', '', ''], gridL = [new Map(), new Map()];
+  let bmPx = 0, bmCx = 1e9, bmCz = 1e9;
+  const gridLabel = (axis, v) => { const m = gridL[axis]; let t = m.get(v); if (t === undefined) m.set(v, t = (axis ? 'z ' : 'x ') + num(v)); return t; };
+  function compass(g, t, x, y, dp, col) {
+    g.beginPath(); g.arc(x, y, 15 * dp, 0, TAU); g.fillStyle = '#062c3ae6'; g.fill();
+    g.lineWidth = dp; g.strokeStyle = '#7ff3ff80'; g.stroke(); g.fillStyle = col; g.fillText(t, x, y + dp);
+  }
+  function bigMap() {
+    if (bmBox.hidden || menu) return;
+    const S = (bmC.clientWidth * devicePixelRatio) | 0; if (!S) return;
+    const c = S / 2, dp = S / 600, s = S / (2 * BMR);
+    if (S !== bmPx) {
+      bmC.width = bmC.height = bmPx = S;
+      bmF[0] = `800 ${12 * dp}px system-ui, sans-serif`; bmF[1] = `600 ${10 * dp}px ui-monospace, Consolas, monospace`;
+      bmF[2] = `900 ${20 * dp}px system-ui, sans-serif`; bmF[3] = `800 ${11 * dp}px system-ui, sans-serif`;
+    }
+    const px = F[CX], pz = F[CZ];
+    if (abs(px - bmCx) > 120 || abs(pz - bmCz) > 120) {
+      bmCx = px; bmCz = pz;
+      paintBiomeMap(bmOff, bmCx, bmCz, BMR + 200, 220);
+    }
+    bg.setTransform(1, 0, 0, 1, 0, 0);
+    const ox = (bmCx - px) * s, oz = (bmCz - pz) * s, half = (BMR + 200) * s;
+    bg.drawImage(bmOff, c + ox - half, c + oz - half, half * 2, half * 2);
+    bg.lineWidth = dp; bg.strokeStyle = '#ffffff22'; bg.fillStyle = '#e8fbffcc'; bg.font = bmF[1];
+    bg.textAlign = 'left'; bg.textBaseline = 'bottom';
+    for (let v = ceil((px - BMR) / BMG) * BMG; v <= px + BMR; v += BMG) { const x = c + (v - px) * s; bg.beginPath(); bg.moveTo(x, 0); bg.lineTo(x, S); bg.stroke(); bg.fillText(gridLabel(0, v), x + 3 * dp, S - 3 * dp); }
+    for (let v = ceil((pz - BMR) / BMG) * BMG; v <= pz + BMR; v += BMG) { const y = c + (v - pz) * s; bg.beginPath(); bg.moveTo(0, y); bg.lineTo(S, y); bg.stroke(); bg.fillText(gridLabel(1, v), 4 * dp, y - 2 * dp); }
+    bg.font = bmF[2]; bg.textAlign = 'center'; bg.textBaseline = 'middle';
+    compass(bg, 'N', c, 20 * dp, dp, '#ff6b6b'); compass(bg, 'S', c, S - 34 * dp, dp, '#e8fbff');
+    compass(bg, 'E', S - 20 * dp, c, dp, '#e8fbff'); compass(bg, 'W', 56 * dp, c, dp, '#e8fbff');
+    bg.font = bmF[3]; bg.textAlign = 'left'; bg.textBaseline = 'top'; bg.fillStyle = '#fff';
+    bg.fillText(`WORLD MAP (SEED ${WORLD_SEED}) · ${fmtClock(dayTime)} · M TO CLOSE`, 12 * dp, 10 * dp);
+    const bw = 500 * s, bx = S - 16 * dp - bw, by = S - 30 * dp;
+    bg.fillStyle = '#e8fbff'; bg.fillRect(bx, by, bw, 2 * dp); bg.fillRect(bx, by - 4 * dp, dp, 6 * dp); bg.fillRect(bx + bw - dp, by - 4 * dp, dp, 6 * dp);
+    bg.textAlign = 'center'; bg.textBaseline = 'bottom'; bg.fillText('500 m', bx + bw / 2, by - 4 * dp);
+    arrow(bg, c, 1.6 * dp);
+  }
+
+  // ---------------------------------------------------------------- raycast targeting & harvesting
+  const ZERO_INST = new Float32Array(12);
+  const ZERO_ANIM = new Float32Array(8);
+  let aimTarget = null; // { chunk, node, dist }
+
+  function raycastNodes() {
+    const ox = F[CX], oy = F[CY], oz = F[CZ];
+    const dx = F[FX], dy = F[FY], dz = F[FZ];
+    const maxDist = 6.8;
+    const ci = floor(ox / CHK), cj = floor(oz / CHK);
+    const t = F[TIME];
+    let best = null, bestT = maxDist;
+    for (let dj = -1; dj <= 1; dj++) {
+      for (let di = -1; di <= 1; di++) {
+        const ch = chunks.get(ckey(ci + di, cj + dj));
+        if (!ch) continue;
+        if (ch.nodes) for (const nd of ch.nodes) {
+          if (nd.dead) continue;
+          const bx = nd.x - ox, bz = nd.z - oz;
+          if (bx * bx + bz * bz > (maxDist + nd.r + 1) * (maxDist + nd.r + 1)) continue;
+          if (nd.h > 0) {
+            const tProj = clamp((bx * dx + (nd.y + nd.h * 0.4 - oy) * dy + bz * dz), 0.2, bestT);
+            const px = ox + dx * tProj, py = oy + dy * tProj, pz = oz + dz * tProj;
+            const cy = clamp(py, nd.y, nd.y + nd.h);
+            const dist2 = (px - nd.x) ** 2 + (py - cy) ** 2 + (pz - nd.z) ** 2;
+            if (dist2 <= nd.r * nd.r && tProj < bestT) { bestT = tProj; best = { chunk: ch, node: nd, dist: tProj }; }
+          } else {
+            const by = nd.y - oy;
+            const proj = bx * dx + by * dy + bz * dz;
+            if (proj < 0.2 || proj > bestT) continue;
+            const d2 = (bx * bx + by * by + bz * bz) - proj * proj;
+            if (d2 <= nd.r * nd.r) {
+              const tHit = proj - sqrt(nd.r * nd.r - d2);
+              if (tHit >= 0.15 && tHit < bestT) { bestT = tHit; best = { chunk: ch, node: nd, dist: tHit }; }
+            }
+          }
+        }
+        // Also raycast live rabbits & deer for hunting
+        if (ch.fauna) for (const f of ch.fauna) {
+          if (f.dead) continue;
+          const p = faunaPos(f, t);
+          const bx = p[0] - ox, by = p[1] - oy, bz = p[2] - oz;
+          const rad = f.kind === 'deer' ? 0.95 * f.sz : (f.kind === 'wolf' || f.kind === 'leopard') ? 0.78 * f.sz : 0.42 * f.sz;
+          if (bx * bx + bz * bz > (maxDist + rad + 1) * (maxDist + rad + 1)) continue;
+          const proj = bx * dx + by * dy + bz * dz;
+          if (proj < 0.2 || proj > bestT) continue;
+          const d2 = (bx * bx + by * by + bz * bz) - proj * proj;
+          if (d2 <= rad * rad) {
+            const tHit = max(0.15, proj - sqrt(rad * rad - d2));
+            if (tHit < bestT) { bestT = tHit; best = { chunk: ch, node: f, dist: tHit }; }
+          }
+        }
+      }
+    }
+    aimTarget = best;
+    hudUI.setTarget(best ? best.node : null);
+  }
+
+  function removeNodeFromChunk(ch, nd) {
+    nd.dead = true;
+    markHarvested(nd.id);
+    if (nd.type === 'fauna') {
+      const gpuBuf =
+        nd.kind === 'rabbit' ? ch.rabbits?.buf :
+        nd.kind === 'shoreCrab' ? ch.shoreCrabs?.buf :
+        nd.kind === 'wolf' ? ch.wolves?.buf :
+        nd.kind === 'leopard' ? ch.leopards?.buf :
+        ch.deer?.[nd.variant]?.buf;
+      if (gpuBuf) Q.writeBuffer(gpuBuf, nd.instIdx * 32, ZERO_ANIM);
+      return;
+    }
+    let gpuBuf = null;
+    if (nd.bufKind === 'palms') gpuBuf = ch.palms.buf;
+    else if (nd.bufKind === 'pines') gpuBuf = ch.pines[nd.variant]?.buf;
+    else if (nd.bufKind === 'oaks') gpuBuf = ch.oaks[nd.variant]?.buf;
+    else if (nd.bufKind === 'crystals') gpuBuf = ch.crystals.buf;
+    else if (nd.bufKind === 'solid') gpuBuf = ch.ibS;
+    if (gpuBuf) Q.writeBuffer(gpuBuf, nd.finalIdx * 48, ZERO_INST);
+    if (ch.propCol) {
+      for (const [cell, off] of nd.sphRefs) ch.propCol.sph[cell][off + 3] = 0;
+      for (const [cell, off] of nd.capRefs) ch.propCol.cap[cell][off + 6] = 0;
+    }
+  }
+
+  function updateBuildPreview() {
+    const isBuild = player.getSelectedDef()?.kind === 'build' && !menu && !invOpen;
+    if (!isBuild) {
+      buildPreview = null;
+      buildLocked = false;
+      hudUI.syncBuild(false, buildPieceIdx, false, buildMode, false, 0);
+      return;
+    }
+    const piece = BUILD_PIECES[buildPieceIdx];
+    const ok = player.hasIngredients(piece.cost);
+    if (buildLocked && buildPreview) {
+      buildPreview.piece = piece;
+      buildPreview.ok = ok;
+      buildPreview.rot = buildRot;
+    } else {
+      const ox = F[CX], oy = F[CY], oz = F[CZ];
+      const dx = F[FX], dy = F[FY], dz = F[FZ];
+      let hitT = -1;
+      for (let t = 1.8; t <= 12.0; t += 0.25) {
+        if (rockD(ox + dx * t, oy + dy * t, oz + dz * t) > 0) {
+          let lo = t - 0.25, hi = t;
+          for (let k = 0; k < 4; k++) {
+            const m = (lo + hi) * 0.5;
+            if (rockD(ox + dx * m, oy + dy * m, oz + dz * m) > 0) hi = m; else lo = m;
+          }
+          hitT = hi;
+          break;
+        }
+      }
+      if (hitT < 0) hitT = 7.0;
+      const hx = ox + dx * hitT, hz = oz + dz * hitT;
+      const hy = oy + dy * hitT;
+      const pl = snapPlacement(piece.id, hx, hy, hz, buildRot, buildings, buildMode);
+      if (!pl.snapped && buildMode !== 'grid') {
+        const gy = ground(pl.x, hy + 4, pl.z, 18);
+        if (gy > -1e8 && gy < 1e8) pl.y = piece.id === 'foundation' ? gy + 0.55 : gy;
+      }
+      pl.y += buildYOff;
+      buildPreview = { ...pl, ok, piece };
+    }
+    const q = qAxis(0, 1, 0, buildPreview.rot);
+    ghostData.set([buildPreview.x, buildPreview.y, buildPreview.z, 1, q[0], q[1], q[2], q[3], piece.mat, 0.5, ok ? 1 : 0, 0]);
+    Q.writeBuffer(ghostBuf, 0, ghostData);
+    hudUI.syncBuild(true, buildPieceIdx, buildPreview.snapped, buildMode, buildLocked, buildYOff);
+  }
+
+  function nudgeBuild(forwardStep, rightStep, upStep = 0) {
+    if (!buildLocked || !buildPreview) return;
+    const step = buildMode === 'free' ? 0.25 : 1.5;
+    // Camera horizontal forward snapped to nearest cardinal axis (in snap/grid) or exact camera dir (in free)
+    let fx = sin(F[YAW]), fz = -cos(F[YAW]);
+    if (buildMode !== 'free') {
+      if (abs(fx) >= abs(fz)) { fx = fx >= 0 ? 1 : -1; fz = 0; }
+      else { fz = fz >= 0 ? 1 : -1; fx = 0; }
+    }
+    const rx = -fz, rz = fx;
+    buildPreview.x += (fx * forwardStep + rx * rightStep) * step;
+    buildPreview.z += (fz * forwardStep + rz * rightStep) * step;
+    buildPreview.y += upStep * 0.25;
+  }
+
+  function dismantleAimedBuilding() {
+    if (!buildings.length) return;
+    const ox = F[CX], oy = F[CY], oz = F[CZ];
+    const dx = F[FX], dy = F[FY], dz = F[FZ];
+    for (let t = 1.0; t <= 10.0; t += 0.2) {
+      const px = ox + dx * t, py = oy + dy * t, pz = oz + dz * t;
+      for (let i = buildings.length - 1; i >= 0; i--) {
+        if (buildingPieceD(buildings[i], px, py, pz) > -0.15) {
+          const removed = buildings.splice(i, 1)[0];
+          const def = PIECE_MAP[removed.type];
+          if (def) {
+            const parts = [];
+            for (const [id, qty] of Object.entries(def.cost)) {
+              player.addItem(id, qty);
+              parts.push(`+${qty} ${ITEMS[id].icon}`);
+            }
+            player.showLoot(`Dismantled ${def.name} (${parts.join(' ')})`);
+          }
+          rebuildBuildingBuffers();
+          playSfx('break');
+          scheduleSave();
+          hudUI.sync();
+          return;
+        }
+      }
+    }
+  }
+
+  function primaryAction() {
+    const def = player.getSelectedDef();
+    if (def.kind === 'build') {
+      if (!buildPreview) return;
+      if (!buildPreview.ok) {
+        player.setStatus('Not enough materials', 1.2);
+        hudUI.sync();
+        return;
+      }
+      if (!player.consumeIngredients(buildPreview.piece.cost)) return;
+      buildings.push({
+        id: `b_${Date.now().toString(36)}_${buildings.length}`,
+        type: buildPreview.piece.id,
+        x: buildPreview.x,
+        y: buildPreview.y,
+        z: buildPreview.z,
+        rot: buildPreview.rot,
+      });
+      buildLocked = false;
+      rebuildBuildingBuffers();
+      playSfx('chop');
+      player.showLoot(`Placed ${buildPreview.piece.icon} ${buildPreview.piece.name}`);
+      scheduleSave();
+      hudUI.sync();
+      return;
+    }
+    if (def.kind === 'food') {
+      if (player.useSelected()) { playSfx('craft'); scheduleSave(); hudUI.sync(); }
+      return;
+    }
+    if (aimTarget && !aimTarget.node.dead) {
+      const { chunk, node } = aimTarget;
+      const isManaHarvest = def.kind === 'mana' && node.type === 'crystal';
+      if (isManaHarvest) {
+        if (player.state.mana < 8) { player.setStatus('Not enough Mana', 1.1); hudUI.sync(); return; }
+        player.state.mana = max(0, player.state.mana - 8);
+        player.state.manaDelay = 0.8;
+        player.state.actionCooldown = 0.30;
+        player.state.hitPulse = 1.0;
+      } else {
+        if (!player.consumeSwing(7)) { hudUI.sync(); return; }
+      }
+      const dmg = node.type === 'tree'
+        ? (def.treeDmg || 12)
+        : node.type === 'crystal'
+          ? (def.crystalDmg || 12)
+          : node.type === 'fauna'
+            ? (def.huntDmg || 14)
+            : (def.rockDmg || 10);
+      node.hp = max(0, node.hp - dmg);
+      playSfx(node.type === 'tree' || node.type === 'fauna' ? 'chop' : node.type === 'crystal' ? 'crystal' : 'mine');
+      if (node.hp <= 0) {
+        removeNodeFromChunk(chunk, node);
+        const parts = [];
+        for (const [itemId, qty] of Object.entries(node.drops)) {
+          const left = player.addItem(itemId, qty);
+          const got = qty - left;
+          if (got > 0) parts.push(`+${got} ${ITEMS[itemId].icon} ${ITEMS[itemId].name}`);
+        }
+        playSfx('break');
+        player.showLoot(parts.length ? parts.join(' · ') : 'Inventory full!');
+        aimTarget = null;
+        hudUI.setTarget(null);
+        scheduleSave();
+      } else {
+        hudUI.setTarget(node);
+      }
+      hudUI.sync();
+      return;
+    }
+    if (player.useSelected()) {
+      if (def.kind === 'mana') playSfx('mana');
+      hudUI.sync();
+    }
+  }
+
+  // ---------------------------------------------------------------- input & menu
+  let hudStats = false, menu = true;
+  let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kj = 0, kd = 0, ks = 0;
+  let mdx = 0, mdy = 0, lkx = 0, lky = 0, l2x = 0, l2y = 0;
+  let hN = 0, hMax = 0, hMin = 1e9, hPer = 1e9, hLate = 0, hTot = 0;
+  let tId = -1, tN = 0, tx0 = 0, ty0 = 0, tx = 0, ty = 0;
+
+  const bPlay = $('d');
+  const release = () => { kf = kb = kl = kr = ku = kj = kd = ks = 0; tId = -1; tN = 0; };
+  const ui = (m) => {
+    if (dead) return;
+    menu = m;
+    body.className = m ? 'm' : document.pointerLockElement ? 'g p' : 'g';
+    if (m) { release(); setTimeout(() => menu && bPlay.focus(), 100); }
+    else document.activeElement?.blur?.();
+  };
+  const capture = () => {
+    sound();
+    const p = canvas.requestPointerLock?.({ unadjustedMovement: true });
+    if (p && p.catch) p.catch(() => canvas.requestPointerLock()).catch(() => 0);
+  };
+  const go = () => {
+    sound(); ui(false); bPlay.textContent = 'Resume';
+    if (mob) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation.lock('landscape')).catch(() => 0);
+    if (!mob) capture();
+  };
+  bPlay.onclick = go;
+  $('o').onclick = () => ui(true);
+  $('q').querySelectorAll('button').forEach((b, i) => {
+    if (i === 2 - LV) b.className = 'on';
+    else b.onclick = () => { keep('vorx', 2 - i); location.reload(); };
+  });
+  document.addEventListener('pointerlockchange', () => {
+    if (!document.pointerLockElement && !invOpen) ui(true);
+    else if (document.pointerLockElement) ui(false);
+  });
+
+  // Save / Export / Import / New World buttons in Pause Menu
+  $('btn-save').onclick = () => doSave(true);
+  $('btn-export').onclick = async () => {
+    const rec = await writeSave({
+      seed: WORLD_SEED, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
+      player: player.exportState(), buildings,
+    });
+    if (!rec) return;
+    const blob = new Blob([JSON.stringify(rec, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `vorx-save-${WORLD_SEED}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const impFile = $('imp-file');
+  $('btn-import').onclick = () => impFile.click();
+  impFile.onchange = async () => {
+    const f = impFile.files?.[0];
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      if (data.seed) keep('vorxSeed', data.seed >>> 0);
+      await writeSave(data);
+      location.reload();
+    } catch (err) {
+      console.error('Import failed:', err);
+    }
+  };
+  $('btn-reset').onclick = async () => {
+    await clearSave();
+    keep('vorxSeed', (Math.random() * 0x7fffffff) | 1);
+    location.reload();
+  };
+
+  const key = (e, v) => {
+    switch (e.code) {
+      case 'KeyW': kf = v; break;
+      case 'KeyS': kb = v; break;
+      case 'KeyA': kl = v; break;
+      case 'KeyD': kr = v; break;
+      case 'KeyE': ku = v; break;
+      case 'Space': kj = v; break;
+      case 'KeyQ': kd = v; break;
+      case 'ShiftLeft': case 'ShiftRight': ks = v; break;
+      default:
+        if (v && !e.repeat) {
+          if (e.code === 'KeyH') { hudStats = !hudStats; hTot = 0; hPer = 1e9; info.textContent = ''; }
+          else if (e.code === 'KeyP') mute();
+          else if (e.code === 'KeyM') bmBox.hidden = !bmBox.hidden;
+          else if (e.code === 'KeyN') mmBox.hidden = !mmBox.hidden;
+          else if (e.code === 'Tab' || e.code === 'KeyI') { e.preventDefault(); toggleInv(); }
+          else if (e.code === 'Escape') { if (invOpen) toggleInv(false); else { doSave(false); ui(true); } }
+          else if (e.code >= 'Digit1' && e.code <= 'Digit9') { player.selectSlot(e.code.charCodeAt(5) - 49); hudUI.sync(); }
+          else if (e.code === 'KeyF') { primaryAction(); }
+          else if (e.code === 'KeyZ' && player.getSelectedDef()?.kind === 'build') { buildPieceIdx = (buildPieceIdx + BUILD_PIECES.length - 1) % BUILD_PIECES.length; }
+          else if (e.code === 'KeyC' && player.getSelectedDef()?.kind === 'build') { buildPieceIdx = (buildPieceIdx + 1) % BUILD_PIECES.length; }
+          else if (e.code === 'KeyG' && player.getSelectedDef()?.kind === 'build') {
+            buildMode = buildMode === 'snap' ? 'grid' : buildMode === 'grid' ? 'free' : 'snap';
+            player.setStatus(`Build Mode: ${buildMode.toUpperCase()}`, 1.2);
+          }
+          else if (e.code === 'KeyR' && player.getSelectedDef()?.kind === 'build') {
+            const fine = e.shiftKey || buildMode === 'free';
+            const step = fine ? PI / 12 : PI * 0.5;
+            buildRot = (buildRot + step) % TAU;
+            if (!fine) buildRot = Math.round(buildRot / (PI * 0.5)) * (PI * 0.5);
+          }
+          else if (e.code === 'KeyV' && player.getSelectedDef()?.kind === 'build') {
+            if (buildPreview) {
+              buildLocked = !buildLocked;
+              if (buildLocked) buildRot = buildPreview.rot;
+              player.setStatus(buildLocked ? 'Hologram Locked (Arrows to nudge)' : 'Hologram Unlocked', 1.4);
+            }
+          }
+          else if (e.code === 'Minus' && player.getSelectedDef()?.kind === 'build') {
+            if (buildLocked) nudgeBuild(0, 0, -1); else buildYOff = clamp(buildYOff - 0.25, -2.5, 3.0);
+          }
+          else if (e.code === 'Equal' && player.getSelectedDef()?.kind === 'build') {
+            if (buildLocked) nudgeBuild(0, 0, 1); else buildYOff = clamp(buildYOff + 0.25, -2.5, 3.0);
+          }
+          else if (e.code === 'Backspace' && player.getSelectedDef()?.kind === 'build') { buildYOff = 0; }
+          else if (e.code === 'ArrowUp' && buildLocked) { e.preventDefault(); nudgeBuild(1, 0); }
+          else if (e.code === 'ArrowDown' && buildLocked) { e.preventDefault(); nudgeBuild(-1, 0); }
+          else if (e.code === 'ArrowLeft' && buildLocked) { e.preventDefault(); nudgeBuild(0, -1); }
+          else if (e.code === 'ArrowRight' && buildLocked) { e.preventDefault(); nudgeBuild(0, 1); }
+          else if (e.code === 'KeyX' && player.getSelectedDef()?.kind === 'build') { dismantleAimedBuilding(); }
+          else if (e.code === 'BracketLeft') { dayTime = (dayTime - 0.04 + 1) % 1; }
+          else if (e.code === 'BracketRight') { dayTime = (dayTime + 0.04) % 1; }
+        }
+    }
+  };
+  addEventListener('keydown', (e) => {
+    if (menu && e.code !== 'KeyH' && e.code !== 'KeyP') return;
+    if (invOpen && e.code !== 'Tab' && e.code !== 'KeyI' && e.code !== 'Escape') return;
+    if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
+    sound(); key(e, 1);
+  });
+  addEventListener('keyup', (e) => key(e, 0));
+  addEventListener('wheel', (e) => {
+    if (menu || invOpen) return;
+    if (abs(e.deltaY) > 0) { player.cycleSlot(e.deltaY); hudUI.sync(); }
+  }, { passive: true });
+  canvas.addEventListener('mousedown', (e) => {
+    if (menu || invOpen) return;
+    if (document.pointerLockElement !== canvas) { capture(); return; }
+    if (e.button === 0) primaryAction();
+    else if (e.button === 2 && player.getSelectedDef()?.kind === 'build') dismantleAimedBuilding();
+  });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  addEventListener('mousemove', (e) => { if (document.pointerLockElement === canvas) { mdx += e.movementX; mdy += e.movementY; } });
+  addEventListener('blur', release);
+
+  const touch = (e) => {
+    e.preventDefault(); sound(); tN = e.touches.length;
+    let f = null, first = false;
+    for (let i = 0; i < tN; i++) if (e.touches[i].identifier === tId) f = e.touches[i];
+    if (!f) { tId = -1; if (tN) { f = e.touches[0]; tId = f.identifier; first = true; } }
+    if (f) {
+      const x = rot.matches ? f.clientY : f.clientX, y = rot.matches ? -f.clientX : f.clientY, s = 1100 / min(innerWidth, innerHeight);
+      if (first) { tx0 = x; ty0 = y; } else { mdx += (x - tx) * s; mdy += (y - ty) * s; }
+      tx = x; ty = y;
+    }
+  };
+  for (const n of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) canvas.addEventListener(n, touch, { passive: false });
+
+  // ---------------------------------------------------------------- main frame loop
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dtr = now - F[LAST]; F[LAST] = now;
+    let dt = dtr / 1000; if (dt > 0.1) dt = 0.1;
+
+    // dynamic resolution scaling
+    if (dtr < 1e3 && (dynT += dtr) > 0 && (dynN++, dynT > (menu ? 400 : 1000))) {
+      const a = dynT / dynN, g = dynGN ? dynG / dynGN : 0; let k = 1;
+      if (g) { if (g > 13.6 || g < 9.8) k = 11.7 / g; }
+      else if (a > 17.6) { dynOk = 0; if (++dynBad > 1) { k = 15 / a; dynBad = 0; dynWait = min(dynWait * 2, 60); } }
+      else { dynBad = 0; if (a < 12.5) k = 15 / a; else if (++dynOk > dynWait) { k = 1.17; dynOk = 0; } }
+      k = k < 0.5 ? 0.5 : k > 1.7 ? 1.7 : k;
+      const top = min(PIXMAX, DW * DH), mid = max(top / 2, PIXMIN), was = pix + det;
+      if (k < 1 ? pix > mid || det <= DETMIN : pix < mid || det >= 1) {
+        const end = k < 1 ? (det > DETMIN ? mid : PIXMIN) : det < 1 ? mid : top;
+        pix *= k; if (k < 1 ? pix < end : pix > end) pix = end;
+      } else { det *= sqrt(k); det = det < DETMIN ? DETMIN : det > 1 ? 1 : det; }
+      if (was !== pix + det) keep('vorx', [LV, pix < top ? pix | 0 : '', det]);
+      dynN = dynT = dynG = dynGN = 0; resize();
+    }
+
+    F[TIME] += dt;
+    if (!menu) dayTime = (dayTime + dt / DAY_LEN) % 1;
+    deadline = performance.now() + (menu ? 12 : 5);
+    for (const w of waiters.splice(0)) w();
+    stream();
+
+    {
+      if (tId >= 0) {
+        const tr = 4 / (innerWidth < innerHeight ? innerWidth : innerHeight);
+        let jx = (tx - tx0) * tr, jy = (ty - ty0) * tr;
+        jx = jx > 1 ? 1 : jx < -1 ? -1 : jx; jy = jy > 1 ? 1 : jy < -1 ? -1 : jy;
+        lkx += jx * 1.5 * dt; lky += jy * dt;
+      }
+      const kq = 1 - exp(-dt * 30);
+      lkx += mdx * 0.0022; lky += mdy * 0.0022; mdx = 0; mdy = 0;
+      const ax = lkx * kq, ay = lky * kq; lkx -= ax; lky -= ay; l2x += ax; l2y += ay;
+      const dyw = l2x * kq, dpt = l2y * kq; l2x -= dyw; l2y -= dpt;
+      const yaw = F[YAW] + dyw;
+      let pitch = F[PIT] - dpt;
+      pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
+
+      const wantFast = !!(ks || tN > 1);
+      const fast = wantFast && player.canSprint();
+      const mf = tId >= 0 ? 0.7 : kf - kb;
+      const mr = kr - kl;
+      const moving = abs(mf) > 0.01 || abs(mr) > 0.01;
+      const cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
+
+      let vx, vy, vz, x, y, z;
+      if (F[WALK] && !chunkAt(F[CX], F[CZ])) {
+        vx = vy = vz = 0; x = F[CX]; y = F[CY]; z = F[CZ];
+      } else if (F[WALK]) {
+        const sp = fast ? 9.2 : 4.4, k = 1 - exp(-dt * 8);
+        vx = F[VX] + ((sy * mf + cw * mr) * sp - F[VX]) * k;
+        vz = F[VZ] + ((-cw * mf + sy * mr) * sp - F[VZ]) * k;
+        vy = F[VY];
+        x = F[CX] + vx * dt; y = F[CY]; z = F[CZ] + vz * dt;
+        if (chunkAt(F[CX], F[CZ]) && !chunkAt(x, z)) { x = F[CX]; z = F[CZ]; }
+        // Allow stepping up ~0.65 m ledges (foundations, stairs, low rocks) and jumping onto taller ledges
+        let g = ground(x, y + 0.2, z, 14);
+        const footY = max(F[GND], y - EYE);
+        if (g > footY + 0.65 + 1.2 * hypot(x - F[CX], z - F[CZ])) {
+          x = F[CX]; z = F[CZ]; vx = vz = 0; g = ground(x, y + 0.2, z, 14);
+        }
+        F[GND] = g;
+        if (g < -1e8 || g > 1e8 || swellY(x, z, F[TIME]) - g > 1.9) {
+          F[WALK] = 0;
+        } else {
+          const tgt = g + EYE;
+          if (vy > 0 || y > tgt + 0.4) {
+            vy -= 16 * dt; y += vy * dt;
+            if (y < tgt) { y = tgt; vy = 0; }
+          } else {
+            y += (tgt - y) * (1 - exp(-dt * (tgt - y > 0.4 ? 5 : 14)));
+            if ((ku || kj) && player.consumeJump()) vy = 5.4;
+            else vy = 0;
+          }
+        }
+      } else {
+        const sp = fast ? 14 : 6.5, k = 1 - exp(-dt * 4.5), mu = (ku || kj) - kd;
+        vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k;
+        vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k;
+        vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k;
+        x = F[CX] + vx * dt; y = F[CY] + vy * dt; z = F[CZ] + vz * dt;
+        if (chunkAt(F[CX], F[CZ]) && !chunkAt(x, z)) { x = F[CX]; z = F[CZ]; }
+        const w = swellY(x, z, F[TIME]), top = w - 1.2;
+        if (y > top) { y = max(top, min(y, F[CY]) - 3 * dt); if (vy > 0) vy = 0; }
+        if (y < -52) y = -52;
+        const g = ground(x, y + 0.6, z, 3);
+        if (g > -1e8 && g < 1e8 && w - g < 1.6) { F[WALK] = 1; F[GND] = g; }
+      }
+
+      if (!menu && !invOpen) {
+        player.tick(dt, {
+          sprinting: Boolean(F[WALK] && wantFast),
+          swimmingFast: Boolean(!F[WALK] && wantFast),
+          moving,
+          inWater: !F[WALK],
+        });
+        raycastNodes();
+        updateBuildPreview();
+        hudUI.sync();
+      }
+
+      F[YAW] = yaw; F[PIT] = pitch; F[VX] = vx; F[VY] = vy; F[VZ] = vz;
+      F[MX] = x - F[CX]; F[MY] = y - F[CY]; F[MZ] = z - F[CZ];
+      collide();
+    }
+
+    render();
+    minimap(dtr);
+    bigMap();
+
+    if (hudStats) {
+      hN++; if (dtr > hMax) hMax = dtr; if (dtr < hMin) hMin = dtr; if (dtr > hPer * 1.5) { hLate++; hTot++; }
+      F[HUDT] += dtr / 1000;
+      if (F[HUDT] > 0.5) {
+        info.textContent = `${(hN / F[HUDT]).toFixed(0)} fps  ·  worst ${hMax.toFixed(1)} ms  ·  GPU ${F[GPU].toFixed(2)} ms  ·  ${W}x${H} (${(W * 100 / DW) | 0}%)`;
+        F[HUDT] = 0; hPer = hMin; hN = 0; hMax = 0; hMin = 1e9; hLate = 0;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- load IndexedDB save & initial world build
+  await say('Loading saved world…', 0.16, 400);
+  const saved = await loadSave();
+  await say('Sculpting starting coast…', 0.20, 800);
+  if (saved && saved.seed === WORLD_SEED && Array.isArray(saved.pos)) {
+    F[CX] = saved.pos[0]; F[CY] = saved.pos[1]; F[CZ] = saved.pos[2];
+    F[YAW] = saved.yaw || 0; F[PIT] = saved.pitch || 0;
+    F[WALK] = saved.walk ? 1 : 0; F[GND] = saved.gnd ?? (saved.pos[1] - EYE);
+    if (typeof saved.dayTime === 'number') dayTime = saved.dayTime;
+    player.loadState(saved.player);
+    if (Array.isArray(saved.buildings)) {
+      buildings = saved.buildings;
+      rebuildBuildingBuffers();
+    }
+    hudUI.sync();
+  } else {
+    const spawnGnd = await groundY(SPAWN_XZ[0], SPAWN_XZ[1]);
+    const gxS = biomeAt(SPAWN_XZ[0] + 12, SPAWN_XZ[1]).h - biomeAt(SPAWN_XZ[0] - 12, SPAWN_XZ[1]).h;
+    const gzS = biomeAt(SPAWN_XZ[0], SPAWN_XZ[1] + 12).h - biomeAt(SPAWN_XZ[0], SPAWN_XZ[1] - 12).h;
+    const glS = hypot(gxS, gzS) || 1;
+    const lookDx = (-gzS * 0.7 - gxS * 0.4) / glS;
+    const lookDz = (gxS * 0.7 - gzS * 0.4) / glS;
+    lookAt(SPAWN_XZ[0], spawnGnd + EYE, SPAWN_XZ[1], SPAWN_XZ[0] + lookDx * 30, spawnGnd + EYE + 1.2, SPAWN_XZ[1] + lookDz * 30);
+    F[WALK] = 1;
+    F[GND] = spawnGnd;
+  }
+
+  setInterval(() => { if (!menu && !dead) doSave(false); }, 15000);
+  addEventListener('pagehide', () => { if (!dead) doSave(false); });
+
+  {
+    const ci = floor(F[CX] / CHK), cj = floor(F[CZ] / CHK), todo = [];
+    for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) todo.push([i, j]);
+    todo.sort((a, b) => hypot((a[0] + 0.5) * CHK - F[CX], (a[1] + 0.5) * CHK - F[CZ]) - hypot((b[0] + 0.5) * CHK - F[CX], (b[1] + 0.5) * CHK - F[CZ]));
+    for (let n = 0; n < todo.length; n++) {
+      await say(n < 3 ? 'Sculpting terrain…' : n < 6 ? 'Populating flora…' : 'Waking ocean…', 0.18 + 0.78 * (n + 1) / todo.length, 1200);
+      addChunk(await buildChunk(todo[n][0], todo[n][1]));
+    }
+    shS[0].cx = (ci + 0.5) * CHK; shS[0].cz = (cj + 0.5) * CHK; shadowMat(0, shS[0].cx, shS[0].cz);
+    lastSunSh = [SUN[0], SUN[1], SUN[2]];
+  }
+
+  await say('Starting renderer…', 1, 400);
+  render();
+  await Q.onSubmittedWorkDone();
+  blocking = false;
+  setTimeout(keep, 15e3, 'vorxLoad', '');
+  ui(true);
+  requestAnimationFrame((t) => { F[LAST] = t; requestAnimationFrame(frame); });
+}
+
+boot().catch((e) => {
+  console.error(e);
+  document.body.className = 'l e';
+  const s = document.getElementById('s');
+  if (s) s.textContent = (e?.cause ? '' : 'Failed to start: ') + (e?.message || String(e));
+});

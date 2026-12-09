@@ -1,0 +1,1062 @@
+// ============================================================================
+// procedural world layout + chunk content generation
+// ============================================================================
+import { LV, THIN } from '../engine/quality.js';
+import {
+  sin, cos, sqrt, min, max, abs, floor, PI, pow, atan2, hypot, round,
+  TAU, rnd, rr, rseed, clamp, mix, sstep, fract, ihash, fbm,
+  qAxis, qMul, qRand, qFromY, qRot,
+  NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, NCHUNK,
+  surfaceNets, sampler3,
+} from '../engine/math.js';
+import { landH, biomeAt, findSpawn } from './terrain.js';
+import { isHarvested } from '../engine/save.js';
+
+// Mystic/crystal region intensity (both on land and underwater)
+export const zoneP = (x, z) => biomeAt(x, z).mystic;
+export const magAt = (x, z) => {
+  const m = sstep(0.54, 0.68, fbm(x * 0.03, 7, z * 0.03, 3)) * 0.9;
+  return m * sstep(0.3, 0.55, fbm(x * 0.17, 1, z * 0.17, 2) + m * 0.25);
+};
+
+// Seed-agnostic coastal beach/meadow spawn position
+export const SPAWN_XZ = findSpawn();
+
+// Procedural rock primitives per chunk (deterministic by chunk coords)
+const PCELL = 56;
+export function chunkPrims(ci, cj) {
+  const x0 = ci * CHK, x1 = x0 + CHK, z0 = cj * CHK, z1 = z0 + CHK, mg = MG * VS;
+  const hit = (ax, az, bx, bz, r) =>
+    min(ax, bx) - r < x1 + mg && max(ax, bx) + r > x0 - mg &&
+    min(az, bz) - r < z1 + mg && max(az, bz) + r > z0 - mg;
+
+  const mesas = [], arches = [];
+  for (let a = floor((x0 - 90) / PCELL); a <= floor((x1 + 90) / PCELL); a++) {
+    for (let b = floor((z0 - 90) / PCELL); b <= floor((z1 + 90) / PCELL); b++) {
+      const r = (k) => ihash(a, b, 20 + k);
+      const ax = (a + r(1)) * PCELL, az = (b + r(2)) * PCELL;
+      if (r(0) > 0.55 || hypot(ax, az) < 110) continue;
+      const ang = r(3) * TAU;
+      const len = r(4) < 0.5 ? 0 : 8 + r(5) * 18;
+      const rad = 6 + r(6) * 6;
+      const over = r(8) * 6;
+      const m = [ax, az, ax + cos(ang) * len, az + sin(ang) * len, rad, -30 + r(7) * 24, over, r(9) * 3];
+      if (hit(m[0], m[1], m[2], m[3], rad + over + 26)) mesas.push(m);
+    }
+  }
+  for (let a = ci - 1; a <= ci + 1; a++) {
+    for (let b = cj - 1; b <= cj + 1; b++) {
+      const r = (k) => ihash(a, b, 60 + k);
+      const x = (a + 0.15 + r(1) * 0.7) * CHK, z = (b + 0.15 + r(2) * 0.7) * CHK;
+      if (r(0) > 0.3 || hypot(x, z) < 110) continue;
+      const m = [x, -45 + r(3) * 5 - 2, z, r(4) * PI, 8 + r(5) * 6, 1.8 + r(6) * 1, 1.2];
+      if (hit(x, z, x, z, m[4] + m[5] + 26)) arches.push(m);
+    }
+  }
+
+  const a = [];
+  for (const m of mesas) a.push(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]);
+  for (const m of arches) a.push(m[0], m[1], m[2], m[3], m[4], m[5], m[6], 0);
+
+  return {
+    data: new Float32Array(a.length ? a : [0, 0, 0, 0]),
+    n: [mesas.length, arches.length, 0, 0, 0],
+  };
+}
+
+// ---------------------------------------------------------------- terrain mesh from a chunk's density grid
+export function* buildTerrain(D, ci, cj) {
+  const gx0 = ci * CHK - MG * VS, gz0 = cj * CHK - MG * VS, X0 = ci * CHK, Z0 = cj * CHK;
+  const sn = yield* surfaceNets(D, GN, NY, GN, MG, MG + CVX, MG, MG + CVX);
+  const map = new Int32Array(sn.nv).fill(-1);
+  let nv = 0;
+  for (let i = 0; i < sn.ni; i++) if (map[sn.idx[i]] < 0) map[sn.idx[i]] = nv++;
+  const gp = new Float32Array(nv * 3);
+  for (let k = 0; k < sn.nv; k++) {
+    const m = map[k];
+    if (m >= 0) {
+      gp[m * 3] = sn.pos[k * 3];
+      gp[m * 3 + 1] = sn.pos[k * 3 + 1];
+      gp[m * 3 + 2] = sn.pos[k * 3 + 2];
+    }
+  }
+  const smp = sampler3(D, GN, NY, GN);
+  const vb = new ArrayBuffer(nv * 16), vf = new Float32Array(vb), v8 = new Int8Array(vb);
+  const wp = new Float32Array(nv * 3), wn = new Float32Array(nv * 3), core = [];
+  for (let k = 0; k < nv; k++) {
+    if (!(k & 4095)) yield;
+    const x = gp[k * 3], y = gp[k * 3 + 1], z = gp[k * 3 + 2], e = 0.8;
+    let nx = smp(x - e, y, z) - smp(x + e, y, z);
+    let ny = smp(x, y - e, z) - smp(x, y + e, z);
+    let nz = smp(x, y, z - e) - smp(x, y, z + e);
+    const l = hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    const X = gx0 + x * VS, Y = OY + y * VS, Z = gz0 + z * VS;
+    wp[k * 3] = vf[k * 4] = X;
+    wp[k * 3 + 1] = vf[k * 4 + 1] = Y;
+    wp[k * 3 + 2] = vf[k * 4 + 2] = Z;
+    wn[k * 3] = nx; wn[k * 3 + 1] = ny; wn[k * 3 + 2] = nz;
+    v8[k * 16 + 12] = round(nx * 127);
+    v8[k * 16 + 13] = round(ny * 127);
+    v8[k * 16 + 14] = round(nz * 127);
+    v8[k * 16 + 15] = 127;
+    if (X >= X0 && X < X0 + CHK && Z >= Z0 && Z < Z0 + CHK) core.push(k * 3);
+  }
+  const nq = sn.ni / 6, key = new Uint8Array(nq), cnt = new Uint32Array(CELLS * CELLS + 1);
+  const lo = new Float32Array(CELLS * CELLS).fill(1e9), hi = new Float32Array(CELLS * CELLS).fill(-1e9);
+  for (let q = 0; q < nq; q++) {
+    const a = map[sn.idx[q * 6]] * 3;
+    const c = clamp(floor((wp[a] - X0) / CELLW), 0, CELLS - 1) + CELLS * clamp(floor((wp[a + 2] - Z0) / CELLW), 0, CELLS - 1);
+    key[q] = c;
+    cnt[c + 1]++;
+    for (let j = 0; j < 6; j++) {
+      const y = wp[map[sn.idx[q * 6 + j]] * 3 + 1];
+      if (y < lo[c]) lo[c] = y;
+      if (y > hi[c]) hi[c] = y;
+    }
+  }
+  for (let c = 0; c < CELLS * CELLS; c++) cnt[c + 1] += cnt[c];
+  const ib = new Uint32Array(sn.ni), fill = cnt.slice();
+  for (let q = 0; q < nq; q++) {
+    const o = fill[key[q]]++ * 6;
+    for (let j = 0; j < 6; j++) ib[o + j] = map[sn.idx[q * 6 + j]];
+  }
+  return { vb, ib, nv, wp, wn, smp, start: cnt, lo, hi, core: Uint32Array.from(core) };
+}
+
+// Sparse 4x4x4-voxel brick SDF for smooth terrain collision
+export const BX = CVX / 4, BY = NY / 4;
+const CGS = new Int8Array(64 * BX * BX * BY);
+export function* buildCollide(D) {
+  const CI = new Uint16Array(BX * BX * BY), S = GN * NY;
+  let n = 0;
+  for (let bz = 0; bz < BX; bz++) {
+    yield;
+    for (let by = 1; by < BY - 1; by++) {
+      for (let bx = 0; bx < BX; bx++) {
+        let lo = 127, hi = -127;
+        for (let z = 0; z < 4; z++) {
+          for (let y = 0; y < 4; y++) {
+            for (let x = 0; x < 4; x++) {
+              const i = MG + bx * 4 + x + GN * (by * 4 + y + NY * (MG + bz * 4 + z));
+              const gz = D[i + S] - D[i - S], gx = D[i + 1] - D[i - 1], g = D[i + GN] - D[i - GN];
+              const l = sqrt(gx * gx + g * g + gz * gz) / 1.5;
+              const q = round(clamp(D[i] / max(l, 0.05), -1, 1) * 127);
+              CGS[n * 64 + x + 4 * y + 16 * z] = q;
+              if (q < lo) lo = q;
+              if (q > hi) hi = q;
+            }
+          }
+        }
+        CI[bx + BX * (by + BY * bz)] = lo === hi && lo * lo === 16129 ? +(lo > 0) : (n++, n + 1);
+      }
+    }
+  }
+  return { CI, CG: CGS.slice(0, n * 64) };
+}
+
+// ---------------------------------------------------------------- procedural chunk content
+export function* makeChunk(D, T, ci, cj) {
+  const gx0 = ci * CHK - MG * VS, gz0 = cj * CHK - MG * VS;
+  const X0 = ci * CHK, Z0 = cj * CHK, X1 = X0 + CHK, Z1 = Z0 + CHK;
+  const gi = (x, y, z) => x + GN * (y + NY * z);
+  const smp = T.smp;
+  const Dw = (x, y, z) => smp((x - gx0) / VS, (y - OY) / VS, (z - gz0) / VS);
+  const nCells = CELLS * CELLS;
+  const cellOf = (x, z) => clamp(floor((x - X0) / CELLW), 0, CELLS - 1) + CELLS * clamp(floor((z - Z0) / CELLW), 0, CELLS - 1);
+  const inC = (x, z) => x >= X0 && x < X1 && z >= Z0 && z < Z1;
+  const cs = (n) => rseed(Math.imul(n, 73856093) ^ Math.imul(ci, 19349663) ^ Math.imul(cj, 83492791));
+  const AREA = CHK * CHK / (PI * 170 * 170);
+  const core = T.core, nCore = core.length;
+  const nearSpawn = (x, z, r = 6) => hypot(x - SPAWN_XZ[0], z - SPAWN_XZ[1]) < r;
+
+  const big = Array.from({ length: nCells }, () => []);
+  const small = Array.from({ length: nCells }, () => []);
+  let nth = 0;
+  const leaf = (L, x, y, z, len, yaw, tilt, wid, hA, type, s1, s2, bend) => {
+    if (type === 1 || !(nth++ % THIN)) {
+      L[cellOf(x, z)].push(x, y, z, len, yaw, tilt, type === 1 ? wid : wid * (1 + LV / 2), hA, type, s1, s2, bend);
+    }
+  };
+  const glints = [];
+  const glint = (...a) => { nth++ % THIN || glints.push(...a); };
+  const solids = [];
+  const props = Array.from({ length: 6 }, () => Array.from({ length: nCells }, () => []));
+  const solid = (mesh, x, y, z, sc, q, mat, seed, ts = 1, bob = 0) => {
+    (mesh > 3 && mesh < 10 ? props[mesh - 4][cellOf(x, z)] : (solids[mesh] ||= [])).push(x, y, z, sc, q[0], q[1], q[2], q[3], mat, seed, ts, bob);
+  };
+  const chunks = Array.from({ length: NCHUNK }, () => Array.from({ length: nCells }, () => []));
+  const colSph = Array.from({ length: nCells }, () => []);
+  const colCap = Array.from({ length: nCells }, () => []);
+  const nodes = [];
+  const addSph = (x, y, z, r) => {
+    const refs = [];
+    const x0 = clamp(floor((x - r - X0) / CELLW), 0, CELLS - 1);
+    const x1 = clamp(floor((x + r - X0) / CELLW), 0, CELLS - 1);
+    const z0 = clamp(floor((z - r - Z0) / CELLW), 0, CELLS - 1);
+    const z1 = clamp(floor((z + r - Z0) / CELLW), 0, CELLS - 1);
+    for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) {
+      const cell = cx + CELLS * cz;
+      refs.push([cell, colSph[cell].length]);
+      colSph[cell].push(x, y, z, r);
+    }
+    return refs;
+  };
+  const addCap = (ax, ay, az, bx, by, bz, r) => {
+    const refs = [];
+    const x0 = clamp(floor((min(ax, bx) - r - X0) / CELLW), 0, CELLS - 1);
+    const x1 = clamp(floor((max(ax, bx) + r - X0) / CELLW), 0, CELLS - 1);
+    const z0 = clamp(floor((min(az, bz) - r - Z0) / CELLW), 0, CELLS - 1);
+    const z1 = clamp(floor((max(az, bz) + r - Z0) / CELLW), 0, CELLS - 1);
+    for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) {
+      const cell = cx + CELLS * cz;
+      refs.push([cell, colCap[cell].length]);
+      colCap[cell].push(ax, ay, az, bx, by, bz, r);
+    }
+    return refs;
+  };
+  const bubbles = [];
+  const kelpAbs = new Float32Array((GN / 2) * (NY / 2) * (GN / 2));
+
+  // --- surface queries
+  const fl = [];
+  const floorsAt = (x, z) => {
+    const ix = clamp(round((x - gx0) / VS), 1, GN - 2), iz = clamp(round((z - gz0) / VS), 1, GN - 2);
+    fl.length = 0;
+    let ceilY = 3;
+    for (let gy = NY - 2; gy >= 0; gy--) {
+      const d = D[gi(ix, gy, iz)], da = D[gi(ix, gy + 1, iz)];
+      if (da <= 0 && d > 0) {
+        const y = OY + (gy + d / (d - da)) * VS;
+        fl.push(y, min(ceilY, 0) - y);
+      } else if (da > 0 && d <= 0) {
+        ceilY = OY + (gy + 0.5) * VS;
+      }
+    }
+    return fl;
+  };
+  const grad = (x, y, z) => {
+    const e = 0.6;
+    let nx = Dw(x - e, y, z) - Dw(x + e, y, z);
+    let ny = Dw(x, y - e, z) - Dw(x, y + e, z);
+    let nz = Dw(x, y, z - e) - Dw(x, y, z + e);
+    const l = hypot(nx, ny, nz) || 1;
+    return [nx / l, ny / l, nz / l];
+  };
+  const snap = (x, y, z, n) => {
+    let px = x + n[0] * 2.5, py = y + n[1] * 2.5, pz = z + n[2] * 2.5, prev = Dw(px, py, pz);
+    if (prev > 0) return null;
+    for (let i = 0; i < 24; i++) {
+      const qx = px - n[0] * 0.25, qy = py - n[1] * 0.25, qz = pz - n[2] * 0.25, d = Dw(qx, qy, qz);
+      if (d > 0) {
+        const t = prev / (prev - d);
+        const p = [mix(px, qx, t), mix(py, qy, t), mix(pz, qz, t)];
+        return p.concat(grad(p[0], p[1], p[2]));
+      }
+      px = qx; py = qy; pz = qz; prev = d;
+    }
+    return null;
+  };
+  const pickV = () => core[(rnd() * nCore) | 0];
+  const tangent = (n) => {
+    let t = abs(n[1]) < 0.9 ? [n[2], 0, -n[0]] : [1, 0, 0];
+    const l = hypot(...t);
+    t = t.map((v) => v / l);
+    return [t, [n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0]]];
+  };
+
+  // --- kelp columns
+  const column = (x, y, z, H, kind, dens = 1) => {
+    const strands = 2 + (rnd() < 0.6) + (rnd() < 0.3), ph = rnd() * TAU, tw = rr(0.1, 0.28), sr = rr(0.2, 0.55), sc = rr(0.75, 1.25);
+    const la = rnd() * TAU, lm = rr(0, 0.11), full = rr(0.55, 1.3) * dens;
+    const stem = (s, h) => {
+      const a = ph + s * TAU / strands + h * tw, r = sr * (1 - 0.6 * h / H), ln = lm * h * h / H;
+      return [x + cos(a) * r + cos(la) * ln, z + sin(a) * r + sin(la) * ln, a];
+    };
+    for (let s = 0; s < strands; s++) {
+      for (let h = 0; h < H - 1; h += 1.7) {
+        const p = stem(s, h);
+        leaf(big, p[0], y + h, p[1], 2.1, p[2] + PI / 2, 0.1, 0.17, h, 1, rnd(), rnd(), 0.3);
+      }
+    }
+    const n = floor(H * 30 * full);
+    for (let i = 0; i < n; i++) {
+      const t = pow(rnd(), 0.9), h = t * H, p = stem((rnd() * strands) | 0, h);
+      const L = ((0.55 + 0.75 * rnd() * rnd()) * (1 - 0.5 * t * t) * sc + 0.25) * (kind === 1 ? 1.25 : 1.15);
+      const tilt = mix(rr(0.4, 1.0), rr(0.15, 0.45), t);
+      const type = kind === 1 ? (rnd() < 0.8 ? 3 : 4) : kind === 2 ? (rnd() < 0.5 ? 4 : 0) : 0;
+      leaf(big, p[0], y + h, p[1], L, rnd() * TAU, tilt, L * (kind === 1 ? rr(0.09, 0.13) : rr(0.15, 0.21)) + 0.03, h, type, rnd(), rnd(), rr(0.38, 0.95));
+    }
+    for (let i = floor(H * (kind === 1 ? 16 : 13)); i > 0; i--) {
+      const h = rnd() * H, a = rnd() * TAU, r = rr(0.15, 0.8) * (1 - 0.5 * h / H), ln = lm * h * h / H;
+      glint(x + cos(a) * r + cos(la) * ln, y + h, z + sin(a) * r + sin(la) * ln, h, rnd(), kind === 1 ? rnd() : rnd() * 0.6, rr(0.018, 0.05), 0);
+    }
+    const hx = round((x - gx0) / VS / 2), hz = round((z - gz0) / VS / 2);
+    for (let hy = floor((y - OY) / VS / 2); hy <= floor((y + H - OY) / VS / 2); hy++) {
+      if (hy >= 0 && hy < NY / 2 && hx > 0 && hx < GN / 2 - 1 && hz > 0 && hz < GN / 2 - 1) {
+        kelpAbs[hx + (GN / 2) * (hy + (NY / 2) * hz)] += 0.17;
+      }
+    }
+  };
+
+  const kelpDens = (x, z) => sstep(0.52, 0.64, fbm(x * 0.022, 4, z * 0.022, 3)) * 0.55;
+  const occ = new Set();
+  const tryColumn = (x, z, kind) => {
+    const key = floor(x / 2.3) * 4096 + floor(z / 2.3);
+    if (occ.has(key)) return;
+    const f = floorsAt(x, z);
+    const c = [];
+    for (let i = 0; i < f.length; i += 2) if (f[i + 1] > 9) c.push(i);
+    if (!c.length) return;
+    const i = c[(rnd() * c.length) | 0], y = f[i];
+    if (grad(x, y, z)[1] < 0.55) return;
+    occ.add(key);
+    column(x, y - 0.3, z, min(f[i + 1] - rr(0.8, 5), rr(15, 40)), kind, 1);
+  };
+
+  cs(2);
+  for (let i = 0; i < 15000 * AREA; i++) {
+    if (!(i & 255)) yield;
+    const x = X0 + rnd() * CHK, z = Z0 + rnd() * CHK;
+    if (rnd() < kelpDens(x, z)) tryColumn(x, z, zoneP(x, z) > 0.5 && rnd() < 0.5 ? 1 : rnd() < 0.03 ? 2 : 0);
+  }
+
+  // --- underwater ribbon leaves & ground cover
+  const cluster = (x, y, z, n, type, lmin, lmax, wmin, wmax, tmax, sway) => {
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * TAU, r = rnd() * 0.5, L = rr(lmin, lmax);
+      leaf(big, x + cos(a) * r, y - 0.15, z + sin(a) * r, L, a, rr(0.05, tmax), rr(wmin, wmax), sway, type, rnd(), rnd(), rr(0.3, 0.8));
+    }
+  };
+  cs(3);
+  for (let i = 0; i < 32000 * AREA && nCore; i++) {
+    if (!(i & 1023)) yield;
+    const k = pickV(), x = T.wp[k], y = T.wp[k + 1], z = T.wp[k + 2], ny = T.wn[k + 1];
+    if (y > -6) continue;
+    const zp = zoneP(x, z), u = rnd();
+    if (ny > 0.75 && u < 0.05) cluster(x, y, z, 8 + (rnd() * 14 | 0), 2, 1.0, 3.0, 0.13, 0.26, 0.6, 2.5);
+    else if (ny > 0.6 && u < 0.05 + 0.05 * max(zp, 0.2)) cluster(x, y, z, 10 + (rnd() * 18 | 0), rnd() < 0.8 ? 3 : 4, 0.9, 2.6, 0.14, 0.28, 0.9, 1.5);
+    else if (ny < -0.35 && u < 0.4 * max(zp, 0.2)) {
+      const n = 12 + (rnd() * 20 | 0);
+      for (let j = 0; j < n; j++) leaf(big, x + rr(-0.6, 0.6), y + 0.2, z + rr(-0.6, 0.6), rr(0.8, 3.2), rnd() * TAU, PI - rr(0, 0.4), rr(0.08, 0.18), 0, zp > 0.3 || rnd() < 0.5 ? 6 : 0, rnd(), rnd(), rr(0.3, 0.6));
+    } else if (ny > -0.2 && ny < 0.8 && u < 0.05) {
+      const yaw = atan2(T.wn[k + 2], T.wn[k]), n = 5 + (rnd() * 7 | 0);
+      for (let j = 0; j < n; j++) leaf(big, x, y, z, rr(0.5, 1.4), yaw + rr(-0.9, 0.9), rr(0.3, 1.1), rr(0.06, 0.12), 0.5, zp > 0.4 && rnd() < 0.6 ? 3 : 0, rnd(), rnd(), rr(0.2, 0.6));
+    }
+  }
+
+  cs(5);
+  for (let i = 0; i < 420000 * AREA && nCore; i++) {
+    if (!(i & 1023)) yield;
+    const k = pickV(), ny = T.wn[k + 1];
+    if (ny < 0.72) continue;
+    const x = T.wp[k] + rr(-0.45, 0.45), z = T.wp[k + 2] + rr(-0.45, 0.45), y = T.wp[k + 1];
+    if (y > -4) continue;
+    const m = magAt(x, z), zp = zoneP(x, z), u = rnd();
+    if (m > 0.3 && u < m * 0.9) {
+      for (let j = 0; j < 4; j++) leaf(small, x + rr(-0.1, 0.1), y - 0.05, z + rr(-0.1, 0.1), rr(0.12, 0.34), rnd() * TAU, rr(0.05, 0.75), rr(0.04, 0.08), 0, 5, rnd(), rnd(), rr(0.3, 0.7));
+    } else if (u < m * 0.9 + 0.35 * max(zp, 0.4) * sstep(0.42, 0.6, fbm(x * 0.09, 9, z * 0.09, 2))) {
+      for (let j = 0; j < 3; j++) leaf(small, x + rr(-0.1, 0.1), y - 0.05, z + rr(-0.1, 0.1), rr(0.25, 0.7), rnd() * TAU, rr(0.1, 0.8), rr(0.05, 0.1), 0, 7, rnd(), rnd(), rr(0.3, 0.8));
+    }
+  }
+
+  // --- sponges and coral
+  const spots = [];
+  cs(6);
+  for (let i = 0; i < 11000 * AREA && nCore; i++) {
+    if (!(i & 1023)) yield;
+    const k = pickV(), x = T.wp[k], y = T.wp[k + 1], z = T.wp[k + 2];
+    if (y > -8 || T.wn[k + 1] < -0.15 || rnd() > 0.45) continue;
+    const n0 = [T.wn[k], T.wn[k + 1], T.wn[k + 2]], [t1, t2] = tangent(n0);
+    const coral = T.wn[k + 1] > 0.85 || rnd() < 0.35;
+    const cnt = coral ? 2 + (rnd() * 5 | 0) : 3 + (rnd() * 9 | 0), sd = rnd();
+    for (let j = 0; j < cnt; j++) {
+      const a = rr(-1, 1) * (0.5 + cnt * 0.13), b = rr(-1, 1) * (0.5 + cnt * 0.13);
+      const s = snap(x + t1[0] * a + t2[0] * b, y + t1[1] * a + t2[1] * b, z + t1[2] * a + t2[2] * b, n0);
+      if (!s) continue;
+      let ux = s[3], uy = s[4] + (coral ? 0.9 : 1.1), uz = s[5];
+      const l = hypot(ux, uy, uz);
+      ux /= l; uy /= l; uz /= l;
+      const q = qMul(qFromY(ux, uy, uz), qAxis(0, 1, 0, rnd() * TAU));
+      const sc = coral ? rr(0.5, 1.5) : rr(0.35, 0.9) * (rnd() < 0.1 ? 1.6 : 1);
+      solid(coral ? 7 + (rnd() * 3 | 0) : 4 + (rnd() * 3 | 0), s[0] - ux * 0.12 * sc, s[1] - uy * 0.12 * sc, s[2] - uz * 0.12 * sc, sc, q, coral ? 5 : 4, fract(sd + rr(-0.03, 0.03)), 1, 0);
+    }
+    if (!coral && rnd() < 0.25) spots.push([x + n0[0], y + n0[1] + 0.5, z + n0[2]]);
+  }
+
+  // --- underwater rocks & pebbles
+  cs(9);
+  for (let i = 0; i < 2400 * AREA && nCore; i++) {
+    const k = pickV();
+    if (T.wn[k + 1] < 0.7 || T.wp[k + 1] > -2) continue;
+    const sc = rr(0.25, 1.3) * (rnd() < 0.1 ? 2 : 1);
+    const ry = T.wp[k + 1] + sc * 0.2;
+    solid(rnd() * 4 | 0, T.wp[k], ry, T.wp[k + 2], sc, qRand(), 1, rnd(), 1, 0);
+    if (sc >= 0.45) addSph(T.wp[k], ry, T.wp[k + 2], sc * 0.82);
+  }
+  cs(10);
+  for (let i = 0; i < 50000 * AREA && nCore; i++) {
+    if (!(i & 1023)) yield;
+    const k = pickV(), x = T.wp[k], y = T.wp[k + 1], z = T.wp[k + 2], ny = T.wn[k + 1];
+    if (y > -3 || (ny > 0.8 && rnd() < 0.6)) continue;
+    const sc = (0.35 + 2.1 * pow(rnd(), 2.6)) * (ny > 0.8 ? 0.5 : 1), q = qRand();
+    chunks[(sc > 1.15 ? 3 : 0) + (rnd() * 3 | 0)][cellOf(x, z)].push(x - T.wn[k] * sc * 0.3, y - ny * sc * 0.3, z - T.wn[k + 2] * sc * 0.3, sc, q[0], q[1], q[2], q[3], 1, rnd(), sc > 1.15 ? 0 : 96, 0);
+  }
+  cs(11);
+  for (let i = 0; i < 140000 * AREA && nCore; i++) {
+    if (!(i & 1023)) yield;
+    const k = pickV(), x = T.wp[k] + rr(-0.4, 0.4), z = T.wp[k + 2] + rr(-0.4, 0.4), y = T.wp[k + 1];
+    if (T.wn[k + 1] < 0.8 || y > -2) continue;
+    const sc = 0.05 + 0.3 * pow(rnd(), 2), q = qRand();
+    nth++ % THIN || chunks[6][cellOf(x, z)].push(x, y - sc * 0.25, z, sc, q[0], q[1], q[2], q[3], 1, rnd(), 44, 0);
+  }
+
+  // --- underwater bubbles
+  cs(13);
+  for (const v of spots) {
+    if (rnd() >= 0.25 || !inC(v[0], v[2])) continue;
+    const n = 70 + (rnd() * 60 | 0), y0 = v[1];
+    for (let i = 0; i < n; i++) {
+      const sz = rnd() < 0.24 ? rr(0.1, 0.3) : rr(0.025, 0.08);
+      bubbles.push(v[0] + rr(-0.3, 0.3), y0, v[2] + rr(-0.3, 0.3), sz, rnd(), rr(1.1, 2.4) * (0.6 + sz * 3), -y0 - 0.2, rr(0.05, 0.16));
+    }
+  }
+
+  // --- pack leaves
+  const pack = (L, step = 1, wm = 1) => {
+    let n = 0;
+    const start = new Uint32Array(nCells + 1);
+    for (let c = 0; c < nCells; c++) { start[c] = n; n += Math.ceil(L[c].length / 12 / step); }
+    start[nCells] = n;
+    const buf = new ArrayBuffer(n * 36), f = new Float32Array(buf), u8 = new Uint8Array(buf);
+    const lo = new Float32Array(nCells).fill(1e9), hi = new Float32Array(nCells).fill(-1e9);
+    let k = 0;
+    for (let c = 0; c < nCells; c++) {
+      const a = L[c];
+      for (let i = 0; i < a.length; i += 12 * step, k++) {
+        for (let j = 0; j < 8; j++) f[k * 9 + j] = a[i + j];
+        f[k * 9 + 6] *= wm;
+        u8[k * 36 + 32] = a[i + 8];
+        u8[k * 36 + 33] = a[i + 9] * 255;
+        u8[k * 36 + 34] = a[i + 10] * 255;
+        u8[k * 36 + 35] = a[i + 11] * 255;
+        const y = a[i + 1], l = a[i + 3];
+        if (y - l < lo[c]) lo[c] = y - l;
+        if (y + l > hi[c]) hi[c] = y + l;
+      }
+    }
+    return { buf, n, start, lo, hi };
+  };
+
+  // --- half-res skylight & openness volume
+  const hg = GN / 2, hy = NY / 2, hc = CVX / 2, volD = new Uint8Array(hc * hy * hc * 2);
+  let Lp = new Float32Array(hg * hg).fill(1), Ln = new Float32Array(hg * hg), tmp = new Float32Array(hg * hg);
+  for (let y = hy - 1; y >= 0; y--) {
+    yield;
+    for (let z = 0; z < hg; z++) for (let x = 0; x < hg; x++) {
+      const i = x + hg * z;
+      tmp[i] = (Lp[x > 0 ? i - 1 : i] + 2 * Lp[i] + Lp[x < hg - 1 ? i + 1 : i]) * 0.25;
+    }
+    for (let z = 0; z < hg; z++) for (let x = 0; x < hg; x++) {
+      const i = x + hg * z;
+      const b = (tmp[z > 0 ? i - hg : i] + 2 * tmp[i] + tmp[z < hg - 1 ? i + hg : i]) * 0.25;
+      const g0 = gi(x * 2, y * 2, z * 2);
+      const d = (D[g0] + D[g0 + 1] + D[g0 + GN] + D[g0 + GN + 1] + D[g0 + GN * NY] + D[g0 + GN * NY + 1] + D[g0 + GN * NY + GN] + D[g0 + GN * NY + GN + 1]) * 0.125;
+      const l = b * clamp(0.5 - d / 1.5, 0, 1) * (1 - min(kelpAbs[x + hg * (y + hy * z)], 0.5));
+      Ln[i] = l;
+      const cx = x - MG / 2, cz = z - MG / 2;
+      if (cx >= 0 && cx < hc && cz >= 0 && cz < hc) {
+        const o = cx + hc * (y + hy * cz);
+        volD[o * 2] = clamp(0.5 - d / 12, 0, 1) * 255;
+        volD[o * 2 + 1] = min(1, b) * 255;
+      }
+    }
+    const t = Lp; Lp = Ln; Ln = t;
+  }
+
+  // --- coastal palms, temperate/highland pine forests, meadow/woodland oaks & mana crystal clusters
+  const palms = [], pines = [[], [], []], oaks = [[], []], crystals = [];
+  const topSurf = (x, z) => {
+    const f = floorsAt(x, z);
+    if (!f.length) return null;
+    let lo = f[0] - 1, hi = f[0] + 1;
+    for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; if (Dw(x, m, z) > 0) lo = m; else hi = m; }
+    return lo;
+  };
+  let hasCoast = false, coastX = X0 + CHK * 0.5, coastZ = Z0 + CHK * 0.5, maxLandY = -99;
+
+  // Coastal palms (beaches & lower coastal dunes)
+  cs(16);
+  let seqPl = 0;
+  for (let gx = X0 + 3; gx < X1; gx += 6) {
+    for (let gz = Z0 + 3; gz < Z1; gz += 6) {
+      const x = gx + rr(-2.6, 2.6), z = gz + rr(-2.6, 2.6), u = rnd(), sc = rr(0.75, 1.2), sd = rnd(), turn = rr(-0.9, 0.9), tilt = rr(-0.08, 0.16);
+      const b = biomeAt(x, z), lh = b.h;
+      if (lh > maxLandY) { maxLandY = lh; coastX = x; coastZ = z; }
+      if (lh > -1 && lh < 3.5) hasCoast = true;
+      if (lh < 1.3 || lh > 5.8 || b.mystic > 0.65 || nearSpawn(x, z, 7)) continue;
+      const grove = sstep(0.38, 0.62, fbm(x * 0.042, 13, z * 0.042, 2));
+      const beach = sstep(5.8, 2.0, lh);
+      if (u > (0.14 + 0.55 * grove) * (0.45 + 0.55 * beach)) continue;
+      const lo = topSurf(x, z);
+      if (lo === null || abs(lo - lh) > 1.2 || grad(x, lo, z)[1] < 0.78) continue;
+      const id = `pl:${ci}:${cj}:${seqPl++}`;
+      if (isHarvested(id)) continue;
+      // lean slightly toward lower ground (the sea)
+      const gxH = landH(x + 3, z) - landH(x - 3, z), gzH = landH(x, z + 3) - landH(x, z - 3);
+      const seaYaw = atan2(gzH, -gxH);
+      const q = qMul(qAxis(0, 1, 0, seaYaw + turn), qAxis(0, 0, 1, -tilt));
+      const py = lo - 0.2;
+      const instIdx = palms.length / 12;
+      palms.push(x, py, z, sc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
+      const p1 = qRot(q, 0.375 * sc, 4 * sc, 0);
+      const p2 = qRot(q, 1.5 * sc, 8 * sc, 0);
+      const capRefs = [
+        ...addCap(x, py, z, x + p1[0], py + p1[1], z + p1[2], 0.26 * sc),
+        ...addCap(x + p1[0], py + p1[1], z + p1[2], x + p2[0], py + p2[1], z + p2[2], 0.22 * sc),
+      ];
+      nodes.push({ id, name: 'Palm Tree', type: 'tree', x, y: py, z, r: 0.55 * sc, h: 6.5 * sc, hp: 70, maxHp: 70, drops: { wood: 4, fiber: 2 }, bufKind: 'palms', variant: 0, instIdx, sphRefs: [], capRefs, dead: false });
+    }
+  }
+
+  // Temperate & highland pine forests (2 variants with wide height/size variation)
+  cs(21);
+  let seqPn = 0;
+  for (let gx = X0 + 3.5; gx < X1; gx += 7) {
+    for (let gz = Z0 + 3.5; gz < Z1; gz += 7) {
+      const x = gx + rr(-3.0, 3.0), z = gz + rr(-3.0, 3.0), u = rnd(), sd = rnd();
+      const sc = rr(0.65, 1.55) * (rnd() < 0.14 ? rr(1.05, 1.25) : 1);
+      const b = biomeAt(x, z), lh = b.h;
+      if (lh < 4.2 || lh > 24.5 || nearSpawn(x, z, 10)) continue;
+      const forest = sstep(0.34, 0.62, fbm(x * 0.028, 17, z * 0.028, 3)) * (0.45 + 0.55 * b.moist);
+      const altFade = sstep(24.5, 17.5, lh);
+      const highPref = 0.55 + 0.45 * sstep(6, 14, lh);
+      if (u > (0.08 + 0.62 * forest) * altFade * highPref * (1 - b.mystic * 0.55)) continue;
+      const lo = topSurf(x, z);
+      if (lo === null || grad(x, lo, z)[1] < 0.72) continue;
+      const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(0, 0, 1, rr(-0.06, 0.06)));
+      const deadChance = lh > 14 ? 0.18 : 0.11;
+      const v = rnd() < deadChance ? 2 : rnd() < 0.52 ? 0 : 1;
+      const id = `pn:${ci}:${cj}:${seqPn++}`;
+      if (isHarvested(id)) continue;
+      const py = lo - 0.28;
+      const instIdx = pines[v].length / 12;
+      pines[v].push(x, py, z, sc, q[0], q[1], q[2], q[3], 12, sd, 1, 0);
+      const capRefs = addCap(x, py, z, x, py + 7.5 * sc, z, 0.34 * sc);
+      const hp = round((v === 2 ? 65 : 90) * sc);
+      nodes.push({ id, name: v === 2 ? 'Dead Pine' : 'Pine Tree', type: 'tree', x, y: py, z, r: 0.62 * sc, h: 7.5 * sc, hp, maxHp: hp, drops: v === 2 ? { wood: max(4, round(5 * sc)) } : { wood: max(4, round(6 * sc)), fiber: 1 }, bufKind: 'pines', variant: v, instIdx, sphRefs: [], capRefs, dead: false });
+    }
+  }
+
+  // Meadow & temperate woodland oak trees (2 variants)
+  cs(23);
+  let seqOk = 0;
+  for (let gx = X0 + 5.5; gx < X1; gx += 11) {
+    for (let gz = Z0 + 5.5; gz < Z1; gz += 11) {
+      const x = gx + rr(-4.5, 4.5), z = gz + rr(-4.5, 4.5), u = rnd(), sd = rnd();
+      const sc = rr(0.72, 1.38);
+      const b = biomeAt(x, z), lh = b.h;
+      if (lh < 3.2 || lh > 16.5 || b.mystic > 0.58 || nearSpawn(x, z, 11)) continue;
+      const grove = sstep(0.32, 0.60, fbm(x * 0.024, 41, z * 0.024, 3)) * (0.4 + 0.6 * b.moist);
+      const elevFade = sstep(16.5, 11.5, lh) * sstep(3.0, 5.2, lh);
+      if (u > (0.12 + 0.52 * grove) * elevFade) continue;
+      const lo = topSurf(x, z);
+      if (lo === null || grad(x, lo, z)[1] < 0.78) continue;
+      const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(0, 0, 1, rr(-0.04, 0.04)));
+      const v = rnd() < 0.55 ? 0 : 1;
+      const id = `ok:${ci}:${cj}:${seqOk++}`;
+      if (isHarvested(id)) continue;
+      const oy = lo - 0.3;
+      const instIdx = oaks[v].length / 12;
+      oaks[v].push(x, oy, z, sc, q[0], q[1], q[2], q[3], 14, sd, 1, 0);
+      const capRefs = addCap(x, oy, z, x, oy + 3.8 * sc, z, 0.48 * sc);
+      const hp = round(120 * sc);
+      nodes.push({ id, name: 'Oak Tree', type: 'tree', x, y: oy, z, r: 0.75 * sc, h: 4.2 * sc, hp, maxHp: hp, drops: { wood: max(6, round(8 * sc)), berries: 1 }, bufKind: 'oaks', variant: v, instIdx, sphRefs: [], capRefs, dead: false });
+    }
+  }
+
+  // Mana crystal clusters (abundant in Mystic Crystal Groves, rare on highland crags)
+  cs(22);
+  let seqCr = 0;
+  for (let gx = X0 + 4; gx < X1; gx += 8) {
+    for (let gz = Z0 + 4; gz < Z1; gz += 8) {
+      const x = gx + rr(-3.2, 3.2), z = gz + rr(-3.2, 3.2), u = rnd(), sc = rr(0.65, 1.45), sd = rnd();
+      const b = biomeAt(x, z), lh = b.h;
+      if (lh < 0.8 || nearSpawn(x, z, 10)) continue;
+      const chance = b.mystic > 0.42 ? 0.36 * sstep(0.42, 0.72, b.mystic) : (lh > 14 ? 0.035 : 0.008);
+      if (u > chance) continue;
+      const lo = topSurf(x, z);
+      if (lo === null || grad(x, lo, z)[1] < 0.55) continue;
+      const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(1, 0, 0, rr(-0.12, 0.12)));
+      const id = `cr:${ci}:${cj}:${seqCr++}`;
+      if (isHarvested(id)) continue;
+      const cy = lo - 0.12 * sc;
+      const instIdx = crystals.length / 12;
+      crystals.push(x, cy, z, sc, q[0], q[1], q[2], q[3], 13, sd, 1, 0);
+      const sphRefs = addSph(x, cy + 0.65 * sc, z, 0.55 * sc);
+      const hp = round(85 * sc);
+      nodes.push({ id, name: 'Mana Crystal', type: 'crystal', x, y: cy + 0.7 * sc, z, r: 0.85 * sc, h: 0, hp, maxHp: hp, drops: { mana_shard: max(2, round(3 * sc)) }, bufKind: 'crystals', variant: 0, instIdx, sphRefs, capRefs: [], dead: false });
+    }
+  }
+
+  // --- land rocks & outcrops across beaches, meadows & rocky highlands
+  if (maxLandY > -1.5) {
+    let seqRk = 0;
+    const stone = (x, z, sc, kind, lh) => {
+      if (!inC(x, z) || nearSpawn(x, z, 6)) return;
+      const y = topSurf(x, z);
+      if (y === null || abs(y - lh) > 2.2) return;
+      const sy = y - sc * rr(0.2, 0.45);
+      const meshId = rnd() * 4 | 0;
+      const q = qRand();
+      const sVal = (kind + rnd() * 0.999) / 4;
+      const id = `rk:${ci}:${cj}:${seqRk++}`;
+      if (sc >= 0.35 && isHarvested(id)) return;
+      const instIdx = (solids[meshId] ||= []).length / 12;
+      solid(meshId, x, sy, z, sc, q, 7, sVal, 1, 0);
+      if (sc >= 0.35) {
+        const sphRefs = addSph(x, sy, z, sc * 0.82);
+        const isCopper = kind === 3;
+        const hp = round(75 * sc);
+        nodes.push({
+          id,
+          name: isCopper ? 'Copper Ore Rock' : 'Stone Boulder',
+          type: 'rock',
+          x, y: sy + sc * 0.25, z,
+          r: max(0.55, sc * 0.95), h: 0,
+          hp, maxHp: hp,
+          drops: isCopper ? { stone: max(1, round(2 * sc)), ore_copper: max(2, round(3 * sc)) } : { stone: max(2, round(4 * sc)) },
+          bufKind: 'solid', variant: meshId, instIdx, sphRefs, capRefs: [], dead: false,
+        });
+      }
+    };
+    cs(18);
+    for (let gx = X0 + 2; gx < X1; gx += 4) {
+      for (let gz = Z0 + 2; gz < Z1; gz += 4) {
+        const x = gx + rr(-1.8, 1.8), z = gz + rr(-1.8, 1.8), u = rnd(), v = rnd();
+        const lh = landH(x, z);
+        if (lh < -1.3 || nearSpawn(x, z, 6)) continue;
+        const highBoost = sstep(10, 22, lh) * 0.22;
+        const rock = sstep(0.48, 0.66, fbm(x * 0.03, 21, z * 0.03, 3));
+        const kind = min(3, (fbm(x * 0.045, 33, z * 0.045, 2) * 6 - 1) | 0);
+        if (u > 0.015 + 0.22 * rock + highBoost) continue;
+        const sc = v < 0.55 ? rr(0.14, 0.42) : v < 0.88 ? rr(0.42, 1.15) : rr(1.2, 2.8) * (0.6 + 0.5 * rock);
+        stone(x, z, sc, max(kind, 0), lh);
+        if (sc > 1.1) {
+          for (let k = 2 + (rnd() * 4 | 0); k > 0; k--) {
+            const a = rnd() * TAU, d = sc * rr(1, 2.2);
+            stone(x + cos(a) * d, z + sin(a) * d, rr(0.14, 0.5) * sc * 0.6, max(kind, 0), lh);
+          }
+        }
+      }
+    }
+  }
+
+  // --- shells along coastlines & sea floor
+  const shells = Array.from({ length: 4 }, () => Array.from({ length: nCells }, () => []));
+  {
+    cs(19);
+    const wp = T.wp, ib = T.ib;
+    for (let t = 0; t < ib.length; t += 3) {
+      if (!(t & 32767)) yield;
+      const a = ib[t] * 3, b = ib[t + 1] * 3, c = ib[t + 2] * 3, ya = wp[a + 1];
+      if (ya > 3) continue;
+      const ux = wp[b] - wp[a], uy = wp[b + 1] - ya, uz = wp[b + 2] - wp[a + 2];
+      const vx = wp[c] - wp[a], vy = wp[c + 1] - ya, vz = wp[c + 2] - wp[a + 2];
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const l = hypot(nx, ny, nz) || 1;
+      if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+      if (ny < 0.75 * l || rnd() > 0.16 * ny) continue;
+      let r1 = rnd(), r2 = rnd();
+      if (r1 + r2 > 1) { r1 = 1 - r1; r2 = 1 - r2; }
+      const x = wp[a] + ux * r1 + vx * r2, y = ya + uy * r1 + vy * r2, z = wp[a + 2] + uz * r1 + vz * r2;
+      const u = rnd(), k = u < 0.4 ? 0 : u < 0.65 ? 1 : u < 0.85 ? 2 : 3, yaw = rnd() * TAU, sd = rnd(), w = rnd(), v = rnd();
+      if (!inC(x, z)) continue;
+      const lh = landH(x, z);
+      const beach = lh >= -0.5 && lh <= 2.2 && abs(y - lh) <= 0.6;
+      if (!beach && (y > -1 || w > 0.06 + 0.24 * sstep(0.42, 0.6, fbm(x * 0.04, 3, z * 0.04, 3)))) continue;
+      if (nth++ % THIN) continue;
+      const sc = [[0.035, 0.065], [0.055, 0.1], [0.04, 0.08], [0.04, 0.07]][k].reduce((p, q) => p + (q - p) * v) * (beach ? 1 : 1.4);
+      const q = qMul(qFromY(nx / l, ny / l, nz / l), k === 1 ? qMul(qAxis(0, 1, 0, yaw), qAxis(0, 0, 1, PI / 2 + rr(-0.3, 0.3))) : qMul(qAxis(0, 1, 0, yaw), qAxis(1, 0, 0, rr(-0.15, 0.15))));
+      shells[k][cellOf(x, z)].push(x, y + 0.005 - sc * (k === 1 ? 0.08 : 0), z, sc, q[0], q[1], q[2], q[3], 8 + k, sd, 1 / sc, 0);
+    }
+  }
+
+  // --- sea birds wheeling over coastal chunks
+  const birds = [[], [], []];
+  cs(17);
+  if (hasCoast && rnd() < 0.75) {
+    for (let n = 1 + (rnd() * 2 | 0); n > 0; n--) {
+      const R = rr(16, 40), cx = coastX + rr(-18, 18), cz = coastZ + rr(-18, 18), y = max(maxLandY, 4) + rr(12, 22), dir = rnd() < 0.5 ? 1 : -1, v = rr(8, 12), ph = rnd() * TAU;
+      for (let k = 3 + (rnd() * 4 | 0); k > 0; k--) birds[0].push(cx + rr(-4, 4), y + rr(-3, 3), cz + rr(-4, 4), R * rr(0.8, 1.2), ph + rr(-0.7, 0.7), dir * v / R * rr(0.9, 1.1), rr(0.55, 0.66), rnd());
+    }
+    if (rnd() < 0.6) {
+      const R = rr(26, 48), y = rr(3.0, 5.2), w = (rnd() < 0.5 ? 1 : -1) * rr(9, 11) / R, ph = rnd() * TAU;
+      for (let k = 0, c = 3 + (rnd() * 3 | 0); k < c; k++) birds[1].push(coastX, y + rr(-0.3, 0.3), coastZ, R + rr(-1, 1), ph - k * 3.6 / R * Math.sign(w), w, rr(0.9, 1.02), rnd());
+    }
+    if (rnd() < 0.5) {
+      const R = rr(24, 52);
+      birds[2].push(coastX, rr(1.8, 3.2), coastZ, R, rnd() * TAU, (rnd() < 0.5 ? 1 : -1) * rr(14, 18) / R, rr(0.8, 0.92), rnd());
+    }
+  }
+
+  // --- ground map: r magenta underwater cover, g landH (-52..+44 m), b mystic biome, a moisture/lushness
+  const gm = new Uint8Array(128 * 128 * 4);
+  for (let j = 0; j < 128; j++) {
+    for (let i = 0; i < 128; i++) {
+      const x = X0 + (i + 0.5) / 128 * CHK, z = Z0 + (j + 0.5) / 128 * CHK, o = (i + 128 * j) * 4;
+      const b = biomeAt(x, z);
+      gm[o] = magAt(x, z) * 255;
+      gm[o + 1] = clamp(round((b.h + 52) / 96 * 255), 0, 255);
+      gm[o + 2] = b.mystic * 255;
+      gm[o + 3] = b.moist * 255;
+    }
+  }
+
+  // --- procedural ocean wildlife
+  const ovalClear = (x, y, z, R, kz, wy, m) => {
+    for (let i = 0; i < 40; i++) {
+      const a = i / 40 * TAU, px = x + R * cos(a), pz = z + R * kz * sin(a);
+      for (const dy of [-wy, 0, wy]) if (Dw(px, y + dy, pz) > -m) return false;
+    }
+    return true;
+  };
+  const place = (R, kz, wy, m, y0, y1) => {
+    for (let t = 0; t < 16; t++) {
+      const x = X0 + rr(R + 4, CHK - R - 4), z = Z0 + rr(R * kz + 4, CHK - R * kz - 4), y = rr(y0, y1);
+      if (ovalClear(x, y, z, R, kz, wy, m)) return [x, y, z];
+    }
+    return null;
+  };
+
+  const fish = [];
+  cs(14);
+  if (rnd() < 0.65) {
+    const R = rr(12, 24), c = place(R, 0.6, 2.2, 4.5, -40, -20);
+    if (c) {
+      const dir = rnd() < 0.5 ? 1 : -1, sz = rr(0.28, 0.34), sd = rnd(), cnt = 240 + (rnd() * 140 | 0);
+      for (let i = 0; i < cnt; i++) fish.push(c[0], c[1], c[2], R, rnd(), dir * 1.9 / R, sz, sd);
+    }
+  }
+
+  const mantas = [];
+  if (rnd() < 0.45) {
+    const R = rr(20, 40), c = place(R, 0.75, 2.5, 5, -30, -10);
+    if (c) mantas.push(c[0], c[1], c[2], R, rnd() * TAU, rr(0.045, 0.085) * (rnd() < 0.5 ? 1 : -1), rr(3.6, 5.6), rnd());
+  }
+
+  const reef = [[], [], [], []];
+  const grp = (k, R, cnt, size) => {
+    const c = place(R, 0.6, 1.5, 2.5, -34, -14);
+    if (c) {
+      const dir = rnd() < 0.5 ? 1 : -1, sd = rnd();
+      for (let i = 0; i < cnt; i++) reef[k].push(c[0], c[1], c[2], R, rnd(), dir * 1.9 / R, size * rr(0.9, 1.15), sd);
+    }
+  };
+  for (const k of [2, 3]) if (rnd() < 0.55) grp(k, rr(4, 8), 1 + (rnd() * 3 | 0), 0.3);
+  if (rnd() < 0.5) grp(0, rr(6, 10), 4 + (rnd() * 4 | 0), 0.26);
+  if (rnd() < 0.6) grp(1, rr(5, 9), 8 + (rnd() * 8 | 0), 0.2);
+
+  const turtles = [[], [], []], TSIZE = [1, 1.1, 0.95];
+  if (rnd() < 0.45) {
+    const k = rnd() < 0.45 ? 0 : rnd() < 0.55 ? 2 : 1, R = rr(12, 24), c = place(R, 0.75, 1.5, 3.5, -34, -12);
+    if (c) turtles[k].push(c[0], c[1], c[2], R, rnd() * TAU, rr(0.025, 0.05) * (rnd() < 0.5 ? 1 : -1), TSIZE[k] * rr(0.85, 1.25), rnd());
+  }
+
+  const sharks = [];
+  for (let n = rnd() < 0.6 ? 1 + (rnd() < 0.35) : 0; n > 0; n--) {
+    const R = rr(16, 36), c = place(R, 0.7, 1.8, 3.5, -36, -14);
+    if (c) sharks.push(c[0], c[1], c[2], R, rnd() * TAU, rr(0.09, 0.14) * (rnd() < 0.5 ? 1 : -1), rr(0.9, 1.4), rnd());
+  }
+
+  const dolphins = [], tunas = [], barras = [[], []];
+  const crowd = (arr, n, R, c, speed, size) => {
+    const ph = rnd() * TAU, sd = rnd();
+    for (let i = 0; i < n; i++) arr.push(c[0] + rr(-2.5, 2.5), c[1] + rr(-1.2, 1.2), c[2] + rr(-2.5, 2.5), R * rr(0.94, 1.06), ph + rr(-0.12, 0.12), speed, size * rr(0.85, 1.12), sd + i * 0.137);
+  };
+  if (rnd() < 0.5) { const R = rr(22, 40), c = place(R + 4, 0.7, 2.5, 6, -26, -9); if (c) crowd(dolphins, 3 + (rnd() * 4 | 0), R, c, rr(0.11, 0.16) * (rnd() < 0.5 ? 1 : -1), rr(0.9, 1.1)); }
+  if (rnd() < 0.7) { const R = rr(14, 30), c = place(R + 4, 0.7, 2, 5, -34, -14); if (c) crowd(tunas, 7 + (rnd() * 8 | 0), R, c, rr(0.16, 0.24) * (rnd() < 0.5 ? 1 : -1), rr(0.9, 1.2)); }
+  if (rnd() < 0.5) { const R = rr(10, 22), c = place(R + 4, 0.7, 2, 5, -32, -12); if (c) crowd(barras[0], 1 + (rnd() < 0.35), R, c, rr(0.1, 0.15) * (rnd() < 0.5 ? 1 : -1), rr(1, 1.3)); }
+  if (rnd() < 0.45) { const R = rr(12, 24), c = place(R + 4, 0.7, 2, 5, -34, -14); if (c) crowd(barras[1], 10 + (rnd() * 10 | 0), R, c, rr(0.12, 0.18) * (rnd() < 0.5 ? 1 : -1), rr(0.9, 1.1)); }
+
+  cs(15);
+  const crawl = [[], []], CR = [[0.5, 1.4, 0.2, 0.45, 0.6, 1.3], [0.8, 1.8, 0.14, 0.3, 0.8, 1.4]];
+  const loopOk = (x, y, z, R) => {
+    for (let a = 0; a < 8; a++) {
+      const px = x + R * cos(a * TAU / 8), pz = z + R * 0.7 * sin(a * TAU / 8);
+      if (Dw(px, y + 0.3, pz) > 0 || Dw(px, y - 0.35, pz) <= 0) return false;
+    }
+    return true;
+  };
+  for (const [k, cnt] of [[0, 24], [1, 10]]) {
+    for (let n = 0, tries = 0; n < cnt && tries < 1200 && nCore; tries++) {
+      const i = pickV(), x = T.wp[i], y = T.wp[i + 1], z = T.wp[i + 2], R = rr(CR[k][0], CR[k][1]);
+      if (T.wn[i + 1] < 0.8 || !inC(x, z) || y > -12 || !loopOk(x, y, z, R)) continue;
+      const c = CR[k];
+      crawl[k].push(x, y, z, R, rnd() * TAU, rr(c[2], c[3]) / R * (rnd() < 0.5 ? 1 : -1), rr(c[4], c[5]), rnd());
+      n++;
+    }
+  }
+
+  // --- jellyfish: schools (blooms) of small ones + larger solitary ones
+  const jellies = [];
+  cs(20);
+  // schools of small jellyfish
+  for (let b = 0, nb = 1 + (rnd() < 0.65 ? 1 : 0); b < nb; b++) {
+    const c = place(8, 0.75, 3, 2.5, -32, -5);
+    if (!c) continue;
+    const cnt = 14 + (rnd() * 14 | 0);
+    const dir = rnd() < 0.5 ? 1 : -1;
+    const schoolSd = rnd();
+    for (let i = 0; i < cnt; i++) {
+      const ox = c[0] + rr(-7, 7), oy = clamp(c[1] + rr(-3.2, 3.2), -38, -3.5), oz = c[2] + rr(-7, 7);
+      if (Dw(ox, oy, oz) > -1.2) continue;
+      const R = rr(2.0, 5.5);
+      jellies.push(ox, oy, oz, R, rnd(), dir * rr(0.05, 0.11), rr(0.24, 0.46), fract(schoolSd + rr(-0.08, 0.08)));
+    }
+  }
+  // larger solitary jellyfish
+  for (let s = 0, ns = 1 + (rnd() < 0.7 ? 1 : 0) + (rnd() < 0.35 ? 1 : 0); s < ns; s++) {
+    const R = rr(6, 15);
+    const c = place(R, 0.75, 3, 4, -34, -7);
+    if (!c) continue;
+    jellies.push(c[0], c[1], c[2], R, rnd(), (rnd() < 0.5 ? 1 : -1) * rr(0.025, 0.055), rr(1.25, 2.35), rnd());
+  }
+
+  // --- land fauna (biome-tied):
+  //   Coastal Beaches: Shore Crabs
+  //   Sunlit Meadows & Temperate Forests: Rabbits & Deer herds (bucks + does)
+  //   Rocky Highlands & Pine Forests: Timber Wolf packs & Snow Hares
+  //   Alpine Peaks & High Crags: Snow Leopards & Snow Hares
+  const rabbits = [];
+  const deer = [[], []]; // 0 = doe, 1 = antlered buck
+  const shoreCrabs = [];
+  const wolves = [];
+  const leopards = [];
+  const fauna = []; // huntable & solid fauna metadata
+  const landLoopOk = (cx, cz, R, kz, minH, maxH, allowMystic = false) => {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU;
+      const b = biomeAt(cx + R * cos(a), cz + R * kz * sin(a));
+      if (b.h < minH || b.h > maxH || (!allowMystic && b.mystic > 0.52)) return false;
+    }
+    return true;
+  };
+  cs(24);
+  if (maxLandY > 0.5) {
+    let seqRb = 0, seqDr = 0, seqSc = 0, seqWf = 0, seqLp = 0;
+
+    // 1) Coastal Beach Shore Crabs (near waterline & palm trees, 0.3..3.4 m)
+    if (hasCoast) {
+      for (let t = 0; t < 36 && seqSc < 10; t++) {
+        const cx = X0 + rr(8, CHK - 8), cz = Z0 + rr(8, CHK - 8);
+        const R = rr(1.2, 3.2);
+        if (!landLoopOk(cx, cz, R + 0.6, 0.7, 0.35, 3.3, true)) continue;
+        const id = `sc:${ci}:${cj}:${seqSc++}`;
+        if (isHarvested(id)) continue;
+        const dir = rnd() < 0.5 ? 1 : -1;
+        const ph = rnd() * TAU, spd = dir * rr(0.28, 0.52) / R, sz = rr(0.7, 1.25), sd = rnd();
+        const instIdx = shoreCrabs.length / 8;
+        shoreCrabs.push(cx, 0, cz, R, ph, spd, sz, sd);
+        fauna.push({
+          id, name: 'Shore Crab', type: 'fauna', kind: 'shoreCrab', variant: 0, instIdx,
+          ax: cx, az: cz, R, ph, spd, sz, sd,
+          hp: 20, maxHp: 20, drops: { raw_meat: 1, bone: 1 }, dead: false,
+        });
+      }
+    }
+
+    // 2) Meadow & Forest Rabbits (2.8..15.5 m)
+    if (maxLandY > 3.2) {
+      for (let g = 0, ng = 2 + (rnd() * 3 | 0); g < ng; g++) {
+        const cx = X0 + rr(14, CHK - 14), cz = Z0 + rr(14, CHK - 14);
+        const R = rr(3.5, 8.0);
+        if (!landLoopOk(cx, cz, R + 1.5, 0.75, 2.8, 15.5)) continue;
+        const cnt = 2 + (rnd() * 3 | 0);
+        for (let i = 0; i < cnt; i++) {
+          const ox = cx + rr(-3.2, 3.2), oz = cz + rr(-3.2, 3.2);
+          const dir = rnd() < 0.5 ? 1 : -1;
+          const r = rr(2.5, R), ph = rnd() * TAU, spd = dir * rr(0.16, 0.28) / max(r, 2.5), sz = rr(0.82, 1.18), sd = rnd();
+          const id = `rb:${ci}:${cj}:${seqRb++}`;
+          if (isHarvested(id)) continue;
+          const instIdx = rabbits.length / 8;
+          rabbits.push(ox, 0, oz, r, ph, spd, sz, sd);
+          fauna.push({
+            id, name: 'Rabbit', type: 'fauna', kind: 'rabbit', variant: 0, instIdx,
+            ax: ox, az: oz, R: r, ph, spd, sz, sd,
+            hp: 25, maxHp: 25, drops: { raw_meat: 1, hide: 1, bone: 1 }, dead: false,
+          });
+        }
+      }
+
+      // 3) Deer herds in Sunlit Meadows & Temperate Forests (3.4..16.8 m)
+      for (let h = 0, nh = 1 + (rnd() < 0.65 ? 1 : 0); h < nh; h++) {
+        const cx = X0 + rr(20, CHK - 20), cz = Z0 + rr(20, CHK - 20);
+        const R = rr(8, 17);
+        if (!landLoopOk(cx, cz, R + 2, 0.72, 3.4, 16.8)) continue;
+        const dir = rnd() < 0.5 ? 1 : -1;
+        const spd = dir * rr(0.06, 0.10) / (R / 10);
+        const ph0 = rnd() * TAU;
+        const addDeer = (variant, ox, oz, r, ph, sz, sd) => {
+          const id = `dr:${ci}:${cj}:${seqDr++}`;
+          if (isHarvested(id)) return;
+          const instIdx = deer[variant].length / 8;
+          deer[variant].push(ox, 0, oz, r, ph, spd, sz, sd);
+          const hp = variant ? 95 : 70;
+          fauna.push({
+            id, name: variant ? 'Deer (Buck)' : 'Deer (Doe)', type: 'fauna', kind: 'deer', variant, instIdx,
+            ax: ox, az: oz, R: r, ph, spd, sz, sd,
+            hp, maxHp: hp,
+            drops: variant
+              ? { raw_meat: 4, hide: 3, sinew: 2, bone: 3, antler: 1 }
+              : { raw_meat: 3, hide: 2, sinew: 2, bone: 2 },
+            dead: false,
+          });
+        };
+        addDeer(1, cx + rr(-2.5, 2.5), cz + rr(-2.5, 2.5), R * rr(0.92, 1.08), ph0, rr(0.95, 1.15), rnd());
+        for (let i = 0, nd = 1 + (rnd() * 3 | 0); i < nd; i++) {
+          addDeer(0, cx + rr(-3.5, 3.5), cz + rr(-3.5, 3.5), R * rr(0.9, 1.1), ph0 + rr(-0.35, 0.35), rr(0.82, 1.02), rnd());
+        }
+      }
+    }
+
+    // 4) Rocky Highlands & Alpine Peaks: Snow Hares (15..37 m)
+    if (maxLandY > 15.0) {
+      for (let g = 0; g < 3; g++) {
+        const cx = X0 + rr(14, CHK - 14), cz = Z0 + rr(14, CHK - 14);
+        const R = rr(3.5, 7.5);
+        if (!landLoopOk(cx, cz, R + 1.5, 0.75, 15.0, 38.0, true)) continue;
+        for (let i = 0, cnt = 2 + (rnd() * 2 | 0); i < cnt; i++) {
+          const ox = cx + rr(-3.0, 3.0), oz = cz + rr(-3.0, 3.0);
+          const dir = rnd() < 0.5 ? 1 : -1;
+          const r = rr(2.5, R), ph = rnd() * TAU, spd = dir * rr(0.18, 0.30) / max(r, 2.5), sz = rr(0.92, 1.25), sd = rnd();
+          const id = `rb:${ci}:${cj}:${seqRb++}`;
+          if (isHarvested(id)) continue;
+          const instIdx = rabbits.length / 8;
+          rabbits.push(ox, 0, oz, r, ph, spd, sz, sd);
+          fauna.push({
+            id, name: 'Snow Hare', type: 'fauna', kind: 'rabbit', variant: 0, instIdx,
+            ax: ox, az: oz, R: r, ph, spd, sz, sd,
+            hp: 28, maxHp: 28, drops: { raw_meat: 1, hide: 2, bone: 1 }, dead: false,
+          });
+        }
+      }
+    }
+
+    // 5) Mountain & Pine-Ridge Timber Wolf Packs (10.5..26.5 m)
+    if (maxLandY > 10.5) {
+      for (let p = 0; p < 2; p++) {
+        const cx = X0 + rr(20, CHK - 20), cz = Z0 + rr(20, CHK - 20);
+        const R = rr(9, 16);
+        if (!landLoopOk(cx, cz, R + 2, 0.75, 10.5, 26.5, true)) continue;
+        const dir = rnd() < 0.5 ? 1 : -1;
+        const spd = dir * rr(0.08, 0.13) / (R / 10);
+        const ph0 = rnd() * TAU;
+        for (let i = 0, nw = 2 + (rnd() < 0.5 ? 1 : 0); i < nw; i++) {
+          const id = `wf:${ci}:${cj}:${seqWf++}`;
+          if (isHarvested(id)) continue;
+          const ox = cx + rr(-3.0, 3.0), oz = cz + rr(-3.0, 3.0);
+          const r = R * rr(0.9, 1.1), ph = ph0 + rr(-0.32, 0.32), sz = rr(0.92, 1.15), sd = rnd();
+          const instIdx = wolves.length / 8;
+          wolves.push(ox, 0, oz, r, ph, spd, sz, sd);
+          fauna.push({
+            id, name: 'Timber Wolf', type: 'fauna', kind: 'wolf', variant: 0, instIdx,
+            ax: ox, az: oz, R: r, ph, spd, sz, sd,
+            hp: 85, maxHp: 85, drops: { raw_meat: 3, hide: 3, sinew: 2, bone: 2 }, dead: false,
+          });
+        }
+      }
+    }
+
+    // 6) Alpine Peaks & High Crags: Solitary Snow Leopards (18..38 m)
+    if (maxLandY > 18.0) {
+      for (let t = 0; t < 4 && seqLp < 1; t++) {
+        const cx = X0 + rr(22, CHK - 22), cz = Z0 + rr(22, CHK - 22);
+        const R = rr(10, 18);
+        if (!landLoopOk(cx, cz, R + 2, 0.75, 18.0, 38.0, true)) continue;
+        const id = `lp:${ci}:${cj}:${seqLp++}`;
+        if (isHarvested(id)) continue;
+        const dir = rnd() < 0.5 ? 1 : -1;
+        const ph = rnd() * TAU, spd = dir * rr(0.07, 0.11) / (R / 10), sz = rr(1.0, 1.22), sd = rnd();
+        const instIdx = leopards.length / 8;
+        leopards.push(cx, 0, cz, R, ph, spd, sz, sd);
+        fauna.push({
+          id, name: 'Snow Leopard', type: 'fauna', kind: 'leopard', variant: 0, instIdx,
+          ax: cx, az: cz, R, ph, spd, sz, sd,
+          hp: 130, maxHp: 130, drops: { raw_meat: 4, hide: 4, sinew: 3, bone: 3 }, dead: false,
+        });
+      }
+    }
+  }
+
+  const sol = { data: [], ranges: [] };
+  let si = 0;
+  for (let m = 0; m < 12; m++) {
+    const a = solids[m] || [];
+    sol.ranges.push([si, a.length / 12]);
+    si += a.length / 12;
+    for (let i = 0; i < a.length; i++) sol.data.push(a[i]);
+  }
+  for (const nd of nodes) {
+    nd.finalIdx = nd.bufKind === 'solid' ? sol.ranges[nd.variant][0] + nd.instIdx : nd.instIdx;
+  }
+  const packC = (L) => {
+    let n = 0;
+    const start = new Uint32Array(nCells + 1);
+    for (let c = 0; c < nCells; c++) { start[c] = n; n += L[c].length / 12; }
+    start[nCells] = n;
+    const data = new Float32Array(n * 12), lo = new Float32Array(nCells).fill(1e9), hi = new Float32Array(nCells).fill(-1e9);
+    let k = 0;
+    for (let c = 0; c < nCells; c++) {
+      const a = L[c];
+      for (let i = 0; i < a.length; i += 12) {
+        for (let j = 0; j < 12; j++) data[k++] = a[i + j];
+        lo[c] = min(lo[c], a[i + 1] - 3);
+        hi[c] = max(hi[c], a[i + 1] + 3);
+      }
+    }
+    return { data, n, start, lo, hi };
+  };
+
+  return {
+    glints: new Float32Array(glints),
+    nodes,
+    fauna,
+    propCol: {
+      sph: colSph.map((a) => new Float32Array(a)),
+      cap: colCap.map((a) => new Float32Array(a)),
+    },
+    chunks: chunks.map(packC),
+    props: props.map(packC),
+    big: pack(big),
+    bigF: pack(big, 2, 1.5),
+    small: pack(small),
+    solids: { data: new Float32Array(sol.data), ranges: sol.ranges },
+    bubbles: new Float32Array(bubbles),
+    palms: new Float32Array(palms),
+    pines: pines.map((p) => new Float32Array(p)),
+    oaks: oaks.map((o) => new Float32Array(o)),
+    crystals: new Float32Array(crystals),
+    shells: shells.map(packC),
+    birds: birds.map((b) => new Float32Array(b)),
+    volD,
+    gm,
+    fish: new Float32Array(fish),
+    mantas: new Float32Array(mantas),
+    sharks: new Float32Array(sharks),
+    dolphins: new Float32Array(dolphins),
+    tunas: new Float32Array(tunas),
+    crawl: crawl.map((c) => new Float32Array(c)),
+    barras: barras.map((b) => new Float32Array(b)),
+    turtles: turtles.map((t) => new Float32Array(t)),
+    reef: reef.map((t) => new Float32Array(t)),
+    jellies: new Float32Array(jellies),
+    rabbits: new Float32Array(rabbits),
+    deer: deer.map((d) => new Float32Array(d)),
+    shoreCrabs: new Float32Array(shoreCrabs),
+    wolves: new Float32Array(wolves),
+    leopards: new Float32Array(leopards),
+    ci,
+    cj,
+  };
+}

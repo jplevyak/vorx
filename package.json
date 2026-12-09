@@ -1,0 +1,16 @@
+{
+  "name": "vorx",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A pure WebGPU first-person procedural survival, building, and factory game",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:dev": "node scripts/build.mjs --dev",
+    "dev": "node scripts/build.mjs --dev --serve"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

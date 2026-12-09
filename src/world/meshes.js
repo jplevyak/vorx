@@ -1,0 +1,1453 @@
+import { LV } from "../engine/quality.js";
+import {
+  sin, cos, sqrt, min, max, abs, floor, ceil, PI, pow, atan2, hypot, exp, round,
+  TAU, rnd, rr, rseed, clamp, mix, sstep, fbm, qRand,
+  Mesh, icosphere, surfaceNetsAll, sampler3,
+} from "../engine/math.js";
+
+// ---------------------------------------------------------------- procedural meshes
+export function meshChunk(sd, sub = 2, det = sub > 2) {
+  if (LV > 1 && sub > 1) sub--; // Low: a quarter of the triangles
+  rseed(100 + sd);
+  const pl = []; for (let i = 0; i < 4; i++) { const q = qRand(); pl.push([q[0], q[1], q[2], rr(0.8, 0.98)]); const l = hypot(q[0], q[1], q[2]) || 1; pl[i][0] /= l; pl[i][1] /= l; pl[i][2] /= l; }
+  return icosphere(sub, (x, y, z) => {
+    let r = 1 + (fbm(x * 1.6 + sd, y * 1.6, z * 1.6, 2) - 0.5) * 0.9 + (det ? (fbm(x * 4 + sd, y * 4, z * 4, 2) - 0.5) * 0.25 : 0);
+    let px = x * r, py = y * r * 0.8, pz = z * r;
+    for (const p of pl) { const d = px * p[0] + py * p[1] + pz * p[2] - p[3]; if (d > 0) { px -= p[0] * d; py -= p[1] * d; pz -= p[2] * d; } }
+    return [px, py, pz];
+  });
+}
+export function meshLathe(prof, seg, lump, ribs = 0) {
+  const m = new Mesh(), rings = [];
+  for (const [r, h, ao] of prof) { const ring = []; for (let s = 0; s < seg; s++) { const a = s / seg * TAU, rl = r * (1 + lump * (fbm(cos(a) * 1.5 + h * 2, h * 3, sin(a) * 1.5, 2) - 0.5) + 0.07 * cos(ribs * a + h * 1.5)); ring.push(m.v(cos(a) * rl, h, sin(a) * rl, ao)); } rings.push(ring); }
+  for (let k = 0; k < rings.length - 1; k++) for (let s = 0; s < seg; s++) { const s2 = (s + 1) % seg; m.quad(rings[k][s], rings[k + 1][s], rings[k + 1][s2], rings[k][s2]); }
+  return m;
+}
+export function meshCoral(fan, lo = LV > 1) {
+  rseed(200 + fan);
+  const m = new Mesh();
+  const nrm = (v) => { const l = hypot(...v) || 1; return v.map((c) => c / l); };
+  const br = (p, d, r, len, depth) => {
+    const pts = [p]; let q = p;
+    for (let i = 0; i < 3; i++) { d = nrm([d[0] + rr(-0.3, 0.3), d[1] + rr(-0.1, 0.3), d[2] + (fan ? rr(-0.05, 0.05) : rr(-0.3, 0.3))]); q = [q[0] + d[0] * len / 3, q[1] + d[1] * len / 3, q[2] + d[2] * len / 3]; pts.push(q); }
+    if (!depth) pts.push([q[0] + d[0] * r * 1.6, q[1] + d[1] * r * 1.6, q[2] + d[2] * r * 1.6]);
+    if (lo) m.tube(depth ? [pts[0], pts[3]] : [pts[0], pts[3], pts[4]], (k) => (k > 1 ? r * 0.36 : r * (1 - 0.22 * k)) * 1.25, 3, true, (k) => clamp(1 - (depth + 1 - k) / 5, 0, 1));
+    else m.tube(pts, (k) => k > 3 ? r * 0.36 : r * (1 - 0.22 * k / 3), fan ? 5 : 6, true, (k) => clamp(1 - (depth + 1 - k / 3) / 5, 0, 1));
+    if (depth > 0) { const n = 2 + (rnd() < 0.5); for (let i = 0; i < n; i++) br(q, nrm([d[0] + rr(-0.8, 0.8), d[1] + rr(-0.1, 0.5), d[2] + (fan ? rr(-0.08, 0.08) : rr(-0.8, 0.8))]), r * 0.78, len * 0.8, depth - 1); }
+  };
+  const n0 = fan ? 1 : 2 + (rnd() * 2 | 0);
+  for (let i = 0; i < n0; i++) br([rr(-0.08, 0.08), 0, rr(-0.08, 0.08)], nrm([rr(-0.5, 0.5), 1, fan ? 0 : rr(-0.5, 0.5)]), fan ? 0.06 : 0.08, fan ? 0.5 : 0.45, 3);
+  return m;
+}
+export function meshTubes() {
+  rseed(210);
+  const m = new Mesh();
+  for (let i = 0; i < 9; i++) {
+    const a = rnd() * TAU, r0 = rr(0, 0.28), h = rr(0.45, 1.1), rad = rr(0.07, 0.12), lean = rr(0.05, 0.3), pts = [];
+    for (let k = 0; k <= 4; k++) pts.push([cos(a) * (r0 + lean * k / 4 * h), h * k / 4, sin(a) * (r0 + lean * k / 4 * h)]);
+    m.tube(pts, (k) => rad * (0.8 + 0.25 * k / 4), 12, false, (k) => 0.35 + 0.65 * k / 4);
+    // rim + dark throat
+    const e = pts[4], n = m.p.length / 3, c = m.v(e[0], e[1] - rad * 1.2, e[2], 0.05);
+    for (let s2 = 0; s2 < 12; s2++) m.tri(n - 12 + s2, n - 12 + (s2 + 1) % 12, c);
+  }
+  return m;
+}
+// stone whale fluke: SDF of tapered capsules -> surface nets
+export function meshFluke() {
+  const C = [];
+  const chain = (pts, zs) => { for (let i = 0; i < pts.length - 1; i++) C.push([...pts[i], ...pts[i + 1], zs]); };
+  chain([[0, -1.6, 3.7, 1.2], [0, 1.8, 2.35, 0.98], [0, 4.6, 1.0, 0.76], [0, 6.9, 0.1, 0.6]], 0.8);
+  chain([[0, 6.6, 0.1, 0.72], [1.9, 7.9, 0, 0.98], [3.9, 8.8, -0.1, 0.9], [5.7, 9.8, -0.25, 0.64], [7.0, 11.2, -0.4, 0.38], [7.7, 12.8, -0.55, 0.2], [7.9, 14.1, -0.65, 0.1]], 0.18);
+  chain([[0, 6.6, 0.1, 0.72], [-1.7, 8.3, 0.05, 0.96], [-3.3, 9.7, -0.05, 0.88], [-4.7, 11.2, -0.2, 0.64], [-5.6, 12.9, -0.4, 0.38], [-6.0, 14.6, -0.5, 0.2], [-5.9, 15.9, -0.6, 0.1]], 0.18);
+  const sdf = (x, y, z) => {
+    let d = 1e9;
+    for (const c of C) {
+      const zs = c[8], pz = z / zs, az = c[2] / zs, bz = c[6] / zs;
+      const bax = c[4] - c[0], bay = c[5] - c[1], baz = bz - az, pax = x - c[0], pay = y - c[1], paz = pz - az;
+      const h = clamp((pax * bax + pay * bay + paz * baz) / (bax * bax + bay * bay + baz * baz), 0, 1);
+      const e = (hypot(pax - bax * h, pay - bay * h, paz - baz * h) - mix(c[3], c[7], h)) * zs;
+      const k = 0.45, hh = max(k - abs(d - e), 0) / k;
+      d = min(d, e) - hh * hh * k * 0.25;
+    }
+    return d;
+  };
+  const vs = 0.09, ox = -7.6, oy = -2.6, oz = -2.2, nx = 186, ny = 216, nz = 76, D = new Float32Array(nx * ny * nz);
+  for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) D[x + nx * (y + ny * z)] = -sdf(ox + x * vs, oy + y * vs, oz + z * vs);
+  const sn = surfaceNetsAll(D, nx, ny, nz), smp = sampler3(D, nx, ny, nz);
+  const vb = new ArrayBuffer(sn.nv * 16), f = new Float32Array(vb), s = new Int8Array(vb);
+  for (let k = 0; k < sn.nv; k++) {
+    const x = sn.pos[k * 3], y = sn.pos[k * 3 + 1], z = sn.pos[k * 3 + 2], e = 0.7;
+    let ax = smp(x - e, y, z) - smp(x + e, y, z), ay = smp(x, y - e, z) - smp(x, y + e, z), az = smp(x, y, z - e) - smp(x, y, z + e);
+    const l = hypot(ax, ay, az) || 1;
+    f[k * 4] = ox + x * vs; f[k * 4 + 1] = oy + y * vs; f[k * 4 + 2] = oz + z * vs;
+    s[k * 16 + 12] = round(ax / l * 127); s[k * 16 + 13] = round(ay / l * 127); s[k * 16 + 14] = round(az / l * 127); s[k * 16 + 15] = 127;
+  }
+  return { vb, ib: new Uint32Array(sn.idx), nv: sn.nv };
+}
+// sunken ship (bow at +x): keel with stem and stern posts, curved ribs, hull planking with a breach,
+// raised stern castle with transom, deck remnants, two masts with yards, bowsprit
+export function meshShip() {
+  rseed(220);
+  const m = new Mesh(), Lh = 17, B = 5.6, Dp = 7.6;
+  const hb = (x) => B * pow(max(1 - pow(abs(x / Lh), x < 0 ? 3.6 : 2.6), 0), 0.5);
+  const dp = (x) => Dp * (1 - 0.36 * pow(abs(x / Lh), 2.5));
+  const sheer = (x) => 0.5 + (x > 0 ? 3.0 : 3.8) * pow(abs(x / Lh), 2.2);
+  const pt = (x, ph, off = 0) => { const b = hb(x) + off, d = dp(x) + off, s = sheer(x); return [x, s - (d + s) * pow(max(cos(ph), 0), 0.66), b * Math.sign(ph) * pow(abs(sin(ph)), 0.8)]; };
+  const out = (p) => { const l = hypot(p[1] + 0.5, p[2] * 1.3) || 1; return [0, (p[1] + 0.5) / l, p[2] * 1.3 / l]; };
+  const up = () => [0, 1, 0];
+  const keel = [];
+  for (let i = 0; i <= 44; i++) { const x = mix(-Lh - 1.0, Lh + 2.4, i / 44), e = max(abs(x) / Lh - 0.78, 0) * 4.2; keel.push([x, -dp(clamp(x, -Lh, Lh)) - 0.3 + e * e * e * 4.2, 0]); }
+  m.sweep(keel, 0.55, 0.95, up);
+  for (let x = -Lh + 0.7; x < Lh - 0.3; x += 0.8) {
+    const a0 = rnd() < 0.1 ? rr(-0.9, -0.2) : -PI / 2, a1 = rnd() < 0.1 ? rr(0.2, 0.9) : PI / 2, pts = [];
+    for (let i = 0; i <= 16; i++) pts.push(pt(x, mix(a0, a1, i / 16)));
+    m.sweep(pts, 0.24, 0.3, out);
+  }
+  const holeX = rr(-6, 2), holeS = rnd() < 0.5 ? 1 : -1;
+  const BR = [[holeX, holeS * 0.8, 3.2, 0.42], [7, -holeS * 0.95, 2.4, 0.34], [12, holeS * 0.5, 1.7, 0.28], [-11, -holeS * 0.55, 2.1, 0.3]];
+  const holed = (x, ph) => { for (const h of BR) { const a = (x - h[0]) / h[2], b = (ph - h[1]) / h[3]; if (a * a + b * b < 1 + 0.45 * sin(x * 3.1 + ph * 9)) return true; } return false; };
+  const NS = 14, xs = []; for (let x = -Lh + 0.35; x <= Lh - 0.3; x += 0.85) xs.push(x);
+  for (let j = 0; j < NS; j++) {
+    const p0 = mix(-1.5, 1.5, j / NS), p1 = mix(-1.5, 1.5, (j + 1) / NS), sg = p0 + p1 < 0 ? -1 : 1, lo = sg < 0 ? p1 : p0, hi = sg < 0 ? p0 : p1;
+    let pv = null;
+    for (const x of xs) {
+      const cu = [m.v(...pt(x, lo, 0.27)), m.v(...pt(x, hi, 0.14)), m.v(...pt(x, lo, 0.1)), m.v(...pt(x, hi, 0.1))];
+      if (pv && !holed(x - 0.42, (p0 + p1) / 2)) {
+        if (sg > 0) { m.quad(pv[0], pv[1], cu[1], cu[0]); m.quad(pv[2], cu[2], cu[3], pv[3]); }
+        else { m.quad(pv[0], cu[0], cu[1], pv[1]); m.quad(pv[2], pv[3], cu[3], cu[2]); }
+      }
+      pv = cu;
+    }
+  }
+  for (const sgn of [-1, 1]) {
+    let pts = []; for (let x = -Lh + 0.6; x <= Lh - 0.6; x += 1) pts.push(pt(x, sgn * PI / 2, 0.2)); m.sweep(pts, 0.3, 0.28, up);
+    // stern castle bulwarks
+    for (let j = 0; j < 3; j++) { pts = []; for (let x = -Lh + 0.4; x <= -Lh + 8.5 - j; x += 0.9) pts.push([x, sheer(x) + 0.55 + j * 0.86, sgn * (max(hb(x), 2.6) + 0.15)]); m.sweep(pts, 0.82, 0.09, () => [0, 0, sgn]); }
+  }
+  // transom
+  for (let y = -3; y < sheer(-Lh) + 3; y += 0.86) { const w = max(1.2, 2.9 * sstep(-4.5, 1.5, y)); if (rnd() < 0.9) m.sweep([[-Lh + 0.35, y, -w], [-Lh + 0.35, y, w]], 0.82, 0.1, () => [1, 0, 0]); }
+  for (let x = -Lh + 2; x < Lh - 2; x += rr(1.8, 3.2)) m.sweep([[x, sheer(x) - 0.25, -hb(x)], [x, sheer(x) - 0.2, 0], [x, sheer(x) - 0.25, hb(x)]], 0.26, 0.26, up);
+  for (let z = -3.9; z <= 3.9; z += 0.62) { let x = -Lh + rr(1, 5); while (x < Lh - 4) { const x1 = min(x + rr(3, 9), Lh - 3.5); if (rnd() < 0.6) { const pts = []; for (let xx = x; xx <= x1; xx += 1) if (hb(xx) > abs(z) + 0.3) pts.push([xx, sheer(xx) - 0.05, z]); if (pts.length > 1) m.sweep(pts, 0.56, 0.07, up); } x = x1 + rr(0.5, 3); } }
+  // foremast with yard, broken main mast, bowsprit
+  m.sweep([[7, -Dp + 0.6, 0], [7.1, 1, 0], [7.4, 8, 0.3], [7.8, 15, 0.8]], (k) => 0.62 - k * 0.1, (k) => 0.62 - k * 0.1, () => [1, 0, 0]);
+  m.sweep([[7.5, 9.5, -5.2], [7.5, 9.6, 0.3], [7.5, 9.2, 5.6]], 0.26, 0.26, up);
+  m.sweep([[7.7, 13.2, -3.2], [7.7, 13.3, 3.6]], 0.2, 0.2, up);
+  m.sweep([[-3, -Dp + 0.6, 0], [-3.2, 1, 0.2], [-3.9, 6, 1.0], [-5.2, 9.5, 2.6]], (k) => 0.74 - k * 0.1, (k) => 0.74 - k * 0.1, () => [1, 0, 0]);
+  m.sweep([[Lh + 1.4, 2.6, 0], [Lh + 8, 5.2, 0.2]], 0.34, 0.34, up);
+  return m;
+}
+// manta ray: span along x (half span = 1), nose +z; aux = span coordinate for the flap animation
+export function meshManta() {
+  const m = new Mesh(), NU = 72, M = 22, rings = [];
+  for (let j = 0; j <= NU; j++) {
+    const u = j / NU * 2 - 1, au = abs(u);
+    let zl = 0.52 - 0.74 * pow(au, 1.35) + 0.07 * exp(-pow((au - 0.13) / 0.05, 2)) - 0.05 * exp(-pow(au / 0.05, 2)) - 0.08 * pow(au, 5);
+    const zt = -0.5 + 0.3 * pow(au, 0.8) + 0.02 - 0.08 * pow(au, 5);
+    if (zl < zt + 0.004) zl = zt + 0.004;
+    const th = 0.08 * pow(1 - au, 1.15) + 0.004 + 0.12 * exp(-pow(u / 0.2, 2)), ring = [];
+    for (let k = 0; k < M; k++) { const a = k / M * TAU; ring.push(m.v(u, th * sin(a) * (0.62 + 0.38 * cos(a)), mix(zt, zl, 0.5 + 0.5 * cos(a)), u)); }
+    rings.push(ring);
+  }
+  for (let j = 0; j < NU; j++) for (let k = 0; k < M; k++) { const k2 = (k + 1) % M; m.quad(rings[j][k], rings[j + 1][k], rings[j + 1][k2], rings[j][k2]); }
+  const tail = []; for (let i = 0; i <= 8; i++) tail.push([0, 0, -0.42 - i * 0.19]);
+  const n0 = m.p.length / 3;
+  m.tube(tail, (k) => 0.016 * (1 - k / 9), 4, true);
+  for (let k = n0; k < m.aux.length; k++) m.aux[k] = 0;
+  for (const sx of [-1, 1]) { // cephalic fins
+    const n1 = m.p.length / 3;
+    m.tube([[sx * 0.12, -0.02, 0.48], [sx * 0.135, -0.05, 0.6], [sx * 0.115, -0.09, 0.69], [sx * 0.085, -0.125, 0.74]], (k) => 0.045 * (1 - k / 4.4), 6, true);
+    for (let k = n1; k < m.aux.length; k++) m.aux[k] = sx * 0.1;
+  }
+  return m;
+}
+// shared by the dolphin and tuna: a smooth torso through (half height, half width) knots, nose at +x, and flat fin strips
+function torso(m, KX, KH, KW, NR = 30, NK = 18) {
+  const cr = (A, u) => { const i = min(floor(u), A.length - 2), t = u - i, p0 = A[max(i - 1, 0)], p1 = A[i], p2 = A[i + 1], p3 = A[min(i + 2, A.length - 1)];
+    return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t); };
+  const at = (x) => { let u = 0; while (u < KX.length - 2 && x < KX[u + 1]) u++; const t = (KX[u] - x) / (KX[u] - KX[u + 1]); return [cr(KH, u + t), cr(KW, u + t)]; };
+  const x0 = KX[0], x1 = KX[KX.length - 1], rings = [];
+  for (let i = 0; i < NR; i++) {
+    const x = x0 - (x0 - x1) * pow(i / (NR - 1), 1.1), [h, w] = at(x), r = [];
+    for (let k = 0; k < NK; k++) { const a = k / NK * TAU; r.push(m.v(x, sin(a) * h, cos(a) * w, 0)); }
+    rings.push(r);
+  }
+  for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
+  return at;
+}
+function finStrip(m, F, B, P, bend, rows = 5, aux = 0) {
+  const row = (j) => { const t = j / rows, k = sin(PI * t); return [F, B].map((q, e) => [0, 1, 2].map((c) => q[c] + (P[c] - q[c]) * t + bend[c] * k * (1 + 0.6 * e))); };
+  for (let j = 0; j < rows; j++) {
+    const [f0, b0] = row(j), [f1, b1] = row(j + 1), au = aux || j / rows, ad = aux || (j + 1) / rows;
+    const q = [m.v(...f0, au), m.v(...b0, au), m.v(...b1, ad), m.v(...f1, ad)];
+    if (j === rows - 1) { const tp = m.v(...P, aux || 1); m.tri(q[0], q[1], tp); m.tri(q[1], q[0], tp); } else { m.quad(q[0], q[1], q[2], q[3]); m.quad(q[0], q[3], q[2], q[1]); }
+  }
+}
+function eyes(m, at, x, f, R) {
+  for (const sd of [-1, 1]) {
+    const [h, w] = at(x), cx = x, cy = f * h, cz = sd * (w * sqrt(1 - f * f) + 0.003), N = 8, M = 6, g = [];
+    for (let i = 0; i <= M; i++) { const th = i / M * PI, r = []; for (let k = 0; k < N; k++) { const ph = k / N * TAU; r.push(m.v(cx + R * cos(th), cy + R * sin(th) * sin(ph), cz + R * sin(th) * cos(ph), -1)); } g.push(r); }
+    for (let i = 0; i < M; i++) for (let k = 0; k < N; k++) { const k2 = (k + 1) % N; m.quad(g[i][k], g[i + 1][k], g[i + 1][k2], g[i][k2]); }
+  }
+}
+// barracuda, nose at +x, long and slim with an underbite and two widely spaced dorsals. kind 0 great (1.6 m), 1 chevron (1 m)
+export function meshBarracuda(kind) {
+  const m = new Mesh();
+  const at = torso(m, [0.8, 0.72, 0.6, 0.3, 0, -0.3, -0.55, -0.7], [0.008, 0.03, 0.055, 0.075, 0.075, 0.06, 0.03, 0.018], [0.008, 0.025, 0.045, 0.058, 0.055, 0.04, 0.02, 0.01], 26, 14);
+  finStrip(m, [0.12, 0.07, 0], [0.04, 0.07, 0], [0.02, 0.15, 0], [0.02, 0, 0], 3);                          // first dorsal
+  finStrip(m, [-0.34, 0.06, 0], [-0.46, 0.05, 0], [-0.5, 0.14, 0], [0.02, 0, 0], 3);                        // second dorsal
+  finStrip(m, [-0.32, -0.055, 0], [-0.44, -0.05, 0], [-0.48, -0.13, 0], [0.02, 0, 0], 3);                   // anal
+  for (const sd of [-1, 1]) finStrip(m, [0.26, -0.05, sd * 0.04], [0.18, -0.05, sd * 0.045], [0.14, -0.11, sd * 0.1], [0.02, 0, sd * 0.01], 3);
+  finStrip(m, [-0.64, 0.008, 0], [-0.72, 0.008, 0], [-0.9, 0.17, 0], [0.04, 0, 0], 4, 0.6);                 // forked tail
+  finStrip(m, [-0.64, -0.008, 0], [-0.72, -0.008, 0], [-0.9, -0.17, 0], [0.04, 0, 0], 4, 0.6);
+  eyes(m, at, 0.62, 0.3, 0.016);
+  return m;
+}
+// bottlenose dolphin, about 2.6 m long, nose at +x. Flukes are horizontal and beat up and down. aux -1: eyes
+export function meshDolphin() {
+  const m = new Mesh();
+  const at = torso(m, [1, 0.93, 0.82, 0.62, 0.3, 0, -0.3, -0.58, -0.8, -0.92], [0.008, 0.03, 0.085, 0.125, 0.145, 0.14, 0.1, 0.06, 0.03, 0.012], [0.008, 0.035, 0.07, 0.1, 0.115, 0.1, 0.07, 0.04, 0.02, 0.01], 36);
+  finStrip(m, [0.12, 0.13, 0], [-0.12, 0.12, 0], [-0.12, 0.34, 0], [0.04, 0.02, 0], 6);                      // dorsal, swept back
+  for (const sd of [-1, 1]) {
+    finStrip(m, [0.4, -0.08, sd * 0.08], [0.22, -0.08, sd * 0.09], [0.2, -0.26, sd * 0.3], [0.05, 0, sd * 0.02], 5);   // flippers
+    finStrip(m, [-0.82, 0, sd * 0.01], [-0.98, 0, sd * 0.01], [-1.08, 0.015, sd * 0.4], [0.02, 0, 0], 5);     // flukes
+  }
+  eyes(m, at, 0.6, 0.15, 0.022);
+  return m;
+}
+// yellowfin tuna, about 1.3 m long, nose at +x. aux 1 on the yellow finlets and fins, -1 the eyes
+export function meshTuna() {
+  const m = new Mesh();
+  const at = torso(m, [0.7, 0.62, 0.45, 0.2, -0.05, -0.3, -0.5, -0.62], [0.01, 0.05, 0.1, 0.13, 0.115, 0.07, 0.03, 0.02], [0.01, 0.04, 0.07, 0.085, 0.075, 0.045, 0.02, 0.012], 24, 14);
+  finStrip(m, [0.12, 0.12, 0], [-0.02, 0.12, 0], [-0.06, 0.28, 0], [0.04, 0.01, 0], 4, 0.8);              // first dorsal
+  finStrip(m, [-0.12, 0.1, 0], [-0.25, 0.1, 0], [-0.38, 0.24, 0], [0.05, 0, 0], 4, 0.8);                  // second dorsal and anal fin
+  finStrip(m, [-0.1, -0.1, 0], [-0.24, -0.1, 0], [-0.38, -0.2, 0], [0.05, 0, 0], 4, 0.8);
+  for (let j = 0; j < 7; j++) { const x = -0.4 - j * 0.03; for (const s of [1, -1]) finStrip(m, [x, s * (0.04 - j * 0.003), 0], [x - 0.025, s * (0.035 - j * 0.003), 0], [x - 0.05, s * (0.075 - j * 0.004), 0], [0.01, 0, 0], 1, 1); }
+  for (const sd of [-1, 1]) finStrip(m, [0.22, -0.08, sd * 0.05], [0.12, -0.08, sd * 0.06], [0.06, -0.17, sd * 0.2], [0.03, 0, sd * 0.02], 3);
+  finStrip(m, [-0.56, 0.01, 0], [-0.64, 0.01, 0], [-0.82, 0.3, 0], [0.06, 0, 0], 4);                       // lunate tail
+  finStrip(m, [-0.56, -0.01, 0], [-0.64, -0.01, 0], [-0.82, -0.3, 0], [0.06, 0, 0], 4);
+  eyes(m, at, 0.5, 0.25, 0.022);
+  return m;
+}
+// blacktip reef shark, about 1.8 m long, nose at +x. aux: 0..1 toward the black fin tips, -1 the eyes and mouth, -0.5 gill slits
+export function meshShark() {
+  const m = new Mesh();
+  // body profile (half height, half width) by x, smoothed through the knots with Catmull-Rom
+  const KX = [0.8, 0.72, 0.55, 0.3, 0, -0.3, -0.55, -0.72], KH = [0.012, 0.05, 0.095, 0.12, 0.115, 0.08, 0.05, 0.035], KW = [0.012, 0.05, 0.085, 0.1, 0.095, 0.065, 0.04, 0.02];
+  const cr = (A, u) => { const i = min(floor(u), A.length - 2), t = u - i, p0 = A[max(i - 1, 0)], p1 = A[i], p2 = A[i + 1], p3 = A[min(i + 2, A.length - 1)];
+    return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t); };
+  const at = (x) => { let u = 0; while (u < KX.length - 2 && x < KX[u + 1]) u++; const t = (KX[u] - x) / (KX[u] - KX[u + 1]); return [cr(KH, u + t), cr(KW, u + t)]; };
+  const NR = 30, NK = 18, rings = [];
+  for (let i = 0; i < NR; i++) {
+    const x = 0.8 - 1.52 * pow(i / (NR - 1), 1.1), [h, w] = at(x), r = [];
+    for (let k = 0; k < NK; k++) { const a = k / NK * TAU; r.push(m.v(x, sin(a) * h, cos(a) * w, 0)); }
+    rings.push(r);
+  }
+  for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
+  // point on the body surface at x, height fraction f (-1..1) and side s, pushed out by o
+  const surf = (x, f, s, o) => { const [h, w] = at(x), y = f * h; return [x, y, s * (w * sqrt(max(1 - f * f, 0)) + o), ]; };
+  // a flat fin as a strip of rows from the leading edge F and trailing edge B up to the tip P (both sides), swept by `bend`
+  const fin = (F, B, P, bend, rows = 6) => {
+    const row = (j) => { const t = j / rows, k = sin(PI * t); return [0, 1].map((e) => { const q = e ? B : F; return [q[0] + (P[0] - q[0]) * t + bend[0] * k * (1 + 0.6 * e), q[1] + (P[1] - q[1]) * t + bend[1] * k * (1 + 0.6 * e), q[2] + (P[2] - q[2]) * t + bend[2] * k * (1 + 0.6 * e)]; }); };
+    for (let j = 0; j < rows; j++) {
+      const [f0, b0] = row(j), [f1, b1] = row(j + 1), au = j / rows, ad = (j + 1) / rows;
+      const q = [m.v(...f0, au), m.v(...b0, au), m.v(...b1, ad), m.v(...f1, ad)];
+      if (j === rows - 1) { const tp = m.v(...P, 1); m.tri(q[0], q[1], tp); m.tri(q[1], q[0], tp); } else { m.quad(q[0], q[1], q[2], q[3]); m.quad(q[0], q[3], q[2], q[1]); }
+    }
+  };
+  fin([0.16, 0.11, 0], [-0.17, 0.1, 0], [-0.1, 0.35, 0], [0.04, 0.02, 0]);                  // first dorsal
+  fin([-0.46, 0.05, 0], [-0.62, 0.04, 0], [-0.54, 0.13, 0], [0.01, 0.005, 0], 3);            // second dorsal
+  for (const sd of [-1, 1]) fin([0.32, -0.07, sd * 0.07], [0.12, -0.08, sd * 0.09], [0.04, -0.2, sd * 0.34], [0.05, 0, sd * 0.03], 5); // pectorals
+  fin([-0.7, 0.035, 0], [-0.86, 0.02, 0], [-1.02, 0.3, 0], [0.03, 0.02, 0]);                 // tail, upper lobe
+  fin([-0.7, -0.035, 0], [-0.86, 0.02, 0], [-0.92, -0.15, 0], [0.02, -0.01, 0], 4);          // lower lobe
+  { const a = m.v(-0.7, 0.035, 0, 0), b = m.v(-0.86, 0.02, 0, 0), c = m.v(-0.7, -0.035, 0, 0); m.tri(a, b, c); m.tri(a, c, b); }
+  // eyes: small dark spheres on each side of the snout
+  for (const sd of [-1, 1]) {
+    const [cx, cy, cz] = surf(0.58, 0.3, sd, 0.004), R = 0.024, N = 8, M = 6, g = [];
+    for (let i = 0; i <= M; i++) { const th = i / M * PI, r = []; for (let k = 0; k < N; k++) { const ph = k / N * TAU; r.push(m.v(cx + R * cos(th), cy + R * sin(th) * sin(ph), cz + R * sin(th) * cos(ph), -1)); } g.push(r); }
+    for (let i = 0; i < M; i++) for (let k = 0; k < N; k++) { const k2 = (k + 1) % N; m.quad(g[i][k], g[i + 1][k], g[i + 1][k2], g[i][k2]); }
+  }
+  // mouth: a dark crescent under the snout, sweeping back at the corners
+  { const pts = [];
+    for (let j = 0; j <= 12; j++) { const u = j / 12 * 2 - 1, x0 = 0.62 - 0.12 * u * u, [h, w] = at(x0), z = u * w * 0.75; pts.push([x0, -h * sqrt(max(1 - (z / w) ** 2, 0)) - 0.003, z]); }
+    for (let j = 0; j < 12; j++) { const a = pts[j], b = pts[j + 1], d = 0.012; const q = [m.v(a[0], a[1], a[2], -1), m.v(b[0], b[1], b[2], -1), m.v(b[0] - d, b[1], b[2], -1), m.v(a[0] - d, a[1], a[2], -1)]; m.quad(q[0], q[1], q[2], q[3]); m.quad(q[0], q[3], q[2], q[1]); } }
+  // five gill slits on each side
+  for (const sd of [-1, 1]) for (let j = 0; j < 5; j++) {
+    const x = 0.34 - j * 0.045, p = [0.6, 0.3, 0, -0.3, -0.5].map((f) => surf(x - f * 0.01, f, sd, 0.003));
+    for (let k = 0; k < 4; k++) { const a = p[k], b = p[k + 1], d = 0.007; const q = [m.v(...a, -0.5), m.v(...b, -0.5), m.v(b[0] - d, b[1], b[2], -0.5), m.v(a[0] - d, a[1], a[2], -0.5)]; m.quad(q[0], q[1], q[2], q[3]); m.quad(q[0], q[3], q[2], q[1]); }
+  }
+  return m;
+}
+// tall, flat reef fishes, nose at +x: 0 Moorish idol (long snout, streamer dorsal fin), 1 butterflyfish (round disc)
+export function meshReef(kind) {
+  const m = new Mesh();
+  const KX = kind ? [0.36, 0.3, 0.12, -0.08, -0.25, -0.34] : [0.52, 0.34, 0.22, 0, -0.2, -0.3, -0.34];
+  const KH = kind ? [0.01, 0.07, 0.26, 0.27, 0.14, 0.04] : [0.012, 0.04, 0.18, 0.32, 0.2, 0.07, 0.03];
+  const KW = kind ? [0.01, 0.03, 0.05, 0.05, 0.03, 0.012] : [0.012, 0.025, 0.05, 0.055, 0.04, 0.02, 0.01];
+  const cr = (A, u) => { const i = min(floor(u), A.length - 2), t = u - i, p0 = A[max(i - 1, 0)], p1 = A[i], p2 = A[i + 1], p3 = A[min(i + 2, A.length - 1)];
+    return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t); };
+  const NR = LV > 1 ? 8 : 14, NK = LV > 1 ? 6 : 10, n = KX.length, rings = [];
+  for (let i = 0; i < NR; i++) {
+    const x = KX[0] + (KX[n - 1] - KX[0]) * i / (NR - 1); let u = 0; while (u < n - 2 && x < KX[u + 1]) u++;
+    const q = u + (KX[u] - x) / (KX[u] - KX[u + 1]), h = max(cr(KH, q), 0.008), w = max(cr(KW, q), 0.008), r = [];
+    for (let k = 0; k < NK; k++) { const a = k / NK * TAU; r.push(m.v(x, sin(a) * h, cos(a) * w)); }
+    rings.push(r);
+  }
+  for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
+  const T = (a, b, c) => { m.tri(m.v(...a), m.v(...b), m.v(...c)); m.tri(m.v(...a), m.v(...c), m.v(...b)); };
+  if (kind === 0) {
+    T([0.12, 0.3, 0], [-0.62, 0.86, 0], [-0.2, 0.22, 0]); T([0.12, 0.3, 0], [0.02, 0.55, 0], [-0.62, 0.86, 0]); // streamer dorsal
+    T([0.0, -0.3, 0], [-0.18, -0.46, 0], [-0.2, -0.2, 0]);                                                      // anal
+    T([-0.3, 0.02, 0], [-0.55, 0.24, 0], [-0.46, 0, 0]); T([-0.3, -0.02, 0], [-0.46, 0, 0], [-0.55, -0.24, 0]); T([-0.3, 0.02, 0], [-0.46, 0, 0], [-0.3, -0.02, 0]);
+  } else {
+    T([0.14, 0.25, 0], [-0.08, 0.4, 0], [-0.26, 0.17, 0]);                                                      // dorsal
+    T([0.08, -0.25, 0], [-0.1, -0.38, 0], [-0.24, -0.15, 0]);                                                   // anal
+    T([-0.3, 0.05, 0], [-0.5, 0.14, 0], [-0.5, -0.14, 0]); T([-0.3, -0.05, 0], [-0.3, 0.05, 0], [-0.5, -0.14, 0]);   // rounded tail
+  }
+  T([0.12, -0.06, 0.04], [0.02, -0.14, 0.1], [0.06, -0.04, 0.05]); T([0.12, -0.06, -0.04], [0.02, -0.14, -0.1], [0.06, -0.04, -0.05]); // pectorals
+  return m;
+}
+// seafloor crawlers, aux = how much a vertex moves with the walking legs (0 body, -1 eyes). 0 crab (walks sideways, +x is the
+// claw end), 1 spiny lobster (walks forward, long antennae). About 0.4 m across.
+// sea bird (0 gull, 1 pelican, 2 cormorant), about one unit from tail to bill tip, flying along +z with its wings
+// along x. aux (normal.w) is 0 on the body and runs 0 -> +-1 from a wing's root to its tip (vsBird flaps by it).
+export function meshBird(kind) {
+  const m = new Mesh(), zero = () => 0;
+  // body, neck, head and bill as one tube: z, y, radius
+  const B = [
+    [[-0.45, 0, 0.03], [-0.32, 0, 0.075], [-0.12, -0.01, 0.1], [0.08, 0, 0.09], [0.22, 0.03, 0.06], [0.31, 0.05, 0.065], [0.39, 0.05, 0.05], [0.41, 0.048, 0.022], [0.52, 0.04, 0.006]],
+    [[-0.45, 0, 0.04], [-0.3, 0, 0.1], [-0.1, -0.01, 0.13], [0.1, 0.02, 0.11], [0.2, 0.08, 0.07], [0.3, 0.12, 0.075], [0.36, 0.12, 0.05], [0.38, 0.115, 0.032], [0.7, 0.085, 0.026], [0.95, 0.06, 0.012]],
+    [[-0.5, 0, 0.03], [-0.34, 0, 0.065], [-0.12, -0.01, 0.085], [0.1, 0, 0.07], [0.26, 0.02, 0.045], [0.42, 0.04, 0.035], [0.52, 0.05, 0.045], [0.57, 0.05, 0.03], [0.59, 0.05, 0.016], [0.69, 0.04, 0.006]]][kind];
+  m.tube(B.map((p) => [0, p[1], p[0]]), (k) => B[k][2], 8, true, zero);
+  // tail fan
+  const tw = [0.13, 0.12, 0.09][kind], tl = [0.27, 0.22, 0.3][kind], z0 = B[0][0] + 0.06;
+  m.quad(m.v(-0.04, 0, z0, 0), m.v(0.04, 0, z0, 0), m.v(tw, 0, z0 - tl, 0), m.v(-tw, 0, z0 - tl, 0));
+  // wings: span W per side, root chord C, swept back at the tip by SW; gulls' wings are long and pointed, pelicans'
+  // broad, cormorants' short
+  const W = [1.15, 1.05, 0.85][kind], C = [0.3, 0.36, 0.27][kind], SW = [0.24, 0.06, 0.12][kind], NS = 10;
+  for (const s of [1, -1]) {
+    let prev = null;
+    for (let j = 0; j <= NS; j++) {
+      const u = j / NS, x = s * (0.07 + (W - 0.07) * u), le = 0.12 - SW * u * u, ch = kind === 1 ? C * (1 - 0.3 * u * u * u) : C * (1 - 0.8 * u * u) + 0.03;
+      const y = 0.04 * sin(PI * u) * (kind === 0 ? 1 : 0.4), a = s * u;
+      const st = [m.v(x, y, le, a), m.v(x, y - 0.01, le - ch, a)];
+      if (prev) { if (s > 0) m.quad(prev[0], st[0], st[1], prev[1]); else m.quad(prev[0], prev[1], st[1], st[0]); }
+      prev = st;
+    }
+  }
+  return m;
+}
+// sea shells, about one unit across: 0 a ribbed scallop (a dome, convex side up, open below; aux runs 0 -> 1 out from
+// the hinge), 1 a whelk (a cone along +y with a whorl wound round it five times, open at the bottom; aux is the place
+// across the whorl, 0 -> 1, for its band), 2 a cowrie, 3 a moon snail (see below).
+export function meshShell(kind) {
+  const m = new Mesh();
+  if (kind === 0) {
+    const NR = 8, NA = 18, apex = m.v(0, 0.24, -0.4, 0), rows = [];
+    for (let i = 1; i <= NR; i++) {
+      const r = i / NR, row = [];
+      for (let j = 0; j <= NA; j++) { const a = (j / NA * 2 - 1) * 1.15; row.push(m.v(r * sin(a) * 0.9, 0.22 * (1 - r * r) + 0.02 + 0.03 * r * abs(sin(a * 9)), r * cos(a) - 0.4, r)); }
+      rows.push(row);
+    }
+    for (let j = 0; j < NA; j++) m.tri(apex, rows[0][j + 1], rows[0][j]);
+    for (let i = 0; i < NR - 1; i++) for (let j = 0; j < NA; j++) m.quad(rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]);
+  } else if (kind === 1) {
+    const NT = 48, NU = 18, rows = [];
+    for (let i = 0; i <= NT; i++) {
+      const t = i / NT, R = 0.34 * pow(1 - t, 1.05) + 0.004, row = [];
+      for (let j = 0; j <= NU; j++) {
+        const a = j / NU * TAU, gw = (t * 5 - a / TAU + 10) % 1, r = R * (0.78 + 0.22 * pow(sin(PI * gw), 0.6));
+        row.push(m.v(r * cos(a), t * 1.05 - 0.4, r * sin(a), gw));
+      }
+      rows.push(row);
+    }
+    for (let i = 0; i < NT; i++) for (let j = 0; j < NU; j++) m.quad(rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1]);
+  } else if (kind === 2) {
+    // cowrie: a glossy egg along z, high-domed above and flat below; aux 0 on the base -> 1 on the crown
+    const NL = 16, NA = 24, rows = [];
+    for (let i = 0; i <= NL; i++) {
+      const th = i / NL * PI, s = sin(th), zz = 0.5 * cos(th), row = [];
+      for (let j = 0; j <= NA; j++) { const a = j / NA * TAU, sa = sin(a); row.push(m.v(0.31 * s * cos(a), (sa > 0 ? 0.34 : 0.06) * s * sa + 0.06 * s, zz, 0.5 + 0.5 * sa)); }
+      rows.push(row);
+    }
+    for (let i = 0; i < NL; i++) for (let j = 0; j < NA; j++) m.quad(rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]);
+  } else {
+    // moon snail: a round tube wound in a flat, widening spiral (three turns, a low spire at the middle), open at its
+    // mouth; aux runs 0 -> 1 from the apex to the mouth
+    const N = 60, TURNS = 3, b = Math.log(2.3) / TAU, R1 = 0.4, pts = [];
+    for (let k = 0; k <= N; k++) { const th = k / N * TURNS * TAU, R = R1 * Math.exp(b * (th - TURNS * TAU)), r = 0.62 * R; pts.push([R * cos(th), r + 0.22 * (1 - R / R1), R * sin(th)]); }
+    m.tube(pts, (k) => 0.62 * R1 * Math.exp(b * (k / N - 1) * TURNS * TAU), 14, false, (k) => k / N);
+  }
+  return m;
+}
+// palm tree, about 8 m tall: a ringed trunk curving over towards +x, and a crown of drooping fronds with jagged edges
+// (leaflets). aux (normal.w) < 0 on the trunk, and runs 0 -> 1 from a frond's base to its tip.
+export function meshPalm() {
+  const m = new Mesh(), H = 8, N = 12, pts = [];
+  for (let k = 0; k <= N; k++) { const t = k / N; pts.push([1.5 * t * t, H * t, 0]); }
+  m.tube(pts, (k) => 0.19 * (1 - 0.3 * k / N) + 0.13 * max(0, 1 - k / 1.5), 9, true, (k) => -0.2 - 0.6 * k / N);
+  const top = pts[N];
+  rseed(77);
+  for (let f = 0, NF = 11; f < NF; f++) {
+    const a = f / NF * TAU + rr(-0.2, 0.2), up = rr(0.05, 0.6), L = rr(3.3, 4.4), dx = cos(a), dz = sin(a), S = 18;
+    let prev = null;
+    for (let s = 0; s <= S; s++) {
+      const u = s / S, r = 0.15 + L * u, y = top[1] + 0.2 + L * (up * u - 0.62 * u * u);
+      const w = 0.72 * pow(sin(PI * min(1, u * 1.1 + 0.04)), 0.7) * (s & 1 ? 0.4 : 1), sag = 0.3 * w, aux = 0.05 + 0.9 * u;
+      const cx = top[0] + dx * r, cz = top[2] + dz * r;
+      const ring = [m.v(cx - dz * w, y - sag, cz + dx * w, aux), m.v(cx, y, cz, aux), m.v(cx + dz * w, y - sag, cz - dx * w, aux)];
+      if (prev) { m.quad(prev[0], prev[1], ring[1], ring[0]); m.quad(prev[1], prev[2], ring[2], ring[1]); }
+      prev = ring;
+    }
+  }
+  return m;
+}
+// crabs (0) and lobsters (1): sculpted carapaces, articulated claws with open pincers, jointed legs, segmented lobster tail
+export function meshCrawler(kind) {
+  const m = new Mesh();
+  const sgn = Math.sign;
+  const segLeg = (pts, rads, sides = 6, w0 = 0.25, w1 = 1) =>
+    m.tube(pts, (k) => rads[min(k, rads.length - 1)], sides, true, (k) => w0 + (w1 - w0) * k / max(pts.length - 1, 1));
+  const addEye = (cx, cy, cz, r) => {
+    const N = 8, M = 6, g = [];
+    for (let i = 0; i <= M; i++) {
+      const th = i / M * PI, row = [];
+      for (let k = 0; k < N; k++) {
+        const ph = k / N * TAU;
+        row.push(m.v(cx + r * cos(th), cy + r * sin(th) * sin(ph), cz + r * sin(th) * cos(ph), -1));
+      }
+      g.push(row);
+    }
+    for (let i = 0; i < M; i++) for (let k = 0; k < N; k++) { const k2 = (k + 1) % N; m.quad(g[i][k], g[i + 1][k], g[i + 1][k2], g[i][k2]); }
+  };
+  const addClaw = (ptsArm, palmC, dirX, dirZ, s, scale = 1) => {
+    // arm segments
+    segLeg(ptsArm, [0.024 * scale, 0.03 * scale, 0.032 * scale], 7, 0.1, 0.22);
+    // bulky flattened claw palm (ellipsoid)
+    const NP = 10, NK = 10, rings = [];
+    const ang = atan2(dirZ, dirX), ca = cos(ang), sa = sin(ang);
+    const L = 0.13 * scale, W = 0.052 * scale, H = 0.038 * scale;
+    for (let i = 0; i < NP; i++) {
+      const u = i / (NP - 1), lx = (u - 0.35) * L;
+      const pf = sin(PI * pow(u, 0.78));
+      const row = [];
+      for (let k = 0; k < NK; k++) {
+        const a = k / NK * TAU, ly = sin(a) * H * pf, lz = cos(a) * W * pf;
+        row.push(m.v(palmC[0] + lx * ca - lz * sa, palmC[1] + ly, palmC[2] + lx * sa + lz * ca, 0.28 + 0.12 * u));
+      }
+      rings.push(row);
+    }
+    for (let i = 0; i < NP - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
+    // two curved open pincer fingers (lower fixed + upper movable dactyl)
+    const tipBase = [palmC[0] + ca * L * 0.52, palmC[1], palmC[2] + sa * L * 0.52];
+    const inX = -sa * s, inZ = ca * s;
+    segLeg([
+      [tipBase[0], tipBase[1] - 0.012 * scale, tipBase[2]],
+      [tipBase[0] + (ca * 0.065 + inX * 0.025) * scale, tipBase[1] - 0.014 * scale, tipBase[2] + (sa * 0.065 + inZ * 0.025) * scale],
+      [tipBase[0] + (ca * 0.115 + inX * 0.055) * scale, tipBase[1] - 0.006 * scale, tipBase[2] + (sa * 0.115 + inZ * 0.055) * scale],
+    ], [0.022 * scale, 0.015 * scale, 0.005 * scale], 6, 0.32, 0.42);
+    segLeg([
+      [tipBase[0], tipBase[1] + 0.014 * scale, tipBase[2]],
+      [tipBase[0] + (ca * 0.062 - inX * 0.012) * scale, tipBase[1] + 0.028 * scale, tipBase[2] + (sa * 0.062 - inZ * 0.012) * scale],
+      [tipBase[0] + (ca * 0.115 + inX * 0.032) * scale, tipBase[1] + 0.012 * scale, tipBase[2] + (sa * 0.115 + inZ * 0.032) * scale],
+    ], [0.02 * scale, 0.014 * scale, 0.005 * scale], 6, 0.32, 0.42);
+  };
+
+  if (kind === 0) {
+    // --- CRAB: broad, domed, scalloped carapace
+    const NR = 18, NK = 20, rings = [];
+    for (let i = 0; i < NR; i++) {
+      const t = i / (NR - 1); // 0 front (+x) to 1 rear (-x)
+      const x = 0.17 - 0.33 * t;
+      const wBase = 0.25 * pow(max(sin(PI * pow(t, 0.72)), 0), 0.52) * (1 - 0.18 * t);
+      const hUp = 0.088 * pow(max(sin(PI * pow(t, 0.82)), 0), 0.55);
+      const hLo = 0.032 * pow(max(sin(PI * pow(t, 0.85)), 0), 0.5);
+      const row = [];
+      for (let k = 0; k < NK; k++) {
+        const a = k / NK * TAU, c = cos(a), s = sin(a);
+        const cc = sgn(c) * pow(abs(c), 0.78), sc = sgn(s) * pow(abs(s), 0.75);
+        // subtle marginal spines along front-lateral rim
+        const rim = exp(-((sc / 0.18) ** 2)) * (t > 0.1 && t < 0.65 ? 1 : 0);
+        const tooth = 1 + 0.065 * rim * max(0, sin(t * 28));
+        const groove = s > 0 ? -0.008 * exp(-(((t - 0.48) / 0.12) ** 2)) * (0.4 + 0.6 * exp(-((cc / 0.25) ** 2))) : 0;
+        const y = (s >= 0 ? hUp : hLo) * sc + groove;
+        const z = wBase * cc * tooth * (s < 0 ? 0.82 + 0.18 * (1 + sc) : 1);
+        row.push(m.v(x, y, z, 0));
+      }
+      rings.push(row);
+    }
+    for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
+
+    for (const s of [-1, 1]) {
+      // 4 pairs of jointed arched walking legs
+      for (let j = 0; j < 4; j++) {
+        const x = 0.065 - j * 0.062, dx = (j - 1.3) * 0.055;
+        const reach = 1.0 - abs(j - 1.2) * 0.1;
+        segLeg([
+          [x, -0.005, s * 0.18],
+          [x + dx * 0.4, 0.065, s * (0.31 * reach)],
+          [x + dx * 0.85, 0.025, s * (0.42 * reach)],
+          [x + dx * 1.15, -0.095, s * (0.46 * reach)],
+        ], [0.022, 0.019, 0.014, 0.005], 6, 0.3, 1);
+      }
+      // articulated chelipeds (claws) curving inward in front
+      addClaw(
+        [[0.12, -0.005, s * 0.14], [0.22, 0.005, s * 0.24], [0.30, 0.01, s * 0.23]],
+        [0.32, 0.015, s * 0.21], 0.85, -s * 0.52, s, 1.05,
+      );
+      // eye stalks + glossy eyes
+      segLeg([[0.155, 0.032, s * 0.062], [0.185, 0.088, s * 0.075]], [0.011, 0.009], 6, 0, 0);
+      addEye(0.19, 0.098, s * 0.078, 0.019);
+    }
+  } else {
+    // --- LOBSTER: cephalothorax with rostrum + 6 overlapping abdomen plates + fanned tail + front claws + sweeping antennae
+    const NK = 16;
+    // 1) cephalothorax (x: +0.34 -> -0.05)
+    const cRings = [], CN = 12;
+    for (let i = 0; i < CN; i++) {
+      const t = i / (CN - 1), x = 0.34 - 0.39 * t;
+      const w = 0.095 * pow(max(sin(PI * pow(0.08 + 0.84 * t, 0.7)), 0), 0.55) * (0.45 + 0.65 * sstep(0, 0.3, t));
+      const h = 0.085 * pow(max(sin(PI * pow(0.08 + 0.84 * t, 0.72)), 0), 0.55) * (0.4 + 0.7 * sstep(0, 0.28, t));
+      const row = [];
+      for (let k = 0; k < NK; k++) {
+        const a = k / NK * TAU, c = cos(a), s = sin(a);
+        const ridge = s > 0.4 ? 1 + 0.07 * exp(-((c / 0.35) ** 2)) : 1;
+        row.push(m.v(x, (s >= 0 ? h : h * 0.62) * s * ridge, w * c, 0));
+      }
+      cRings.push(row);
+    }
+    for (let i = 0; i < CN - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(cRings[i][k], cRings[i + 1][k], cRings[i + 1][k2], cRings[i][k2]); }
+    // pointed rostrum horn
+    segLeg([[0.30, 0.032, 0], [0.39, 0.042, 0], [0.44, 0.035, 0]], [0.022, 0.012, 0.003], 5, 0, 0);
+
+    // 2) 6 overlapping curved abdomen (tail) segments (x: -0.04 -> -0.50)
+    const segs = 6;
+    for (let sg = 0; sg < segs; sg++) {
+      const u0 = sg / segs, u1 = (sg + 1.08) / segs;
+      const x0 = -0.03 - u0 * 0.46, x1 = -0.03 - u1 * 0.46;
+      const sRings = [];
+      for (let j = 0; j < 3; j++) {
+        const f = j / 2, x = mix(x0, x1, f), u = mix(u0, u1, f);
+        const flare = 1 + 0.08 * f; // each plate flares slightly at its trailing edge to overlap the next
+        const w = (0.082 * (1 - 0.42 * u)) * flare;
+        const h = (0.072 * (1 - 0.45 * u)) * flare;
+        const yOff = -0.035 * u * u;
+        const row = [];
+        for (let k = 0; k < NK; k++) {
+          const a = k / NK * TAU, c = cos(a), s = sin(a);
+          row.push(m.v(x, yOff + (s >= 0 ? h : h * 0.5) * s, w * c, 0));
+        }
+        sRings.push(row);
+      }
+      for (let j = 0; j < 2; j++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(sRings[j][k], sRings[j + 1][k], sRings[j + 1][k2], sRings[j][k2]); }
+    }
+
+    // 3) 5-blade fanned tail (telson + 4 uropods)
+    for (const [ang, len, wid] of [[0, 0.16, 0.042], [0.38, 0.16, 0.038], [-0.38, 0.16, 0.038], [0.74, 0.14, 0.034], [-0.74, 0.14, 0.034]]) {
+      const ca = cos(ang), sa = sin(ang), sx = -sa, sz = ca;
+      const bx = -0.49, by = -0.022, bz = sa * 0.025;
+      const p0 = [bx, by, bz], p1 = [bx - ca * len * 0.55, by - 0.008, bz + sa * len * 0.55], p2 = [bx - ca * len, by - 0.015, bz + sa * len];
+      const v0 = m.v(p0[0] - sx * wid * 0.4, p0[1], p0[2] - sz * wid * 0.4, 0);
+      const v1 = m.v(p0[0] + sx * wid * 0.4, p0[1], p0[2] + sz * wid * 0.4, 0);
+      const v2 = m.v(p1[0] - sx * wid, p1[1], p1[2] - sz * wid, 0);
+      const v3 = m.v(p1[0] + sx * wid, p1[1], p1[2] + sz * wid, 0);
+      const v4 = m.v(p2[0] - sx * wid * 0.55, p2[1], p2[2] - sz * wid * 0.55, 0);
+      const v5 = m.v(p2[0] + sx * wid * 0.55, p2[1], p2[2] + sz * wid * 0.55, 0);
+      m.quad(v0, v2, v3, v1); m.quad(v2, v4, v5, v3);
+    }
+
+    for (const s of [-1, 1]) {
+      // 4 pairs of jointed walking legs
+      for (let j = 0; j < 4; j++) {
+        const x = 0.17 - j * 0.068;
+        segLeg([
+          [x, -0.02, s * 0.075],
+          [x + 0.03, 0.015, s * 0.19],
+          [x + 0.04, -0.025, s * 0.30],
+          [x + 0.04, -0.10, s * 0.34],
+        ], [0.016, 0.013, 0.01, 0.004], 6, 0.35, 1);
+      }
+      // prominent front lobster claws (chelipeds)
+      addClaw(
+        [[0.22, -0.015, s * 0.075], [0.34, -0.01, s * 0.14], [0.44, -0.005, s * 0.15]],
+        [0.48, 0.0, s * 0.14], 0.94, -s * 0.32, s, 1.15,
+      );
+      // long sweeping whip antennae + shorter antennules
+      segLeg([[0.32, 0.03, s * 0.025], [0.54, 0.12, s * 0.12], [0.85, 0.15, s * 0.25], [1.22, 0.10, s * 0.34]], [0.014, 0.009, 0.005, 0.002], 5, 0.12, 0.55);
+      segLeg([[0.34, 0.025, s * 0.015], [0.48, 0.07, s * 0.06], [0.60, 0.08, s * 0.08]], [0.008, 0.005, 0.002], 4, 0.1, 0.35);
+      // eyes on short stalks
+      segLeg([[0.31, 0.035, s * 0.045], [0.345, 0.068, s * 0.062]], [0.01, 0.009], 6, 0, 0);
+      addEye(0.352, 0.074, s * 0.066, 0.017);
+    }
+  }
+  return m;
+}
+// boxfish, nose at +x: a rigid, rounded box with small fins that mostly just flutter
+export function meshBoxfish() {
+  const m = new Mesh();
+  const KX = [0.4, 0.34, 0.2, 0, -0.2, -0.34, -0.4], KH = [0.06, 0.17, 0.23, 0.24, 0.22, 0.15, 0.04], KW = [0.05, 0.14, 0.2, 0.21, 0.19, 0.12, 0.03];
+  const cr = (A, u) => { const i = min(floor(u), A.length - 2), t = u - i, p0 = A[max(i - 1, 0)], p1 = A[i], p2 = A[i + 1], p3 = A[min(i + 2, A.length - 1)];
+    return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t); };
+  const NR = LV > 1 ? 10 : 16, NK = LV > 1 ? 8 : 16, n = KX.length, rings = [];
+  for (let i = 0; i < NR; i++) {
+    const x = KX[0] + (KX[n - 1] - KX[0]) * i / (NR - 1); let u = 0; while (u < n - 2 && x < KX[u + 1]) u++;
+    const q = u + (KX[u] - x) / (KX[u] - KX[u + 1]), h = max(cr(KH, q), 0.01), w = max(cr(KW, q), 0.01), r = [];
+    for (let k = 0; k < NK; k++) { const a = k / NK * TAU, c = cos(a), s = sin(a); r.push(m.v(x, Math.sign(s) * pow(abs(s), 0.5) * h, Math.sign(c) * pow(abs(c), 0.5) * w)); }
+    rings.push(r);
+  }
+  for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
+  const T = (a, b, c) => { m.tri(m.v(...a), m.v(...b), m.v(...c)); m.tri(m.v(...a), m.v(...c), m.v(...b)); };
+  T([-0.05, 0.22, 0], [-0.2, 0.3, 0], [-0.24, 0.2, 0]);                                                        // dorsal
+  T([-0.05, -0.22, 0], [-0.2, -0.3, 0], [-0.24, -0.2, 0]);                                                     // anal
+  T([-0.38, 0.03, 0], [-0.62, 0.14, 0], [-0.62, -0.14, 0]); T([-0.38, -0.03, 0], [-0.38, 0.03, 0], [-0.62, -0.14, 0]); // tail
+  T([0.14, -0.04, 0.2], [0.06, -0.1, 0.3], [0.1, 0.04, 0.22]); T([0.14, -0.04, -0.2], [0.06, -0.1, -0.3], [0.1, 0.04, -0.22]);
+  return m;
+}
+// Sea turtles (0 green, 1 leatherback, 2 hawksbill), nose at +x, in metres. aux: 0 shell, 0.5..1 skin (0.5 + half the flap
+// weight: the flipper tips move most), -1 eyes, -0.5 the line of the mouth
+export function meshTurtle(sp) {
+  const m = new Mesh(), sgn = Math.sign;
+  const P = [
+    { L: 1.05, W: 0.58, Hu: 0.27, Hl: 0.065, ridges: 0, teeth: 0, tail: 0.08, head: { len: 0.32, r: 0.105, beak: 0, drop: 0.0 }, ff: { len: 0.62, c: 0.24, th: 0.038 }, rf: { len: 0.24, c: 0.15 } },
+    { L: 1.72, W: 0.56, Hu: 0.31, Hl: 0.06, ridges: 1, teeth: 0, tail: 0.22, head: { len: 0.34, r: 0.115, beak: 0.2, drop: 0.01 }, ff: { len: 0.96, c: 0.25, th: 0.036 }, rf: { len: 0.34, c: 0.17 } },
+    { L: 0.90, W: 0.48, Hu: 0.22, Hl: 0.06, ridges: 2, teeth: 1, tail: 0.07, head: { len: 0.34, r: 0.084, beak: 1, drop: 0.045 }, ff: { len: 0.52, c: 0.20, th: 0.034 }, rf: { len: 0.20, c: 0.13 } }][sp];
+  const hl = P.L / 2, ex = LV > 1 ? 0.65 : 1;
+  const planW = (t) => P.W * pow(max(sin(PI * pow(t, sp === 1 ? 0.85 : 0.72)), 0), sp === 1 ? 0.72 : 0.6) * (sp === 1 ? 1 - 0.3 * t : 1);
+  // anatomical scute layout on dorsal shell: t in [0..1] front->back, u = |cc| in [0..1] spine->rim
+  // returns [seamDist, ramp (for imbricated overlapping scutes)]
+  const scuteAt = (t, u) => {
+    const vEdge = 0.31 + 0.045 * cos((t - 0.05) * 5 * TAU);
+    const mEdge = 0.81;
+    let dSeam;
+    let ramp = 0;
+    if (u < vEdge) {
+      const ft = (t - 0.05) * 5.5;
+      const f = ft - floor(ft);
+      dSeam = min(vEdge - u, min(f, 1 - f) / 5.5);
+      ramp = f;
+    } else if (u < mEdge) {
+      const ft = (t - 0.14) * 5.5;
+      const f = ft - floor(ft);
+      dSeam = min(min(u - vEdge, mEdge - u), min(f, 1 - f) / 5.5);
+      ramp = f;
+    } else {
+      const ft = t * 11.5;
+      const f = ft - floor(ft);
+      dSeam = min(u - mEdge, min(f, 1 - f) / 11.5);
+      ramp = f * 0.5;
+    }
+    return [dSeam, ramp];
+  };
+  // --- shell: rings from front to back with 3D ridges (leatherback / hawksbill / green keel) & 3D scutes
+  const NR = round(56 * ex), NK = round(48 * ex) & ~1, rings = [];
+  for (let i = 0; i < NR; i++) {
+    const t = i / (NR - 1), x = hl - P.L * t; let w = planW(t);
+    const hu = P.Hu * pow(max(sin(PI * pow(t, 0.8)), 0), 0.55), hb = P.Hl * pow(max(sin(PI * pow(t, 0.8)), 0), 0.5);
+    if (P.teeth && t > 0.68) w *= i % 2 ? 1.09 : 0.96; // strongly serrated rear margin on hawksbill
+    const r = [];
+    for (let k = 0; k < NK; k++) {
+      const a = k / NK * TAU, c = cos(a), s = sin(a), cc = sgn(c) * pow(abs(c), 0.72), sc = sgn(s) * pow(abs(s), 0.72);
+      let y = (s >= 0 ? hu : hb) * sc, z = w * cc;
+      if (s < 0) z *= 0.72 + 0.28 * pow(1 + sc, 2);
+      z *= 1 + 0.055 * exp(-((sc / 0.1) ** 2));
+      if (s > 0.02) {
+        const u = abs(cc), dom = hu / P.Hu;
+        if (P.ridges === 1) {
+          // Leatherback: 7 sharp, prominent longitudinal keel ridges
+          for (const f of [0, 0.27, -0.27, 0.54, -0.54, 0.80, -0.80]) {
+            const dr = abs(cc - f) / 0.068;
+            y += 0.044 * exp(-(dr * dr)) * (1 - 0.25 * abs(f)) * dom;
+          }
+        } else {
+          // Green (0) & Hawksbill (2): 3D sculpted anatomical scutes + dorsal/lateral ridges
+          const [dSeam, ramp] = scuteAt(t, u);
+          const plate = sstep(0.0, 0.045, dSeam);
+          const dome = 0.015 * plate * dom;
+          const keel = (P.ridges === 2 ? 0.028 : 0.014) * exp(-((u / 0.11) ** 2)) * dom;
+          const latRidge = P.ridges === 2 ? 0.016 * exp(-(((u - 0.54) / 0.10) ** 2)) * dom : 0;
+          const shingle = P.ridges === 2 ? 0.015 * ramp * plate * dom : 0;
+          y += dome + keel + latRidge + shingle;
+        }
+      }
+      r.push(m.v(x, y, z, 0));
+    }
+    rings.push(r);
+  }
+  for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
+  // --- a tube along a spine of points with a flattened section (flippers, tail); `wgt` is how much it moves
+  const nrm = (v) => { const l = hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  const tube = (pts, chord, thick, wgt) => {
+    const NS = LV > 1 ? 6 : 8, rg = [];
+    for (let j = 0; j < pts.length; j++) {
+      const s = j / (pts.length - 1), T = nrm([pts[min(j + 1, pts.length - 1)][0] - pts[max(j - 1, 0)][0], pts[min(j + 1, pts.length - 1)][1] - pts[max(j - 1, 0)][1], pts[min(j + 1, pts.length - 1)][2] - pts[max(j - 1, 0)][2]]);
+      let C = [1 - T[0] * T[0], -T[0] * T[1], -T[0] * T[2]]; if (hypot(...C) < 0.2) C = [0, 0, 1]; C = nrm(C);
+      const N = [T[1] * C[2] - T[2] * C[1], T[2] * C[0] - T[0] * C[2], T[0] * C[1] - T[1] * C[0]], c = chord(s) / 2, th = thick(s) / 2, r = [];
+      for (let k = 0; k < NS; k++) { const a = k / NS * TAU, u = cos(a) * c, v = sin(a) * th; r.push(m.v(pts[j][0] + C[0] * u + N[0] * v, pts[j][1] + C[1] * u + N[1] * v, pts[j][2] + C[2] * u + N[2] * v, min(0.5 + 0.5 * wgt * s, 1))); }
+      rg.push(r);
+    }
+    for (let j = 0; j < rg.length - 1; j++) for (let k = 0; k < NS; k++) { const k2 = (k + 1) % NS; m.quad(rg[j][k], rg[j + 1][k], rg[j + 1][k2], rg[j][k2]); }
+    const e = pts[pts.length - 1], tp = m.v(e[0], e[1], e[2], min(0.5 + 0.5 * wgt, 1)), l = rg[rg.length - 1];
+    for (let k = 0; k < NS; k++) m.tri(l[k], tp, l[(k + 1) % NS]);
+  };
+  const spine = (root, dir, len, droop, n = 14) => Array.from({ length: n }, (_, j) => { const s = j / (n - 1); return [root[0] + dir[0] * len * s, root[1] + dir[1] * len * s - droop * len * s * s, root[2] + dir[2] * len * s]; });
+  for (const sd of [-1, 1]) {
+    // front flippers: graceful hydrofoil wings that sweep forward slightly at the shoulder, then curve back cleanly to a tapered tip
+    const fr = [hl - P.L * 0.24, -0.015, sd * planW(0.24) * 0.82];
+    const fPts = Array.from({ length: 16 }, (_, j) => {
+      const s = j / 15;
+      const sweepX = (0.14 * sin(PI * s * 0.85) - 0.52 * s * s) * P.ff.len;
+      const spanZ = sd * (0.94 * s - 0.10 * s * s) * P.ff.len;
+      const droopY = (-0.06 * s - 0.08 * s * s) * P.ff.len;
+      return [fr[0] + sweepX, fr[1] + droopY, fr[2] + spanZ];
+    });
+    tube(fPts, (s) => P.ff.c * (0.62 + 0.45 * sin(PI * pow(s, 0.75))) * (1 - 0.72 * pow(s, 2.6)) + 0.01, (s) => P.ff.th * (1 - 0.58 * s) + 0.005, 1);
+    const rr_ = [hl - P.L * 0.80, -0.015, sd * planW(0.80) * 0.58], rd = nrm([-0.78, -0.04, sd * 0.62]);
+    tube(spine(rr_, rd, P.rf.len, 0.04, 10), (s) => P.rf.c * (0.68 + 0.36 * sin(PI * s * 0.88)) * (1 - 0.72 * pow(s, 2.8)) + 0.01, (s) => 0.020 * (1 - 0.55 * s) + 0.005, 0.28);
+  }
+  tube(spine([-hl + 0.03, 0.0, 0], [-1, -0.05, 0], P.tail, 0, 6), (s) => 0.05 * (1 - 0.85 * s) + 0.004, (s) => 0.05 * (1 - 0.85 * s) + 0.004, 0);
+  // --- stout muscular neck + larger, blocky sea-turtle skull (superellipse section with flat crown, broad cheeks, strong jaw)
+  const x0 = hl - 0.06, NH = round(20 * ex), NHK = round(18 * ex) & ~1, hr = [], B = P.head;
+  const radW = (u) => {
+    const neck = 0.72 + 0.36 * sstep(0.12, 0.42, u);
+    const snout = 1 - pow(max(u - 0.58, 0) / 0.42, 1.9) * (0.58 + 0.24 * B.beak);
+    return B.r * neck * snout;
+  };
+  const radH = (u) => {
+    const neck = 0.70 + 0.35 * sstep(0.14, 0.44, u);
+    const snout = 1 - pow(max(u - 0.60, 0) / 0.40, 2.0) * (0.52 + 0.22 * B.beak);
+    return B.r * 0.90 * neck * snout;
+  };
+  const yc = (u) => 0.005 + 0.018 * sin(PI * u) - B.drop * pow(u, 3) * 1.6 - 0.045 * B.beak * pow(u, 4);
+  for (let j = 0; j < NH; j++) {
+    const u = j / (NH - 1), x = x0 + B.len * u, r = [];
+    const rw = radW(u), rh = radH(u);
+    // blocky superellipse exponent in the skull (0.58..0.64), rounder on the neck
+    const sq = mix(0.88, 0.60, sstep(0.20, 0.50, u));
+    for (let k = 0; k < NHK; k++) {
+      const a = k / NHK * TAU, ca = cos(a), sa = sin(a);
+      const bx = sgn(ca) * pow(abs(ca), sq), by = sgn(sa) * pow(abs(sa), sq);
+      const brow = sa > 0.25 ? 1 + 0.09 * exp(-(((u - 0.58) / 0.20) ** 2)) : 1;
+      const flatCrown = sa > 0.55 ? 0.94 : 1;
+      const strongJaw = sa < -0.25 ? 0.88 : 1;
+      r.push(m.v(x, yc(u) + rh * by * brow * flatCrown * strongJaw, rw * bx, 0.5));
+    }
+    hr.push(r);
+  }
+  for (let j = 0; j < NH - 1; j++) for (let k = 0; k < NHK; k++) { const k2 = (k + 1) % NHK; m.quad(hr[j][k], hr[j][k2], hr[j + 1][k2], hr[j + 1][k]); }
+  { const tp = m.v(x0 + B.len + 0.014 + 0.014 * B.beak, yc(1) - 0.005 - 0.01 * B.beak, 0, 0.5), l = hr[NH - 1]; for (let k = 0; k < NHK; k++) m.tri(l[(k + 1) % NHK], tp, l[k]); }
+  // glossy dark eyes seated cleanly under the blocky brow ridge
+  const eu = 0.62;
+  for (const sd of [-1, 1]) {
+    const R = 0.017 + 0.005 * (1 - B.beak), cx = x0 + B.len * eu, cy = yc(eu) + radH(eu) * 0.24, cz = sd * (radW(eu) * 0.90), N = 10, M = 6, g = [];
+    for (let i = 0; i <= M; i++) { const th = i / M * PI, r = []; for (let k = 0; k < N; k++) { const ph = k / N * TAU; r.push(m.v(cx + R * cos(th), cy + R * sin(th) * sin(ph), cz + R * sin(th) * cos(ph) * 0.78, -1)); } g.push(r); }
+    for (let i = 0; i < M; i++) for (let k = 0; k < N; k++) { const k2 = (k + 1) % N; m.quad(g[i][k], g[i + 1][k], g[i + 1][k2], g[i][k2]); }
+  }
+  return m;
+}
+export function meshFish() {
+  const m = new Mesh();
+  // body profile through the knots (Catmull-Rom), 12 rings of 10 sides (6 on Low)
+  const KX = [0.5, 0.3, 0.05, -0.22, -0.34], KH = [0.01, 0.13, 0.17, 0.09, 0.035], KW = [0.01, 0.05, 0.065, 0.03, 0.012];
+  const cr = (A, u) => { const i = min(floor(u), A.length - 2), t = u - i, p0 = A[max(i - 1, 0)], p1 = A[i], p2 = A[i + 1], p3 = A[min(i + 2, A.length - 1)];
+    return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t); };
+  const NR = LV > 1 ? 7 : 12, NK = LV > 1 ? 6 : 10, rings = [];
+  for (let i = 0; i < NR; i++) {
+    const x = 0.5 - 0.84 * i / (NR - 1); let u = 0; while (u < 3 && x < KX[u + 1]) u++;
+    const q = u + (KX[u] - x) / (KX[u] - KX[u + 1]), h = max(cr(KH, q), 0.008), w = max(cr(KW, q), 0.008), r = [];
+    for (let k = 0; k < NK; k++) { const a = k / NK * TAU; r.push(m.v(x, sin(a) * h, cos(a) * w)); }
+    rings.push(r);
+  }
+  for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
+  // flat fins, seen from both sides: forked tail, dorsal, and a pectoral on each side
+  const T = (a, b, c) => { m.tri(m.v(...a), m.v(...b), m.v(...c)); m.tri(m.v(...a), m.v(...c), m.v(...b)); };
+  T([-0.33, 0, 0], [-0.56, 0.2, 0], [-0.46, 0.02, 0]); T([-0.33, 0, 0], [-0.46, -0.02, 0], [-0.56, -0.2, 0]); T([-0.33, 0, 0], [-0.46, 0.02, 0], [-0.46, -0.02, 0]);
+  T([0.14, 0.16, 0], [-0.1, 0.3, 0], [-0.17, 0.12, 0]);
+  for (const sd of [-1, 1]) T([0.2, -0.04, sd * 0.05], [0.04, -0.1, sd * 0.15], [0.1, -0.05, sd * 0.06]);
+  return m;
+}
+
+// jellyfish: scalloped translucent bell (aux 0..0.4) + 4 ruffled oral arms & 12 trailing tentacles (aux -0.05..-1)
+export function meshJelly() {
+  const m = new Mesh();
+  const seg = 24;
+  const prof = [
+    [0.001, 0.56, 0.0],
+    [0.14, 0.54, 0.05],
+    [0.29, 0.47, 0.12],
+    [0.41, 0.35, 0.20],
+    [0.48, 0.20, 0.28],
+    [0.50, 0.06, 0.36],
+    [0.47, 0.00, 0.40],
+    [0.40, 0.08, 0.26],
+    [0.26, 0.20, 0.12],
+    [0.001, 0.25, 0.02],
+  ];
+  const rings = [];
+  for (let k = 0; k < prof.length; k++) {
+    const [r0, y0, aux] = prof[k];
+    const ring = [];
+    for (let s = 0; s < seg; s++) {
+      const a = (s / seg) * TAU;
+      const scallop = k >= 4 && k <= 7 ? 1 + 0.06 * cos(a * 8) : 1;
+      const yScallop = k === 6 ? -0.03 * cos(a * 8) : 0;
+      ring.push(m.v(cos(a) * r0 * scallop, y0 + yScallop, sin(a) * r0 * scallop, aux));
+    }
+    rings.push(ring);
+  }
+  for (let k = 0; k < rings.length - 1; k++) {
+    for (let s = 0; s < seg; s++) {
+      const s2 = (s + 1) % seg;
+      m.quad(rings[k][s], rings[k + 1][s], rings[k + 1][s2], rings[k][s2]);
+    }
+  }
+
+  // 4 ruffled oral arms hanging from the inner bell center
+  for (let i = 0; i < 4; i++) {
+    const ang = (i / 4) * TAU + 0.4;
+    const dx = cos(ang), dz = sin(ang);
+    const sx = -dz, sz = dx;
+    const steps = 14, len = 1.65;
+    let prev = null;
+    for (let s = 0; s <= steps; s++) {
+      const u = s / steps;
+      const y = 0.18 - u * len;
+      const w = 0.095 * (1 - 0.72 * u) * (0.75 + 0.35 * sin(u * 22 + i * 1.7));
+      const r = 0.08 + 0.05 * sin(u * 9 + i);
+      const cx = dx * r, cz = dz * r;
+      const aux = -0.05 - 0.85 * u;
+      const a = m.v(cx - sx * w, y, cz - sz * w, aux);
+      const b = m.v(cx + sx * w, y, cz + sz * w, aux);
+      if (prev) m.quad(prev[0], a, b, prev[1]);
+      prev = [a, b];
+    }
+  }
+
+  // 12 slender trailing tentacles around the bell margin
+  for (let i = 0; i < 12; i++) {
+    const ang = (i / 12) * TAU;
+    const r = 0.38 + (i & 1 ? 0.05 : -0.03);
+    const len = 1.85 + (i % 3) * 0.35;
+    const pts = [];
+    const steps = 12;
+    for (let s = 0; s <= steps; s++) {
+      const u = s / steps;
+      const rr0 = r * (1 - 0.25 * u) + 0.03 * sin(u * 10 + i * 2.1);
+      pts.push([cos(ang) * rr0, 0.04 - u * len, sin(ang) * rr0]);
+    }
+    m.tube(pts, (k) => 0.016 * (1 - 0.65 * k / steps), 4, false, (k) => -0.05 - 0.95 * k / steps);
+  }
+  return m;
+}
+
+// pine / conifer tree (0: dense tall spruce, 1: fuller gnarled highland pine, 2: bare weathered dead pine snag)
+// aux < 0 = bark trunk (aux < -0.78 = bleached silver-grey deadwood), aux 0..1 = inner shaded bough -> sunlit outer needle tips
+export function meshPine(variant = 0) {
+  const m = new Mesh();
+  if (variant === 2) {
+    // Bare dead pine snag: slightly leaning tapered trunk, jagged broken top, crooked skeletal branches, zero needles
+    rseed(733);
+    const H = 9.4, N = 12, pts = [];
+    const leanX = 0.48, leanZ = -0.22;
+    for (let k = 0; k <= N; k++) {
+      const t = k / N;
+      pts.push([leanX * t * t + 0.14 * sin(t * PI * 1.4), H * t, leanZ * t * t + 0.10 * sin(t * PI * 1.8)]);
+    }
+    m.tube(pts, (k) => 0.30 * (1 - 0.78 * k / N) + 0.10 * max(0, 1 - k / 1.8), 7, true, () => -0.92);
+    // Jagged snapped-off top splinter
+    const top = pts[N];
+    m.tube([top, [top[0] + 0.08, top[1] + 0.75, top[2] - 0.05]], (k) => (k ? 0.015 : 0.07), 5, true, () => -0.92);
+    // 10 bare crooked dead limbs with occasional short broken forks
+    for (let i = 0; i < 10; i++) {
+      const f = 0.24 + (i / 10) * 0.70;
+      const y0 = H * f;
+      const tx0 = leanX * f * f + 0.14 * sin(f * PI * 1.4);
+      const tz0 = leanZ * f * f + 0.10 * sin(f * PI * 1.8);
+      const a = i * 2.399 + rr(-0.25, 0.25);
+      const len = (2.1 - f * 1.25) * rr(0.7, 1.25);
+      const dx = cos(a), dz = sin(a);
+      const p0 = [tx0, y0, tz0];
+      const p1 = [tx0 + dx * len * 0.52, y0 + rr(-0.25, 0.15), tz0 + dz * len * 0.52];
+      const p2 = [tx0 + dx * len, y0 + rr(-0.55, 0.25), tz0 + dz * len];
+      const r0 = 0.075 * (1 - 0.55 * f);
+      m.tube([p0, p1, p2], (k) => r0 * (1 - 0.38 * k), 5, true, () => -0.92);
+      if (i % 2 === 0) {
+        const a2 = a + (i % 4 === 0 ? 0.65 : -0.65);
+        const l2 = len * rr(0.35, 0.55);
+        m.tube([p1, [p1[0] + cos(a2) * l2, p1[1] + rr(-0.15, 0.3), p1[2] + sin(a2) * l2]], (k) => r0 * (k ? 0.18 : 0.55), 4, true, () => -0.92);
+      }
+    }
+    return m;
+  }
+  rseed(variant ? 419 : 313);
+  const H = variant ? 11.2 : 12.0;
+  const N = 12, pts = [];
+  const leanX = variant ? 0.35 : 0.14, leanZ = variant ? -0.18 : 0.08;
+  for (let k = 0; k <= N; k++) {
+    const t = k / N;
+    pts.push([leanX * sin(t * PI * 0.9), H * t, leanZ * sin(t * PI)]);
+  }
+  const baseR = variant ? 0.36 : 0.32;
+  m.tube(pts, (k) => baseR * (1 - 0.85 * k / N) + 0.11 * max(0, 1 - k / 1.8), 8, true, (k) => -0.25 - 0.65 * k / N);
+
+  const tiers = variant ? 10 : 12;
+  const startY = variant ? 2.6 : 1.8;
+  for (let ti = 0; ti < tiers; ti++) {
+    const f = ti / (tiers - 1); // 0 bottom tier -> 1 crown
+    const y0 = startY + f * (H - startY - 0.45);
+    const tx0 = leanX * sin((y0 / H) * PI * 0.9), tz0 = leanZ * sin((y0 / H) * PI);
+    const boughs = ti < tiers - 2 ? (variant ? 8 : 9) - (ti >> 2) : 5;
+    const cone = pow(1 - f * 0.88, variant ? 0.72 : 0.85);
+    const baseLen = (variant ? 3.35 : 3.0) * cone * (ti === 0 ? 0.88 : 1);
+
+    for (let b = 0; b < boughs; b++) {
+      const a = (b / boughs) * TAU + ti * 0.83 + rr(-0.24, 0.24);
+      const L = baseLen * rr(0.80, 1.22);
+      const dx = cos(a), dz = sin(a);
+      const sx = -dz, sz = dx;
+      const droop = rr(0.24, 0.46) * (1 - 0.52 * f);
+      const lift = rr(-0.08, 0.16) + 0.18 * f;
+      const S = 7;
+      let prev = null;
+      for (let s = 0; s <= S; s++) {
+        const u = s / S;
+        const r = 0.06 + L * u;
+        const y = y0 + lift * L * u - droop * L * u * u;
+        const w = (0.58 + 0.48 * cone) * sin(PI * clamp(u * 0.92 + 0.08, 0, 1)) * (s & 1 ? 0.68 : 1.05);
+        const thick = 0.34 * w;
+        const aux = 0.06 + 0.92 * u;
+        const cx = tx0 + dx * r, cz = tz0 + dz * r;
+        // 3-point arched cross-section (gives 3D bough volume instead of flat paper)
+        const ring = [
+          m.v(cx - sx * w, y - thick, cz - sz * w, aux),
+          m.v(cx, y + thick * 0.65, cz, aux),
+          m.v(cx + sx * w, y - thick, cz + sz * w, aux),
+        ];
+        if (prev) {
+          m.quad(prev[0], prev[1], ring[1], ring[0]);
+          m.quad(prev[1], prev[2], ring[2], ring[1]);
+        }
+        prev = ring;
+      }
+    }
+  }
+  // fuller pointed apex crown
+  const txTop = leanX * sin(PI * 0.9), tzTop = leanZ * sin(PI);
+  const tip = m.v(txTop, H + 0.85, tzTop, 1);
+  for (let s = 0; s < 6; s++) {
+    const a1 = (s / 6) * TAU, a2 = ((s + 1) / 6) * TAU;
+    const v1 = m.v(txTop + cos(a1) * 0.52, H - 0.65, tzTop + sin(a1) * 0.52, 0.45);
+    const v2 = m.v(txTop + cos(a2) * 0.52, H - 0.65, tzTop + sin(a2) * 0.52, 0.45);
+    m.tri(v1, v2, tip);
+  }
+  return m;
+}
+
+// oak tree (variant 0: broad spreading meadow oak, variant 1: taller gnarled woodland oak)
+// aux < 0 = furrowed bark trunk & limbs, aux 0..1 = inner shaded canopy -> sunlit outer leaves
+export function meshOak(variant = 0) {
+  const m = new Mesh();
+  rseed(variant ? 617 : 521);
+  const trunkH = variant ? 4.2 : 3.4;
+  const trunkR = variant ? 0.46 : 0.52;
+  const leanX = rr(-0.25, 0.25), leanZ = rr(-0.25, 0.25);
+
+  // root-flared gnarled trunk
+  const tPts = [];
+  for (let k = 0; k <= 7; k++) {
+    const t = k / 7;
+    tPts.push([leanX * t + sin(t * PI) * 0.14, trunkH * t, leanZ * t + cos(t * PI) * 0.08 - 0.08]);
+  }
+  m.tube(tPts, (k) => {
+    const t = k / 7;
+    return trunkR * (1 - 0.36 * t) + 0.24 * pow(max(1 - t * 3.5, 0), 2);
+  }, 9, true, (k) => -0.25 - 0.65 * k / 7);
+
+  const fork = tPts[tPts.length - 1];
+  const canopyCenters = [];
+
+  // 5 spreading primary limbs + secondary forks
+  const nLimbs = variant ? 5 : 6;
+  for (let i = 0; i < nLimbs; i++) {
+    const a = (i / nLimbs) * TAU + rr(-0.25, 0.25);
+    const spread = (variant ? rr(2.4, 3.6) : rr(2.9, 4.3));
+    const rise = (variant ? rr(2.6, 3.8) : rr(2.1, 3.3));
+    const dx = cos(a), dz = sin(a);
+    const p1 = [fork[0] + dx * spread * 0.45, fork[1] + rise * 0.48, fork[2] + dz * spread * 0.45];
+    const p2 = [fork[0] + dx * spread, fork[1] + rise, fork[2] + dz * spread];
+    m.tube([fork, p1, p2], (k) => trunkR * (0.48 - 0.15 * k), 6, true, () => -0.5);
+    canopyCenters.push([p2[0], p2[1] + 0.45, p2[2], rr(1.85, 2.55)]);
+
+    // 2 secondary sub-branches per limb
+    for (const s of [-1, 1]) {
+      const a2 = a + s * rr(0.45, 0.85);
+      const len2 = rr(1.3, 2.2), rise2 = rr(0.7, 1.6);
+      const bEnd = [p1[0] + cos(a2) * len2, p1[1] + rise2, p1[2] + sin(a2) * len2];
+      m.tube([p1, bEnd], (k) => trunkR * (0.28 - 0.12 * k), 5, true, () => -0.6);
+      canopyCenters.push([bEnd[0], bEnd[1] + 0.35, bEnd[2], rr(1.5, 2.15)]);
+    }
+  }
+  // central upper crown tufts
+  canopyCenters.push([fork[0], fork[1] + (variant ? 3.8 : 3.2), fork[2], variant ? 2.6 : 2.8]);
+  canopyCenters.push([fork[0] + 0.9, fork[1] + (variant ? 3.2 : 2.7), fork[2] - 0.7, 2.1]);
+  canopyCenters.push([fork[0] - 0.9, fork[1] + (variant ? 3.1 : 2.6), fork[2] + 0.8, 2.0]);
+
+  // build organic, lumpy billowing foliage clusters (sub-1 icospheres with noise displacement)
+  const sub = LV > 1 ? 1 : 2;
+  for (let ci = 0; ci < canopyCenters.length; ci++) {
+    const [cx, cy, cz, rad] = canopyCenters[ci];
+    const sph = icosphere(sub, (x, y, z) => {
+      const n = fbm(x * 2.1 + ci * 3.7, y * 2.1 + ci * 1.3, z * 2.1, 2);
+      const r = rad * (0.72 + 0.48 * n);
+      return [cx + x * r, cy + y * r * 0.74, cz + z * r];
+    });
+    const baseV = m.p.length / 3;
+    for (let k = 0; k < sph.p.length; k += 3) {
+      const vx = sph.p[k], vy = sph.p[k + 1], vz = sph.p[k + 2];
+      // aux: 0.1 in lower/inner shaded crown -> 1.0 on sunlit upper outer leaves
+      const relY = clamp((vy - (trunkH + 0.5)) / 5.5, 0, 1);
+      const distOut = clamp(hypot(vx - cx, vz - cz) / rad, 0, 1);
+      m.v(vx, vy, vz, clamp(0.12 + 0.55 * relY + 0.33 * distOut, 0.08, 1.0));
+    }
+    for (let k = 0; k < sph.i.length; k += 3) {
+      m.tri(baseV + sph.i[k], baseV + sph.i[k + 1], baseV + sph.i[k + 2]);
+    }
+  }
+  return m;
+}
+
+// mana crystal cluster: 6 faceted hexagonal prisms radiating from a base (aux 0 base -> 1 glowing tip)
+export function meshCrystal() {
+  const m = new Mesh();
+  const shards = [
+    [0, 0, 0, 0, 0, 2.1, 0.28],
+    [0.24, 0, 0.14, 0.32, 0.20, 1.55, 0.21],
+    [-0.22, 0, 0.18, -0.36, 0.26, 1.40, 0.19],
+    [0.06, 0, -0.26, 0.12, -0.40, 1.30, 0.18],
+    [-0.28, 0, -0.16, -0.48, -0.28, 1.05, 0.16],
+    [0.32, 0, -0.18, 0.52, -0.25, 0.92, 0.14],
+  ];
+  for (const [ox, oy, oz, tx, tz, len, rad] of shards) {
+    const l = hypot(tx, 1, tz);
+    const uy = 1 / l, ux = tx / l, uz = tz / l;
+    let rx = uz, ry = 0, rz = -ux;
+    const rl = hypot(rx, rz) || 1;
+    if (rl < 0.01) { rx = 1; rz = 0; } else { rx /= rl; rz /= rl; }
+    const fx = uy * rz - uz * ry, fy = uz * rx - ux * rz, fz = ux * ry - uy * rx;
+    const pt = (h, a, r) => [
+      ox + ux * h + (rx * cos(a) + fx * sin(a)) * r,
+      oy + uy * h + (ry * cos(a) + fy * sin(a)) * r,
+      oz + uz * h + (rz * cos(a) + fz * sin(a)) * r,
+    ];
+    const h0 = 0, h1 = len * 0.76, h2 = len;
+    const tipP = [ox + ux * h2, oy + uy * h2, oz + uz * h2];
+    for (let s = 0; s < 6; s++) {
+      const a0 = (s / 6) * TAU, a1 = ((s + 1) / 6) * TAU;
+      // hard-edged facets: dedicated vertices per face
+      const b0 = m.v(...pt(h0, a0, rad), 0.0);
+      const b1 = m.v(...pt(h0, a1, rad), 0.0);
+      const t0 = m.v(...pt(h1, a0, rad * 0.78), 0.75);
+      const t1 = m.v(...pt(h1, a1, rad * 0.78), 0.75);
+      m.quad(b0, b1, t1, t0);
+      const p0 = m.v(...pt(h1, a0, rad * 0.78), 0.78);
+      const p1 = m.v(...pt(h1, a1, rad * 0.78), 0.78);
+      const ptTip = m.v(tipP[0], tipP[1], tipP[2], 1.0);
+      m.tri(p0, p1, ptTip);
+    }
+  }
+  return m;
+}
+
+// ---------------------------------------------------------------- modular building meshes
+function addBox(m, cx, cy, cz, w, h, d, aux = 0) {
+  const x0 = cx - w / 2, x1 = cx + w / 2;
+  const y0 = cy - h / 2, y1 = cy + h / 2;
+  const z0 = cz - d / 2, z1 = cz + d / 2;
+  const face = (a, b, c, e) => m.quad(m.v(...a, aux), m.v(...b, aux), m.v(...c, aux), m.v(...e, aux));
+  face([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]); // +Y top
+  face([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]); // -Y bottom
+  face([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]); // +Z front
+  face([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]); // -Z back
+  face([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]); // +X right
+  face([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]); // -X left
+}
+
+export function meshBuilding(type) {
+  const m = new Mesh();
+  if (type === 'foundation') {
+    // Sturdy dressed stone foundation with deep skirt (-1.8..0.0) and subtle top trim
+    addBox(m, 0, -0.95, 0, 3.0, 1.7, 3.0, 0);
+    addBox(m, 0, -0.05, 0, 3.04, 0.10, 3.04, 0.3);
+  } else if (type === 'floor') {
+    addBox(m, 0, -0.11, 0, 3.0, 0.22, 3.0, 0);
+    // Joist trim beams underneath
+    addBox(m, -1.35, -0.22, 0, 0.16, 0.14, 2.96, 0.2);
+    addBox(m, 1.35, -0.22, 0, 0.16, 0.14, 2.96, 0.2);
+  } else if (type === 'wall') {
+    addBox(m, 0, 1.5, 0, 3.0, 3.0, 0.24, 0);
+    // Frame posts & top/bottom rails
+    addBox(m, -1.42, 1.5, 0, 0.18, 3.0, 0.30, 0.2);
+    addBox(m, 1.42, 1.5, 0, 0.18, 3.0, 0.30, 0.2);
+    addBox(m, 0, 2.92, 0, 3.0, 0.16, 0.30, 0.2);
+    addBox(m, 0, 0.08, 0, 3.0, 0.16, 0.30, 0.2);
+  } else if (type === 'doorway') {
+    // Left & right wall panels + header lintel (open 1.24 m x 2.35 m doorway)
+    addBox(m, -1.06, 1.5, 0, 0.88, 3.0, 0.24, 0);
+    addBox(m, 1.06, 1.5, 0, 0.88, 3.0, 0.24, 0);
+    addBox(m, 0, 2.68, 0, 1.26, 0.64, 0.24, 0);
+    // Door frame trim
+    addBox(m, -0.62, 1.18, 0, 0.10, 2.36, 0.32, 0.25);
+    addBox(m, 0.62, 1.18, 0, 0.10, 2.36, 0.32, 0.25);
+    addBox(m, 0, 2.38, 0, 1.36, 0.12, 0.32, 0.25);
+  } else if (type === 'ramp') {
+    // Stepped/sloped wooden ramp rising from (z=+1.5, y=0) to (z=-1.5, y=3.0)
+    const steps = 10;
+    for (let i = 0; i < steps; i++) {
+      const f0 = i / steps, f1 = (i + 1) / steps;
+      const yTop = f1 * 3.0;
+      const zMid = 1.5 - (f0 + f1) * 1.5;
+      addBox(m, 0, yTop * 0.5, zMid, 3.0, yTop, 3.0 / steps + 0.02, 0);
+    }
+    // Side stringers
+    for (const sx of [-1.42, 1.42]) {
+      const face = (a, b, c, e) => m.quad(m.v(...a, 0.2), m.v(...b, 0.2), m.v(...c, 0.2), m.v(...e, 0.2));
+      face([sx, 0, 1.5], [sx, 0, -1.5], [sx, 3.0, -1.5], [sx, 0.25, 1.5]);
+    }
+  } else if (type === 'roof') {
+    // Pitched roof slab rising from (z=+1.5, y=0) to (z=-1.5, y=1.5)
+    const x0 = -1.52, x1 = 1.52, th = 0.22;
+    const face = (a, b, c, e) => m.quad(m.v(...a, 0), m.v(...b, 0), m.v(...c, 0), m.v(...e, 0));
+    face([x0, 0, 1.52], [x1, 0, 1.52], [x1, 1.52, -1.52], [x0, 1.52, -1.52]); // top slope
+    face([x0, -th, -1.52], [x1, -th, -1.52], [x1, -th, 1.52], [x0, -th, 1.52]); // bottom (approx)
+    face([x0, 1.52 - th, -1.52], [x1, 1.52 - th, -1.52], [x1, 1.52, -1.52], [x0, 1.52, -1.52]); // ridge cap
+    face([x0, -th, 1.52], [x1, -th, 1.52], [x1, 0, 1.52], [x0, 0, 1.52]); // eave cap
+    face([x1, -th, 1.52], [x1, 1.52 - th, -1.52], [x1, 1.52, -1.52], [x1, 0, 1.52]); // +X
+    face([x0, 0, 1.52], [x0, 1.52, -1.52], [x0, 1.52 - th, -1.52], [x0, -th, 1.52]); // -X
+  } else if (type === 'pillar') {
+    addBox(m, 0, 1.5, 0, 0.34, 3.0, 0.34, 0);
+    addBox(m, 0, 0.12, 0, 0.44, 0.24, 0.44, 0.25);
+    addBox(m, 0, 2.88, 0, 0.44, 0.24, 0.44, 0.25);
+  } else if (type === 'workbench') {
+    // Sturdy crafting table: 4 legs + shelf + heavy top + mini anvil/vise block
+    addBox(m, 0, 0.90, 0, 1.85, 0.14, 1.0, 0);
+    addBox(m, 0, 0.30, 0, 1.60, 0.08, 0.80, 0.15);
+    for (const sx of [-0.78, 0.78]) for (const sz of [-0.38, 0.38]) addBox(m, sx, 0.44, sz, 0.14, 0.88, 0.14, 0.2);
+    addBox(m, 0.52, 1.06, 0.05, 0.42, 0.18, 0.26, 0.5);
+  } else if (type === 'lantern') {
+    // Timber post + hanging bracket + glowing crystal lantern core (aux = 1.0)
+    addBox(m, 0, 0.55, 0, 0.20, 1.10, 0.20, 0);
+    addBox(m, 0, 0.08, 0, 0.42, 0.16, 0.42, 0);
+    addBox(m, 0, 1.52, 0, 0.44, 0.10, 0.44, 0);
+    addBox(m, 0, 1.30, 0, 0.30, 0.36, 0.30, 1.0); // glowing crystal core
+  }
+  return m;
+}
+
+// ---------------------------------------------------------------- land fauna: rabbits & deer (feet at y = 0, nose at +x)
+export function meshRabbit() {
+  const m = new Mesh();
+  const sgn = Math.sign;
+  const addSph = (cx, cy, cz, rx, ry, rz, aux, N = 10, M = 7) => {
+    const g = [];
+    for (let i = 0; i <= M; i++) {
+      const th = (i / M) * PI, row = [];
+      for (let k = 0; k < N; k++) {
+        const ph = (k / N) * TAU;
+        row.push(m.v(cx + rx * cos(th), cy + ry * sin(th) * sin(ph), cz + rz * sin(th) * cos(ph), aux));
+      }
+      g.push(row);
+    }
+    for (let i = 0; i < M; i++) for (let k = 0; k < N; k++) { const k2 = (k + 1) % N; m.quad(g[i][k], g[i + 1][k], g[i + 1][k2], g[i][k2]); }
+  };
+
+  // plump crouched body (slightly arched back, fuller hindquarters)
+  const NR = 14, NK = 14, rings = [];
+  for (let i = 0; i < NR; i++) {
+    const t = i / (NR - 1); // 0 front (+x) -> 1 rump (-x)
+    const x = 0.21 - 0.44 * t;
+    const w = 0.125 * pow(max(sin(PI * pow(t, 0.72)), 0), 0.55) * (0.82 + 0.34 * t);
+    const h = 0.115 * pow(max(sin(PI * pow(t, 0.75)), 0), 0.55) * (0.85 + 0.28 * t);
+    const yc = 0.165 + 0.03 * sin(t * PI);
+    const row = [];
+    for (let k = 0; k < NK; k++) {
+      const a = (k / NK) * TAU;
+      row.push(m.v(x, yc + sin(a) * h, cos(a) * w, 0));
+    }
+    rings.push(row);
+  }
+  for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
+
+  // head & soft snout
+  addSph(0.24, 0.27, 0, 0.105, 0.088, 0.082, 0.05, 12, 8);
+  addSph(0.325, 0.248, 0, 0.048, 0.038, 0.042, 0.05, 8, 6);
+  // cute dark nose
+  addSph(0.365, 0.252, 0, 0.014, 0.012, 0.015, -1, 6, 4);
+  // fluffy cottontail (aux = -0.35 -> bright white)
+  addSph(-0.245, 0.18, 0, 0.058, 0.058, 0.055, -0.35, 10, 6);
+
+  for (const s of [-1, 1]) {
+    // long expressive ears sweeping slightly back & out (aux = 0.18..0.30)
+    m.tube([
+      [0.20, 0.33, s * 0.036],
+      [0.16, 0.43, s * 0.062],
+      [0.11, 0.52, s * 0.078],
+      [0.08, 0.56, s * 0.082],
+    ], (k) => [0.028, 0.034, 0.028, 0.010][k], 6, true, (k) => 0.16 + 0.05 * k);
+    // glossy dark eyes
+    addSph(0.275, 0.295, s * 0.068, 0.017, 0.017, 0.014, -1, 8, 5);
+    // front legs & paws (aux = 0.45..0.65)
+    m.tube([
+      [0.14, 0.14, s * 0.065],
+      [0.17, 0.07, s * 0.068],
+      [0.19, 0.02, s * 0.065],
+      [0.23, 0.014, s * 0.065],
+    ], (k) => [0.032, 0.024, 0.020, 0.018][k], 6, true, (k) => 0.42 + 0.08 * k);
+    // strong bent hind legs & long hind feet (aux = 0.70..1.0)
+    addSph(-0.11, 0.135, s * 0.088, 0.082, 0.075, 0.052, 0.65, 8, 6);
+    m.tube([
+      [-0.12, 0.12, s * 0.095],
+      [-0.17, 0.045, s * 0.095],
+      [-0.08, 0.018, s * 0.092],
+      [-0.01, 0.015, s * 0.090],
+    ], (k) => [0.036, 0.026, 0.024, 0.020][k], 6, true, (k) => 0.72 + 0.09 * k);
+  }
+  return m;
+}
+
+export function meshDeer(buck = 0) {
+  const m = new Mesh();
+  const addSph = (cx, cy, cz, rx, ry, rz, aux, N = 10, M = 7) => {
+    const g = [];
+    for (let i = 0; i <= M; i++) {
+      const th = (i / M) * PI, row = [];
+      for (let k = 0; k < N; k++) {
+        const ph = (k / N) * TAU;
+        row.push(m.v(cx + rx * cos(th), cy + ry * sin(th) * sin(ph), cz + rz * sin(th) * cos(ph), aux));
+      }
+      g.push(row);
+    }
+    for (let i = 0; i < M; i++) for (let k = 0; k < N; k++) { const k2 = (k + 1) % N; m.quad(g[i][k], g[i + 1][k], g[i + 1][k2], g[i][k2]); }
+  };
+
+  // graceful torso (chest at +0.58, rump at -0.68, belly ~0.78, back ~1.22)
+  const KX = [0.60, 0.42, 0.10, -0.24, -0.52, -0.70];
+  const KH = [0.16, 0.25, 0.22, 0.21, 0.23, 0.12];
+  const KW = [0.14, 0.21, 0.18, 0.18, 0.21, 0.12];
+  const KY = [1.02, 1.00, 0.99, 1.01, 1.03, 1.04];
+  const cr = (A, u) => {
+    const i = min(floor(u), A.length - 2), t = u - i;
+    const p0 = A[max(i - 1, 0)], p1 = A[i], p2 = A[i + 1], p3 = A[min(i + 2, A.length - 1)];
+    return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+  };
+  const NR = 20, NK = 16, rings = [];
+  for (let i = 0; i < NR; i++) {
+    const x = KX[0] + (KX[KX.length - 1] - KX[0]) * (i / (NR - 1));
+    let u = 0; while (u < KX.length - 2 && x < KX[u + 1]) u++;
+    const q = u + (KX[u] - x) / (KX[u] - KX[u + 1]);
+    const h = max(cr(KH, q), 0.03), w = max(cr(KW, q), 0.03), yc = cr(KY, q);
+    const row = [];
+    for (let k = 0; k < NK; k++) {
+      const a = (k / NK) * TAU;
+      row.push(m.v(x, yc + sin(a) * h, cos(a) * w, 0));
+    }
+    rings.push(row);
+  }
+  for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
+
+  // slender arched neck (aux = 0.08..0.18 so neck/head can dip smoothly while grazing)
+  m.tube([
+    [0.44, 1.05, 0],
+    [0.57, 1.24, 0],
+    [0.67, 1.44, 0],
+    [0.74, 1.58, 0],
+  ], (k) => [0.155, 0.125, 0.100, 0.088][k], 10, true, (k) => 0.04 + 0.04 * k);
+
+  // sculpted deer head & tapered muzzle
+  addSph(0.80, 1.62, 0, 0.135, 0.105, 0.092, 0.18, 12, 8);
+  m.tube([
+    [0.84, 1.60, 0],
+    [0.95, 1.56, 0],
+    [1.06, 1.525, 0],
+  ], (k) => [0.082, 0.058, 0.042][k], 10, true, () => 0.18);
+  // dark nose
+  addSph(1.08, 1.525, 0, 0.028, 0.025, 0.032, -1, 8, 5);
+
+  // white-underside deer tail
+  m.tube([
+    [-0.66, 1.08, 0],
+    [-0.75, 1.02, 0],
+    [-0.79, 0.90, 0],
+  ], (k) => [0.055, 0.048, 0.022][k], 6, true, () => -0.35);
+
+  for (const s of [-1, 1]) {
+    // alert cupped ears (aux = 0.25)
+    m.tube([
+      [0.74, 1.69, s * 0.068],
+      [0.71, 1.79, s * 0.135],
+      [0.69, 1.86, s * 0.175],
+    ], (k) => [0.032, 0.044, 0.016][k], 6, true, () => 0.25);
+    // glossy dark eyes
+    addSph(0.855, 1.645, s * 0.078, 0.021, 0.021, 0.017, -1, 8, 5);
+
+    // branching antlers on bucks (aux = -0.6 -> pale ivory bone)
+    if (buck) {
+      const a0 = [0.77, 1.71, s * 0.045];
+      const a1 = [0.75, 1.88, s * 0.13];
+      const a2 = [0.80, 2.04, s * 0.26];
+      const a3 = [0.92, 2.16, s * 0.30];
+      m.tube([a0, a1, a2, a3], (k) => [0.022, 0.019, 0.015, 0.007][k], 6, true, () => -0.6);
+      // brow tine
+      m.tube([a1, [0.87, 1.98, s * 0.16]], (k) => [0.015, 0.006][k], 5, true, () => -0.6);
+      // upper fork tines
+      m.tube([a2, [0.76, 2.22, s * 0.24]], (k) => [0.014, 0.006][k], 5, true, () => -0.6);
+      m.tube([a2, [0.90, 2.18, s * 0.37]], (k) => [0.013, 0.006][k], 5, true, () => -0.6);
+    }
+
+    // slender front legs with shoulder -> knee -> fetlock -> dark hoof (aux = 0.50..1.0)
+    m.tube([
+      [0.42, 0.94, s * 0.125],
+      [0.41, 0.60, s * 0.125],
+      [0.42, 0.30, s * 0.120],
+      [0.44, 0.06, s * 0.120],
+      [0.45, 0.00, s * 0.120],
+    ], (k) => [0.068, 0.044, 0.032, 0.028, 0.032][k], 7, true, (k) => 0.48 + 0.13 * k);
+
+    // angled hind legs with thigh -> hock -> cannon -> dark hoof (aux = 0.50..1.0)
+    m.tube([
+      [-0.46, 0.96, s * 0.135],
+      [-0.42, 0.66, s * 0.135],
+      [-0.53, 0.38, s * 0.130],
+      [-0.49, 0.06, s * 0.125],
+      [-0.48, 0.00, s * 0.125],
+    ], (k) => [0.088, 0.056, 0.036, 0.028, 0.032][k], 7, true, (k) => 0.48 + 0.13 * k);
+  }
+  return m;
+}
+
+// timber wolf (feet at y = 0, nose at +x): deep chest, pointed muzzle, alert ears, bushy tail
+export function meshWolf() {
+  const m = new Mesh();
+  const addSph = (cx, cy, cz, rx, ry, rz, aux, N = 10, M = 7) => {
+    const g = [];
+    for (let i = 0; i <= M; i++) {
+      const th = (i / M) * PI, row = [];
+      for (let k = 0; k < N; k++) {
+        const ph = (k / N) * TAU;
+        row.push(m.v(cx + rx * cos(th), cy + ry * sin(th) * sin(ph), cz + rz * sin(th) * cos(ph), aux));
+      }
+      g.push(row);
+    }
+    for (let i = 0; i < M; i++) for (let k = 0; k < N; k++) { const k2 = (k + 1) % N; m.quad(g[i][k], g[i + 1][k], g[i + 1][k2], g[i][k2]); }
+  };
+
+  // muscular lupine torso (deep chest +0.46, tucked waist, strong rump -0.56)
+  const KX = [0.50, 0.32, 0.05, -0.22, -0.45, -0.58];
+  const KH = [0.14, 0.21, 0.17, 0.15, 0.17, 0.10];
+  const KW = [0.12, 0.16, 0.14, 0.13, 0.15, 0.09];
+  const KY = [0.64, 0.62, 0.63, 0.65, 0.65, 0.65];
+  const cr = (A, u) => {
+    const i = min(floor(u), A.length - 2), t = u - i;
+    const p0 = A[max(i - 1, 0)], p1 = A[i], p2 = A[i + 1], p3 = A[min(i + 2, A.length - 1)];
+    return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+  };
+  const NR = 18, NK = 14, rings = [];
+  for (let i = 0; i < NR; i++) {
+    const x = KX[0] + (KX[KX.length - 1] - KX[0]) * (i / (NR - 1));
+    let u = 0; while (u < KX.length - 2 && x < KX[u + 1]) u++;
+    const q = u + (KX[u] - x) / (KX[u] - KX[u + 1]);
+    const h = max(cr(KH, q), 0.03), w = max(cr(KW, q), 0.03), yc = cr(KY, q);
+    const row = [];
+    for (let k = 0; k < NK; k++) { const a = (k / NK) * TAU; row.push(m.v(x, yc + sin(a) * h, cos(a) * w, 0)); }
+    rings.push(row);
+  }
+  for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
+
+  // thick furry neck + wolf head + pointed snout
+  m.tube([[0.38, 0.66, 0], [0.54, 0.78, 0], [0.66, 0.85, 0]], (k) => [0.145, 0.125, 0.105][k], 10, true, (k) => 0.05 + 0.05 * k);
+  addSph(0.71, 0.87, 0, 0.125, 0.105, 0.095, 0.16, 12, 8);
+  m.tube([[0.76, 0.85, 0], [0.88, 0.825, 0], [0.97, 0.805, 0]], (k) => [0.068, 0.048, 0.032][k], 8, true, () => 0.16);
+  addSph(0.985, 0.81, 0, 0.024, 0.020, 0.026, -1, 6, 4);
+
+  // bushy trailing tail (aux = -0.35)
+  m.tube([
+    [-0.55, 0.66, 0],
+    [-0.70, 0.58, 0],
+    [-0.86, 0.44, 0],
+    [-0.98, 0.36, 0],
+  ], (k) => [0.048, 0.072, 0.068, 0.026][k], 7, true, () => -0.35);
+
+  for (const s of [-1, 1]) {
+    // pointed triangular ears
+    m.tube([[0.68, 0.94, s * 0.055], [0.67, 1.03, s * 0.072], [0.66, 1.09, s * 0.080]], (k) => [0.038, 0.024, 0.008][k], 5, true, () => 0.22);
+    // bright amber eyes (aux = -0.92)
+    addSph(0.77, 0.895, s * 0.068, 0.017, 0.016, 0.014, -0.92, 8, 5);
+    // front legs (aux = 0.48..1.0)
+    m.tube([[0.34, 0.56, s * 0.105], [0.33, 0.32, s * 0.105], [0.35, 0.08, s * 0.102], [0.38, 0.00, s * 0.102]], (k) => [0.062, 0.042, 0.032, 0.036][k], 7, true, (k) => 0.48 + 0.17 * k);
+    // hind legs (aux = 0.48..1.0)
+    m.tube([[-0.38, 0.58, s * 0.115], [-0.36, 0.36, s * 0.115], [-0.46, 0.16, s * 0.110], [-0.41, 0.00, s * 0.110]], (k) => [0.078, 0.048, 0.034, 0.036][k], 7, true, (k) => 0.48 + 0.17 * k);
+  }
+  return m;
+}
+
+// snow leopard (feet at y = 0, nose at +x): lithe feline body, rounded broad head, very long thick balance tail
+export function meshLeopard() {
+  const m = new Mesh();
+  const addSph = (cx, cy, cz, rx, ry, rz, aux, N = 10, M = 7) => {
+    const g = [];
+    for (let i = 0; i <= M; i++) {
+      const th = (i / M) * PI, row = [];
+      for (let k = 0; k < N; k++) {
+        const ph = (k / N) * TAU;
+        row.push(m.v(cx + rx * cos(th), cy + ry * sin(th) * sin(ph), cz + rz * sin(th) * cos(ph), aux));
+      }
+      g.push(row);
+    }
+    for (let i = 0; i < M; i++) for (let k = 0; k < N; k++) { const k2 = (k + 1) % N; m.quad(g[i][k], g[i + 1][k], g[i + 1][k2], g[i][k2]); }
+  };
+
+  // lithe, low-slung muscular feline torso
+  const KX = [0.56, 0.36, 0.04, -0.28, -0.54, -0.68];
+  const KH = [0.14, 0.19, 0.17, 0.16, 0.18, 0.11];
+  const KW = [0.13, 0.17, 0.15, 0.14, 0.16, 0.10];
+  const KY = [0.58, 0.56, 0.56, 0.57, 0.58, 0.58];
+  const cr = (A, u) => {
+    const i = min(floor(u), A.length - 2), t = u - i;
+    const p0 = A[max(i - 1, 0)], p1 = A[i], p2 = A[i + 1], p3 = A[min(i + 2, A.length - 1)];
+    return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+  };
+  const NR = 18, NK = 14, rings = [];
+  for (let i = 0; i < NR; i++) {
+    const x = KX[0] + (KX[KX.length - 1] - KX[0]) * (i / (NR - 1));
+    let u = 0; while (u < KX.length - 2 && x < KX[u + 1]) u++;
+    const q = u + (KX[u] - x) / (KX[u] - KX[u + 1]);
+    const h = max(cr(KH, q), 0.03), w = max(cr(KW, q), 0.03), yc = cr(KY, q);
+    const row = [];
+    for (let k = 0; k < NK; k++) { const a = (k / NK) * TAU; row.push(m.v(x, yc + sin(a) * h, cos(a) * w, 0)); }
+    rings.push(row);
+  }
+  for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
+
+  // muscular feline neck + broad rounded skull + short blunt muzzle
+  m.tube([[0.46, 0.59, 0], [0.60, 0.66, 0], [0.72, 0.70, 0]], (k) => [0.14, 0.13, 0.115][k], 10, true, (k) => 0.05 + 0.05 * k);
+  addSph(0.77, 0.72, 0, 0.125, 0.112, 0.115, 0.16, 12, 8);
+  addSph(0.87, 0.69, 0, 0.068, 0.056, 0.062, 0.16, 10, 6);
+  addSph(0.93, 0.695, 0, 0.022, 0.018, 0.025, -1, 6, 4);
+
+  // iconic very long, thick, curving snow-leopard tail (aux = -0.35)
+  m.tube([
+    [-0.64, 0.59, 0],
+    [-0.86, 0.50, 0],
+    [-1.12, 0.34, 0],
+    [-1.38, 0.24, 0],
+    [-1.60, 0.30, 0],
+  ], (k) => [0.055, 0.064, 0.066, 0.062, 0.042][k], 8, true, () => -0.35);
+
+  for (const s of [-1, 1]) {
+    // small rounded feline ears
+    addSph(0.73, 0.825, s * 0.082, 0.032, 0.036, 0.024, 0.22, 8, 5);
+    // pale green-gold eyes (aux = -0.92)
+    addSph(0.835, 0.74, s * 0.068, 0.018, 0.017, 0.015, -0.92, 8, 5);
+    // powerful padded legs
+    m.tube([[0.38, 0.50, s * 0.12], [0.39, 0.28, s * 0.12], [0.41, 0.07, s * 0.118], [0.45, 0.00, s * 0.118]], (k) => [0.072, 0.052, 0.042, 0.048][k], 7, true, (k) => 0.48 + 0.17 * k);
+    m.tube([[-0.44, 0.52, s * 0.125], [-0.42, 0.32, s * 0.125], [-0.52, 0.14, s * 0.120], [-0.46, 0.00, s * 0.120]], (k) => [0.084, 0.056, 0.042, 0.048][k], 7, true, (k) => 0.48 + 0.17 * k);
+  }
+  return m;
+}

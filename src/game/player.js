@@ -1,0 +1,307 @@
+// ============================================================================
+// player state: vitals (health, stamina, mana), 27-slot inventory & crafting
+// ============================================================================
+import { clamp } from '../engine/math.js';
+import { ITEMS, RECIPES, makeStack } from './items.js';
+
+export const SLOT_COUNT = 27; // 0..8 = hotbar, 9..26 = backpack
+
+export function createPlayer() {
+  const slots = new Array(SLOT_COUNT).fill(null);
+  slots[0] = makeStack('hands', 1);
+  slots[1] = makeStack('axe', 1);
+  slots[2] = makeStack('pickaxe', 1);
+  slots[3] = makeStack('hammer', 1);
+  slots[4] = makeStack('staff', 1);
+  slots[5] = makeStack('torch', 1);
+  slots[6] = makeStack('berries', 5);
+  slots[7] = makeStack('wood', 12);
+  slots[8] = makeStack('stone', 9);
+
+  const state = {
+    health: 100,
+    maxHealth: 100,
+    stamina: 100,
+    maxStamina: 100,
+    mana: 100,
+    maxMana: 100,
+    exhausted: false,
+    staminaDelay: 0,
+    manaDelay: 0,
+    actionCooldown: 0,
+    selected: 0,
+    slots,
+    statusMsg: '',
+    statusTimer: 0,
+    lootToast: '',
+    lootTimer: 0,
+    hitPulse: 0,
+  };
+
+  function setStatus(msg, secs = 1.6) {
+    state.statusMsg = msg;
+    state.statusTimer = secs;
+  }
+
+  function showLoot(msg, secs = 2.2) {
+    state.lootToast = msg;
+    state.lootTimer = secs;
+  }
+
+  function getSlotDef(idx) {
+    const st = state.slots[idx];
+    return st ? ITEMS[st.id] || null : null;
+  }
+
+  function getSelectedDef() {
+    return getSlotDef(state.selected) || ITEMS.hands;
+  }
+
+  function selectSlot(idx) {
+    state.selected = ((idx % 9) + 9) % 9;
+    const def = getSlotDef(state.selected);
+    if (def) setStatus(def.name, 1.2);
+  }
+
+  function cycleSlot(delta) {
+    selectSlot(state.selected + (delta > 0 ? 1 : -1));
+  }
+
+  function canSprint() {
+    return !state.exhausted && state.stamina > 1;
+  }
+
+  function consumeJump() {
+    if (state.stamina < 10) return false;
+    state.stamina = max0(state.stamina - 12);
+    state.staminaDelay = 0.7;
+    if (state.stamina <= 0) state.exhausted = true;
+    return true;
+  }
+
+  function consumeSwing(cost = 7) {
+    if (state.actionCooldown > 0) return false;
+    if (state.stamina < cost * 0.7) {
+      setStatus('Exhausted', 1.0);
+      return false;
+    }
+    state.stamina = max0(state.stamina - cost);
+    state.staminaDelay = 0.6;
+    state.actionCooldown = 0.30;
+    state.hitPulse = 1.0;
+    if (state.stamina <= 0) state.exhausted = true;
+    return true;
+  }
+
+  function addItem(id, count = 1) {
+    const def = ITEMS[id];
+    if (!def || count <= 0) return count;
+    let rem = count;
+    if (def.maxStack > 1) {
+      for (let i = 0; i < SLOT_COUNT && rem > 0; i++) {
+        const s = state.slots[i];
+        if (s && s.id === id && s.count < def.maxStack) {
+          const add = Math.min(rem, def.maxStack - s.count);
+          s.count += add;
+          rem -= add;
+        }
+      }
+    }
+    for (let i = 0; i < SLOT_COUNT && rem > 0; i++) {
+      if (!state.slots[i]) {
+        const add = Math.min(rem, def.maxStack);
+        state.slots[i] = { id, count: add };
+        rem -= add;
+      }
+    }
+    return rem;
+  }
+
+  function countItem(id) {
+    let total = 0;
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      const s = state.slots[i];
+      if (s && s.id === id) total += s.count;
+    }
+    return total;
+  }
+
+  function hasIngredients(cost) {
+    for (const [id, need] of Object.entries(cost)) {
+      if (countItem(id) < need) return false;
+    }
+    return true;
+  }
+
+  function consumeIngredients(cost) {
+    if (!hasIngredients(cost)) return false;
+    for (const [id, need] of Object.entries(cost)) {
+      let rem = need;
+      for (let i = SLOT_COUNT - 1; i >= 0 && rem > 0; i--) {
+        const s = state.slots[i];
+        if (s && s.id === id) {
+          const take = Math.min(rem, s.count);
+          s.count -= take;
+          rem -= take;
+          if (s.count <= 0) state.slots[i] = null;
+        }
+      }
+    }
+    return true;
+  }
+
+  function craft(recipeId) {
+    const r = RECIPES.find((x) => x.id === recipeId);
+    if (!r || !hasIngredients(r.cost)) return false;
+    // ensure room exists
+    const def = ITEMS[r.out];
+    const hasSpace = state.slots.some((s) => !s || (s.id === r.out && s.count + r.count <= def.maxStack));
+    if (!hasSpace) {
+      setStatus('Inventory full', 1.4);
+      return false;
+    }
+    consumeIngredients(r.cost);
+    addItem(r.out, r.count);
+    showLoot(`Crafted ${def.icon} ${def.name}`);
+    return true;
+  }
+
+  function swapSlots(a, b) {
+    if (a === b || a < 0 || b < 0 || a >= SLOT_COUNT || b >= SLOT_COUNT) return;
+    const sa = state.slots[a], sb = state.slots[b];
+    if (sa && sb && sa.id === sb.id) {
+      const def = ITEMS[sa.id];
+      if (def && def.maxStack > 1 && sb.count < def.maxStack) {
+        const move = Math.min(sa.count, def.maxStack - sb.count);
+        sb.count += move;
+        sa.count -= move;
+        if (sa.count <= 0) state.slots[a] = null;
+        return;
+      }
+    }
+    state.slots[a] = sb;
+    state.slots[b] = sa;
+  }
+
+  function useSlot(idx = state.selected) {
+    if (state.actionCooldown > 0) return false;
+    const stack = state.slots[idx];
+    if (!stack) return false;
+    const def = ITEMS[stack.id];
+    if (!def) return false;
+
+    if (def.kind === 'mana') {
+      if (state.mana < 15) {
+        setStatus('Not enough Mana', 1.2);
+        return false;
+      }
+      state.mana = max0(state.mana - 15);
+      state.manaDelay = 1.0;
+      state.actionCooldown = 0.35;
+      state.hitPulse = 1.0;
+      setStatus('Mana Pulse', 0.9);
+      return true;
+    }
+
+    if (def.kind === 'food') {
+      if (stack.count <= 0) return false;
+      stack.count--;
+      if (def.healHp) state.health = clamp(state.health + def.healHp, 0, state.maxHealth);
+      if (def.healSta) state.stamina = clamp(state.stamina + def.healSta, 0, state.maxStamina);
+      if (def.healMp) state.mana = clamp(state.mana + def.healMp, 0, state.maxMana);
+      state.exhausted = false;
+      state.actionCooldown = 0.4;
+      setStatus(`Used ${def.name}`, 1.4);
+      if (stack.count <= 0) state.slots[idx] = null;
+      return true;
+    }
+
+    return consumeSwing(7);
+  }
+
+  function tick(dt, { sprinting, swimmingFast, moving, inWater }) {
+    if (state.actionCooldown > 0) state.actionCooldown = max0(state.actionCooldown - dt);
+    if (state.hitPulse > 0) state.hitPulse = max0(state.hitPulse - dt * 5.5);
+    if (state.statusTimer > 0) {
+      state.statusTimer = max0(state.statusTimer - dt);
+      if (state.statusTimer === 0) state.statusMsg = '';
+    }
+    if (state.lootTimer > 0) {
+      state.lootTimer = max0(state.lootTimer - dt);
+      if (state.lootTimer === 0) state.lootToast = '';
+    }
+
+    const draining = (sprinting || swimmingFast) && moving;
+    if (draining && canSprint()) {
+      state.stamina = max0(state.stamina - (inWater ? 14 : 18) * dt);
+      state.staminaDelay = 0.75;
+      if (state.stamina <= 0) state.exhausted = true;
+    } else if (state.staminaDelay > 0) {
+      state.staminaDelay = max0(state.staminaDelay - dt);
+    } else {
+      const rate = inWater ? 12 : moving ? 16 : 24;
+      state.stamina = clamp(state.stamina + rate * dt, 0, state.maxStamina);
+      if (state.exhausted && state.stamina >= 25) state.exhausted = false;
+    }
+
+    if (state.manaDelay > 0) {
+      state.manaDelay = max0(state.manaDelay - dt);
+    } else {
+      state.mana = clamp(state.mana + 6 * dt, 0, state.maxMana);
+    }
+
+    if (state.health < state.maxHealth && state.stamina > 50) {
+      state.health = clamp(state.health + 1.2 * dt, 0, state.maxHealth);
+    }
+  }
+
+  function exportState() {
+    return {
+      health: state.health,
+      stamina: state.stamina,
+      mana: state.mana,
+      selected: state.selected,
+      slots: state.slots.map((s) => (s ? { id: s.id, count: s.count } : null)),
+    };
+  }
+
+  function loadState(data) {
+    if (!data) return;
+    if (typeof data.health === 'number') state.health = clamp(data.health, 1, state.maxHealth);
+    if (typeof data.stamina === 'number') state.stamina = clamp(data.stamina, 0, state.maxStamina);
+    if (typeof data.mana === 'number') state.mana = clamp(data.mana, 0, state.maxMana);
+    if (typeof data.selected === 'number') state.selected = ((data.selected % 9) + 9) % 9;
+    if (Array.isArray(data.slots)) {
+      for (let i = 0; i < SLOT_COUNT; i++) {
+        const s = data.slots[i];
+        state.slots[i] = s && ITEMS[s.id] ? { id: s.id, count: Math.max(1, s.count | 0) } : null;
+      }
+    }
+  }
+
+  return {
+    state,
+    getSlotDef,
+    getSelectedDef,
+    selectSlot,
+    cycleSlot,
+    canSprint,
+    consumeJump,
+    consumeSwing,
+    addItem,
+    countItem,
+    hasIngredients,
+    consumeIngredients,
+    craft,
+    swapSlots,
+    useSelected: () => useSlot(state.selected),
+    useSlot,
+    setStatus,
+    showLoot,
+    tick,
+    exportState,
+    loadState,
+  };
+}
+
+const max0 = (v) => (v > 0 ? v : 0);
