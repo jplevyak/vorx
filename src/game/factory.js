@@ -28,7 +28,7 @@ export const MACHINE_RECIPES = {
 };
 
 export function isMachineType(type) {
-  return type === 'generator' || type === 'pole' || type === 'miner' || type === 'smelter' || type === 'assembler' || type === 'storage' || type === 'splitter' || type === 'hub' || type === 'conveyor';
+  return type === 'generator' || type === 'pole' || type === 'miner' || type === 'smelter' || type === 'assembler' || type === 'storage' || type === 'splitter' || type === 'hub' || type === 'spire' || type === 'conveyor';
 }
 
 export function ensureMachineState(b) {
@@ -144,16 +144,28 @@ export function tickFactory(buildings, dt, opts = {}) {
 
   if (machineCount === 0) return { gen, demand, eff, machineCount, beltItems, nodeGrid, links };
 
-  // 1) Advance machine production (each machine runs on its own connected power grid's efficiency)
+  const spires = [];
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (b.type === 'spire') spires.push(b);
+  }
+
+  // 1) Advance machine production (electrical network efficiency × wireless Mana Spire overclock)
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
     const rec = getRecipe(b);
     if (!rec) continue;
     const st = b.state;
+    let overclock = false;
+    for (let si = 0; si < spires.length; si++) {
+      const sp = spires[si];
+      if (hypot(b.x - sp.x, b.y - sp.y, b.z - sp.z) <= 16.0) { overclock = true; break; }
+    }
+    st.overclocked = overclock;
     const localEff = nodeGrid.get(b.id)?.eff || 0;
     const outFull = bufTotal(st.outBuf) >= 99;
     if (localEff > 0 && !outFull && hasInputs(st.inBuf, rec.in)) {
-      st.progress += (dt * localEff) / rec.time;
+      st.progress += (dt * localEff * (overclock ? 1.35 : 1.0)) / rec.time;
       if (st.progress >= 1) {
         st.progress -= 1;
         for (const [id, need] of Object.entries(rec.in)) {

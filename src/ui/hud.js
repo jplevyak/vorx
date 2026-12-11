@@ -511,7 +511,10 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     let html = '';
     if (b.type === 'generator') {
       const sz = localGrid?.size || 1;
-      html = `<div class="m-sec"><h4>Power Output</h4><div class="m-row"><span class="m-chip">⚡ Generating +40 W Clean Wind/Mana Power</span><span class="m-chip">🔌 ${sz} connected node${sz === 1 ? '' : 's'} (auto-links within 26 m)</span></div></div>`;
+      const outW = player.state.research.t2 ? 60 : 40;
+      html = `<div class="m-sec"><h4>Electrical Output</h4><div class="m-row"><span class="m-chip">⚡ Generating +${outW} W Clean Wind Electricity</span><span class="m-chip">🔌 ${sz} connected node${sz === 1 ? '' : 's'} (auto-links within 26 m)</span></div></div>`;
+    } else if (b.type === 'spire') {
+      html = `<div class="m-sec"><h4>Arcane Resonance Aura (Wireless · 16 m Radius)</h4><div class="m-row"><span class="m-chip">✦ +35% Overclock on nearby Miners, Smelters &amp; Constructors</span><span class="m-chip">💎 +18 MP/s Personal Mana Recharge nearby</span><span class="m-chip">💡 Wide Arcane Night Light (26 m)</span></div></div>`;
     } else if (b.type === 'pole') {
       const sz = localGrid?.size || 1;
       html = `<div class="m-sec"><h4>Power Relay Network</h4><div class="m-row"><span class="m-chip">⚡ ${localGrid ? `${localGrid.demand}/${localGrid.gen} W (${pct}%)` : '0/0 W'}</span><span class="m-chip">🔌 ${sz} connected node${sz === 1 ? '' : 's'} · Chains poles ≤ 26 m &amp; machines ≤ 20 m</span></div></div>`;
@@ -559,7 +562,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const outHtml = outs.map(([id, q]) => `<span class="m-chip">${ITEMS[id].icon} ${ITEMS[id].name} ×${q}</span>`).join('');
       html = `
         <div class="m-sec">
-          <h4>Production Progress ${localGrid && localGrid.eff <= 0 ? '· NO POWER (Connect ⚡ Generator or 🔌 Pole within 20 m)' : ''}</h4>
+          <h4>Production Progress ${localGrid && localGrid.eff <= 0 ? '· NO ELECTRICITY (Connect ⚡ Generator or 🔌 Pole ≤ 20 m)' : st.overclocked ? '· ✦ +35% MANA OVERCLOCK' : ''}</h4>
           <div class="m-prog-wrap"><div class="m-prog-fill"></div></div>
         </div>
         <div class="m-sec"><h4>Recipe</h4><div class="m-row">${recBtns}</div></div>

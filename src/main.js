@@ -887,13 +887,15 @@ async function boot() {
     } else {
       m[68] = 0; m[69] = 0; m[70] = 0; m[71] = 0;
     }
-    // Nearest placed Mana Lantern or player-cast Light Orb (baseL: xyz + radius)
+    // Nearest placed Mana Lantern, Mana Spire, or player-cast Light Orb (baseL: xyz + radius)
     let nearL = null, nearD2 = 34 * 34;
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (b.type !== 'lantern') continue;
-      const d2 = (b.x - cx) ** 2 + (b.y + 1.3 - cy) ** 2 + (b.z - cz) ** 2;
-      if (d2 < nearD2) { nearD2 = d2; nearL = [b.x, b.y + 1.3, b.z, 20.0]; }
+      if (b.type !== 'lantern' && b.type !== 'spire') continue;
+      const ly = b.type === 'spire' ? b.y + 2.4 : b.y + 1.3;
+      const rad = b.type === 'spire' ? 26.0 : 20.0;
+      const d2 = (b.x - cx) ** 2 + (ly - cy) ** 2 + (b.z - cz) ** 2;
+      if (d2 < nearD2) { nearD2 = d2; nearL = [b.x, ly, b.z, rad]; }
     }
     for (let i = 0; i < lightOrbs.length; i++) {
       const o = lightOrbs[i];
@@ -2404,6 +2406,14 @@ async function boot() {
                 break;
               }
             }
+          }
+        }
+        // Wireless Mana Spire aura: +18 MP/s recharge when standing within 16 m of any Spire
+        for (let i = 0; i < buildings.length; i++) {
+          const b = buildings[i];
+          if (b.type === 'spire' && hypot(F[CX] - b.x, F[CY] - b.y, F[CZ] - b.z) <= 16.0) {
+            player.state.mana = min(player.state.maxMana, player.state.mana + 18 * dt);
+            break;
           }
         }
         // Safe respawn if HP drops to 0 (predators or drowning)

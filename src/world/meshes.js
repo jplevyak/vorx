@@ -1142,7 +1142,7 @@ export function meshBuilding(type) {
     addBox(m, 0, 0.20, 0, 1.35, 0.40, 1.35, 0.1);
     addBox(m, 0, 2.20, 0, 0.44, 3.80, 0.44, 0.15);
     addBox(m, 0, 4.15, 0.05, 0.72, 0.68, 1.05, 0.45);
-    addBox(m, 0, 4.15, 0.62, 0.34, 0.34, 0.24, 1.0); // glowing cyan hub
+    addBox(m, 0, 4.15, 0.62, 0.34, 0.34, 0.24, 0.85); // warm amber-gold electric dynamo hub
     for (let b = 0; b < 3; b++) {
       const a = (b / 3) * TAU;
       const dx = cos(a), dy = sin(a);
@@ -1160,9 +1160,9 @@ export function meshBuilding(type) {
     addBox(m, 0, 0.18, 0, 0.62, 0.36, 0.62, 0.1);
     addBox(m, 0, 1.90, 0, 0.22, 3.45, 0.22, 0.15);
     addBox(m, 0, 3.32, 0, 0.96, 0.14, 0.18, 0.45); // copper cross-arm
-    addBox(m, -0.42, 3.46, 0, 0.14, 0.18, 0.14, 1.0); // left cyan insulator
-    addBox(m, 0.42, 3.46, 0, 0.14, 0.18, 0.14, 1.0);  // right cyan insulator
-    addBox(m, 0, 3.72, 0, 0.28, 0.26, 0.28, 1.0);     // top apex insulator beacon
+    addBox(m, -0.42, 3.46, 0, 0.14, 0.18, 0.14, 0.85); // left amber electric insulator
+    addBox(m, 0.42, 3.46, 0, 0.14, 0.18, 0.14, 0.85);  // right amber electric insulator
+    addBox(m, 0, 3.72, 0, 0.28, 0.26, 0.28, 0.85);     // top amber electric beacon
   } else if (type === 'miner') {
     // Auto-Miner drill rig: 4 heavy legs, main housing, central drill shaft, glowing status core, amber OUT port (-z)
     addBox(m, 0, 1.45, 0, 1.55, 1.05, 1.55, 0.15);
@@ -1229,6 +1229,13 @@ export function meshBuilding(type) {
     addBox(m, 0, 1.40, -0.35, 1.18, 0.54, 0.08, 1.0); // glowing cyan terminal display
     addBox(m, 0.65, 2.15, -0.45, 0.22, 1.65, 0.22, 0.15); // comms mast
     addBox(m, 0.65, 3.05, -0.45, 0.52, 0.34, 0.52, 1.0);  // glowing orbital beacon
+  } else if (type === 'spire') {
+    // Mana Spire: dark stone plinth, 4 tapered ribs, tall glowing arcane crystal obelisk (aux = 1.0)
+    addBox(m, 0, 0.22, 0, 1.15, 0.44, 1.15, 0.05);
+    addBox(m, 0, 0.56, 0, 0.86, 0.28, 0.86, 0.15);
+    for (const sx of [-0.38, 0.38]) for (const sz of [-0.38, 0.38]) addBox(m, sx, 1.35, sz, 0.14, 1.65, 0.14, 0.1);
+    addBox(m, 0, 2.25, 0, 0.52, 2.25, 0.52, 1.0); // glowing central mana crystal
+    addBox(m, 0, 3.55, 0, 0.28, 0.55, 0.28, 1.0); // crystal apex tip
   } else if (type === 'raft') {
     // Sailing Raft: 5 lashed hull logs, deck planks, stern tiller, tall mast & high-cut canvas sail (clear forward sightline!)
     for (const sx of [-1.05, -0.52, 0, 0.52, 1.05]) addBox(m, sx, 0.02, 0, 0.42, 0.32, 3.95, 0);

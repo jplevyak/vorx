@@ -25,6 +25,7 @@ export const BUILD_PIECES = [
   { id: 'splitter', name: 'Belt Splitter', icon: '🔀', mat: 18, cost: { wood: 2, copper_ingot: 2 }, snap: 'prop', cat: 'factory', machine: true },
   { id: 'conveyor', name: 'Conveyor Belt', icon: '➡', mat: 19, cost: { wood: 2, stone: 1 }, snap: 'belt', cat: 'factory', machine: true },
   { id: 'hub', name: 'Research Hub', icon: '📡', mat: 18, cost: { stone: 4, wood: 4, mana_shard: 2 }, snap: 'prop', cat: 'factory', machine: true },
+  { id: 'spire', name: 'Mana Spire (+35% Aura)', icon: '🔮', mat: 17, cost: { stone_brick: 3, mana_core: 1, mana_shard: 3 }, snap: 'prop', cat: 'factory', machine: true },
   { id: 'raft', name: 'Sailing Raft', icon: '⛵', mat: 15, cost: { wood: 6, fiber: 2 }, snap: 'prop', cat: 'factory' },
 ].map((p, idx) => ({ ...p, idx }));
 
@@ -425,6 +426,8 @@ export function buildingPieceD(b, px, py, pz) {
       return boxD(lx, ly, lz, 0, 0.48, 0, 0.82, 0.48, 0.82);
     case 'hub':
       return boxD(lx, ly, lz, 0, 1.25, 0, 1.05, 1.25, 0.95);
+    case 'spire':
+      return boxD(lx, ly, lz, 0, 1.85, 0, 0.55, 1.85, 0.55);
     case 'raft': {
       const dDeck = boxD(lx, ly, lz, 0, 0.14, 0, 1.35, 0.22, 2.05);
       const dMast = boxD(lx, ly, lz, 0, 2.05, -0.65, 0.34, 1.95, 0.34);

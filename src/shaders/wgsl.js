@@ -651,12 +651,12 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       gloss = .25; bump = .25;
     }
   } else if (mat == 20) {
-    // power cable: subtle animated cyan energy pulse when live (i.m.z > .5), matte charcoal when unpowered
+    // electrical power cable: warm copper-gold energy pulse when live (i.m.z > .5), matte charcoal when unpowered
     if (i.m.z > .5) {
       let pulse = .45 + .55 * pow(.5 + .5 * sin((i.wp.x + i.wp.z + i.wp.y) * 1.4 - g.cam.w * 5.2), 3.);
-      alb = vec3f(.14, .22, .28);
-      emi = vec3f(.12, .85, 1.15) * (.35 + .85 * pulse);
-      gloss = .7; bump = .1;
+      alb = vec3f(.38, .24, .10);
+      emi = vec3f(1.35, .82, .16) * (.35 + .85 * pulse);
+      gloss = .75; bump = .1;
     } else {
       alb = vec3f(.14, .15, .17);
       gloss = .2; bump = .2;
