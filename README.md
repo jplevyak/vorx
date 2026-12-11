@@ -4,7 +4,7 @@ A first-person procedural survival, base-building, and factory automation game b
 
 All game state persists client-side in browser **IndexedDB** with JSON export/import.
 
-**Play online:** https://jplevyak.github.io/vorx/ (auto-deployed from `main` via GitHub Pages)
+**Play online:** https://plevyak.com/vorx/ (auto-deployed from `main` via GitHub Pages)
 
 ## Quick Start
 
