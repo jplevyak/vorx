@@ -202,5 +202,12 @@ export function playSfx(kind) {
   } else if (kind === 'splash') {
     tone('triangle', 260, 110, 0.20, 0.6);
     tone('sine', 420, 190, 0.24, 0.35, 0.04);
+  } else if (kind === 'cannon') {
+    tone('sawtooth', 140, 34, 0.26, 1.15);
+    tone('square', 90, 28, 0.20, 0.65, 0.02);
+    tone('triangle', 320, 65, 0.14, 0.45, 0.01);
+  } else if (kind === 'laser') {
+    tone('sine', 1950, 480, 0.15, 0.55);
+    tone('triangle', 2600, 920, 0.12, 0.35, 0.01);
   }
 }

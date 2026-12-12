@@ -9,8 +9,9 @@ import {
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, NCHUNK,
   surfaceNets, sampler3,
 } from '../engine/math.js';
-import { landH, biomeAt, findSpawn } from './terrain.js';
+import { landH, biomeAt, cardinalAt, findSpawn } from './terrain.js';
 import { isHarvested } from '../engine/save.js';
+import { pickLoreForLocation } from '../game/lore.js';
 
 // Mystic/crystal region intensity (both on land and underwater)
 export const zoneP = (x, z) => biomeAt(x, z).mystic;
@@ -216,6 +217,7 @@ export function* makeChunk(D, T, ci, cj) {
     return refs;
   };
   const bubbles = [];
+  const ruins = [[], [], [], [], []]; // 0=North, 1=South, 2=West, 3=East, 4=WarZone
   const kelpAbs = new Float32Array((GN / 2) * (NY / 2) * (GN / 2));
 
   // --- surface queries
@@ -989,6 +991,52 @@ export function* makeChunk(D, T, ci, cj) {
     }
   }
 
+  // --- Milestone 8: Procedural Civilization Ruins & Lore Archives (Ring 1–3 + Diagonal War Zones)
+  {
+    cs(47);
+    const midX = X0 + CHK * 0.5, midZ = Z0 + CHK * 0.5;
+    const midCard = cardinalAt(midX, midZ);
+    if (midCard.ring >= 1 && nCore > 40) {
+      // War-zone margins have sparser large ruins (mostly wreckage); cardinal heartlands/capitals have 1–2 ruins per land chunk
+      const tries = midCard.warZone > 0.52 ? 1 : (midCard.ring >= 2 ? 3 : 2);
+      let seqR = 0;
+      for (let t = 0; t < tries; t++) {
+        if (midCard.warZone > 0.52 && rnd() > 0.55) continue;
+        const k = pickV();
+        const rx = T.wp[k], ry = T.wp[k + 1], rz = T.wp[k + 2];
+        if (ry < 2.2 || T.wn[k + 1] < 0.84) continue;
+        const cAt = cardinalAt(rx, rz);
+        if (cAt.ring < 1) continue;
+        const kind =
+          cAt.dominant === 'north' ? 0 :
+          cAt.dominant === 'south' ? 1 :
+          cAt.dominant === 'west' ? 2 :
+          cAt.dominant === 'east' ? 3 : 4;
+        const mat = kind === 2 || kind === 3 ? 17 : 18;
+        const rot = rnd() * TAU;
+        const q = qAxis(0, 1, 0, rot);
+        const sc = kind === 4 ? rr(0.85, 1.15) : rr(0.92, 1.18);
+        const instIdx = ruins[kind].length / 12;
+        ruins[kind].push(rx, ry - 0.15, rz, sc, q[0], q[1], q[2], q[3], mat, rnd(), 1, 0);
+        addSph(rx, ry + 1.1 * sc, rz, 1.9 * sc);
+        const lore = pickLoreForLocation(cAt, rnd());
+        const id = `ruin:${ci}:${cj}:${seqR++}`;
+        nodes.push({
+          id,
+          name: lore.title,
+          type: 'ruin',
+          loreId: lore.id,
+          scanned: isHarvested(id),
+          x: rx, y: ry + 1.2 * sc, z: rz, r: 2.6 * sc, h: 0,
+          hp: 1, maxHp: 1,
+          drops: lore.drops,
+          bufKind: 'ruin', variant: kind, instIdx,
+          sphRefs: [], capRefs: [], dead: false,
+        });
+      }
+    }
+  }
+
   const sol = { data: [], ranges: [] };
   let si = 0;
   for (let m = 0; m < 12; m++) {
@@ -1056,6 +1104,7 @@ export function* makeChunk(D, T, ci, cj) {
     shoreCrabs: new Float32Array(shoreCrabs),
     wolves: new Float32Array(wolves),
     leopards: new Float32Array(leopards),
+    ruins: ruins.map((r) => new Float32Array(r)),
     ci,
     cj,
   };

@@ -24,7 +24,8 @@ npm run build      # single-file production bundle -> dist/index.html
 | `1–9` / Scroll | Select hotbar slot (`4` = Build Hammer) |
 | `LMB` / `F` | Harvest, hunt, eat, place building, or anchor/connect belt |
 | `E` | Open machine config, Storage Crate, or Tier-2 Workbench |
-| `Tab` / `I` | Inventory & hand-crafting |
+| `Tab` / `I` / `J` | Inventory & Augments / Lore Codex |
+| `` ` `` / `F1` | Developer Console (`creative`, `tp`, `give`, `capstones`, `fly`, …) |
 | `G` / `Z C` / `R` (`Shift+R`) | Build mode (`SNAP`/`GRID`/`FREE`) / Cycle piece / Rotate `90°` (`15°`) |
 | `- =` / `V + Arrows` / `X` (`RMB`) | Elevation / Lock & nudge hologram / Dismantle (or cancel belt) |
 | `N` / `M` / `[ ]` / `H` | Minimap / World map / Adjust time of day / Perf HUD |
@@ -44,9 +45,17 @@ npm run build      # single-file production bundle -> dist/index.html
 - [x] **Milestone 4 — Base Building & Biome Fauna**: Modular structures with `SNAP`/`GRID`/`FREE` modes, hologram lock & nudge, OBB/ramp collision, Mana Lanterns, and huntable land & ocean fauna (rabbits, deer, shore crabs, snow hares, wolves, snow leopards, jellyfish, turtles, fish).
 - [x] **Milestone 5 — Factory Automation, Power & Logistics**: Wind Generators, Power Poles with auto-connecting sagging catenary power lines and connected grid simulation, Auto-Miners, Smelters, Constructors, Storage Crates, color-coded IN/OUT machine ports, rubberband spline conveyor belts with live moving cargo, and Tier-2 Workbench forging & permanent upgrades.
 - [x] **Milestone 6 — Exploration, Combat/Magic & Polish**:
-  - Craftable **Sailing Raft** (`⛵`) for ocean traversal and **Mana Glider** (`🪂`) for highland gliding.
+  - Craftable **Sailing Raft** (`⛵`) with dynamic wind gauge, 4-level sails, and rowing; **Mana Glider** (`🪂`) for highland gliding.
   - Active Mana spells (**Arcane Bolt**, **Light Orb**, **Harvest Pulse**), territorial predators (Timber Wolves & Snow Leopards), underwater breath bar (`O₂`), and safe shore respawn.
-  - **Research Hub** (`📡`) 4-tier progression terminal, **Conveyor Splitter** (`🔀`) round-robin routing, and expanded procedural Web Audio SFX.
+  - **Research Hub** (`📡`) 4-tier progression terminal, **Conveyor Splitter** (`🔀`) round-robin routing, **Mana Spire** (`🔮`), and expanded procedural Web Audio SFX.
+- [x] **Milestone 7 — Developer Console & Creative Mode**: In-game console (`` ` `` / `F1`) with history, autocomplete, `creative` mode, `tp`/`fly`/`noclip`/`give`/`capstones`, and live telemetry overlay.
+- [x] **Milestone 8 — NSEW Cardinal World & Lore Codex**: Radial rings (`0–3`), 4 fallen civilizations (North, South, East, West) with diagonal War-Zone margins, procedural ruin landmarks (`[E]` Scan Ancient Archive), 16-entry Lore Codex (`J`), and cardinal World Map overlays.
+- [x] **Milestone 9 — Tech vs. Magic Resonance & Progressive UI**: Live Tech/Magic interference engine & HUD meter, rich item/build mouseover tooltips, search/axis filters, quick-stack, and Tech/Magic loadout presets.
+- [x] **Milestone 10 — 7-Layer Augment Stack & Rare Synergies**: Obscure oddity drops, 15 rare-combo augments across 7 layers (Weapon Socket, Ring, Piercing, Tattoo, Implant, Blessing, Relic), 4 named synergies, and Faraday Shield Walls (`🛡`).
+- [x] **Milestone 11 — North (Iron Dominion — Heavy Industry)**: Coal/steel/uranium chain, Heavy Greatsword, Autocannon, Fission Reactor (`☢️`), Gun Emplacement (`🎯`), drivable Armored Tank (`🚜`), and **Orbital Booster** (`🚀`) capstone.
+- [x] **Milestone 12 — South (Solaris Lattice — Precision High-Tech)**: Silicon/optic chips, Laser Rifle, daylight-scaled Solar Array (`☀️`), autonomous Drone Hub (`🛸`), and **Star-Drive Core** (`🌌`) capstone.
+- [x] **Milestone 13 — West & East (Magic Axis)**: Alchemical Alembic (`⚗️`) & potions, Bind Ash-Imp / Verdant Mend / Mind Sight spells, **Planetary Gate** (`🌀`) fast travel, Spirit Sanctuary (`🌳`), and **Planar Altar** (`✨`) capstone.
+- [x] **Milestone 14 — Dual Endgame Convergence & Victory**: Combine North + South capstones to launch the **Interstellar Starship**, or West + East capstones to cross the **Interplanar Gate**, with Victory & Ascension epilogue and New-Planet seed reset.
 
 ## License
 

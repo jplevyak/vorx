@@ -6,27 +6,42 @@ import { abs, atan2, ceil, clamp, cos, hypot, max, min, PI, qAxis, qMul, sin } f
 export const BGRID = 3.0; // 3 m modular grid
 
 export const BUILD_PIECES = [
-  { id: 'foundation', name: 'Stone Foundation', icon: '🧱', mat: 16, cost: { stone: 3 }, snap: 'floor', cat: 'struct' },
-  { id: 'floor', name: 'Wood Floor', icon: '🪵', mat: 15, cost: { wood: 2 }, snap: 'floor', cat: 'struct' },
-  { id: 'wall', name: 'Wood Wall', icon: '🟫', mat: 15, cost: { wood: 2 }, snap: 'wall', cat: 'struct' },
-  { id: 'doorway', name: 'Wood Doorway', icon: '🚪', mat: 15, cost: { wood: 2 }, snap: 'wall', cat: 'struct' },
-  { id: 'ramp', name: 'Wood Ramp', icon: '📐', mat: 15, cost: { wood: 3 }, snap: 'floor', cat: 'struct' },
-  { id: 'roof', name: 'Sloped Roof', icon: '🏠', mat: 15, cost: { wood: 2 }, snap: 'roof', cat: 'struct' },
-  { id: 'pillar', name: 'Wood Pillar', icon: '🏛', mat: 15, cost: { wood: 1 }, snap: 'corner', cat: 'struct' },
-  { id: 'workbench', name: 'Workbench', icon: '🛠', mat: 15, cost: { wood: 4, stone: 2 }, snap: 'prop', cat: 'struct' },
-  { id: 'lantern', name: 'Mana Lantern', icon: '🏮', mat: 17, cost: { wood: 2, mana_shard: 1 }, snap: 'prop', cat: 'struct' },
-  // Milestone 5: Factory, Power & Logistics
-  { id: 'generator', name: 'Wind Generator (+40W)', icon: '⚡', mat: 18, cost: { wood: 4, stone: 3 }, snap: 'prop', cat: 'factory', machine: true },
-  { id: 'pole', name: 'Power Pole (Relay)', icon: '🔌', mat: 18, cost: { wood: 2, stone: 1 }, snap: 'prop', cat: 'factory', machine: true },
-  { id: 'miner', name: 'Auto-Miner (-10W)', icon: '⛏', mat: 18, cost: { wood: 4, stone: 4 }, snap: 'prop', cat: 'factory', machine: true },
-  { id: 'smelter', name: 'Smelter (-12W)', icon: '🔥', mat: 18, cost: { stone: 4, wood: 2 }, snap: 'prop', cat: 'factory', machine: true },
-  { id: 'assembler', name: 'Constructor (-15W)', icon: '⚙', mat: 18, cost: { wood: 4, stone: 3 }, snap: 'prop', cat: 'factory', machine: true },
-  { id: 'storage', name: 'Storage Crate', icon: '📦', mat: 15, cost: { wood: 4, stone: 2 }, snap: 'prop', cat: 'factory', machine: true },
-  { id: 'splitter', name: 'Belt Splitter', icon: '🔀', mat: 18, cost: { wood: 2, copper_ingot: 2 }, snap: 'prop', cat: 'factory', machine: true },
-  { id: 'conveyor', name: 'Conveyor Belt', icon: '➡', mat: 19, cost: { wood: 2, stone: 1 }, snap: 'belt', cat: 'factory', machine: true },
-  { id: 'hub', name: 'Research Hub', icon: '📡', mat: 18, cost: { stone: 4, wood: 4, mana_shard: 2 }, snap: 'prop', cat: 'factory', machine: true },
-  { id: 'spire', name: 'Mana Spire (+35% Aura)', icon: '🔮', mat: 17, cost: { stone_brick: 3, mana_core: 1, mana_shard: 3 }, snap: 'prop', cat: 'factory', machine: true },
-  { id: 'raft', name: 'Sailing Raft', icon: '⛵', mat: 15, cost: { wood: 6, fiber: 2 }, snap: 'prop', cat: 'factory' },
+  { id: 'foundation', name: 'Stone Foundation', icon: '🧱', mat: 16, cost: { stone: 3 }, snap: 'floor', cat: 'struct', desc: 'Level 3×3 m stone base anchoring cleanly into sloped terrain.' },
+  { id: 'floor', name: 'Wood Floor', icon: '🪵', mat: 15, cost: { wood: 2 }, snap: 'floor', cat: 'struct', desc: '3×3 m timber deck snapping to foundations, walls & ramps.' },
+  { id: 'wall', name: 'Wood Wall', icon: '🟫', mat: 15, cost: { wood: 2 }, snap: 'wall', cat: 'struct', desc: 'Solid 3×3 m timber wall.' },
+  { id: 'doorway', name: 'Wood Doorway', icon: '🚪', mat: 15, cost: { wood: 2 }, snap: 'wall', cat: 'struct', desc: 'Walk-through framed doorway.' },
+  { id: 'ramp', name: 'Wood Ramp', icon: '📐', mat: 15, cost: { wood: 3 }, snap: 'floor', cat: 'struct', desc: 'Sloped 3 m ramp connecting floor levels.' },
+  { id: 'roof', name: 'Sloped Roof', icon: '🏠', mat: 15, cost: { wood: 2 }, snap: 'roof', cat: 'struct', desc: 'Angled timber roof slab.' },
+  { id: 'pillar', name: 'Wood Pillar', icon: '🏛', mat: 15, cost: { wood: 1 }, snap: 'corner', cat: 'struct', desc: 'Corner support column for upper stories.' },
+  { id: 'workbench', name: 'Workbench', icon: '🛠', mat: 15, cost: { wood: 4, stone: 2 }, snap: 'prop', cat: 'struct', desc: 'Press [E] to forge Tier-2 gear & permanent character upgrades.' },
+  { id: 'lantern', name: 'Mana Lantern', icon: '🏮', mat: 17, cost: { wood: 2, mana_shard: 1 }, snap: 'prop', cat: 'struct', desc: 'Arcane post casting a 20 m night light.' },
+  // Milestone 5 & 6: Factory, Power, Arcane & Traversal
+  { id: 'generator', name: 'Wind Generator (+40W)', icon: '⚡', mat: 18, cost: { wood: 4, stone: 3 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Generates +40 W electricity; auto-links poles & machines within 20–26 m.' },
+  { id: 'pole', name: 'Power Pole (Relay)', icon: '🔌', mat: 18, cost: { wood: 2, stone: 1 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Auto-chains electrical lines up to 26 m & feeds machines within 20 m.' },
+  { id: 'miner', name: 'Auto-Miner (-10W)', icon: '⛏', mat: 18, cost: { wood: 4, stone: 4 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Extracts Stone, Copper Ore, or Mana Shards (1 OUT port, [E] configure).' },
+  { id: 'smelter', name: 'Smelter (-12W)', icon: '🔥', mat: 18, cost: { stone: 4, wood: 2 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Smelts Copper Ingots, Stone Bricks & Roasted Meat (1 IN → 1 OUT).' },
+  { id: 'assembler', name: 'Constructor (-15W)', icon: '⚙', mat: 18, cost: { wood: 4, stone: 3 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Automates Copper Wire, Mana Cores, Mech Frames & Elixirs (2 IN → 1 OUT).' },
+  { id: 'storage', name: 'Storage Crate', icon: '📦', mat: 15, cost: { wood: 4, stone: 2 }, snap: 'prop', cat: 'factory', machine: true, desc: '500-item inline buffer crate (1 IN → 1 OUT, [E] deposit/collect).' },
+  { id: 'splitter', name: 'Belt Splitter', icon: '🔀', mat: 18, cost: { wood: 2, copper_ingot: 2 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Routes 1 IN port across up to 3 OUT ports in round-robin order.' },
+  { id: 'conveyor', name: 'Conveyor Belt', icon: '➡', mat: 19, cost: { wood: 2, stone: 1 }, snap: 'belt', cat: 'factory', machine: true, desc: 'Click OUT port then IN port to rubberband curved/sloped item belts.' },
+  { id: 'hub', name: 'Research Hub', icon: '📡', mat: 18, cost: { stone: 4, wood: 4, mana_shard: 2 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Press [E] to unlock global Research Tiers (belt speed, wind, glider, vitals).' },
+  { id: 'spire', name: 'Mana Spire (+35% Aura)', icon: '🔮', mat: 17, cost: { stone_brick: 3, mana_core: 1, mana_shard: 3 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Wireless 16 m aura: +35% machine overclock, +18 MP/s regen & 26 m light.' },
+  { id: 'faraday_wall', name: 'Faraday Shield Wall', icon: '🛡', mat: 18, cost: { copper_ingot: 2, copper_wire: 2 }, snap: 'wall', cat: 'factory', desc: 'Blocks 65% of nearby Tech/Magic environmental interference within 10 m.' },
+  { id: 'raft', name: 'Sailing Raft', icon: '⛵', mat: 15, cost: { wood: 6, fiber: 2 }, snap: 'prop', cat: 'factory', desc: 'Place on water & press [E] to sail (4 sail levels, rowing & wind physics).' },
+  // Milestone 11: North — Iron Dominion (Heavy Industry, Tanks, Fission & Orbital Boosters)
+  { id: 'fission', name: 'Fission Reactor (+220W)', icon: '☢️', mat: 18, cost: { steel_plate: 6, copper_wire: 4, uranium_rod: 1 }, snap: 'prop', cat: 'north', machine: true, desc: 'Heavy Northern nuclear reactor generating +220 W across your power grid.' },
+  { id: 'turret', name: 'Gun Emplacement (-20W)', icon: '🎯', mat: 18, cost: { steel_plate: 4, copper_wire: 2 }, snap: 'prop', cat: 'north', machine: true, desc: 'Automated bunker autocannon (-20 W) engaging predators within 28 m.' },
+  { id: 'tank', name: 'Armored Tank', icon: '🚜', mat: 18, cost: { steel_plate: 6, mech_frame: 2, coal: 4 }, snap: 'prop', cat: 'north', desc: 'Press [E] to drive tracked heavy war-rig & fire 160-dmg cannon shells.' },
+  { id: 'booster', name: 'Orbital Booster', icon: '🚀', mat: 18, cost: { steel_plate: 8, mech_frame: 3, uranium_rod: 2 }, snap: 'prop', cat: 'north', machine: true, desc: 'North Capstone: launches local orbital/lunar surveys (pair with South Star-Drive).' },
+  // Milestone 12: South — Solaris Lattice (Solar, Precision Lasers, Autonomous Drones & Star-Drive)
+  { id: 'solar', name: 'Solar Array (+85W)', icon: '☀️', mat: 18, cost: { silicon: 4, copper_wire: 3, steel_plate: 2 }, snap: 'prop', cat: 'south', machine: true, desc: 'Solaris photovoltaic array generating up to +85 W in daylight (scales with sun).' },
+  { id: 'drone_hub', name: 'Drone Hub (-25W)', icon: '🛸', mat: 18, cost: { optic_chip: 2, copper_wire: 4, mech_frame: 1 }, snap: 'prop', cat: 'south', machine: true, desc: 'Deploys an autonomous orbiting Solaris drone that zaps predators & gathers silicon/ore.' },
+  { id: 'stardrive', name: 'Star-Drive Core', icon: '🌌', mat: 18, cost: { optic_chip: 4, mech_frame: 2, mana_core: 1 }, snap: 'prop', cat: 'south', machine: true, desc: 'South Capstone: quantum interstellar navigation & warp core (pair with North Booster).' },
+  // Milestone 13: Magic Axis — West (Obsidian Conclave) & East (Verdant Communion)
+  { id: 'alembic', name: 'Alchemical Alembic', icon: '⚗️', mat: 17, cost: { stone_brick: 3, mana_shard: 3, void_salt: 1 }, snap: 'prop', cat: 'magic', machine: true, desc: 'West Alchemy: press [E] to brew high-potency potions & transmute Mana Cores.' },
+  { id: 'plan_gate', name: 'Planetary Gate', icon: '🌀', mat: 17, cost: { stone_brick: 6, mana_core: 2, void_salt: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'West Capstone: instant teleport between your placed Gates (pair with East Altar).' },
+  { id: 'sanctuary', name: 'Spirit Sanctuary', icon: '🌳', mat: 17, cost: { wood: 8, mana_shard: 4, spirit_dew: 1 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Shrine: 20 m peace & renewal aura (+6 HP/s, +12 MP/s, repels predators).' },
+  { id: 'planar_altar', name: 'Planar Altar', icon: '✨', mat: 17, cost: { stone_brick: 6, mana_core: 2, spirit_dew: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Capstone: communes with distant planes of existence (pair with West Gate).' },
 ].map((p, idx) => ({ ...p, idx }));
 
 export const PIECE_MAP = Object.fromEntries(BUILD_PIECES.map((p) => [p.id, p]));
@@ -34,13 +49,17 @@ export const PIECE_MAP = Object.fromEntries(BUILD_PIECES.map((p) => [p.id, p]));
 // Power mast attachment heights for auto-connecting catenary power lines
 export const POWER_MAST_Y = {
   generator: 4.15,
+  fission: 4.75,
+  solar: 2.35,
   pole: 3.72,
   miner: 2.38,
   smelter: 3.32,
   assembler: 1.98,
+  turret: 2.15,
+  drone_hub: 1.85,
 };
 export const isPowerNode = (type) => POWER_MAST_Y[type] !== undefined;
-const isPowerRelay = (type) => type === 'generator' || type === 'pole';
+const isPowerRelay = (type) => type === 'generator' || type === 'fission' || type === 'solar' || type === 'pole';
 
 // Deterministic auto-connect power network graph & per-grid power stats
 export function computePowerLinks(buildings, powerGen, powerUse) {
@@ -382,6 +401,7 @@ export function buildingPieceD(b, px, py, pz) {
     case 'floor':
       return boxD(lx, ly, lz, 0, -0.12, 0, 1.5, 0.12, 1.5);
     case 'wall':
+    case 'faraday_wall':
       return boxD(lx, ly, lz, 0, 1.5, 0, 1.5, 1.5, 0.14);
     case 'doorway': {
       // Left jamb, right jamb, top lintel (leaves 1.24 m wide x 2.35 m tall open doorway)
@@ -433,6 +453,28 @@ export function buildingPieceD(b, px, py, pz) {
       const dMast = boxD(lx, ly, lz, 0, 2.05, -0.65, 0.34, 1.95, 0.34);
       return max(dDeck, dMast);
     }
+    case 'fission':
+      return boxD(lx, ly, lz, 0, 2.3, 0, 1.75, 2.3, 1.75);
+    case 'turret':
+      return boxD(lx, ly, lz, 0, 1.15, 0, 1.0, 1.15, 1.0);
+    case 'tank':
+      return boxD(lx, ly, lz, 0, 1.05, 0, 1.55, 1.05, 2.15);
+    case 'booster':
+      return boxD(lx, ly, lz, 0, 3.8, 0, 1.85, 3.8, 1.85);
+    case 'solar':
+      return boxD(lx, ly, lz, 0, 1.25, 0, 1.65, 1.25, 1.45);
+    case 'drone_hub':
+      return boxD(lx, ly, lz, 0, 0.95, 0, 1.35, 0.95, 1.35);
+    case 'stardrive':
+      return boxD(lx, ly, lz, 0, 1.85, 0, 1.45, 1.85, 1.45);
+    case 'alembic':
+      return boxD(lx, ly, lz, 0, 1.05, 0, 0.95, 1.05, 0.95);
+    case 'plan_gate':
+      return boxD(lx, ly, lz, 0, 2.5, 0, 2.2, 2.5, 0.65);
+    case 'sanctuary':
+      return boxD(lx, ly, lz, 0, 1.5, 0, 1.4, 1.5, 1.4);
+    case 'planar_altar':
+      return boxD(lx, ly, lz, 0, 2.1, 0, 1.55, 2.1, 1.55);
     case 'conveyor':
       return boxD(lx, ly, lz, 0, 0.24, 0, 0.55, 0.24, 1.5);
     default:

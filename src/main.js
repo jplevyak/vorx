@@ -8,7 +8,7 @@ import {
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, RAD, KS, NCHUNK,
   SURF_R, SURF_S, swellY,
 } from './engine/math.js';
-import { biomeAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
+import { biomeAt, cardinalAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
 import {
   W_DENS, W_DETAIL, W_BLIT, W_WATER, W_SOLID, W_LEAF, W_ANIM, W_BIRD,
   W_SURF, W_SPR, W_RAYS, W_RBLUR, W_POST, W_GHOST,
@@ -19,7 +19,7 @@ import {
 import {
   meshChunk, meshLathe, meshCoral, meshTubes, meshFluke, meshShip,
   meshManta, meshFish, meshBarracuda, meshDolphin, meshTuna, meshShark,
-  meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard,
+  meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshRuin, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard,
 } from './world/meshes.js';
 import { initAudio, sound, mute, playSfx } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
@@ -27,6 +27,7 @@ import { ITEMS } from './game/items.js';
 import { BUILD_PIECES, PIECE_MAP, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, POWER_MAST_Y, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
 import { POWER_GEN, POWER_USE, isMachineType, ensureMachineState, tickFactory } from './game/factory.js';
 import { createHud } from './ui/hud.js';
+import { createDevConsole } from './ui/devconsole.js';
 import { loadSave, writeSave, clearSave, markHarvested } from './engine/save.js';
 
 const $ = (id) => document.getElementById(id);
@@ -432,16 +433,33 @@ async function boot() {
   let cableGhostCount = 0;
   let sailingRaft = null;
   let raftSpeed = 0;
+  let drivingTank = null;
+  let tankSpeed = 0;
+  let turretCd = 0;
   let windAngle = 0.75; // direction wind blows toward (0 = N, PI/2 = E)
   let windStr = 0.82;
+  let windLocked = false;
   let sailPowerPct = 0;
   let predAtkCd = 0;
+  const dev = { creative: false, fly: false, noclip: false, god: false, speed: 1, debug: false };
+  let devOpen = false;
   const bolts = [];
   const lightOrbs = [];
   const MAX_ORBS = 24;
   const orbData = new Float32Array(MAX_ORBS * 12);
   const orbBuf = device.createBuffer({ size: MAX_ORBS * 48, usage: BU.VERTEX | BU.COPY_DST });
   let orbCount = 0;
+  const MAX_DRONES = 16;
+  const droneData = new Float32Array(MAX_DRONES * 12);
+  const droneBuf = device.createBuffer({ size: MAX_DRONES * 48, usage: BU.VERTEX | BU.COPY_DST });
+  let droneCount = 0;
+  let droneGatherT = 0;
+  const imps = []; // { life, cd, phase }
+  const MAX_IMPS = 6;
+  const impData = new Float32Array(MAX_IMPS * 12);
+  const impBuf = device.createBuffer({ size: MAX_IMPS * 48, usage: BU.VERTEX | BU.COPY_DST });
+  let impCount = 0;
+  let calmTimer = 0;
 
   function rebuildBuildingBuffers() {
     const groups = BUILD_PIECES.map(() => []);
@@ -531,12 +549,187 @@ async function boot() {
       if (reCapture && !mob) capture();
     }
   };
+  const toggleDev = (open = !devOpen, reCapture = false) => {
+    if (menu || dead) return;
+    devOpen = open;
+    devCon.setOpen(devOpen);
+    if (devOpen) {
+      release();
+      if (document.pointerLockElement) document.exitPointerLock?.();
+    } else {
+      suppressMenuUntil = performance.now() + 400;
+      if (reCapture && !mob) capture();
+    }
+  };
+  const devCon = createDevConsole({
+    onClose: () => toggleDev(false, false),
+    getFlags: () => ({ ...dev }),
+    toggleFlag: (key, force) => {
+      dev[key] = force !== undefined ? Boolean(force) : !dev[key];
+      if (key === 'creative') player.state.creative = dev.creative;
+      if (key === 'god') player.state.god = dev.god;
+      hudUI.sync();
+      return dev[key];
+    },
+    setSpeed: (v) => { dev.speed = v; },
+    teleport: (tx, tz, ty) => {
+      sailingRaft = null; raftSpeed = 0;
+      const gy = landH(tx, tz);
+      const y = ty !== null ? ty : max(gy, 0.5) + EYE;
+      F[CX] = tx; F[CY] = y; F[CZ] = tz;
+      F[VX] = F[VY] = F[VZ] = 0;
+      F[WALK] = y > 0.2 ? 1 : 0;
+      F[GND] = max(gy, 0);
+      return [tx, y, tz];
+    },
+    heal: () => {
+      player.state.health = player.state.maxHealth;
+      player.state.stamina = player.state.maxStamina;
+      player.state.mana = player.state.maxMana;
+      player.state.oxygen = player.state.maxOxygen;
+      player.state.exhausted = false;
+      hudUI.sync();
+    },
+    giveItem: (id, qty) => {
+      const rem = player.addItem(id, qty);
+      hudUI.sync();
+      scheduleSave();
+      return qty - rem;
+    },
+    giveBatch: (all, qty) => {
+      let n = 0;
+      for (const def of Object.values(ITEMS)) {
+        if (!all && def.kind !== 'mat') continue;
+        if (all && def.id === 'hands') continue;
+        const left = player.addItem(def.id, def.maxStack === 1 ? 1 : qty);
+        if (left < (def.maxStack === 1 ? 1 : qty)) n++;
+      }
+      hudUI.sync();
+      scheduleSave();
+      return n;
+    },
+    clearInv: (all) => {
+      const start = all ? 0 : 9;
+      for (let i = start; i < player.state.slots.length; i++) player.state.slots[i] = null;
+      hudUI.sync();
+      scheduleSave();
+    },
+    setTime: (hr) => { dayTime = (((hr / 24) % 1) + 1) % 1; },
+    setWind: (deg, str) => {
+      if (deg === null) { windLocked = false; return; }
+      windLocked = true;
+      windAngle = (((deg * PI) / 180) % TAU + TAU) % TAU;
+      windStr = clamp(str, 0, 1);
+    },
+    setResearch: (arg) => {
+      const r = player.state.research;
+      if (arg === 'all') { r.t1 = r.t2 = r.t3 = r.t4 = true; player.applyUpgrades(); scheduleSave(); return 'Unlocked all Research Tiers (t1–t4).'; }
+      if (arg === 'reset') { r.t1 = r.t2 = r.t3 = r.t4 = false; player.applyUpgrades(); scheduleSave(); return 'Reset all Research Tiers.'; }
+      if (arg in r) { r[arg] = !r[arg]; player.applyUpgrades(); scheduleSave(); return `Research ${arg}: ${r[arg] ? 'UNLOCKED' : 'LOCKED'}`; }
+      return `Unknown tier "${arg}".`;
+    },
+    setUpgrade: (arg) => {
+      const u = player.state.upgrades;
+      if (arg === 'all') { u.tunic = u.satchel = u.amulet = u.glider = true; player.applyUpgrades(); scheduleSave(); return 'Equipped all Workbench upgrades.'; }
+      if (arg === 'reset') { u.tunic = u.satchel = u.amulet = u.glider = false; player.applyUpgrades(); scheduleSave(); return 'Reset all Workbench upgrades.'; }
+      if (arg in u) { u[arg] = !u[arg]; player.applyUpgrades(); scheduleSave(); return `Upgrade ${arg}: ${u[arg] ? 'ON' : 'OFF'}`; }
+      return `Unknown upgrade "${arg}".`;
+    },
+    setAugment: (slot, augId) => {
+      if (slot === 'reset') {
+        for (const k of Object.keys(player.state.augments)) player.state.augments[k] = null;
+        player.applyUpgrades(); scheduleSave();
+        return 'Cleared all equipped augments.';
+      }
+      if (player.equipAugment(slot, augId === 'none' ? null : augId)) {
+        hudUI.sync(); scheduleSave();
+        const syn = player.state.augBonuses.synergies;
+        return `Equipped ${augId || 'none'} in ${slot}.${syn.length ? ` Synergies: ${syn.join(', ')}` : ''}`;
+      }
+      return `Cannot equip "${augId}" in slot "${slot}". Use "augment list".`;
+    },
+    setCapstones: (arg) => {
+      const c = player.state.capstones;
+      if (arg === 'all') { c.north = c.south = c.west = c.east = true; scheduleSave(); return 'Unlocked all 4 Civilization Capstones (N+S Starship & W+E Interplanar Gate ready!).'; }
+      if (arg === 'reset') { c.north = c.south = c.west = c.east = false; scheduleSave(); return 'Reset all Civilization Capstones.'; }
+      if (arg in c) { c[arg] = !c[arg]; scheduleSave(); return `Capstone ${arg}: ${c[arg] ? 'UNLOCKED' : 'LOCKED'}`; }
+      return 'Usage: capstones <all|reset|north|south|west|east>';
+    },
+    inspect: () => {
+      const card = cardinalAt(F[CX], F[CZ]);
+      const r = player.state.resonance;
+      const flags = Object.entries(dev).filter(([k, v]) => k !== 'speed' && v).map(([k]) => k.toUpperCase()).join(' ') || 'NONE';
+      const lines = [
+        `Pos: (${F[CX].toFixed(1)}, ${F[CY].toFixed(1)}, ${F[CZ].toFixed(1)}) · ${regionName(F[CX], F[CZ])}`,
+        `Ring ${card.ring} (${round(card.dist)} m) · N:${(card.wN * 100) | 0}% S:${(card.wS * 100) | 0}% E:${(card.wE * 100) | 0}% W:${(card.wW * 100) | 0}% · WarZone:${(card.warZone * 100) | 0}%`,
+        `Resonance: ${r.mode} (Tech ${r.techLoad.toFixed(1)} @ ${round(r.techEff * 100)}% | Magic ${r.magicLoad.toFixed(1)} @ ${round(r.magicEff * 100)}%)`,
+        `Buildings: ${buildings.length} · Power: ${lastGrid.demand}/${lastGrid.gen} W · Codex: ${player.state.codex.length}/16 · Flags: ${flags}`,
+      ];
+      if (aimTarget?.node) lines.push(`Aim Target: ${aimTarget.node.name} [${aimTarget.node.type}] @ ${aimTarget.dist.toFixed(1)} m`);
+      return lines;
+    },
+    resonanceReport: () => {
+      const r = player.state.resonance;
+      return `Resonance [${r.mode}] — TechLoad: ${r.techLoad.toFixed(2)} (${round(r.techEff * 100)}% eff) | MagicLoad: ${r.magicLoad.toFixed(2)} (${round(r.magicEff * 100)}% eff) | Interference: ${round(r.interference * 100)}%`;
+    },
+    save: () => doSave(true),
+    clearBuildings: () => {
+      const n = buildings.length;
+      buildings.length = 0;
+      sailingRaft = null;
+      rebuildBuildingBuffers();
+      scheduleSave();
+      return n;
+    },
+    resetWorld: async (seed) => {
+      await clearSave();
+      keep('vorxSeed', (seed || (Math.random() * 0x7fffffff)) | 1);
+      location.reload();
+    },
+  });
   const hudUI = createHud(player, {
     onCraft: () => { playSfx('craft'); scheduleSave(); },
     onInventoryClose: () => toggleInv(false),
     onSelectBuildPiece: (idx) => { beltStart = null; buildPieceIdx = idx; hudUI.syncBuild(true, buildPieceIdx, false); },
     onMachineClose: () => toggleMach(null),
     onMachineChanged: () => { rebuildBuildingBuffers(); scheduleSave(); },
+    getBuildings: () => buildings,
+    onNewWorld: async () => {
+      await clearSave();
+      keep('vorxSeed', (Math.random() * 0x7fffffff) | 1);
+      location.reload();
+    },
+    onGateTeleport: (tx, ty, tz) => {
+      sailingRaft = null; drivingTank = null; raftSpeed = 0; tankSpeed = 0;
+      const gy = landH(tx, tz);
+      F[CX] = tx; F[CY] = max(ty, max(gy, 0.5) + EYE); F[CZ] = tz;
+      F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = max(gy, 0);
+      playSfx('mana');
+      player.showLoot(`🌀 Warped via Planetary Gate → (${round(tx)}, ${round(tz)})`, 2.2);
+      scheduleSave();
+    },
+    onQuickStack: () => {
+      const crates = buildings.filter((b) => b.type === 'storage' && hypot(b.x - F[CX], b.y - F[CY], b.z - F[CZ]) <= 18);
+      if (!crates.length) { player.setStatus('No Storage Crate within 18 m', 1.4); return; }
+      let moved = 0;
+      for (let i = 9; i < player.state.slots.length; i++) {
+        const st = player.state.slots[i];
+        if (!st || ITEMS[st.id]?.maxStack <= 1) continue;
+        // Deposit into any nearby crate that already holds this item (or first crate with space)
+        const tgt = crates.find((c) => (ensureMachineState(c).outBuf[st.id] || 0) > 0) || crates[0];
+        const buf = ensureMachineState(tgt).outBuf;
+        buf[st.id] = (buf[st.id] || 0) + st.count;
+        moved += st.count;
+        player.state.slots[i] = null;
+      }
+      if (moved > 0) {
+        playSfx('craft');
+        player.showLoot(`📦 Quick-stacked ${moved} items into nearby Storage`, 1.8);
+        scheduleSave();
+      } else {
+        player.setStatus('No stackable items in backpack', 1.3);
+      }
+    },
   });
   initAudio(() => [F[CX], F[CY], F[CZ]], $('vs'), $('vn'));
 
@@ -569,6 +762,9 @@ async function boot() {
     meshBeltSeg().build(),
     meshCableSeg().build(),
     meshSpellOrb().build(),
+    meshDrone().build(),
+    meshImp().build(),
+    meshRuin(0).build(), meshRuin(1).build(), meshRuin(2).build(), meshRuin(3).build(), meshRuin(4).build(),
   );
 
   let nV = 0, nI = 0;
@@ -577,12 +773,15 @@ async function boot() {
   for (const m of meshes) { allV.set(new Uint8Array(m.vb), m.v0 * 16); allI.set(m.ib, m.i0); }
   const vbMesh = buf(allV, BU.VERTEX), ibMesh = buf(allI, BU.INDEX);
   const NB_PIECES = BUILD_PIECES.length;
-  const SPELL_ORB = meshes[meshes.length - 1];
-  const CABLE_SEG = meshes[meshes.length - 2];
-  const BELT_SEG = meshes[meshes.length - 3];
-  const BELT_ITEM = meshes[meshes.length - 4];
-  const BMESH = meshes.slice(-NB_PIECES - 4, -4);
-  const M_PRE = meshes.slice(0, -NB_PIECES - 4);
+  const RUIN = meshes.slice(-5);
+  const IMP = meshes[meshes.length - 6];
+  const DRONE = meshes[meshes.length - 7];
+  const SPELL_ORB = meshes[meshes.length - 8];
+  const CABLE_SEG = meshes[meshes.length - 9];
+  const BELT_SEG = meshes[meshes.length - 10];
+  const BELT_ITEM = meshes[meshes.length - 11];
+  const BMESH = meshes.slice(-NB_PIECES - 11, -11);
+  const M_PRE = meshes.slice(0, -NB_PIECES - 11);
   const LEOPARD = M_PRE[M_PRE.length - 1], WOLF = M_PRE[M_PRE.length - 2];
   const DEER = M_PRE.slice(-4, -2), RABBIT = M_PRE[M_PRE.length - 5];
   const CRYSTAL = M_PRE[M_PRE.length - 6];
@@ -653,6 +852,7 @@ async function boot() {
     c.shoreCrabs = list(Wd.shoreCrabs, 8);
     c.wolves = list(Wd.wolves, 8);
     c.leopards = list(Wd.leopards, 8);
+    c.ruins = Wd.ruins.map((r) => list(r, 12));
     Q.writeTexture({ texture: tVol, origin: [slot(ci) * CVX / 2, 0, slot(cj) * CVX / 2] }, Wd.volD, { bytesPerRow: CVX, rowsPerImage: NY / 2 }, [CVX / 2, NY / 2, CVX / 2]);
     Q.writeTexture({ texture: tMap, origin: [slot(ci) * 128, slot(cj) * 128] }, Wd.gm, { bytesPerRow: 512 }, [128, 128]);
     return c;
@@ -700,6 +900,7 @@ async function boot() {
     for (let k = 0; k < 3; k++) if (c.pines[k].n) { r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(PINE[k].ib.length, c.pines[k].n, PINE[k].i0, PINE[k].v0, 0); }
     for (let k = 0; k < 2; k++) if (c.oaks[k].n) { r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(OAK[k].ib.length, c.oaks[k].n, OAK[k].i0, OAK[k].v0, 0); }
     if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
+    for (let k = 0; k < 5; k++) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
     if (!LV) for (let i = 0; i < NCHUNK; i++) if (c.rk[i].n) { r.setVertexBuffer(1, c.rk[i].buf); r.drawIndexed(meshes[14 + i].ib.length, c.rk[i].n, meshes[14 + i].i0, meshes[14 + i].v0, 0); }
     if (!LV) for (let i = 0; i < 6; i++) if (c.pr[i].n) { r.setVertexBuffer(1, c.pr[i].buf); r.drawIndexed(meshes[4 + i].ib.length, c.pr[i].n, meshes[4 + i].i0, meshes[4 + i].v0, 0); }
     if (c.big.n) { r.setPipeline(pLeafSh); r.setVertexBuffer(0, c.big.buf); r.draw(6, c.big.n); }
@@ -936,10 +1137,13 @@ async function boot() {
     for (let k = 0; k < 3; k++) for (const c of vis) if (c.pines[k].n) { r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(PINE[k].ib.length, c.pines[k].n, PINE[k].i0, PINE[k].v0, 0); }
     for (let k = 0; k < 2; k++) for (const c of vis) if (c.oaks[k].n) { r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(OAK[k].ib.length, c.oaks[k].n, OAK[k].i0, OAK[k].v0, 0); }
     for (const c of vis) if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
+    for (let k = 0; k < 5; k++) for (const c of vis) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
     for (let k = 0; k < NB_PIECES; k++) if (bBufs[k].n) { r.setVertexBuffer(1, bBufs[k].buf); r.drawIndexed(BMESH[k].ib.length, bBufs[k].n, BMESH[k].i0, BMESH[k].v0, 0); }
     if (beltSegBuf.n > 0 && beltSegBuf.buf) { r.setVertexBuffer(1, beltSegBuf.buf); r.drawIndexed(BELT_SEG.ib.length, beltSegBuf.n, BELT_SEG.i0, BELT_SEG.v0, 0); }
     if (cableBuf.n > 0 && cableBuf.buf) { r.setVertexBuffer(1, cableBuf.buf); r.drawIndexed(CABLE_SEG.ib.length, cableBuf.n, CABLE_SEG.i0, CABLE_SEG.v0, 0); }
     if (orbCount > 0) { r.setVertexBuffer(1, orbBuf); r.drawIndexed(SPELL_ORB.ib.length, orbCount, SPELL_ORB.i0, SPELL_ORB.v0, 0); }
+    if (droneCount > 0) { r.setVertexBuffer(1, droneBuf); r.drawIndexed(DRONE.ib.length, droneCount, DRONE.i0, DRONE.v0, 0); }
+    if (impCount > 0) { r.setVertexBuffer(1, impBuf); r.drawIndexed(IMP.ib.length, impCount, IMP.i0, IMP.v0, 0); }
     if (beltItemCount > 0 && beltItemBuf) { r.setVertexBuffer(1, beltItemBuf); r.drawIndexed(BELT_ITEM.ib.length, beltItemCount, BELT_ITEM.i0, BELT_ITEM.v0, 0); }
     for (let k = 0; k < 4; k++) for (const c of vis) { const o = c.shells[k]; if (o.n) { r.setVertexBuffer(1, o.buf); drawCells(r, c, o.start, o.lo, o.hi, 1, SHELL[k], 0, 0, 25); } }
     for (let i = 0; i < NCHUNK; i++) {
@@ -1440,11 +1644,40 @@ async function boot() {
     bg.textAlign = 'left'; bg.textBaseline = 'bottom';
     for (let v = ceil((px - BMR) / BMG) * BMG; v <= px + BMR; v += BMG) { const x = c + (v - px) * s; bg.beginPath(); bg.moveTo(x, 0); bg.lineTo(x, S); bg.stroke(); bg.fillText(gridLabel(0, v), x + 3 * dp, S - 3 * dp); }
     for (let v = ceil((pz - BMR) / BMG) * BMG; v <= pz + BMR; v += BMG) { const y = c + (v - pz) * s; bg.beginPath(); bg.moveTo(0, y); bg.lineTo(S, y); bg.stroke(); bg.fillText(gridLabel(1, v), 4 * dp, y - 2 * dp); }
+    // Milestone 8: Radial Progression Rings (400m / 1400m / 3000m) & Cardinal Civilization Overlays
+    const ox0 = c + (0 - px) * s, oz0 = c + (0 - pz) * s;
+    bg.save();
+    bg.setLineDash([6 * dp, 5 * dp]);
+    bg.lineWidth = 1.4 * dp;
+    bg.strokeStyle = '#7ff3ff55';
+    for (const rad of [400, 1400, 3000]) {
+      bg.beginPath(); bg.arc(ox0, oz0, rad * s, 0, TAU); bg.stroke();
+    }
+    bg.setLineDash([]);
+    bg.font = bmF[0]; bg.textAlign = 'center'; bg.textBaseline = 'middle';
+    const labels = [
+      ['⚙ IRON DOMINION (N)', 0, -1100, '#fbbf24'],
+      ['☀ SOLARIS LATTICE (S)', 0, 1100, '#38bdf8'],
+      ['🔮 OBSIDIAN CONCLAVE (W)', -1100, 0, '#c084fc'],
+      ['🌿 VERDANT COMMUNION (E)', 1100, 0, '#4ade80'],
+      ['⚔ NE WAR ZONE', 950, -950, '#fca5a5cc'],
+      ['⚔ NW WAR ZONE', -950, -950, '#fca5a5cc'],
+      ['⚔ SE WAR ZONE', 950, 950, '#fca5a5cc'],
+      ['⚔ SW WAR ZONE', -950, 950, '#fca5a5cc'],
+    ];
+    for (const [txt, lx, lz, col] of labels) {
+      const sx = c + (lx - px) * s, sy = c + (lz - pz) * s;
+      if (sx > 20 && sx < S - 20 && sy > 20 && sy < S - 20) {
+        bg.fillStyle = '#031520b8'; bg.fillRect(sx - 74 * dp, sy - 9 * dp, 148 * dp, 18 * dp);
+        bg.fillStyle = col; bg.fillText(txt, sx, sy);
+      }
+    }
+    bg.restore();
     bg.font = bmF[2]; bg.textAlign = 'center'; bg.textBaseline = 'middle';
     compass(bg, 'N', c, 20 * dp, dp, '#ff6b6b'); compass(bg, 'S', c, S - 34 * dp, dp, '#e8fbff');
     compass(bg, 'E', S - 20 * dp, c, dp, '#e8fbff'); compass(bg, 'W', 56 * dp, c, dp, '#e8fbff');
     bg.font = bmF[3]; bg.textAlign = 'left'; bg.textBaseline = 'top'; bg.fillStyle = '#fff';
-    bg.fillText(`WORLD MAP (SEED ${WORLD_SEED}) · ${fmtClock(dayTime)} · M TO CLOSE`, 12 * dp, 10 * dp);
+    bg.fillText(`WORLD MAP (SEED ${WORLD_SEED}) · ${fmtClock(dayTime)} · J CODEX · M CLOSE`, 12 * dp, 10 * dp);
     const bw = 500 * s, bx = S - 16 * dp - bw, by = S - 30 * dp;
     bg.fillStyle = '#e8fbff'; bg.fillRect(bx, by, bw, 2 * dp); bg.fillRect(bx, by - 4 * dp, dp, 6 * dp); bg.fillRect(bx + bw - dp, by - 4 * dp, dp, 6 * dp);
     bg.textAlign = 'center'; bg.textBaseline = 'bottom'; bg.fillText('500 m', bx + bw / 2, by - 4 * dp);
@@ -1460,7 +1693,7 @@ async function boot() {
     const ox = F[CX], oy = F[CY], oz = F[CZ];
     const dx = F[FX], dy = F[FY], dz = F[FZ];
     const maxDist = 6.8;
-    const faunaDist = player.getSelectedDef()?.range || maxDist;
+    const faunaDist = (player.getSelectedDef()?.range || maxDist) + (player.state.augBonuses.rangeAdd || 0);
     const ci = floor(ox / CHK), cj = floor(oz / CHK);
     const t = F[TIME];
     let best = null, bestT = faunaDist;
@@ -1509,8 +1742,8 @@ async function boot() {
     }
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (sailingRaft && b === sailingRaft) continue;
-      if (!isMachineType(b.type) && b.type !== 'workbench' && b.type !== 'raft') continue;
+      if ((sailingRaft && b === sailingRaft) || (drivingTank && b === drivingTank)) continue;
+      if (!isMachineType(b.type) && b.type !== 'workbench' && b.type !== 'raft' && b.type !== 'tank') continue;
       const bx = b.x - ox, bz = b.z - oz;
       const reach = maxDist + 3 + (b.length || 0) * 0.6;
       if (bx * bx + bz * bz > reach * reach) continue;
@@ -1518,7 +1751,18 @@ async function boot() {
       for (let s = 0.5; s < limT; s += 0.25) {
         if (buildingPieceD(b, ox + dx * s, oy + dy * s, oz + dz * s) > -0.15) {
           bestT = s;
-          const nt = b.type === 'workbench' ? 'workbench' : b.type === 'hub' ? 'hub' : b.type === 'raft' ? 'raft' : 'machine';
+          const nt =
+            b.type === 'workbench' ? 'workbench' :
+            b.type === 'hub' ? 'hub' :
+            b.type === 'raft' ? 'raft' :
+            b.type === 'tank' ? 'tank' :
+            b.type === 'booster' ? 'booster' :
+            b.type === 'stardrive' ? 'stardrive' :
+            b.type === 'alembic' ? 'alembic' :
+            b.type === 'plan_gate' ? 'plan_gate' :
+            b.type === 'sanctuary' ? 'sanctuary' :
+            b.type === 'planar_altar' ? 'planar_altar' :
+            'machine';
           best = { chunk: null, node: { id: b.id, name: PIECE_MAP[b.type].name, type: nt, hp: 1, maxHp: 1, building: b }, dist: s };
           break;
         }
@@ -1575,7 +1819,7 @@ async function boot() {
   }
 
   function updateBuildPreview() {
-    const isBuild = player.getSelectedDef()?.kind === 'build' && !menu && !invOpen && !machOpen;
+    const isBuild = player.getSelectedDef()?.kind === 'build' && !menu && !invOpen && !machOpen && !devOpen;
     if (!isBuild) {
       buildPreview = null;
       buildLocked = false;
@@ -1673,7 +1917,8 @@ async function boot() {
       buildPreview.rot = buildRot;
     } else {
       let hitT = -1;
-      for (let t = 1.8; t <= 12.0; t += 0.25) {
+      const maxBuildR = dev.creative ? 24.0 : 12.0;
+      for (let t = 1.8; t <= maxBuildR; t += 0.25) {
         if (rockD(ox + dx * t, oy + dy * t, oz + dz * t) > 0) {
           let lo = t - 0.25, hi = t;
           for (let k = 0; k < 4; k++) {
@@ -1773,6 +2018,20 @@ async function boot() {
   }
 
   function primaryAction() {
+    if (drivingTank) {
+      if (player.state.actionCooldown > 0) return;
+      player.state.actionCooldown = 0.55;
+      player.state.hitPulse = 1.0;
+      const tEff = (player.state.resonance.techEff || 1) * (player.state.augBonuses.toolMult || 1);
+      bolts.push({
+        x: F[CX] + F[FX] * 2.2, y: F[CY] + F[FY] * 2.2 - 0.1, z: F[CZ] + F[FZ] * 2.2,
+        vx: F[FX] * 55, vy: F[FY] * 55, vz: F[FZ] * 55,
+        life: 2.0, dmg: round(160 * tEff), mat: 18,
+      });
+      playSfx('cannon');
+      hudUI.sync();
+      return;
+    }
     const def = player.getSelectedDef();
     if (def.kind === 'build') {
       if (!buildPreview) return;
@@ -1858,7 +2117,24 @@ async function boot() {
       if (player.useSelected()) { playSfx('craft'); scheduleSave(); hudUI.sync(); }
       return;
     }
-    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'raft') {
+    if (def.kind === 'gun' || def.kind === 'laser') {
+      if (player.state.actionCooldown > 0) return;
+      const isLaser = def.kind === 'laser';
+      const tEff = (player.state.resonance.techEff || 1) * (player.state.augBonuses.toolMult || 1);
+      player.state.actionCooldown = isLaser ? 0.18 : 0.24;
+      player.state.hitPulse = 1.0;
+      const spd = isLaser ? 85 : 52;
+      bolts.push({
+        x: F[CX] + F[FX] * 1.0, y: F[CY] + F[FY] * 1.0 - 0.1, z: F[CZ] + F[FZ] * 1.0,
+        vx: F[FX] * spd, vy: F[FY] * spd, vz: F[FZ] * spd,
+        life: isLaser ? 0.9 : 1.6, dmg: round((def.huntDmg || 85) * tEff), mat: isLaser ? 17 : 18,
+      });
+      playSfx(isLaser ? 'laser' : 'cannon');
+      if (player.state.resonance.interference > 0.2) player.setStatus(`⚠ Tech/Magic Interference (${round(player.state.resonance.techEff * 100)}% power)`, 1.4);
+      hudUI.sync();
+      return;
+    }
+    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'raft' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin') {
       const { chunk, node } = aimTarget;
       const isManaHarvest = def.kind === 'mana' && node.type === 'crystal';
       if (isManaHarvest) {
@@ -1870,13 +2146,16 @@ async function boot() {
       } else {
         if (!player.consumeSwing(7)) { hudUI.sync(); return; }
       }
-      const dmg = node.type === 'tree'
+      const res = player.state.resonance;
+      const axMult = (def.axis === 'tech' ? res.techEff : def.axis === 'magic' ? res.magicEff : 1) * (player.state.augBonuses.toolMult || 1);
+      const rawDmg = node.type === 'tree'
         ? (def.treeDmg || 12)
         : node.type === 'crystal'
           ? (def.crystalDmg || 12)
           : node.type === 'fauna'
             ? (def.huntDmg || 14)
             : (def.rockDmg || 10);
+      const dmg = max(1, round(rawDmg * axMult));
       node.hp = max(0, node.hp - dmg);
       playSfx(node.type === 'tree' || node.type === 'fauna' ? 'chop' : node.type === 'crystal' ? 'crystal' : 'mine');
       if (node.hp <= 0) {
@@ -1900,28 +2179,61 @@ async function boot() {
     }
     if (def.kind === 'mana') {
       const sp = player.getActiveSpell();
-      const cost = Math.round(sp.cost * (player.state.research.t3 ? 0.75 : 1));
+      const res = player.state.resonance;
+      const mEff = (res.magicEff || 1) * (player.state.augBonuses.spellMult || 1);
+      const cost = round(sp.cost * (player.state.research.t3 ? 0.75 : 1) / (res.magicEff || 1));
       if (player.state.actionCooldown > 0) return;
       if (player.state.mana < cost) { player.setStatus(`Need ${cost} Mana`, 1.1); hudUI.sync(); return; }
       player.state.mana = max(0, player.state.mana - cost);
       player.state.manaDelay = 0.85;
       player.state.actionCooldown = 0.35;
       player.state.hitPulse = 1.0;
+      if (res.interference > 0.2) player.setStatus(`⚠ Tech/Magic Interference (${round(mEff * 100)}% power)`, 1.5);
       const isT2 = def.id === 'arcane_conduit';
       if (sp.id === 'bolt') {
         bolts.push({
           x: F[CX] + F[FX] * 0.9, y: F[CY] + F[FY] * 0.9 - 0.1, z: F[CZ] + F[FZ] * 0.9,
           vx: F[FX] * 32, vy: F[FY] * 32, vz: F[FZ] * 32,
-          life: 2.2, dmg: isT2 ? 82 : 55,
+          life: 2.2, dmg: round((isT2 ? 82 : 55) * mEff),
         });
         playSfx('bolt');
       } else if (sp.id === 'orb') {
         if (lightOrbs.length >= 6) lightOrbs.shift();
-        lightOrbs.push({ x: F[CX] + F[FX] * 2.6, y: F[CY] + F[FY] * 2.6 + 0.35, z: F[CZ] + F[FZ] * 2.6, life: 60 });
+        lightOrbs.push({ x: F[CX] + F[FX] * 2.6, y: F[CY] + F[FY] * 2.6 + 0.35, z: F[CZ] + F[FZ] * 2.6, life: round(60 * mEff) });
         playSfx('mana');
-        player.setStatus('Light Orb summoned (60 s)', 1.5);
+        player.setStatus(`Light Orb summoned (${round(60 * mEff)} s)`, 1.5);
+      } else if (sp.id === 'summon') {
+        if (imps.length >= MAX_IMPS) imps.shift();
+        imps.push({ life: 45 * mEff, cd: 0.4, phase: F[TIME] + imps.length * 1.4 });
+        playSfx('mana');
+        player.showLoot(`😈 Bound Ash-Imp summoned (${round(45 * mEff)} s)`, 2.2);
+      } else if (sp.id === 'briar') {
+        player.state.health = min(player.state.maxHealth, player.state.health + round(45 * mEff));
+        player.state.stamina = min(player.state.maxStamina, player.state.stamina + round(40 * mEff));
+        calmTimer = max(calmTimer, 10 * mEff);
+        playSfx('craft');
+        player.showLoot(`🌿 Verdant Mend (+${round(45 * mEff)} HP · Predators calmed ${round(10 * mEff)} s)`, 2.4);
+      } else if (sp.id === 'mind') {
+        const ci = floor(F[CX] / CHK), cj = floor(F[CZ] / CHK);
+        let bestR = null, bestRd = 1e9;
+        for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) {
+          const ch = chunks.get(ckey(ci + di, cj + dj));
+          if (!ch || !ch.nodes) continue;
+          for (const nd of ch.nodes) {
+            if (nd.dead || (nd.type !== 'ruin' && nd.type !== 'crystal')) continue;
+            const d = hypot(nd.x - F[CX], nd.z - F[CZ]);
+            if (d < bestRd) { bestRd = d; bestR = nd; }
+          }
+        }
+        playSfx('crystal');
+        if (bestR) {
+          const dir = COMPASS[round(((atan2(bestR.x - F[CX], -(bestR.z - F[CZ])) * 180 / PI) + 360) % 360 / 45) % 8];
+          player.showLoot(`👁 Mind Sight: ${bestR.name} ${round(bestRd)} m ${dir}`, 2.8);
+        } else {
+          player.showLoot('👁 Mind Sight: No ruins or crystals within 200 m', 2.2);
+        }
       } else if (sp.id === 'pulse') {
-        const rad = 8.5, pDmg = isT2 ? 68 : 42;
+        const rad = 8.5, pDmg = round((isT2 ? 68 : 42) * mEff);
         const ci = floor(F[CX] / CHK), cj = floor(F[CZ] / CHK);
         let hits = 0;
         for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
@@ -1984,7 +2296,7 @@ async function boot() {
     else b.onclick = () => { keep('vorx', 2 - i); location.reload(); };
   });
   document.addEventListener('pointerlockchange', () => {
-    if (!document.pointerLockElement && !invOpen && !machOpen && performance.now() > suppressMenuUntil) ui(true);
+    if (!document.pointerLockElement && !invOpen && !machOpen && !devOpen && performance.now() > suppressMenuUntil) ui(true);
     else if (document.pointerLockElement) ui(false);
   });
 
@@ -2031,7 +2343,9 @@ async function boot() {
       case 'KeyD': kr = v; break;
       case 'KeyE':
         if (v && !e.repeat) {
-          if (sailingRaft) {
+          if (drivingTank) {
+          hudUI.syncActionHint(`🚜 ARMORED TANK · ${abs(tankSpeed).toFixed(1)} m/s · [W/S] Drive · [A/D] Steer · [LMB] Cannon (160 dmg) · [E] Exit`);
+        } else if (sailingRaft) {
             sailingRaft.sail = 0;
             sailingRaft.sailVis = 0;
             sailingRaft = null; raftSpeed = 0;
@@ -2040,7 +2354,20 @@ async function boot() {
             player.setStatus('Disembarked Raft (Sail Down)', 1.4);
             break;
           }
+          if (drivingTank) {
+            drivingTank = null; tankSpeed = 0;
+            playSfx('mine');
+            player.setStatus('Exited Armored Tank', 1.3);
+            break;
+          }
           if (machOpen) { toggleMach(null); break; }
+          if (!invOpen && aimTarget?.node?.type === 'tank') {
+            drivingTank = aimTarget.node.building;
+            tankSpeed = 0;
+            playSfx('cannon');
+            player.setStatus('Driving Armored Tank · W/S Drive · A/D Steer · LMB Cannon · E Exit', 2.2);
+            break;
+          }
           if (!invOpen && aimTarget?.node?.type === 'raft') {
             sailingRaft = aimTarget.node.building;
             raftSpeed = 0;
@@ -2048,7 +2375,25 @@ async function boot() {
             player.setStatus('Boarded Sailing Raft · W/S Sail · A/D Steer · E Disembark', 2.2);
             break;
           }
-          if (!invOpen && (aimTarget?.node?.type === 'machine' || aimTarget?.node?.type === 'workbench' || aimTarget?.node?.type === 'hub')) { toggleMach(aimTarget.node.building); break; }
+          if (!invOpen && aimTarget?.node?.type === 'ruin') {
+            const nd = aimTarget.node;
+            const { isNew, entry } = player.discoverLore(nd.loreId);
+            if (!nd.scanned) {
+              nd.scanned = true;
+              markHarvested(nd.id);
+              const parts = [];
+              for (const [id, qty] of Object.entries(nd.drops || {})) {
+                const got = qty - player.addItem(id, qty);
+                if (got > 0) parts.push(`+${got} ${ITEMS[id].icon}`);
+              }
+              playSfx('crystal');
+              player.showLoot(`📜 ${isNew ? 'Archive Unlocked: ' : ''}${entry?.title || nd.name}${parts.length ? ` (${parts.join(' ')})` : ''}`, 2.8);
+              scheduleSave();
+            }
+            toggleMach({ id: 'codex', type: 'codex' });
+            break;
+          }
+          if (!invOpen && (aimTarget?.node?.type === 'machine' || aimTarget?.node?.type === 'workbench' || aimTarget?.node?.type === 'hub' || aimTarget?.node?.type === 'booster' || aimTarget?.node?.type === 'stardrive' || aimTarget?.node?.type === 'alembic' || aimTarget?.node?.type === 'plan_gate' || aimTarget?.node?.type === 'sanctuary' || aimTarget?.node?.type === 'planar_altar')) { toggleMach(aimTarget.node.building); break; }
         }
         ku = v;
         break;
@@ -2070,6 +2415,8 @@ async function boot() {
           else if (e.code === 'KeyP') mute();
           else if (e.code === 'KeyM') bmBox.hidden = !bmBox.hidden;
           else if (e.code === 'KeyN') mmBox.hidden = !mmBox.hidden;
+          else if (e.code === 'KeyJ') { if (machOpen?.type === 'codex') toggleMach(null); else toggleMach({ id: 'codex', type: 'codex' }); }
+          else if (e.code === 'Backquote' || e.code === 'F1') { e.preventDefault(); toggleDev(); }
           else if (e.code === 'Tab' || e.code === 'KeyI') { e.preventDefault(); toggleInv(); }
           else if (e.code === 'Escape') {
             e.preventDefault();
@@ -2128,18 +2475,19 @@ async function boot() {
   };
   addEventListener('keydown', (e) => {
     if (menu && e.code !== 'KeyH' && e.code !== 'KeyP') return;
+    if (devOpen) return;
     if (invOpen && e.code !== 'Tab' && e.code !== 'KeyI' && e.code !== 'Escape') return;
-    if (machOpen && e.code !== 'KeyE' && e.code !== 'Escape') return;
-    if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
+    if (machOpen && e.code !== 'KeyE' && e.code !== 'KeyJ' && e.code !== 'Escape') return;
+    if (e.code === 'Space' || e.code === 'Tab' || e.code === 'F1') e.preventDefault();
     sound(); key(e, 1);
   });
   addEventListener('keyup', (e) => key(e, 0));
   addEventListener('wheel', (e) => {
-    if (menu || invOpen || machOpen) return;
+    if (menu || invOpen || machOpen || devOpen) return;
     if (abs(e.deltaY) > 0) { player.cycleSlot(e.deltaY); hudUI.sync(); }
   }, { passive: true });
   canvas.addEventListener('mousedown', (e) => {
-    if (menu || invOpen || machOpen) return;
+    if (menu || invOpen || machOpen || devOpen) return;
     if (document.pointerLockElement !== canvas) { capture(); return; }
     if (e.button === 0) primaryAction();
     else if (e.button === 2 && beltStart) { beltStart = null; player.setStatus('Belt cancelled', 1.1); hudUI.sync(); }
@@ -2214,15 +2562,44 @@ async function boot() {
 
       let vx, vy, vz, x, y, z;
       let gliding = false;
-      const moveMult = player.state.research.t4 ? 1.2 : 1.0;
-      // Slowly shifting world wind direction & strength
-      if (!menu) {
+      const moveMult = (player.state.research.t4 ? 1.2 : 1.0) * (player.state.augBonuses.moveMult || 1) * dev.speed;
+      // Slowly shifting world wind direction & strength (unless locked via dev console)
+      if (!menu && !windLocked) {
         windAngle = (windAngle + (sin(F[TIME] * 0.027) * 0.045 + cos(F[TIME] * 0.013) * 0.025) * dt + TAU) % TAU;
         windStr = 0.65 + 0.35 * sin(F[TIME] * 0.038 + 0.9);
       }
       const windX = sin(windAngle), windZ = -cos(windAngle);
       let sailWindLbl = '';
-      if (sailingRaft) {
+      if (dev.fly || dev.noclip) {
+        const sp = (fast ? 26 : 12) * dev.speed;
+        const mu = (ku || kj) - kd;
+        const k = 1 - exp(-dt * 8);
+        vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k;
+        vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k;
+        vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k;
+        x = F[CX] + vx * dt; y = F[CY] + vy * dt; z = F[CZ] + vz * dt;
+        F[WALK] = 1;
+      } else if (drivingTank) {
+        const dRot = (kl - kr) * 1.25 * dt;
+        drivingTank.rot = (drivingTank.rot + dRot) % TAU;
+        yaw -= dRot;
+        const tgtSp = (kf > 0 ? 15.0 : kb > 0 ? -7.5 : 0) * moveMult;
+        tankSpeed += (tgtSp - tankSpeed) * (1 - exp(-dt * 4.0));
+        const tfx = -sin(drivingTank.rot), tfz = -cos(drivingTank.rot);
+        const nx = drivingTank.x + tfx * tankSpeed * dt;
+        const nz = drivingTank.z + tfz * tankSpeed * dt;
+        const nh = landH(nx, nz);
+        if (chunkAt(nx, nz) && nh > 0.15) {
+          drivingTank.x = nx; drivingTank.z = nz;
+          drivingTank.y = nh;
+        } else {
+          tankSpeed = 0;
+        }
+        rebuildBuildingBuffers();
+        x = drivingTank.x; y = drivingTank.y + 2.35; z = drivingTank.z;
+        vx = tfx * tankSpeed; vy = 0; vz = tfz * tankSpeed;
+        F[WALK] = 1; F[GND] = drivingTank.y;
+      } else if (sailingRaft) {
         const dRot = (kl - kr) * 1.45 * dt;
         sailingRaft.rot = (sailingRaft.rot + dRot) % TAU;
         yaw -= dRot; // rotate player view with the raft so mouse look is relative to the boat
@@ -2255,12 +2632,20 @@ async function boot() {
         raftSpeed += (tgtSp - raftSpeed) * (1 - exp(-dt * 2.8));
         const nx = sailingRaft.x + rfx * raftSpeed * dt;
         const nz = sailingRaft.z + rfz * raftSpeed * dt;
-        if (chunkAt(nx, nz) && biomeAt(nx, nz).h < 0.45) {
+        // Check water depth at leading bow/stern edge (1.85 m ahead) so raft stops cleanly at shoreline
+        const lead = raftSpeed >= 0 ? 1.85 : -1.85;
+        const leadH = landH(nx + rfx * lead, nz + rfz * lead);
+        const midH = landH(nx, nz);
+        if (chunkAt(nx, nz) && leadH < -0.25 && midH < -0.15) {
           sailingRaft.x = nx; sailingRaft.z = nz;
         } else {
-          raftSpeed *= 0.25;
+          raftSpeed = 0;
         }
-        sailingRaft.y = swellY(sailingRaft.x, sailingRaft.z, F[TIME]) + 0.05;
+        // Dampen wave bobbing in shallow water / against shore so raft never bobs inside dry sand
+        const curH = landH(sailingRaft.x, sailingRaft.z);
+        const bobF = clamp((-curH - 0.15) / 1.1, 0, 1);
+        const swellH = swellY(sailingRaft.x, sailingRaft.z, F[TIME]) + 0.05;
+        sailingRaft.y = mix(max(curH + 0.14, 0.04), swellH, bobF);
         rebuildBuildingBuffers();
         // Helm position at stern (+0.95 m local z), eye height 1.65 m looking cleanly under the high-cut sail
         x = sailingRaft.x - rfx * 0.95; y = sailingRaft.y + 1.65; z = sailingRaft.z - rfz * 0.95;
@@ -2293,7 +2678,7 @@ async function boot() {
               const gSp = 11.5 * moveMult;
               vx = sy * gSp; vz = -cw * gSp;
               x = F[CX] + vx * dt; z = F[CZ] + vz * dt;
-              player.state.mana = max(0, player.state.mana - (player.state.research.t3 ? 5.2 : 7.0) * dt);
+              player.state.mana = max(0, player.state.mana - (player.state.research.t3 ? 5.2 : 7.0) * (player.state.augBonuses.gliderMult || 1) * dt);
               player.state.manaDelay = 0.5;
             } else {
               vy -= 16 * dt;
@@ -2321,10 +2706,13 @@ async function boot() {
       }
 
       if (!menu) {
+        const sunFactor = clamp(sin((dayTime - 0.25) * TAU) * 1.4, 0, 1);
         lastGrid = tickFactory(buildings, dt, {
           beltMult: player.state.research.t1 ? 1.45 : 1.0,
           genBonus: player.state.research.t2 ? 20 : 0,
+          sunFactor,
         });
+        lastGrid.sunFactor = sunFactor;
         uploadBeltItems(lastGrid.beltItems);
         hudUI.syncPower(lastGrid);
         if (machOpen) hudUI.syncMachine(lastGrid);
@@ -2375,9 +2763,9 @@ async function boot() {
           let k = 0;
           for (let i = 0; i < bolts.length && k < MAX_ORBS; i++, k++) {
             const b = bolts[i], o = k * 12;
-            orbData[o] = b.x; orbData[o + 1] = b.y; orbData[o + 2] = b.z; orbData[o + 3] = 0.85;
+            orbData[o] = b.x; orbData[o + 1] = b.y; orbData[o + 2] = b.z; orbData[o + 3] = b.mat === 18 ? 0.65 : 0.85;
             orbData[o + 4] = 0; orbData[o + 5] = 0; orbData[o + 6] = 0; orbData[o + 7] = 1;
-            orbData[o + 8] = 17; orbData[o + 9] = 0.5; orbData[o + 10] = 1; orbData[o + 11] = 0;
+            orbData[o + 8] = b.mat || 17; orbData[o + 9] = 0.5; orbData[o + 10] = 1; orbData[o + 11] = 0;
           }
           for (let i = 0; i < lightOrbs.length && k < MAX_ORBS; i++, k++) {
             const lo = lightOrbs[i], o = k * 12;
@@ -2388,9 +2776,147 @@ async function boot() {
           Q.writeBuffer(orbBuf, 0, orbData.subarray(0, orbCount * 12));
         }
 
-        // Territorial predators (Timber Wolves & Snow Leopards bite if approached closely)
+        // Orbiting Autonomous Solaris Drones (for each powered drone_hub: patrol, zap predators, gather silicon/ore)
+        droneCount = 0;
+        droneGatherT += dt;
+        const doGather = droneGatherT >= 7.5;
+        if (doGather) droneGatherT = 0;
+        for (let bi = 0; bi < buildings.length && droneCount < MAX_DRONES; bi++) {
+          const dh = buildings[bi];
+          if (dh.type !== 'drone_hub') continue;
+          const powered = (lastGrid.nodeGrid?.get(dh.id)?.eff || 0) > 0.2;
+          const a = tNow * (powered ? 0.95 : 0.0) + bi * 1.7;
+          const rad = powered ? 6.5 : 0.0;
+          const dx = dh.x + cos(a) * rad;
+          const dy = dh.y + (powered ? 5.2 + sin(tNow * 2.2 + bi) * 0.45 : 0.95);
+          const dz = dh.z + sin(a) * rad;
+          const q = qAxis(0, 1, 0, -a);
+          const o = droneCount * 12;
+          droneData[o] = dx; droneData[o + 1] = dy; droneData[o + 2] = dz; droneData[o + 3] = 1;
+          droneData[o + 4] = q[0]; droneData[o + 5] = q[1]; droneData[o + 6] = q[2]; droneData[o + 7] = q[3];
+          droneData[o + 8] = 18; droneData[o + 9] = 0.5; droneData[o + 10] = 1; droneData[o + 11] = 0;
+          droneCount++;
+          if (powered && doGather) {
+            const st = ensureMachineState(dh);
+            const gotId = (bi & 1) ? 'ore_copper' : 'silicon';
+            st.outBuf[gotId] = min(99, (st.outBuf[gotId] || 0) + 1);
+          }
+          if (powered && turretCd <= 0) {
+            const ci = floor(dx / CHK), cj = floor(dz / CHK);
+            for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+              const ch = chunks.get(ckey(ci + di, cj + dj));
+              if (!ch || !ch.fauna) continue;
+              for (const f of ch.fauna) {
+                if (f.dead || (f.kind !== 'wolf' && f.kind !== 'leopard')) continue;
+                const p = faunaPos(f, tNow);
+                const dist = hypot(p[0] - dx, p[1] - dy, p[2] - dz);
+                if (dist < 34) {
+                  const inv = 1 / (dist || 1);
+                  bolts.push({
+                    x: dx, y: dy, z: dz,
+                    vx: (p[0] - dx) * inv * 80, vy: (p[1] - dy) * inv * 80, vz: (p[2] - dz) * inv * 80,
+                    life: 0.7, dmg: 55, mat: 17,
+                  });
+                  playSfx('laser');
+                  turretCd = 0.9;
+                  break;
+                }
+              }
+            }
+          }
+        }
+        if (droneCount > 0) Q.writeBuffer(droneBuf, 0, droneData.subarray(0, droneCount * 12));
+
+        // Automated Gun Emplacements (turret): powered bunkers track & shoot predators within 28 m
+        if (turretCd > 0) turretCd = max(0, turretCd - dt);
+        if (turretCd <= 0) {
+          for (let bi = 0; bi < buildings.length; bi++) {
+            const tb = buildings[bi];
+            if (tb.type !== 'turret') continue;
+            if ((lastGrid.nodeGrid?.get(tb.id)?.eff || 0) < 0.2) continue;
+            const ci = floor(tb.x / CHK), cj = floor(tb.z / CHK);
+            let fired = false;
+            for (let dj = -1; dj <= 1 && !fired; dj++) for (let di = -1; di <= 1 && !fired; di++) {
+              const ch = chunks.get(ckey(ci + di, cj + dj));
+              if (!ch || !ch.fauna) continue;
+              for (const f of ch.fauna) {
+                if (f.dead || (f.kind !== 'wolf' && f.kind !== 'leopard')) continue;
+                const p = faunaPos(f, tNow);
+                const d = hypot(p[0] - tb.x, p[1] - (tb.y + 1.6), p[2] - tb.z);
+                if (d < 28) {
+                  const inv = 1 / (d || 1);
+                  bolts.push({
+                    x: tb.x, y: tb.y + 1.65, z: tb.z,
+                    vx: (p[0] - tb.x) * inv * 48, vy: (p[1] - (tb.y + 1.6)) * inv * 48, vz: (p[2] - tb.z) * inv * 48,
+                    life: 1.0, dmg: 45, mat: 18,
+                  });
+                  playSfx('cannon');
+                  turretCd = 1.1;
+                  fired = true;
+                  break;
+                }
+              }
+            }
+          }
+        }
+
+        // Bound Western Ash-Imps orbiting the player & hurling firebolts at predators
+        if (calmTimer > 0) calmTimer = max(0, calmTimer - dt);
+        impCount = 0;
+        for (let i = imps.length - 1; i >= 0; i--) {
+          const im = imps[i];
+          im.life -= dt;
+          if (im.life <= 0) { imps.splice(i, 1); continue; }
+          if (im.cd > 0) im.cd -= dt;
+          const a = tNow * 1.9 + im.phase;
+          const ix = F[CX] + cos(a) * 2.4;
+          const iy = F[CY] + 0.5 + sin(tNow * 3.5 + i) * 0.3;
+          const iz = F[CZ] + sin(a) * 2.4;
+          const q = qAxis(0, 1, 0, -a);
+          const o = impCount * 12;
+          impData[o] = ix; impData[o + 1] = iy; impData[o + 2] = iz; impData[o + 3] = 1;
+          impData[o + 4] = q[0]; impData[o + 5] = q[1]; impData[o + 6] = q[2]; impData[o + 7] = q[3];
+          impData[o + 8] = 18; impData[o + 9] = 0.5; impData[o + 10] = 1; impData[o + 11] = 0;
+          impCount++;
+          if (im.cd <= 0) {
+            const ci = floor(ix / CHK), cj = floor(iz / CHK);
+            for (let dj = -1; dj <= 1 && im.cd <= 0; dj++) for (let di = -1; di <= 1 && im.cd <= 0; di++) {
+              const ch = chunks.get(ckey(ci + di, cj + dj));
+              if (!ch || !ch.fauna) continue;
+              for (const f of ch.fauna) {
+                if (f.dead || (f.kind !== 'wolf' && f.kind !== 'leopard')) continue;
+                const p = faunaPos(f, tNow);
+                const d = hypot(p[0] - ix, p[1] - iy, p[2] - iz);
+                if (d < 26) {
+                  const inv = 1 / (d || 1);
+                  bolts.push({
+                    x: ix, y: iy, z: iz,
+                    vx: (p[0] - ix) * inv * 38, vy: (p[1] - iy) * inv * 38, vz: (p[2] - iz) * inv * 38,
+                    life: 1.0, dmg: 38, mat: 18,
+                  });
+                  playSfx('bolt');
+                  im.cd = 1.1;
+                  break;
+                }
+              }
+            }
+          }
+        }
+        if (impCount > 0) Q.writeBuffer(impBuf, 0, impData.subarray(0, impCount * 12));
+
+        // Territorial predators (Timber Wolves & Snow Leopards bite if approached closely — suppressed by Verdant Mend or Spirit Sanctuary)
+        let inSanctuary = false;
+        for (let i = 0; i < buildings.length; i++) {
+          const b = buildings[i];
+          if (b.type === 'sanctuary' && hypot(F[CX] - b.x, F[CY] - b.y, F[CZ] - b.z) <= 20) {
+            inSanctuary = true;
+            player.state.health = min(player.state.maxHealth, player.state.health + 6 * dt);
+            player.state.mana = min(player.state.maxMana, player.state.mana + 12 * dt);
+            break;
+          }
+        }
         if (predAtkCd > 0) predAtkCd = max(0, predAtkCd - dt);
-        if (predAtkCd <= 0 && !sailingRaft && !invOpen && !machOpen) {
+        if (predAtkCd <= 0 && !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary) {
           const ci = floor(F[CX] / CHK), cj = floor(F[CZ] / CHK);
           for (let dj = -1; dj <= 1 && predAtkCd <= 0; dj++) for (let di = -1; di <= 1 && predAtkCd <= 0; di++) {
             const ch = chunks.get(ckey(ci + di, cj + dj));
@@ -2408,6 +2934,20 @@ async function boot() {
             }
           }
         }
+        // Compute live Tech vs. Magic Resonance (hotbar + upgrades + augments + nearby buildings, dampened by Faraday Shield Walls)
+        let nearT = 0, nearM = 0, hasFaraday = false;
+        for (let i = 0; i < buildings.length; i++) {
+          const b = buildings[i];
+          const d = hypot(F[CX] - b.x, F[CY] - b.y, F[CZ] - b.z);
+          if (d <= 10 && b.type === 'faraday_wall') hasFaraday = true;
+          if (d > 14) continue;
+          if (b.type === 'generator' || b.type === 'miner' || b.type === 'smelter' || b.type === 'assembler') nearT = min(nearT + 1.2, 4.0);
+          else if (b.type === 'spire') nearM = min(nearM + 1.5, 4.0);
+        }
+        if (hasFaraday) { nearT *= 0.35; nearM *= 0.35; }
+        const res = player.computeResonance(nearT, nearM);
+        hudUI.syncResonance(res);
+
         // Wireless Mana Spire aura: +18 MP/s recharge when standing within 16 m of any Spire
         for (let i = 0; i < buildings.length; i++) {
           const b = buildings[i];
@@ -2431,17 +2971,19 @@ async function boot() {
         }
       }
 
-      if (!menu && !invOpen && !machOpen) {
+      if (!menu && !invOpen && !machOpen && !devOpen) {
         player.tick(dt, {
-          sprinting: Boolean(F[WALK] && wantFast && !sailingRaft),
+          sprinting: Boolean(F[WALK] && wantFast && !sailingRaft && !dev.fly),
           swimmingFast: Boolean(!F[WALK] && wantFast),
           moving,
-          inWater: !F[WALK] && !sailingRaft,
+          inWater: !F[WALK] && !sailingRaft && !dev.fly,
         });
         raycastNodes();
         updateBuildPreview();
         const selDef = player.getSelectedDef();
-        if (sailingRaft) {
+        if (drivingTank) {
+          hudUI.syncActionHint(`🚜 ARMORED TANK · ${abs(tankSpeed).toFixed(1)} m/s · [W/S] Drive · [A/D] Steer · [LMB] Cannon (160 dmg) · [E] Exit`);
+        } else if (sailingRaft) {
           const sName = ['REEFED', 'LOW SAIL', 'HALF SAIL', 'FULL SAIL'][sailingRaft.sail || 0];
           let wDeg = (windAngle * 180 / PI) % 360; if (wDeg < 0) wDeg += 360;
           const wDir = COMPASS[round(wDeg / 45) % 8];
@@ -2458,10 +3000,17 @@ async function boot() {
         }
         hudUI.sync();
       }
+      if (!menu && dev.debug) {
+        const card = cardinalAt(F[CX], F[CZ]);
+        const fl = [dev.creative && 'CREATIVE', dev.fly && 'FLY', dev.noclip && 'NOCLIP', dev.god && 'GOD', dev.speed !== 1 && `${dev.speed}x`].filter(Boolean).join(' ');
+        devCon.syncDebug(`XYZ ${F[CX].toFixed(1)}, ${F[CY].toFixed(1)}, ${F[CZ].toFixed(1)} · ${regionName(F[CX], F[CZ])}\nRing ${card.ring} (${round(card.dist)}m) · N:${(card.wN * 100) | 0} S:${(card.wS * 100) | 0} E:${(card.wE * 100) | 0} W:${(card.wW * 100) | 0} WZ:${(card.warZone * 100) | 0} · ${fl || 'SURVIVAL'}`);
+      } else {
+        devCon.syncDebug('');
+      }
 
       F[YAW] = yaw; F[PIT] = pitch; F[VX] = vx; F[VY] = vy; F[VZ] = vz;
       F[MX] = x - F[CX]; F[MY] = y - F[CY]; F[MZ] = z - F[CZ];
-      if (!sailingRaft) collide();
+      if (!sailingRaft && !drivingTank && !dev.noclip) collide();
       else { F[CX] = x; F[CY] = y; F[CZ] = z; }
     }
 

@@ -112,25 +112,74 @@ export function findSpawn() {
   return best || [0, 0];
 }
 
+// NSEW Cardinal Civilization Influence & Radial Progression Rings
+// North (-z): Iron Dominion | South (+z): Solaris Lattice | West (-x): Obsidian Conclave | East (+x): Verdant Communion
+// Diagonals (NE/NW/SE/SW) beyond 450 m: War-Zone Margins (overlapping culture & sparse large ruins)
+export function cardinalAt(x, z) {
+  const dist = hypot(x, z);
+  const ring = dist < 400 ? 0 : dist < 1400 ? 1 : dist < 3000 ? 2 : 3;
+  const ringF = sstep(320, 620, dist);
+  if (dist < 1e-3 || ringF <= 0.001) {
+    return { dist, ring: 0, wN: 0, wS: 0, wE: 0, wW: 0, warZone: 0, dominant: 'neutral', civName: 'Neutral Origin', marginName: '' };
+  }
+  const nx = x / dist, nz = z / dist; // North = (0, -1), South = (0, 1), East = (1, 0), West = (-1, 0)
+  const rawN = max(0, -nz), rawS = max(0, nz), rawE = max(0, nx), rawW = max(0, -nx);
+  const wN = pow(rawN, 2.2) * ringF;
+  const wS = pow(rawS, 2.2) * ringF;
+  const wE = pow(rawE, 2.2) * ringF;
+  const wW = pow(rawW, 2.2) * ringF;
+  // Diagonal war-zone factor peaks at 45° diagonals (|nx| ≈ |nz| ≈ 0.707)
+  const diag = clamp(min(Math.abs(nx), Math.abs(nz)) * 1.4142, 0, 1);
+  const warZone = sstep(0.58, 0.88, diag) * ringF;
+
+  let dominant = 'neutral';
+  let civName = 'Neutral Origin';
+  let marginName = '';
+  if (warZone > 0.52) {
+    dominant = 'warzone';
+    marginName =
+      nz < 0 && nx > 0 ? 'NE Blighted Ironwood' :
+      nz < 0 && nx <= 0 ? 'NW Scorched Trenches' :
+      nz >= 0 && nx > 0 ? 'SE Overgrown Arrays' :
+      'SW Shattered Glass';
+    civName = `${marginName} (War Zone)`;
+  } else {
+    const mx = max(wN, max(wS, max(wE, wW)));
+    const tier = ring === 1 ? 'Fringe' : ring === 2 ? 'Heartland' : 'Capital';
+    if (mx === wN) { dominant = 'north'; civName = `Iron Dominion ${tier}`; }
+    else if (mx === wS) { dominant = 'south'; civName = `Solaris Lattice ${tier}`; }
+    else if (mx === wW) { dominant = 'west'; civName = `Obsidian Conclave ${tier}`; }
+    else { dominant = 'east'; civName = `Verdant Communion ${tier}`; }
+  }
+  return { dist, ring, wN, wS, wE, wW, warZone, dominant, civName, marginName };
+}
+
 // Region/Biome parameters at (x, z)
 // moist: 0..1 (higher = lush meadows/forests, lower = drier sand/steppe)
 // mystic: 0..1 (>0.55 = Mystic Crystal Grove / glowing purple seabed)
 // temp: 0..1 (higher = warmer tropical palms, lower = temperate pines/alpine)
 export function biomeAt(x, z) {
   const h = landH(x, z);
-  const moist = fbm2(x * 0.0018, z * 0.0018, 3, 709);
-  const temp = fbm2(x * 0.0014, z * 0.0014, 3, 811);
-  const mystic = sstep(0.60, 0.76, fbm2(x * 0.0028, z * 0.0028, 3, 919));
-  return { h, moist, temp, mystic };
+  const card = cardinalAt(x, z);
+  let moist = fbm2(x * 0.0018, z * 0.0018, 3, 709);
+  let temp = fbm2(x * 0.0014, z * 0.0014, 3, 811);
+  let mystic = sstep(0.60, 0.76, fbm2(x * 0.0028, z * 0.0028, 3, 919));
+  // Subtle cardinal biome modulation: North cooler, South sunnier/drier, East lusher, West more arcane
+  temp = clamp(temp - card.wN * 0.25 + card.wS * 0.25, 0, 1);
+  moist = clamp(moist + card.wE * 0.28 - card.wS * 0.18 - card.warZone * 0.22, 0, 1);
+  mystic = clamp(mystic + card.wW * 0.32 + card.wE * 0.14 - card.wN * 0.15, 0, 1);
+  return { h, moist, temp, mystic, card };
 }
 
 export function regionName(x, z) {
-  const { h, moist, mystic } = biomeAt(x, z);
-  if (h < -14) return mystic > 0.5 ? 'Abyssal Crystal Trench' : 'Deep Ocean';
-  if (h < 0.2) return mystic > 0.5 ? 'Mystic Reef' : 'Coral Shallows';
-  if (h < 3.0) return 'Coastal Beach';
-  if (mystic > 0.55) return 'Mystic Crystal Grove';
-  if (h > 25) return 'Alpine Peaks';
-  if (h > 15) return 'Rocky Highlands';
-  return moist > 0.48 ? 'Temperate Forest' : 'Sunlit Meadows';
+  const { h, moist, mystic, card } = biomeAt(x, z);
+  let base;
+  if (h < -14) base = mystic > 0.5 ? 'Abyssal Crystal Trench' : 'Deep Ocean';
+  else if (h < 0.2) base = mystic > 0.5 ? 'Mystic Reef' : 'Coral Shallows';
+  else if (h < 3.0) base = 'Coastal Beach';
+  else if (mystic > 0.55) base = 'Mystic Crystal Grove';
+  else if (h > 25) base = 'Alpine Peaks';
+  else if (h > 15) base = 'Rocky Highlands';
+  else base = moist > 0.48 ? 'Temperate Forest' : 'Sunlit Meadows';
+  return card.ring > 0 ? `${card.civName} · ${base}` : base;
 }

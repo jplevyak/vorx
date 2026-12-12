@@ -1,0 +1,319 @@
+// ============================================================================
+// in-game developer console (Backquote / F1) with autocomplete & history
+// ============================================================================
+import { ITEMS, RESEARCH_TIERS } from '../game/items.js';
+import { AUGMENTS, AUG_SLOT_META } from '../game/augments.js';
+
+const CARDINALS = {
+  N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0],
+  NE: [0.7071, -0.7071], NW: [-0.7071, -0.7071],
+  SE: [0.7071, 0.7071], SW: [-0.7071, 0.7071],
+};
+const RING_DIST = [0, 750, 1900, 3400];
+
+const COMMANDS = [
+  'help', 'tp', 'fly', 'noclip', 'speed', 'creative', 'god', 'heal',
+  'give', 'clearinv', 'time', 'wind', 'research', 'upgrade', 'augment', 'capstones', 'resonance',
+  'debug', 'inspect', 'save', 'clearbuildings', 'resetworld', 'clear',
+];
+
+export function createDevConsole(api) {
+  const root = document.getElementById('dev-console');
+  const logEl = document.getElementById('dev-log');
+  const input = document.getElementById('dev-in');
+  const hintEl = document.getElementById('dev-hint');
+  const debugEl = document.getElementById('dev-debug');
+
+  let open = false;
+  const history = [];
+  let histIdx = -1;
+
+  function print(msg, cls = 'info') {
+    const line = document.createElement('div');
+    line.className = `dev-line ${cls}`;
+    line.textContent = msg;
+    logEl.appendChild(line);
+    while (logEl.children.length > 80) logEl.removeChild(logEl.firstChild);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function setOpen(v) {
+    open = Boolean(v);
+    root.hidden = !open;
+    if (open) {
+      input.value = '';
+      hintEl.textContent = 'Type "help" · Tab to autocomplete · Esc or ` to close';
+      setTimeout(() => input.focus(), 10);
+    } else {
+      input.blur();
+    }
+  }
+
+  function exec(raw) {
+    const line = raw.trim();
+    if (!line) return;
+    history.unshift(line);
+    if (history.length > 50) history.pop();
+    histIdx = -1;
+    print(`> ${line}`, 'cmd');
+
+    const parts = line.split(/\s+/);
+    const cmd = parts[0].toLowerCase();
+    const args = parts.slice(1);
+
+    try {
+      switch (cmd) {
+        case 'help':
+          print('Movement: tp <x> <z> [y] | tp <N|S|E|W|NE|NW|SE|SW> [0..3] | fly | noclip | speed <mult>');
+          print('Creative: creative | god | heal | give <item|mats|all> [qty] | clearinv [all]');
+          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | save | clearbuildings | resetworld [seed]');
+          print('Progress: research <all|t1..t4|reset> | upgrade <all|tunic|satchel|amulet|glider|reset>');
+          print('Debug:    debug [on|off] | inspect | clear');
+          break;
+
+        case 'clear':
+          logEl.innerHTML = '';
+          break;
+
+        case 'tp': {
+          if (!args.length) { print('Usage: tp <x> <z> [y]  or  tp <N|S|E|W|NE|NW|SE|SW> [ring 0..3]', 'err'); break; }
+          const dir = args[0].toUpperCase();
+          if (CARDINALS[dir]) {
+            const ring = Math.max(0, Math.min(3, parseInt(args[1] ?? '1', 10) || 1));
+            const dist = RING_DIST[ring];
+            const tx = Math.round(CARDINALS[dir][0] * dist);
+            const tz = Math.round(CARDINALS[dir][1] * dist);
+            const pos = api.teleport(tx, tz, null);
+            print(`Teleported to ${dir} Ring ${ring} → (${pos[0].toFixed(1)}, ${pos[1].toFixed(1)}, ${pos[2].toFixed(1)})`, 'ok');
+          } else {
+            const tx = Number(args[0]), tz = Number(args[1]);
+            const ty = args[2] !== undefined ? Number(args[2]) : null;
+            if (!Number.isFinite(tx) || !Number.isFinite(tz)) { print('Invalid coordinates', 'err'); break; }
+            const pos = api.teleport(tx, tz, Number.isFinite(ty) ? ty : null);
+            print(`Teleported to (${pos[0].toFixed(1)}, ${pos[1].toFixed(1)}, ${pos[2].toFixed(1)})`, 'ok');
+          }
+          break;
+        }
+
+        case 'fly':
+          print(`Flight: ${api.toggleFlag('fly') ? 'ON (Space up / Q down)' : 'OFF'}`, 'ok');
+          break;
+
+        case 'noclip': {
+          const on = api.toggleFlag('noclip');
+          if (on && !api.getFlags().fly) api.toggleFlag('fly', true);
+          print(`Noclip: ${on ? 'ON' : 'OFF'}`, 'ok');
+          break;
+        }
+
+        case 'speed': {
+          const v = Number(args[0]);
+          if (!Number.isFinite(v) || v < 0.1 || v > 25) { print(`Current speed: ${api.getFlags().speed}× (use 0.1–25)`, 'info'); break; }
+          api.setSpeed(v);
+          print(`Speed multiplier set to ${v}×`, 'ok');
+          break;
+        }
+
+        case 'creative': {
+          const on = api.toggleFlag('creative');
+          print(`Creative Mode: ${on ? 'ON (free build/craft, 24 m reach)' : 'OFF'}`, 'ok');
+          break;
+        }
+
+        case 'god':
+          print(`God Mode: ${api.toggleFlag('god') ? 'ON (invulnerable, infinite STA/MP/O2)' : 'OFF'}`, 'ok');
+          break;
+
+        case 'heal':
+          api.heal();
+          print('Restored full HP, Stamina, Mana, and Oxygen.', 'ok');
+          break;
+
+        case 'give': {
+          const id = (args[0] || '').toLowerCase();
+          const qty = Math.max(1, parseInt(args[1] || '20', 10) || 20);
+          if (!id) { print(`Usage: give <itemId|mats|all> [qty]. Items: ${Object.keys(ITEMS).join(', ')}`, 'err'); break; }
+          if (id === 'mats' || id === 'all') {
+            const n = api.giveBatch(id === 'all', qty);
+            print(`Added ${n} item stacks (×${qty}) to inventory.`, 'ok');
+          } else if (ITEMS[id]) {
+            const got = api.giveItem(id, qty);
+            print(`Added +${got} ${ITEMS[id].icon} ${ITEMS[id].name}`, 'ok');
+          } else {
+            const matches = Object.keys(ITEMS).filter((k) => k.includes(id));
+            print(`Unknown item "${id}".${matches.length ? ` Did you mean: ${matches.join(', ')}?` : ''}`, 'err');
+          }
+          break;
+        }
+
+        case 'clearinv':
+          api.clearInv(args[0] === 'all');
+          print(args[0] === 'all' ? 'Cleared entire inventory.' : 'Cleared backpack slots (kept hotbar).', 'ok');
+          break;
+
+        case 'time': {
+          const hr = Number(args[0]);
+          if (!Number.isFinite(hr)) { print('Usage: time <0..24> (e.g. 6=sunrise, 12=noon, 22=night)', 'err'); break; }
+          api.setTime(hr);
+          print(`Time set to ${String(((Math.floor(hr) % 24) + 24) % 24).padStart(2, '0')}:00`, 'ok');
+          break;
+        }
+
+        case 'wind': {
+          if (args[0] === 'auto') {
+            api.setWind(null, null);
+            print('Wind returned to dynamic auto cycle.', 'ok');
+            break;
+          }
+          const deg = Number(args[0]);
+          const str = args[1] !== undefined ? Number(args[1]) : 0.85;
+          if (!Number.isFinite(deg)) { print('Usage: wind <deg 0..360> [strength 0..1]  or  wind auto', 'err'); break; }
+          api.setWind(deg, Math.max(0, Math.min(1, Number.isFinite(str) ? str : 0.85)));
+          print(`Wind locked to ${((deg % 360) + 360) % 360}° (${Math.round(str * 100)}% strength)`, 'ok');
+          break;
+        }
+
+        case 'research': {
+          const arg = (args[0] || '').toLowerCase();
+          if (!arg) { print(`Usage: research <all|reset|${RESEARCH_TIERS.map((r) => r.id).join('|')}>`, 'err'); break; }
+          print(api.setResearch(arg), 'ok');
+          break;
+        }
+
+        case 'upgrade': {
+          const arg = (args[0] || '').toLowerCase();
+          if (!arg) { print('Usage: upgrade <all|reset|tunic|satchel|amulet|glider>', 'err'); break; }
+          print(api.setUpgrade(arg), 'ok');
+          break;
+        }
+
+        case 'augment': {
+          const slot = (args[0] || '').toLowerCase();
+          const augId = (args[1] || '').toLowerCase();
+          if (!slot || slot === 'list') {
+            print(`Slots: ${AUG_SLOT_META.map((s) => s.id).join(', ')}`, 'info');
+            print(`Augments: ${Object.keys(AUGMENTS).join(', ')}`, 'info');
+            break;
+          }
+          print(api.setAugment(slot, augId || null), 'ok');
+          break;
+        }
+
+        case 'debug': {
+          const arg = (args[0] || '').toLowerCase();
+          const on = api.toggleFlag('debug', arg === 'on' ? true : arg === 'off' ? false : undefined);
+          print(`Debug telemetry strip: ${on ? 'ON' : 'OFF'}`, 'ok');
+          break;
+        }
+
+        case 'inspect':
+          for (const ln of api.inspect()) print(ln, 'info');
+          break;
+
+        case 'capstones': {
+          const arg = (args[0] || 'all').toLowerCase();
+          print(api.setCapstones(arg), 'ok');
+          break;
+        }
+
+        case 'resonance':
+          print(api.resonanceReport(), 'info');
+          break;
+
+        case 'save':
+          api.save();
+          print('Saved world to IndexedDB.', 'ok');
+          break;
+
+        case 'clearbuildings':
+          print(`Removed ${api.clearBuildings()} placed buildings.`, 'ok');
+          break;
+
+        case 'resetworld':
+          api.resetWorld(args[0] ? parseInt(args[0], 10) : null);
+          break;
+
+        default:
+          print(`Unknown command "${cmd}". Type "help" for available commands.`, 'err');
+      }
+    } catch (err) {
+      print(`Error: ${err?.message || err}`, 'err');
+    }
+  }
+
+  function autocomplete() {
+    const val = input.value;
+    const parts = val.split(/\s+/);
+    if (parts.length <= 1) {
+      const p = (parts[0] || '').toLowerCase();
+      const hits = COMMANDS.filter((c) => c.startsWith(p));
+      if (hits.length === 1) input.value = `${hits[0]} `;
+      else if (hits.length > 1) hintEl.textContent = hits.join(' · ');
+    } else if (parts[0].toLowerCase() === 'give' && parts.length === 2) {
+      const p = parts[1].toLowerCase();
+      const pool = ['mats', 'all', ...Object.keys(ITEMS)];
+      const hits = pool.filter((c) => c.startsWith(p));
+      if (hits.length === 1) input.value = `give ${hits[0]} `;
+      else if (hits.length > 1) hintEl.textContent = hits.slice(0, 12).join(' · ');
+    } else if (parts[0].toLowerCase() === 'tp' && parts.length === 2) {
+      const p = parts[1].toUpperCase();
+      const hits = Object.keys(CARDINALS).filter((c) => c.startsWith(p));
+      if (hits.length === 1) input.value = `tp ${hits[0]} `;
+      else if (hits.length > 1) hintEl.textContent = hits.join(' · ');
+    }
+  }
+
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.code === 'Enter') {
+      e.preventDefault();
+      exec(input.value);
+      input.value = '';
+    } else if (e.code === 'Escape' || e.code === 'Backquote' || e.code === 'F1') {
+      e.preventDefault();
+      api.onClose();
+    } else if (e.code === 'Tab') {
+      e.preventDefault();
+      autocomplete();
+    } else if (e.code === 'ArrowUp') {
+      e.preventDefault();
+      if (history.length) {
+        histIdx = Math.min(history.length - 1, histIdx + 1);
+        input.value = history[histIdx];
+      }
+    } else if (e.code === 'ArrowDown') {
+      e.preventDefault();
+      if (histIdx > 0) {
+        histIdx--;
+        input.value = history[histIdx];
+      } else {
+        histIdx = -1;
+        input.value = '';
+      }
+    }
+  });
+
+  print('Vorx Developer Console ready. Type "help" for commands.', 'info');
+
+  let lastDbg = '';
+  function syncDebug(text) {
+    if (!text) {
+      if (!debugEl.hidden) debugEl.hidden = true;
+      lastDbg = '';
+      return;
+    }
+    debugEl.hidden = false;
+    if (text !== lastDbg) {
+      lastDbg = text;
+      debugEl.textContent = text;
+    }
+  }
+
+  return {
+    isOpen: () => open,
+    setOpen,
+    exec,
+    print,
+    syncDebug,
+  };
+}

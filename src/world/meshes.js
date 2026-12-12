@@ -1236,6 +1236,12 @@ export function meshBuilding(type) {
     for (const sx of [-0.38, 0.38]) for (const sz of [-0.38, 0.38]) addBox(m, sx, 1.35, sz, 0.14, 1.65, 0.14, 0.1);
     addBox(m, 0, 2.25, 0, 0.52, 2.25, 0.52, 1.0); // glowing central mana crystal
     addBox(m, 0, 3.55, 0, 0.28, 0.55, 0.28, 1.0); // crystal apex tip
+  } else if (type === 'faraday_wall') {
+    // 3x3 m Copper-Mesh Faraday Shield Wall (steel frame + copper grounding lattice + amber bus bar)
+    addBox(m, 0, 1.5, 0, 2.98, 2.98, 0.18, 0.12);
+    for (const sx of [-1.42, 0, 1.42]) addBox(m, sx, 1.5, 0, 0.14, 3.0, 0.26, 0.45);
+    for (const sy of [0.12, 1.5, 2.88]) addBox(m, 0, sy, 0, 3.0, 0.14, 0.26, 0.45);
+    addBox(m, 0, 2.72, 0, 2.6, 0.08, 0.30, 0.85); // glowing grounding bus bar
   } else if (type === 'raft') {
     // Sailing Raft: 5 lashed hull logs, deck planks, stern tiller, tall mast & high-cut canvas sail (clear forward sightline!)
     for (const sx of [-1.05, -0.52, 0, 0.52, 1.05]) addBox(m, sx, 0.02, 0, 0.42, 0.32, 3.95, 0);
@@ -1245,6 +1251,90 @@ export function meshBuilding(type) {
     addBox(m, 0, 3.92, -0.65, 2.45, 0.12, 0.12, 0.2);   // upper yardarm
     addBox(m, 0, 2.18, -0.65, 2.35, 0.10, 0.10, 0.2);   // high-cut lower boom (well above 1.65 m eye height)
     addBox(m, 0, 3.05, -0.78, 2.25, 1.72, 0.08, -0.35); // billowing cream canvas sail above sightline
+  } else if (type === 'fission') {
+    // Iron Dominion Fission Reactor: heavy concrete/steel base, containment dome, twin cooling stacks & glowing amber-cyan core
+    addBox(m, 0, 0.45, 0, 3.3, 0.9, 3.3, 0.12);
+    addBox(m, 0, 2.15, 0, 2.4, 2.5, 2.4, 0.18);
+    addBox(m, 0, 3.55, 0, 2.6, 0.32, 2.6, 0.45); // copper hazard collar
+    addBox(m, 0, 4.35, 0, 1.45, 1.35, 1.45, 0.12); // upper cooling stack
+    addBox(m, 0, 4.82, 0, 0.52, 0.34, 0.52, 0.85); // amber electric mast beacon
+    for (const sx of [-1.25, 1.25]) addBox(m, sx, 2.0, 0, 0.32, 1.6, 0.8, 0.85); // glowing core vents
+  } else if (type === 'turret') {
+    // Automated Gun Emplacement: armored octagonal bunker base, rotating turret housing & twin autocannon barrels
+    addBox(m, 0, 0.55, 0, 1.9, 1.1, 1.9, 0.12);
+    addBox(m, 0, 1.45, 0, 1.25, 0.72, 1.35, 0.45);
+    addBox(m, -0.26, 1.52, -1.25, 0.18, 0.18, 1.65, 0.15); // left barrel
+    addBox(m, 0.26, 1.52, -1.25, 0.18, 0.18, 1.65, 0.15);  // right barrel
+    addBox(m, 0, 2.05, 0, 0.34, 0.28, 0.34, 0.85); // amber sensor / power mast
+  } else if (type === 'tank') {
+    // Drivable Armored Tank: heavy tracks left/right, sloped armored hull, turret & main cannon barrel (-z forward)
+    for (const sx of [-1.22, 1.22]) {
+      addBox(m, sx, 0.42, 0, 0.62, 0.78, 4.05, 0.08); // heavy tracks
+      addBox(m, sx, 0.84, 0, 0.68, 0.12, 3.85, 0.45); // copper mudguard
+    }
+    addBox(m, 0, 0.78, 0, 2.05, 0.76, 3.55, 0.18);   // main armored hull
+    addBox(m, 0, 1.48, 0.15, 1.55, 0.68, 1.85, 0.15);// turret
+    addBox(m, 0, 1.54, -1.75, 0.26, 0.26, 2.45, 0.45);// main heavy cannon barrel
+    addBox(m, 0, 1.92, 0.35, 0.45, 0.24, 0.45, 0.85);// commander cupola beacon
+  } else if (type === 'booster') {
+    // Orbital Heavy-Lift Booster: blast pad, gantry tower, multi-stage rocket core & 4 strap-on boosters
+    addBox(m, 0, 0.35, 0, 3.6, 0.7, 3.6, 0.1);
+    addBox(m, 0, 4.1, 0, 1.35, 6.8, 1.35, -0.42);   // main white-steel stage (static, outside blade spin range)
+    addBox(m, 0, 7.8, 0, 0.92, 1.1, 0.92, 0.45);    // payload fairing cone
+    for (const [sx, sz] of [[-1.05, 0], [1.05, 0], [0, -1.05], [0, 1.05]]) {
+      addBox(m, sx, 2.4, sz, 0.58, 3.6, 0.58, 0.18); // 4 heavy strap-on boosters
+      addBox(m, sx, 0.52, sz, 0.46, 0.32, 0.46, 0.85); // glowing thruster bells
+    }
+    addBox(m, -1.55, 3.8, -1.35, 0.36, 7.2, 0.36, 0.45); // launch gantry mast
+  } else if (type === 'solar') {
+    // Solaris Mirror Array: sleek white-alloy pedestal, dual photovoltaic mirror wings & amber power node
+    addBox(m, 0, 0.22, 0, 1.4, 0.44, 1.4, -0.42);
+    addBox(m, 0, 1.15, 0, 0.36, 1.6, 0.36, 0.15);
+    addBox(m, 0, 1.95, 0, 3.25, 0.12, 2.35, 0.12);   // dark photovoltaic panel backing
+    addBox(m, 0, 2.02, 0, 3.05, 0.06, 2.15, 1.0);    // glowing cyan photonic solar cells
+    addBox(m, 0, 2.35, 0, 0.32, 0.24, 0.32, 0.85);   // amber electric bus node
+  } else if (type === 'drone_hub') {
+    // Autonomous Solaris Drone Pad: octagonal white-ceramic launch pad, ring lights & comms mast
+    addBox(m, 0, 0.28, 0, 2.6, 0.56, 2.6, -0.42);
+    addBox(m, 0, 0.60, 0, 1.85, 0.10, 1.85, 1.0);    // glowing cyan landing pad
+    addBox(m, -1.1, 1.15, -1.1, 0.26, 1.35, 0.26, 0.15);
+    addBox(m, -1.1, 1.88, -1.1, 0.36, 0.24, 0.36, 0.85); // amber power mast
+  } else if (type === 'stardrive') {
+    // Solaris Quantum Star-Drive Core: white-ceramic cradle, twin photonic rings & floating warp core
+    addBox(m, 0, 0.38, 0, 2.8, 0.76, 2.8, -0.42);
+    for (const sx of [-1.15, 1.15]) addBox(m, sx, 1.85, 0, 0.32, 2.6, 0.65, -0.42);
+    addBox(m, 0, 3.25, 0, 2.6, 0.32, 0.65, 0.45);
+    addBox(m, 0, 1.85, 0, 1.15, 1.15, 1.15, 1.0);    // glowing quantum warp core
+  } else if (type === 'alembic') {
+    // Western Alchemical Alembic: dark obsidian bench, twin glowing reagent retorts & condenser coil
+    addBox(m, 0, 0.48, 0, 1.75, 0.96, 1.25, 0.12);
+    addBox(m, -0.45, 1.32, 0, 0.54, 0.72, 0.54, 1.0); // glowing distillation vessel
+    addBox(m, 0.45, 1.22, 0, 0.42, 0.52, 0.42, 1.0);  // secondary flask
+    addBox(m, 0, 1.65, 0, 1.05, 0.12, 0.12, 0.25);    // condenser bridge
+  } else if (type === 'plan_gate') {
+    // Western Planetary Gate: monumental obsidian portal arch with glowing rune keystone & shimmer plane
+    addBox(m, 0, 0.28, 0, 4.4, 0.56, 1.35, 0.08);
+    addBox(m, -1.75, 2.45, 0, 0.72, 4.3, 0.82, 0.12);
+    addBox(m, 1.75, 2.45, 0, 0.72, 4.3, 0.82, 0.12);
+    addBox(m, 0, 4.55, 0, 4.2, 0.72, 0.92, 0.12);
+    addBox(m, 0, 4.55, 0, 0.72, 0.88, 1.08, 1.0);     // glowing arcane keystone
+    addBox(m, 0, 2.35, 0, 2.65, 3.45, 0.08, 1.0);     // glowing portal veil
+  } else if (type === 'sanctuary') {
+    // Eastern Spirit Sanctuary: standing-stone circle & levitating central spirit crystal
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU;
+      addBox(m, cos(a) * 1.25, 1.15, sin(a) * 1.25, 0.36, 2.3, 0.32, 0.08);
+    }
+    addBox(m, 0, 0.35, 0, 1.15, 0.7, 1.15, 0.12);
+    addBox(m, 0, 1.65, 0, 0.48, 1.15, 0.48, 1.0);     // levitating spirit beacon
+  } else if (type === 'planar_altar') {
+    // Eastern Planar Communion Altar: stepped sanctum plinth, 4 tuning spires & radiant planar prism
+    addBox(m, 0, 0.35, 0, 3.0, 0.7, 3.0, 0.1);
+    for (const sx of [-1.15, 1.15]) for (const sz of [-1.15, 1.15]) {
+      addBox(m, sx, 1.55, sz, 0.34, 2.2, 0.34, 0.15);
+      addBox(m, sx, 2.75, sz, 0.26, 0.42, 0.26, 1.0); // glowing tuning forks
+    }
+    addBox(m, 0, 2.35, 0, 0.88, 1.45, 0.88, 1.0);     // central planar prism
   } else if (type === 'conveyor') {
     // 3 m modular conveyor belt carrying items from +z -> -z
     addBox(m, 0, 0.22, 0, 0.86, 0.12, 3.0, 0.85); // moving belt surface (aux = 0.85)
@@ -1272,6 +1362,74 @@ export function meshCableSeg() {
   // 1.25 m slender power cable segment along local Z (overlaps slightly along catenary curves)
   const m = new Mesh();
   addBox(m, 0, 0, 0, 0.055, 0.055, 1.25, 0.5);
+  return m;
+}
+
+export function meshRuin(kind = 0) {
+  // Procedural ruins & ancient archives for the Four Fallen Civilizations + War-Zone wreckage
+  const m = new Mesh();
+  if (kind === 0) {
+    // North — Iron Dominion: heavy riveted steel bunker, broken smokestack & amber warning beacon
+    addBox(m, 0, 0.9, 0, 4.4, 2.0, 3.6, 0.15);
+    addBox(m, 0, 2.05, 0, 4.7, 0.35, 3.9, 0.1);
+    addBox(m, 1.35, 3.4, -0.8, 1.05, 2.8, 1.05, 0.15); // heavy smokestack
+    addBox(m, 1.35, 4.8, -0.8, 1.22, 0.22, 1.22, 0.45);
+    addBox(m, -1.2, 2.45, 1.1, 0.55, 0.65, 0.55, 0.85); // glowing amber archive terminal
+    addBox(m, 0, 0.55, 1.85, 1.4, 1.1, 0.28, 0.45); // blast door frame
+  } else if (kind === 1) {
+    // South — Solaris Lattice: geometric white-steel glass spire, tilted solar mirror & cyan holo-core
+    addBox(m, 0, 0.35, 0, 3.4, 0.7, 3.4, 0.15);
+    addBox(m, 0, 3.2, 0, 1.1, 5.6, 1.1, -0.42); // sleek pale alloy spire (static)
+    addBox(m, 1.8, 1.65, 0.4, 1.8, 0.14, 1.4, 0.45); // broken solar collector wing
+    addBox(m, -1.6, 1.2, -0.5, 1.4, 0.14, 1.1, 0.45);
+    addBox(m, 0, 1.45, 0.72, 0.62, 0.85, 0.24, 1.0); // glowing cyan holo-archive
+    addBox(m, 0, 6.2, 0, 0.45, 0.65, 0.45, 1.0); // apex photonic beacon
+  } else if (kind === 2) {
+    // West — Obsidian Conclave: fractured dark basalt gate arch & glowing arcane keystone
+    addBox(m, 0, 0.28, 0, 4.8, 0.56, 2.2, 0.08);
+    addBox(m, -1.75, 2.5, 0, 0.85, 4.4, 0.95, 0.12); // left obsidian pillar
+    addBox(m, 1.75, 2.5, 0, 0.85, 4.4, 0.95, 0.12);  // right obsidian pillar
+    addBox(m, 0, 4.65, 0, 4.5, 0.78, 1.05, 0.12);    // lintel arch
+    addBox(m, 0, 4.55, 0, 0.72, 0.92, 1.18, 1.0);    // glowing rune keystone
+    addBox(m, 0, 1.05, 0.55, 0.65, 0.95, 0.65, 1.0); // glowing alchemical lectern
+  } else if (kind === 3) {
+    // East — Verdant Communion: ancient standing-stone circle & levitating spirit crystal
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * TAU;
+      const h = 2.6 + (i % 2) * 1.1;
+      addBox(m, cos(a) * 2.15, h * 0.5, sin(a) * 2.15, 0.62, h, 0.52, 0.05);
+    }
+    addBox(m, 0, 0.45, 0, 1.35, 0.9, 1.35, 0.15); // central altar stone
+    addBox(m, 0, 1.95, 0, 0.55, 1.35, 0.55, 1.0); // levitating spirit crystal
+  } else {
+    // War-Zone Margin: blasted hull shard & sparking mixed-tech/arcane wreckage
+    addBox(m, 0, 0.45, 0, 3.6, 0.9, 2.4, 0.1);
+    addBox(m, -0.7, 1.35, -0.3, 1.4, 1.5, 1.2, 0.45);
+    addBox(m, 0.9, 1.05, 0.4, 1.2, 0.9, 0.9, 0.15);
+    addBox(m, 0.1, 1.25, 0.75, 0.48, 0.48, 0.48, 0.85); // sparking salvage core
+  }
+  return m;
+}
+
+export function meshImp() {
+  // Bound Western Ash-Imp: compact winged ember spirit (mat 18, aux 0.85 molten glow + dark horns)
+  const m = new Mesh();
+  addBox(m, 0, 0, 0, 0.44, 0.52, 0.38, 0.85);       // glowing ember torso
+  addBox(m, 0, 0.42, 0, 0.32, 0.30, 0.32, 0.85);    // head
+  for (const sx of [-0.14, 0.14]) addBox(m, sx, 0.65, 0, 0.08, 0.22, 0.08, 0.1); // horns
+  for (const sx of [-0.46, 0.46]) addBox(m, sx, 0.12, 0.12, 0.48, 0.34, 0.06, 0.45); // ember wings
+  return m;
+}
+
+export function meshDrone() {
+  // Sleek hovering Solaris autonomous scout/defense drone (white-alloy chassis + 4 wings + glowing cyan optic)
+  const m = new Mesh();
+  addBox(m, 0, 0, 0, 0.72, 0.28, 0.72, -0.42);
+  addBox(m, 0, 0, -0.42, 0.32, 0.20, 0.18, 1.0); // glowing cyan optic eye
+  for (const sx of [-0.62, 0.62]) for (const sz of [-0.55, 0.55]) {
+    addBox(m, sx, 0.06, sz, 0.44, 0.08, 0.24, 0.15);
+    addBox(m, sx, 0.12, sz, 0.22, 0.06, 0.22, 1.0); // rotor glow
+  }
   return m;
 }
 

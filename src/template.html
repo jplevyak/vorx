@@ -20,7 +20,15 @@
 </div>
 <div id="loot-toast" aria-live="polite"></div>
 <div id="power-pill" hidden></div>
+<div id="res-pill" hidden></div>
+<div id="dev-debug" hidden></div>
 <div id="action-pill" hidden></div>
+<div id="dev-console" hidden>
+  <div id="dev-log"></div>
+  <div id="dev-row"><span class="dev-prompt">&gt;</span><input id="dev-in" type="text" autocomplete="off" spellcheck="false" placeholder="Enter command (help, creative, fly, tp N 2, give mats)..."></div>
+  <div id="dev-hint"></div>
+</div>
+<div id="hover-tip" hidden></div>
 <div id="build-bar" hidden>
   <div id="build-pieces"></div>
   <div id="build-info"></div>
@@ -29,20 +37,44 @@
 <div id="inv-modal" hidden>
   <div class="inv-panel">
     <div class="inv-head">
-      <div><h2>Inventory & Crafting</h2><span>Tab / I to close</span></div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <h2>Inventory &amp; Augments</h2>
+        <div class="inv-tabs">
+          <button id="tab-inv" type="button" class="inv-tab active">Pack &amp; Craft</button>
+          <button id="tab-aug" type="button" class="inv-tab">Augments &amp; Resonance</button>
+        </div>
+        <span>Tab / I to close</span>
+      </div>
       <button id="inv-close" type="button" aria-label="Close">×</button>
     </div>
-    <div class="inv-body">
+    <div id="inv-view-pack" class="inv-body">
       <div class="inv-col">
-        <h3>Hotbar & Backpack</h3>
+        <div class="inv-tools">
+          <input id="inv-search" type="text" placeholder="Search items &amp; recipes…" autocomplete="off">
+          <div id="inv-filters">
+            <button type="button" class="flt-btn active" data-flt="all">All</button>
+            <button type="button" class="flt-btn" data-flt="tech">⚙ Tech</button>
+            <button type="button" class="flt-btn" data-flt="magic">✦ Magic</button>
+            <button type="button" class="flt-btn" data-flt="neutral">🌿 Neutral</button>
+          </div>
+          <div class="inv-actions">
+            <button id="btn-sort" type="button" class="m-btn">Sort Pack</button>
+            <button id="btn-qstack" type="button" class="m-btn">Quick-Stack</button>
+            <button id="btn-save-t" type="button" class="m-btn">Save Tech</button>
+            <button id="btn-load-t" type="button" class="m-btn">Load Tech</button>
+            <button id="btn-save-m" type="button" class="m-btn">Save Magic</button>
+            <button id="btn-load-m" type="button" class="m-btn">Load Magic</button>
+          </div>
+        </div>
         <div id="inv-grid"></div>
-        <p class="inv-tip">Click two slots to swap or stack · Right-click food/elixirs to use</p>
+        <p class="inv-tip">Click two slots to swap · Right-click food/elixirs to use · Hover for learned info</p>
       </div>
       <div class="inv-col">
         <h3>Hand Crafting</h3>
         <div id="craft-list"></div>
       </div>
     </div>
+    <div id="inv-view-aug" class="aug-body" hidden></div>
   </div>
 </div>
 

@@ -3,6 +3,8 @@
 // ============================================================================
 import { clamp } from '../engine/math.js';
 import { ITEMS, RECIPES, WORKBENCH_RECIPES, RESEARCH_TIERS, SPELLS, makeStack } from './items.js';
+import { LORE_MAP } from './lore.js';
+import { AUGMENTS, augmentFitsSlot, computeAugmentBonuses } from './augments.js';
 
 export const SLOT_COUNT = 27; // 0..8 = hotbar, 9..26 = backpack
 
@@ -36,12 +38,23 @@ export function createPlayer() {
     slots,
     upgrades: { tunic: false, satchel: false, amulet: false, glider: false },
     research: { t1: false, t2: false, t3: false, t4: false },
+    capstones: { north: false, south: false, west: false, east: false },
+    codex: [],
+    mastery: { north: 0, south: 0, west: 0, east: 0 },
+    augments: { socket: null, ring1: null, ring2: null, piercing: null, tattoo: null, implant: null, relic: null },
+    ownedAugs: [],
+    augBonuses: computeAugmentBonuses({}),
+    presets: { tech: null, magic: null },
+    attuneCd: 0,
+    resonance: { techLoad: 0, magicLoad: 0, interference: 0, techEff: 1, magicEff: 1, mode: 'NEUTRAL' },
     statusMsg: '',
     statusTimer: 0,
     lootToast: '',
     lootTimer: 0,
     hitPulse: 0,
     damagePulse: 0,
+    creative: false,
+    god: false,
   };
 
   function setStatus(msg, secs = 1.6) {
@@ -133,6 +146,7 @@ export function createPlayer() {
   }
 
   function hasIngredients(cost) {
+    if (state.creative) return true;
     for (const [id, need] of Object.entries(cost)) {
       if (countItem(id) < need) return false;
     }
@@ -140,6 +154,7 @@ export function createPlayer() {
   }
 
   function consumeIngredients(cost) {
+    if (state.creative) return true;
     if (!hasIngredients(cost)) return false;
     for (const [id, need] of Object.entries(cost)) {
       let rem = need;
@@ -229,6 +244,7 @@ export function createPlayer() {
     if (state.actionCooldown > 0) state.actionCooldown = max0(state.actionCooldown - dt);
     if (state.hitPulse > 0) state.hitPulse = max0(state.hitPulse - dt * 5.5);
     if (state.damagePulse > 0) state.damagePulse = max0(state.damagePulse - dt * 2.4);
+    if (state.attuneCd > 0) state.attuneCd = max0(state.attuneCd - dt);
     if (state.statusTimer > 0) {
       state.statusTimer = max0(state.statusTimer - dt);
       if (state.statusTimer === 0) state.statusMsg = '';
@@ -236,6 +252,15 @@ export function createPlayer() {
     if (state.lootTimer > 0) {
       state.lootTimer = max0(state.lootTimer - dt);
       if (state.lootTimer === 0) state.lootToast = '';
+    }
+
+    if (state.god) {
+      state.health = state.maxHealth;
+      state.stamina = state.maxStamina;
+      state.mana = state.maxMana;
+      state.oxygen = state.maxOxygen;
+      state.exhausted = false;
+      return;
     }
 
     const draining = (sprinting || swimmingFast) && moving;
@@ -254,7 +279,7 @@ export function createPlayer() {
     if (state.manaDelay > 0) {
       state.manaDelay = max0(state.manaDelay - dt);
     } else {
-      const mRate = state.upgrades.amulet ? 9 : 6;
+      const mRate = (state.upgrades.amulet ? 9 : 6) + (state.augBonuses.mpRegen || 0);
       state.mana = clamp(state.mana + mRate * dt, 0, state.maxMana);
     }
 
@@ -268,13 +293,14 @@ export function createPlayer() {
       state.oxygen = clamp(state.oxygen + 38 * dt, 0, state.maxOxygen);
     }
 
-    if (state.health < state.maxHealth && state.stamina > 50 && state.oxygen > 10) {
-      state.health = clamp(state.health + 1.2 * dt, 0, state.maxHealth);
+    const hpRate = (state.stamina > 50 && state.oxygen > 10 ? 1.2 : 0) + (state.augBonuses.hpRegen || 0);
+    if (state.health < state.maxHealth && hpRate > 0) {
+      state.health = clamp(state.health + hpRate * dt, 0, state.maxHealth);
     }
   }
 
   function takeDamage(amount, reason = '') {
-    if (amount <= 0) return false;
+    if (state.god || amount <= 0) return false;
     state.health = max0(state.health - amount);
     state.damagePulse = 1.0;
     if (reason) setStatus(reason, 1.4);
@@ -296,10 +322,54 @@ export function createPlayer() {
   }
 
   function applyUpgrades() {
+    state.augBonuses = computeAugmentBonuses(state.augments);
+    const b = state.augBonuses;
     const rBonus = state.research.t4 ? 30 : 0;
-    state.maxHealth = (state.upgrades.tunic ? 150 : 100) + rBonus;
-    state.maxStamina = (state.upgrades.satchel ? 150 : 100) + rBonus;
-    state.maxMana = (state.upgrades.amulet ? 160 : 100) + rBonus;
+    state.maxHealth = (state.upgrades.tunic ? 150 : 100) + rBonus + (b.maxHp || 0);
+    state.maxStamina = (state.upgrades.satchel ? 150 : 100) + rBonus + (b.maxSta || 0);
+    state.maxMana = (state.upgrades.amulet ? 160 : 100) + rBonus + (b.maxMp || 0);
+    state.health = Math.min(state.health, state.maxHealth);
+    state.stamina = Math.min(state.stamina, state.maxStamina);
+    state.mana = Math.min(state.mana, state.maxMana);
+  }
+
+  function craftAugment(augId) {
+    const a = AUGMENTS[augId];
+    if (!a) return false;
+    if (state.ownedAugs.includes(augId)) {
+      setStatus('Augment already owned', 1.2);
+      return false;
+    }
+    if (!hasIngredients(a.cost)) {
+      setStatus('Not enough materials', 1.2);
+      return false;
+    }
+    if (!consumeIngredients(a.cost)) return false;
+    state.ownedAugs.push(augId);
+    // Auto-equip into matching slot if empty
+    const targetSlot = a.slot === 'ring' ? (!state.augments.ring1 ? 'ring1' : !state.augments.ring2 ? 'ring2' : 'ring1') : a.slot;
+    state.augments[targetSlot] = augId;
+    applyUpgrades();
+    showLoot(`Crafted & Equipped ${a.icon} ${a.name}`, 2.4);
+    return true;
+  }
+
+  function equipAugment(slotId, augId) {
+    if (!(slotId in state.augments)) return false;
+    if (!augId) {
+      state.augments[slotId] = null;
+      applyUpgrades();
+      return true;
+    }
+    const a = AUGMENTS[augId];
+    if (!a || !augmentFitsSlot(a, slotId)) return false;
+    if (!state.ownedAugs.includes(augId)) state.ownedAugs.push(augId);
+    // Prevent duplicate ring in both ring1 & ring2
+    if (slotId === 'ring1' && state.augments.ring2 === augId) state.augments.ring2 = null;
+    if (slotId === 'ring2' && state.augments.ring1 === augId) state.augments.ring1 = null;
+    state.augments[slotId] = augId;
+    applyUpgrades();
+    return true;
   }
 
   function completeResearch(tierId) {
@@ -349,6 +419,102 @@ export function createPlayer() {
     return true;
   }
 
+  function discoverLore(entryId) {
+    const entry = LORE_MAP[entryId];
+    if (!entry) return { isNew: false, entry: null };
+    const isNew = !state.codex.includes(entryId);
+    if (isNew) {
+      state.codex.push(entryId);
+      if (entry.civ && entry.civ in state.mastery) state.mastery[entry.civ] += 1;
+    }
+    return { isNew, entry };
+  }
+
+  function computeResonance(nearbyTech = 0, nearbyMagic = 0) {
+    let techLoad = nearbyTech;
+    let magicLoad = nearbyMagic;
+    // Active hotbar items contribute their axis load (selected item counts 1.5x)
+    for (let i = 0; i < 9; i++) {
+      const s = state.slots[i];
+      if (!s) continue;
+      const def = ITEMS[s.id];
+      if (!def || !def.load) continue;
+      const w = i === state.selected ? 1.5 : 0.6;
+      if (def.axis === 'tech') techLoad += def.load * w;
+      else if (def.axis === 'magic') magicLoad += def.load * w;
+    }
+    if (state.upgrades.amulet) magicLoad += 2.0;
+    if (state.upgrades.glider) magicLoad += 1.0;
+    techLoad += state.augBonuses.techLoad || 0;
+    magicLoad += state.augBonuses.magicLoad || 0;
+
+    let interference = 0;
+    if (techLoad > 0.5 && magicLoad > 0.5) {
+      interference = clamp(Math.min(techLoad, magicLoad) / Math.max(techLoad, magicLoad), 0, 1);
+      interference *= (1 - (state.augBonuses.interfReduce || 0));
+    }
+    const techEff = state.god ? 1 : clamp(1 - 0.52 * interference, 0.45, 1);
+    const magicEff = state.god ? 1 : clamp(1 - 0.52 * interference, 0.45, 1);
+    const mode = interference > 0.15 ? 'INTERFERENCE' : techLoad > 0.5 ? 'TECH' : magicLoad > 0.5 ? 'MAGIC' : 'NEUTRAL';
+    state.resonance = { techLoad, magicLoad, interference, techEff, magicEff, mode };
+    return state.resonance;
+  }
+
+  function sortBackpack() {
+    // Merge stacks and sort backpack slots (9..26) by axis -> kind -> name
+    const items = [];
+    for (let i = 9; i < SLOT_COUNT; i++) {
+      if (state.slots[i]) { items.push(state.slots[i]); state.slots[i] = null; }
+    }
+    const merged = [];
+    for (const st of items) {
+      const def = ITEMS[st.id];
+      if (!def) continue;
+      let rem = st.count;
+      if (def.maxStack > 1) {
+        for (const m of merged) {
+          if (m.id === st.id && m.count < def.maxStack) {
+            const add = Math.min(rem, def.maxStack - m.count);
+            m.count += add; rem -= add;
+          }
+        }
+      }
+      if (rem > 0) merged.push({ id: st.id, count: rem });
+    }
+    const ordAxis = { tech: 0, magic: 1, neutral: 2 };
+    const ordKind = { tool: 0, mana: 1, build: 2, food: 3, mat: 4 };
+    merged.sort((a, b) => {
+      const da = ITEMS[a.id], db = ITEMS[b.id];
+      return (ordAxis[da.axis] - ordAxis[db.axis]) || (ordKind[da.kind] - ordKind[db.kind]) || da.name.localeCompare(db.name);
+    });
+    for (let i = 0; i < merged.length && 9 + i < SLOT_COUNT; i++) state.slots[9 + i] = merged[i];
+    setStatus('Backpack sorted', 1.2);
+  }
+
+  function savePreset(slotName) {
+    state.presets[slotName] = state.slots.slice(0, 9).map((s) => (s ? s.id : null));
+    showLoot(`Saved ${slotName.toUpperCase()} hotbar loadout`, 1.6);
+  }
+
+  function loadPreset(slotName) {
+    const preset = state.presets[slotName];
+    if (!preset) { setStatus(`No ${slotName.toUpperCase()} loadout saved yet`, 1.4); return false; }
+    if (state.attuneCd > 0 && !state.god && !state.creative) {
+      setStatus(`Attunement cooling down (${state.attuneCd.toFixed(1)}s)`, 1.2);
+      return false;
+    }
+    // Reorder existing items across all 27 slots so requested IDs land in hotbar 0..8
+    for (let i = 0; i < 9; i++) {
+      const wantId = preset[i];
+      if (!wantId || state.slots[i]?.id === wantId) continue;
+      const found = state.slots.findIndex((s, idx) => idx >= i && s && s.id === wantId);
+      if (found >= 0) swapSlots(i, found);
+    }
+    state.attuneCd = 3.0;
+    showLoot(`Switched to ${slotName.toUpperCase()} loadout`, 1.6);
+    return true;
+  }
+
   function exportState() {
     return {
       health: state.health,
@@ -358,6 +524,12 @@ export function createPlayer() {
       spellIdx: state.spellIdx,
       upgrades: { ...state.upgrades },
       research: { ...state.research },
+      capstones: { ...state.capstones },
+      codex: [...state.codex],
+      mastery: { ...state.mastery },
+      augments: { ...state.augments },
+      ownedAugs: [...state.ownedAugs],
+      presets: { tech: state.presets.tech ? [...state.presets.tech] : null, magic: state.presets.magic ? [...state.presets.magic] : null },
       slots: state.slots.map((s) => (s ? { id: s.id, count: s.count } : null)),
     };
   }
@@ -375,6 +547,25 @@ export function createPlayer() {
       state.research.t2 = !!data.research.t2;
       state.research.t3 = !!data.research.t3;
       state.research.t4 = !!data.research.t4;
+    }
+    if (data.capstones) {
+      for (const k of ['north', 'south', 'west', 'east']) state.capstones[k] = !!data.capstones[k];
+    }
+    if (Array.isArray(data.codex)) state.codex = data.codex.filter((id) => !!LORE_MAP[id]);
+    if (data.mastery) {
+      for (const k of ['north', 'south', 'west', 'east']) state.mastery[k] = Math.max(0, data.mastery[k] | 0);
+    }
+    if (Array.isArray(data.ownedAugs)) state.ownedAugs = data.ownedAugs.filter((id) => !!AUGMENTS[id]);
+    if (data.augments) {
+      for (const k of Object.keys(state.augments)) {
+        const id = data.augments[k];
+        state.augments[k] = id && AUGMENTS[id] ? id : null;
+      }
+    }
+    applyUpgrades();
+    if (data.presets) {
+      if (Array.isArray(data.presets.tech)) state.presets.tech = data.presets.tech.slice(0, 9);
+      if (Array.isArray(data.presets.magic)) state.presets.magic = data.presets.magic.slice(0, 9);
     }
     applyUpgrades();
     if (typeof data.spellIdx === 'number') state.spellIdx = ((data.spellIdx % SPELLS.length) + SPELLS.length) % SPELLS.length;
@@ -405,7 +596,15 @@ export function createPlayer() {
     consumeIngredients,
     craft,
     craftWorkbench,
+    craftAugment,
+    equipAugment,
     completeResearch,
+    discoverLore,
+    computeResonance,
+    sortBackpack,
+    savePreset,
+    loadPreset,
+    applyUpgrades,
     takeDamage,
     hasGlider,
     getActiveSpell,

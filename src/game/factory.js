@@ -5,30 +5,35 @@ import { atan2, cos, floor, hypot, max, min, sin } from '../engine/math.js';
 import { biomeAt } from '../world/terrain.js';
 import { computePowerLinks, findNearestPort } from './buildings.js';
 
-export const POWER_GEN = { generator: 40 };
-export const POWER_USE = { miner: 10, smelter: 12, assembler: 15 };
+export const POWER_GEN = { generator: 40, fission: 220, solar: 85 };
+export const POWER_USE = { miner: 10, smelter: 12, assembler: 15, turret: 20, drone_hub: 25 };
 
 export const MACHINE_RECIPES = {
   miner: [
     { id: 'm_stone', name: 'Extract Stone', in: {}, out: { stone: 1 }, time: 2.8 },
+    { id: 'm_coal', name: 'Extract Coal', in: {}, out: { coal: 1 }, time: 2.8 },
     { id: 'm_copper', name: 'Extract Copper Ore', in: {}, out: { ore_copper: 1 }, time: 3.2 },
     { id: 'm_mana', name: 'Extract Mana Shard', in: {}, out: { mana_shard: 1 }, time: 4.0 },
   ],
   smelter: [
     { id: 's_copper', name: 'Smelt Copper Ingot', in: { ore_copper: 1 }, out: { copper_ingot: 1 }, time: 3.0 },
+    { id: 's_steel', name: 'Forge Steel Plate', in: { copper_ingot: 1, coal: 1 }, out: { steel_plate: 1 }, time: 3.6 },
     { id: 's_brick', name: 'Fire Stone Brick', in: { stone: 2 }, out: { stone_brick: 1 }, time: 3.0 },
+    { id: 's_silicon', name: 'Refine Silicon', in: { stone: 2 }, out: { silicon: 2 }, time: 2.8 },
     { id: 's_meat', name: 'Roast Meat', in: { raw_meat: 1 }, out: { cooked_meat: 1 }, time: 2.4 },
   ],
   assembler: [
     { id: 'a_wire', name: 'Draw Copper Wire', in: { copper_ingot: 1 }, out: { copper_wire: 2 }, time: 3.2 },
+    { id: 'a_chip', name: 'Fab Photonic Chip', in: { silicon: 2, copper_wire: 2 }, out: { optic_chip: 1 }, time: 3.6 },
     { id: 'a_core', name: 'Assemble Mana Core', in: { mana_shard: 2, copper_wire: 2 }, out: { mana_core: 1 }, time: 4.5 },
     { id: 'a_frame', name: 'Build Mech Frame', in: { copper_ingot: 2, stone_brick: 2 }, out: { mech_frame: 1 }, time: 4.5 },
+    { id: 'a_fuel', name: 'Refine Fission Rod', in: { steel_plate: 1, coal: 2, copper_wire: 1 }, out: { uranium_rod: 1 }, time: 5.0 },
     { id: 'a_elixir', name: 'Brew Mana Elixir', in: { mana_shard: 2, berries: 2 }, out: { mana_elixir: 1 }, time: 3.5 },
   ],
 };
 
 export function isMachineType(type) {
-  return type === 'generator' || type === 'pole' || type === 'miner' || type === 'smelter' || type === 'assembler' || type === 'storage' || type === 'splitter' || type === 'hub' || type === 'spire' || type === 'conveyor';
+  return type === 'generator' || type === 'fission' || type === 'solar' || type === 'pole' || type === 'miner' || type === 'smelter' || type === 'assembler' || type === 'turret' || type === 'drone_hub' || type === 'storage' || type === 'splitter' || type === 'hub' || type === 'spire' || type === 'booster' || type === 'stardrive' || type === 'alembic' || type === 'plan_gate' || type === 'sanctuary' || type === 'planar_altar' || type === 'conveyor';
 }
 
 export function ensureMachineState(b) {
@@ -136,7 +141,12 @@ export function tickFactory(buildings, dt, opts = {}) {
     machineCount++;
   }
 
-  const genTable = opts.genBonus ? { generator: POWER_GEN.generator + opts.genBonus } : POWER_GEN;
+  const sunF = opts.sunFactor ?? 1;
+  const genTable = {
+    ...POWER_GEN,
+    generator: POWER_GEN.generator + (opts.genBonus || 0),
+    solar: Math.round(POWER_GEN.solar * sunF),
+  };
   const net = computePowerLinks(buildings, genTable, POWER_USE);
   const { links, nodeGrid, totalGen: gen, totalDemand: demand, totalEff: eff } = net;
   const beltItems = [];
