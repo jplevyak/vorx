@@ -3,6 +3,7 @@
 // ============================================================================
 import { ITEMS, RESEARCH_TIERS } from '../game/items.js';
 import { AUGMENTS, AUG_SLOT_META } from '../game/augments.js';
+import { SKILL_DEFS } from '../game/skills.js';
 
 const CARDINALS = {
   N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0],
@@ -13,7 +14,7 @@ const RING_DIST = [0, 750, 1900, 3400];
 
 const COMMANDS = [
   'help', 'tp', 'fly', 'noclip', 'speed', 'creative', 'god', 'heal',
-  'give', 'clearinv', 'time', 'wind', 'research', 'upgrade', 'augment', 'capstones', 'resonance',
+  'give', 'clearinv', 'time', 'wind', 'research', 'upgrade', 'augment', 'skill', 'capstones', 'resonance',
   'debug', 'inspect', 'save', 'clearbuildings', 'resetworld', 'clear',
 ];
 
@@ -209,6 +210,17 @@ export function createDevConsole(api) {
         case 'inspect':
           for (const ln of api.inspect()) print(ln, 'info');
           break;
+
+        case 'skill': {
+          const sk = (args[0] || '').toLowerCase();
+          const lv = Number(args[1]);
+          if (!sk || !Number.isFinite(lv)) {
+            print(`Usage: skill <all|${SKILL_DEFS.map((s) => s.id).join('|')}> <0..100>`, 'err');
+            break;
+          }
+          print(api.setSkill(sk, lv), 'ok');
+          break;
+        }
 
         case 'capstones': {
           const arg = (args[0] || 'all').toLowerCase();

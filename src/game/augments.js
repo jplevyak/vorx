@@ -1,17 +1,96 @@
 // ============================================================================
 // Milestone 10: 7-Layer Augment Stack, Rare-Combo Crafting & Named Synergies
 // ============================================================================
+export const MAX_RINGS = 10;
+export const MAX_TATTOOS = 10;
+
 export const AUG_SLOT_META = [
+  { id: 'head',     label: 'Head',                 ico: '⛑️' },
+  { id: 'body',     label: 'Body',                 ico: '🦺' },
+  { id: 'legs',     label: 'Legs',                 ico: '👖' },
+  { id: 'feet',     label: 'Feet',                 ico: '🥾' },
   { id: 'socket',   label: 'Weapon / Tool Socket', ico: '🔩' },
-  { id: 'ring1',    label: 'Ring Slot 1',          ico: '💍' },
-  { id: 'ring2',    label: 'Ring Slot 2',          ico: '💍' },
+  { id: 'offhand',  label: 'Off-Hand',             ico: '🛡' },
   { id: 'piercing', label: 'Piercing Conduit',     ico: '💎' },
-  { id: 'tattoo',   label: 'Body Tattoo',          ico: '🖋' },
-  { id: 'implant',  label: 'Implant / Blessing',   ico: '🧬' },
-  { id: 'relic',    label: 'Carried Relic',        ico: '🏺' },
+  { id: 'implant',  label: 'Implant / Blessing',   ico: '🧬', hiddenUntilDiscovered: true },
+  { id: 'relic',    label: 'Carried Relic',        ico: '🏺', hiddenUntilDiscovered: true },
 ];
 
 export const AUGMENTS = {
+  // Armor: Head, Body, Legs, Feet
+  arm_hide_hood: {
+    id: 'arm_hide_hood', slot: 'head', name: 'Forager Hide Hood', icon: '🪖', axis: 'neutral', load: 0,
+    cost: { hide: 3, fiber: 4 },
+    desc: 'Supple wilderness hood: +15 Max HP & +10 Max STA.',
+    fx: { maxHp: 15, maxSta: 10 },
+  },
+  arm_steel_helm: {
+    id: 'arm_steel_helm', slot: 'head', name: 'Iron Dominion Greathelm', icon: '⛑️', axis: 'tech', load: 1.0,
+    cost: { steel_plate: 3, copper_wire: 2 },
+    desc: 'Heavy riveted helm: +40 Max HP & 12% damage reduction.',
+    fx: { maxHp: 40, dmgReduce: 0.12 },
+  },
+  arm_spirit_crown: {
+    id: 'arm_spirit_crown', slot: 'head', name: 'Verdant Spirit Circlet', icon: '👑', axis: 'magic', load: 1.0,
+    cost: { mana_shard: 3, spirit_dew: 1 },
+    desc: 'Eastern resonance crown: +40 Max MP & +2.5 MP/s regen.',
+    fx: { maxMp: 40, mpRegen: 2.5 },
+  },
+  arm_hide_vest: {
+    id: 'arm_hide_vest', slot: 'body', name: 'Reinforced Hide Vest', icon: '🦺', axis: 'neutral', load: 0,
+    cost: { hide: 4, sinew: 2 },
+    desc: 'Stitched leather jerkin: +30 Max HP & 8% damage reduction.',
+    fx: { maxHp: 30, dmgReduce: 0.08 },
+  },
+  arm_plate_cuirass: {
+    id: 'arm_plate_cuirass', slot: 'body', name: 'Heavy Steel Cuirass', icon: '🦾', axis: 'tech', load: 1.5,
+    cost: { steel_plate: 5, mech_frame: 1 },
+    desc: 'Iron Dominion chestplate: +65 Max HP & 18% damage reduction.',
+    fx: { maxHp: 65, dmgReduce: 0.18 },
+  },
+  arm_obsidian_robe: {
+    id: 'arm_obsidian_robe', slot: 'body', name: 'Obsidian Conclave Mantle', icon: '🧥', axis: 'magic', load: 1.5,
+    cost: { mana_core: 1, void_salt: 1, hide: 3 },
+    desc: 'Rune-woven mantle: +55 Max MP & +15% spell power.',
+    fx: { maxMp: 55, spellMult: 0.15 },
+  },
+  arm_hide_greaves: {
+    id: 'arm_hide_greaves', slot: 'legs', name: 'Trail Hide Leggings', icon: '👖', axis: 'neutral', load: 0,
+    cost: { hide: 3, fiber: 3 },
+    desc: 'Flexible scout leggings: +20 Max STA & +6% move speed.',
+    fx: { maxSta: 20, moveMult: 0.06 },
+  },
+  arm_servo_greaves: {
+    id: 'arm_servo_greaves', slot: 'legs', name: 'Solaris Exo-Greaves', icon: '🦿', axis: 'tech', load: 1.2,
+    cost: { steel_plate: 3, optic_chip: 1 },
+    desc: 'Assisted kinetic greaves: +35 Max STA & +12% move speed.',
+    fx: { maxSta: 35, moveMult: 0.12 },
+  },
+  arm_bark_leggings: {
+    id: 'arm_bark_leggings', slot: 'legs', name: 'Living-Bark Greaves', icon: '🌿', axis: 'magic', load: 1.0,
+    cost: { wood: 6, root_heart: 1, mana_shard: 2 },
+    desc: 'Eastern regenerative greaves: +30 Max HP & +1.5 HP/s regen.',
+    fx: { maxHp: 30, hpRegen: 1.5 },
+  },
+  arm_hide_boots: {
+    id: 'arm_hide_boots', slot: 'feet', name: 'Leather Trail Boots', icon: '🥾', axis: 'neutral', load: 0,
+    cost: { hide: 2, sinew: 2 },
+    desc: 'Sturdy hiking boots: +10% move speed & +15 Max STA.',
+    fx: { moveMult: 0.10, maxSta: 15 },
+  },
+  arm_mag_boots: {
+    id: 'arm_mag_boots', slot: 'feet', name: 'Magnetic Thruster Boots', icon: '🧲', axis: 'tech', load: 1.0,
+    cost: { steel_plate: 2, copper_wire: 3 },
+    desc: 'High-traction industrial boots: +16% move speed & +25 Max STA.',
+    fx: { moveMult: 0.16, maxSta: 25 },
+  },
+  arm_wind_sandals: {
+    id: 'arm_wind_sandals', slot: 'feet', name: 'Wind-Step Sandals', icon: '🪽', axis: 'magic', load: 1.0,
+    cost: { moth_wing: 1, fiber: 4, mana_shard: 2 },
+    desc: 'Featherlight arcane treads: +18% move speed & -25% glider MP.',
+    fx: { moveMult: 0.18, gliderMult: 0.75 },
+  },
+
   // Weapon / Tool Sockets
   thermal_lens: {
     id: 'thermal_lens', slot: 'socket', name: 'Thermal Beam Lens', icon: '🔥', axis: 'tech', load: 1.5,
@@ -32,7 +111,27 @@ export const AUGMENTS = {
     fx: { toolMult: 0.22, maxSta: 15 },
   },
 
-  // Rings (equip in ring1 or ring2)
+  // Off-Hand (disabled while wielding 2-handed weapons or tools)
+  oh_buckler: {
+    id: 'oh_buckler', slot: 'offhand', name: 'Timber Buckler', icon: '🛡', axis: 'neutral', load: 0,
+    cost: { wood: 6, copper_ingot: 2 },
+    desc: 'Sturdy off-hand shield: +25 Max HP & 15% damage reduction (1H only).',
+    fx: { maxHp: 25, dmgReduce: 0.15 },
+  },
+  oh_dagger: {
+    id: 'oh_dagger', slot: 'offhand', name: 'Obsidian Parrying Dagger', icon: '🗡️', axis: 'magic', load: 0.8,
+    cost: { stone_brick: 3, mana_shard: 2, void_salt: 1 },
+    desc: 'Swift off-hand blade: +18% tool/combat dmg & +10% move speed (1H only).',
+    fx: { toolMult: 0.18, moveMult: 0.10 },
+  },
+  oh_aegis: {
+    id: 'oh_aegis', slot: 'offhand', name: 'Aegis Energy Buckler', icon: '💠', axis: 'tech', load: 1.0,
+    cost: { steel_plate: 3, copper_wire: 3, optic_chip: 1 },
+    desc: 'Solaris deflector shield: +45 Max HP, +20 Max STA & 25% dmg reduction (1H only).',
+    fx: { maxHp: 45, maxSta: 20, dmgReduce: 0.25 },
+  },
+
+  // Rings (expandable up to 10)
   ring_solar: {
     id: 'ring_solar', slot: 'ring', name: 'Solar Charge Ring', icon: '☀️', axis: 'tech', load: 1.2,
     cost: { copper_wire: 3, static_quartz: 1 },
@@ -119,23 +218,24 @@ export const AUG_LIST = Object.values(AUGMENTS);
 
 export function augmentFitsSlot(aug, slotId) {
   if (!aug) return false;
-  if (aug.slot === 'ring') return slotId === 'ring1' || slotId === 'ring2';
+  if (aug.slot === 'ring') return slotId === 'ring' || slotId === 'rings' || /^ring\d+$/.test(slotId);
+  if (aug.slot === 'tattoo') return slotId === 'tattoo' || slotId === 'tattoos' || /^tattoo\d+$/.test(slotId);
   return aug.slot === slotId;
 }
 
-export function computeAugmentBonuses(equipped) {
+export function computeAugmentBonuses(equipped, { twoHanded = false } = {}) {
   const out = {
     maxHp: 0, maxSta: 0, maxMp: 0,
     hpRegen: 0, mpRegen: 0,
     moveMult: 1, toolMult: 1, spellMult: 1,
-    rangeAdd: 0, interfReduce: 0, gliderMult: 1,
+    rangeAdd: 0, interfReduce: 0, gliderMult: 1, dmgReduce: 0,
     techLoad: 0, magicLoad: 0,
     synergies: [],
   };
   const ids = new Set();
-  for (const augId of Object.values(equipped || {})) {
+  const applyAug = (augId) => {
     const a = AUGMENTS[augId];
-    if (!a) continue;
+    if (!a) return;
     ids.add(a.id);
     if (a.axis === 'tech') out.techLoad += a.load || 0;
     else if (a.axis === 'magic') out.magicLoad += a.load || 0;
@@ -151,6 +251,17 @@ export function computeAugmentBonuses(equipped) {
     if (f.rangeAdd) out.rangeAdd += f.rangeAdd;
     if (f.interfReduce) out.interfReduce += f.interfReduce;
     if (f.gliderMult) out.gliderMult *= f.gliderMult;
+    if (f.dmgReduce) out.dmgReduce = Math.min(0.65, out.dmgReduce + f.dmgReduce);
+  };
+  if (equipped) {
+    for (const [k, v] of Object.entries(equipped)) {
+      if (k === 'offhand' && twoHanded) continue; // off-hand inactive while wielding 2H
+      if (Array.isArray(v)) {
+        for (const id of v) applyAug(id);
+      } else if (v) {
+        applyAug(v);
+      }
+    }
   }
 
   // Named Catalyst / Set Synergies

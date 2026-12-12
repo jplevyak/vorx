@@ -69,7 +69,7 @@ fn landH(p: vec2f) -> f32 {
   cont -= .24 * ss(130., 35., dBay);
   let islN = fbm2(q * .0044, 3, 211u);
   let islMask = ss(.64, .78, islN) * ss(.56, .44, cont);
-  let land = clamp(max(cont, .44 + islMask * .22), 0., 1.);
+  let land = clamp(mix(cont, max(cont, .66), islMask), 0., 1.);
   if (land < .49) {
     let t = ss(.49, .26, land);
     let floorN = (fbm2(p * .012, 3, 307u) - .5) * 7.5;

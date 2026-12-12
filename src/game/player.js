@@ -4,21 +4,28 @@
 import { clamp } from '../engine/math.js';
 import { ITEMS, RECIPES, WORKBENCH_RECIPES, RESEARCH_TIERS, SPELLS, makeStack } from './items.js';
 import { LORE_MAP } from './lore.js';
-import { AUGMENTS, augmentFitsSlot, computeAugmentBonuses } from './augments.js';
+import { AUGMENTS, MAX_RINGS, MAX_TATTOOS, augmentFitsSlot, computeAugmentBonuses } from './augments.js';
+import { SKILL_DEFS, SKILL_MAP, MAX_SKILL_LVL, xpForLevel, createSkillsState, computeSkillBonuses } from './skills.js';
 
-export const SLOT_COUNT = 27; // 0..8 = hotbar, 9..26 = backpack
+export const HOTBAR_PAGES = 8;
+export const SLOT_COUNT = HOTBAR_PAGES * 9; // 8 x 9 = 72 hotbar bindings backed by unlimited bag
 
 export function createPlayer() {
-  const slots = new Array(SLOT_COUNT).fill(null);
-  slots[0] = makeStack('hands', 1);
-  slots[1] = makeStack('axe', 1);
-  slots[2] = makeStack('pickaxe', 1);
-  slots[3] = makeStack('hammer', 1);
-  slots[4] = makeStack('staff', 1);
-  slots[5] = makeStack('torch', 1);
-  slots[6] = makeStack('berries', 5);
-  slots[7] = makeStack('wood', 12);
-  slots[8] = makeStack('stone', 9);
+  const bag = {
+    hands: 1,
+    axe: 1,
+    pickaxe: 1,
+    hammer: 1,
+    staff: 1,
+    torch: 1,
+    berries: 5,
+    wood: 12,
+    stone: 9,
+  };
+  const hotbars = new Array(SLOT_COUNT).fill(null);
+  ['hands', 'axe', 'pickaxe', 'hammer', 'staff', 'torch', 'berries', 'wood', 'stone'].forEach((id, i) => {
+    hotbars[i] = id;
+  });
 
   const state = {
     health: 100,
@@ -34,16 +41,21 @@ export function createPlayer() {
     manaDelay: 0,
     actionCooldown: 0,
     selected: 0,
+    hotbarPage: 0,
     spellIdx: 0,
-    slots,
+    bag,
+    hotbars,
     upgrades: { tunic: false, satchel: false, amulet: false, glider: false },
     research: { t1: false, t2: false, t3: false, t4: false },
     capstones: { north: false, south: false, west: false, east: false },
     codex: [],
     mastery: { north: 0, south: 0, west: 0, east: 0 },
-    augments: { socket: null, ring1: null, ring2: null, piercing: null, tattoo: null, implant: null, relic: null },
+    augments: { head: null, body: null, legs: null, feet: null, socket: null, offhand: null, piercing: null, implant: null, relic: null, rings: [], tattoos: [] },
+    discoveredAugs: { tattoo: false, implant: false, relic: false },
     ownedAugs: [],
     augBonuses: computeAugmentBonuses({}),
+    skills: createSkillsState(),
+    skillBonuses: computeSkillBonuses(null),
     presets: { tech: null, magic: null },
     attuneCd: 0,
     resonance: { techLoad: 0, magicLoad: 0, interference: 0, techEff: 1, magicEff: 1, mode: 'NEUTRAL' },
@@ -67,19 +79,51 @@ export function createPlayer() {
     state.lootTimer = secs;
   }
 
+  function getSlotItem(idx) {
+    const id = state.hotbars[idx];
+    if (!id || !ITEMS[id]) return null;
+    return { id, count: id === 'hands' ? 1 : (state.bag[id] || 0) };
+  }
+
   function getSlotDef(idx) {
-    const st = state.slots[idx];
-    return st ? ITEMS[st.id] || null : null;
+    const id = state.hotbars[idx];
+    if (!id || !ITEMS[id]) return null;
+    if (id !== 'hands' && (state.bag[id] || 0) <= 0) return null;
+    return ITEMS[id];
+  }
+
+  function activeSlotIndex() {
+    return state.hotbarPage * 9 + state.selected;
   }
 
   function getSelectedDef() {
-    return getSlotDef(state.selected) || ITEMS.hands;
+    return getSlotDef(activeSlotIndex()) || ITEMS.hands;
   }
 
   function selectSlot(idx) {
     state.selected = ((idx % 9) + 9) % 9;
-    const def = getSlotDef(state.selected);
+    applyUpgrades();
+    const def = getSlotDef(activeSlotIndex());
     if (def) setStatus(def.name, 1.2);
+  }
+
+  function setHotbarPage(p) {
+    state.hotbarPage = ((p % HOTBAR_PAGES) + HOTBAR_PAGES) % HOTBAR_PAGES;
+    applyUpgrades();
+    const def = getSlotDef(activeSlotIndex());
+    setStatus(`Hotbar ${state.hotbarPage + 1}/${HOTBAR_PAGES}${def ? ` · ${def.name}` : ''}`, 1.2);
+  }
+
+  function cycleHotbarPage(delta) {
+    setHotbarPage(state.hotbarPage + (delta > 0 ? 1 : -1));
+  }
+
+  function selectSpell(idx) {
+    if (idx < 0 || idx >= SPELLS.length) return false;
+    state.spellIdx = idx;
+    const sp = SPELLS[state.spellIdx];
+    setStatus(`${sp.icon} ${sp.name} (${sp.cost} MP)`, 1.2);
+    return true;
   }
 
   function cycleSlot(delta) {
@@ -90,21 +134,59 @@ export function createPlayer() {
     return !state.exhausted && state.stamina > 1;
   }
 
+  function gainSkillXp(id, amount) {
+    const def = SKILL_MAP[id];
+    const st = state.skills[id];
+    if (!def || !st || amount <= 0 || st.lvl >= MAX_SKILL_LVL) return false;
+    st.xp += amount;
+    let leveled = false;
+    while (st.lvl < MAX_SKILL_LVL) {
+      const need = xpForLevel(st.lvl);
+      if (st.xp < need) break;
+      st.xp -= need;
+      st.lvl += 1;
+      leveled = true;
+    }
+    if (st.lvl >= MAX_SKILL_LVL) st.xp = 0;
+    if (leveled) {
+      state.skillBonuses = computeSkillBonuses(state.skills);
+      showLoot(`⬆ ${def.icon} ${def.name} Lv. ${st.lvl}`, 2.4);
+    }
+    return leveled;
+  }
+
+  function setSkillLevel(id, lvl) {
+    const clamped = clamp(Math.round(lvl), 0, MAX_SKILL_LVL);
+    if (id === 'all') {
+      for (const d of SKILL_DEFS) { state.skills[d.id].lvl = clamped; state.skills[d.id].xp = 0; }
+      state.skillBonuses = computeSkillBonuses(state.skills);
+      return true;
+    }
+    if (!SKILL_MAP[id]) return false;
+    state.skills[id].lvl = clamped;
+    state.skills[id].xp = 0;
+    state.skillBonuses = computeSkillBonuses(state.skills);
+    return true;
+  }
+
   function consumeJump() {
+    const cost = 12 * (state.skillBonuses.jumpStaMult || 1);
     if (state.stamina < 10) return false;
-    state.stamina = max0(state.stamina - 12);
+    state.stamina = max0(state.stamina - cost);
     state.staminaDelay = 0.7;
+    gainSkillXp('athletics', 2.0);
     if (state.stamina <= 0) state.exhausted = true;
     return true;
   }
 
   function consumeSwing(cost = 7) {
     if (state.actionCooldown > 0) return false;
-    if (state.stamina < cost * 0.7) {
+    const effCost = cost * (state.skillBonuses.swingStaMult || 1);
+    if (state.stamina < effCost * 0.7) {
       setStatus('Exhausted', 1.0);
       return false;
     }
-    state.stamina = max0(state.stamina - cost);
+    state.stamina = max0(state.stamina - effCost);
     state.staminaDelay = 0.6;
     state.actionCooldown = 0.30;
     state.hitPulse = 1.0;
@@ -112,104 +194,94 @@ export function createPlayer() {
     return true;
   }
 
+  function discoverAugSlot(slotType) {
+    if (!(slotType in state.discoveredAugs) || state.discoveredAugs[slotType]) return false;
+    state.discoveredAugs[slotType] = true;
+    const lbl = slotType === 'tattoo' ? '🖋 Body Tattoo (1–10)' : slotType === 'implant' ? '🧬 Implant / Blessing' : '🏺 Carried Relic';
+    showLoot(`✨ New Equipment Slot Unlocked: ${lbl}`, 3.0);
+    return true;
+  }
+
   function addItem(id, count = 1) {
     const def = ITEMS[id];
     if (!def || count <= 0) return count;
-    let rem = count;
-    if (def.maxStack > 1) {
-      for (let i = 0; i < SLOT_COUNT && rem > 0; i++) {
-        const s = state.slots[i];
-        if (s && s.id === id && s.count < def.maxStack) {
-          const add = Math.min(rem, def.maxStack - s.count);
-          s.count += add;
-          rem -= add;
+    const prev = state.bag[id] || 0;
+    state.bag[id] = prev + count;
+    // Discover hidden augment slots when acquiring related rare oddities
+    if (id === 'moth_wing' || id === 'slag_lens') discoverAugSlot('tattoo');
+    if (id === 'spirit_dew' || id === 'root_heart' || id === 'mech_frame') discoverAugSlot('implant');
+    if (id === 'void_salt' || id === 'static_quartz' || id === 'relay_pin') discoverAugSlot('relic');
+    // Auto-pin newly acquired usable gear/consumables onto an empty slot on the active hotbar if not pinned anywhere
+    if (prev === 0 && (def.kind === 'tool' || def.kind === 'mana' || def.kind === 'build' || def.kind === 'food')) {
+      if (!state.hotbars.includes(id)) {
+        const base = state.hotbarPage * 9;
+        for (let i = 0; i < 9; i++) {
+          if (!state.hotbars[base + i]) { state.hotbars[base + i] = id; break; }
         }
       }
     }
-    for (let i = 0; i < SLOT_COUNT && rem > 0; i++) {
-      if (!state.slots[i]) {
-        const add = Math.min(rem, def.maxStack);
-        state.slots[i] = { id, count: add };
-        rem -= add;
-      }
-    }
-    return rem;
+    return 0;
   }
 
   function countItem(id) {
-    let total = 0;
-    for (let i = 0; i < SLOT_COUNT; i++) {
-      const s = state.slots[i];
-      if (s && s.id === id) total += s.count;
-    }
-    return total;
+    if (id === 'hands') return 1;
+    return state.bag[id] || 0;
   }
 
-  function hasIngredients(cost) {
+  function hasIngredients(cost, mult = 1) {
     if (state.creative) return true;
     for (const [id, need] of Object.entries(cost)) {
-      if (countItem(id) < need) return false;
+      if (countItem(id) < need * mult) return false;
     }
     return true;
   }
 
-  function consumeIngredients(cost) {
+  function consumeIngredients(cost, mult = 1) {
     if (state.creative) return true;
-    if (!hasIngredients(cost)) return false;
+    if (!hasIngredients(cost, mult)) return false;
     for (const [id, need] of Object.entries(cost)) {
-      let rem = need;
-      for (let i = SLOT_COUNT - 1; i >= 0 && rem > 0; i--) {
-        const s = state.slots[i];
-        if (s && s.id === id) {
-          const take = Math.min(rem, s.count);
-          s.count -= take;
-          rem -= take;
-          if (s.count <= 0) state.slots[i] = null;
-        }
-      }
+      const next = (state.bag[id] || 0) - need * mult;
+      if (next <= 0) delete state.bag[id];
+      else state.bag[id] = next;
     }
     return true;
   }
 
-  function craft(recipeId) {
+  function craft(recipeId, times = 1) {
     const r = RECIPES.find((x) => x.id === recipeId);
-    if (!r || !hasIngredients(r.cost)) return false;
-    // ensure room exists
+    const n = Math.max(1, times | 0);
+    if (!r || !hasIngredients(r.cost, n)) return false;
     const def = ITEMS[r.out];
-    const hasSpace = state.slots.some((s) => !s || (s.id === r.out && s.count + r.count <= def.maxStack));
-    if (!hasSpace) {
-      setStatus('Inventory full', 1.4);
-      return false;
+    consumeIngredients(r.cost, n);
+    let bonus = 0;
+    const bc = state.skillBonuses.craftBonusChance || 0;
+    if (bc > 0 && def.kind === 'mat') {
+      for (let i = 0; i < n; i++) if (Math.random() < bc) bonus += 1;
     }
-    consumeIngredients(r.cost);
-    addItem(r.out, r.count);
-    showLoot(`Crafted ${def.icon} ${def.name}`);
+    const total = r.count * n + bonus;
+    addItem(r.out, total);
+    gainSkillXp('industry', 6 * n);
+    showLoot(`Crafted ${def.icon} ${def.name}${total > 1 ? ` ×${total}` : ''}${bonus ? ` (+${bonus} skill)` : ''}`);
     return true;
+  }
+
+  function bindHotbar(idx, itemId) {
+    if (idx < 0 || idx >= SLOT_COUNT) return;
+    state.hotbars[idx] = itemId && ITEMS[itemId] ? itemId : null;
   }
 
   function swapSlots(a, b) {
     if (a === b || a < 0 || b < 0 || a >= SLOT_COUNT || b >= SLOT_COUNT) return;
-    const sa = state.slots[a], sb = state.slots[b];
-    if (sa && sb && sa.id === sb.id) {
-      const def = ITEMS[sa.id];
-      if (def && def.maxStack > 1 && sb.count < def.maxStack) {
-        const move = Math.min(sa.count, def.maxStack - sb.count);
-        sb.count += move;
-        sa.count -= move;
-        if (sa.count <= 0) state.slots[a] = null;
-        return;
-      }
-    }
-    state.slots[a] = sb;
-    state.slots[b] = sa;
+    const tmp = state.hotbars[a];
+    state.hotbars[a] = state.hotbars[b];
+    state.hotbars[b] = tmp;
   }
 
-  function useSlot(idx = state.selected) {
+  function useItem(id) {
     if (state.actionCooldown > 0) return false;
-    const stack = state.slots[idx];
-    if (!stack) return false;
-    const def = ITEMS[stack.id];
+    const def = ITEMS[id];
     if (!def) return false;
+    if (id !== 'hands' && (state.bag[id] || 0) <= 0) return false;
 
     if (def.kind === 'mana') {
       if (state.mana < 15) {
@@ -225,19 +297,51 @@ export function createPlayer() {
     }
 
     if (def.kind === 'food') {
-      if (stack.count <= 0) return false;
-      stack.count--;
+      const next = (state.bag[id] || 0) - 1;
+      if (next <= 0) delete state.bag[id];
+      else state.bag[id] = next;
       if (def.healHp) state.health = clamp(state.health + def.healHp, 0, state.maxHealth);
       if (def.healSta) state.stamina = clamp(state.stamina + def.healSta, 0, state.maxStamina);
       if (def.healMp) state.mana = clamp(state.mana + def.healMp, 0, state.maxMana);
       state.exhausted = false;
       state.actionCooldown = 0.4;
       setStatus(`Used ${def.name}`, 1.4);
-      if (stack.count <= 0) state.slots[idx] = null;
       return true;
     }
 
     return consumeSwing(7);
+  }
+
+  function useSlot(idx = activeSlotIndex()) {
+    const id = state.hotbars[idx];
+    return id ? useItem(id) : false;
+  }
+
+  function deleteItem(id) {
+    if (!id || id === 'hands' || !(state.bag[id] > 0)) return false;
+    const def = ITEMS[id];
+    const cnt = state.bag[id];
+    delete state.bag[id];
+    setStatus(`🗑 Discarded ${cnt} ${def ? def.name : id}`, 1.5);
+    return true;
+  }
+
+  function clearBag(all = false) {
+    const keep = new Set(['hands']);
+    if (!all) {
+      const base = state.hotbarPage * 9;
+      for (let i = 0; i < 9; i++) {
+        const id = state.hotbars[base + i];
+        if (id) keep.add(id);
+      }
+    }
+    for (const k of Object.keys(state.bag)) {
+      if (!keep.has(k)) delete state.bag[k];
+    }
+    if (all) {
+      state.hotbars.fill(null);
+      state.hotbars[0] = 'hands';
+    }
   }
 
   function tick(dt, { sprinting, swimmingFast, moving, inWater }) {
@@ -265,7 +369,8 @@ export function createPlayer() {
 
     const draining = (sprinting || swimmingFast) && moving;
     if (draining && canSprint()) {
-      state.stamina = max0(state.stamina - (inWater ? 14 : 18) * dt);
+      const sMult = state.skillBonuses.staDrainMult || 1;
+      state.stamina = max0(state.stamina - (inWater ? 14 : 18) * sMult * dt);
       state.staminaDelay = 0.75;
       if (state.stamina <= 0) state.exhausted = true;
     } else if (state.staminaDelay > 0) {
@@ -284,7 +389,8 @@ export function createPlayer() {
     }
 
     if (inWater) {
-      state.oxygen = max0(state.oxygen - 4.2 * dt);
+      const o2Mult = state.skillBonuses.o2DrainMult || 1;
+      state.oxygen = max0(state.oxygen - 4.2 * o2Mult * dt);
       if (state.oxygen <= 0) {
         state.health = max0(state.health - 9 * dt);
         state.damagePulse = Math.max(state.damagePulse, 0.45);
@@ -301,7 +407,8 @@ export function createPlayer() {
 
   function takeDamage(amount, reason = '') {
     if (state.god || amount <= 0) return false;
-    state.health = max0(state.health - amount);
+    const effAmt = amount * (1 - (state.augBonuses.dmgReduce || 0));
+    state.health = max0(state.health - effAmt);
     state.damagePulse = 1.0;
     if (reason) setStatus(reason, 1.4);
     return state.health <= 0;
@@ -322,7 +429,8 @@ export function createPlayer() {
   }
 
   function applyUpgrades() {
-    state.augBonuses = computeAugmentBonuses(state.augments);
+    const twoHanded = Boolean(getSelectedDef()?.twoHanded);
+    state.augBonuses = computeAugmentBonuses(state.augments, { twoHanded });
     const b = state.augBonuses;
     const rBonus = state.research.t4 ? 30 : 0;
     state.maxHealth = (state.upgrades.tunic ? 150 : 100) + rBonus + (b.maxHp || 0);
@@ -333,10 +441,19 @@ export function createPlayer() {
     state.mana = Math.min(state.mana, state.maxMana);
   }
 
+  function isAugSlotDiscovered(slotType) {
+    if (slotType !== 'tattoo' && slotType !== 'implant' && slotType !== 'relic') return true;
+    if (state.creative || state.discoveredAugs[slotType]) return true;
+    if (slotType === 'tattoo' && state.augments.tattoos.length > 0) return true;
+    if (slotType === 'implant' && state.augments.implant) return true;
+    if (slotType === 'relic' && state.augments.relic) return true;
+    return state.ownedAugs.some((id) => AUGMENTS[id]?.slot === slotType);
+  }
+
   function craftAugment(augId) {
     const a = AUGMENTS[augId];
     if (!a) return false;
-    if (state.ownedAugs.includes(augId)) {
+    if (a.slot !== 'ring' && a.slot !== 'tattoo' && state.ownedAugs.includes(augId)) {
       setStatus('Augment already owned', 1.2);
       return false;
     }
@@ -345,16 +462,61 @@ export function createPlayer() {
       return false;
     }
     if (!consumeIngredients(a.cost)) return false;
-    state.ownedAugs.push(augId);
-    // Auto-equip into matching slot if empty
-    const targetSlot = a.slot === 'ring' ? (!state.augments.ring1 ? 'ring1' : !state.augments.ring2 ? 'ring2' : 'ring1') : a.slot;
-    state.augments[targetSlot] = augId;
+    if (!state.ownedAugs.includes(augId)) state.ownedAugs.push(augId);
+    if (a.slot === 'tattoo' || a.slot === 'implant' || a.slot === 'relic') discoverAugSlot(a.slot);
+    if (a.slot === 'ring') {
+      if (state.augments.rings.length < MAX_RINGS) state.augments.rings.push(augId);
+      else state.augments.rings[MAX_RINGS - 1] = augId;
+    } else if (a.slot === 'tattoo') {
+      if (state.augments.tattoos.length < MAX_TATTOOS) state.augments.tattoos.push(augId);
+      else state.augments.tattoos[MAX_TATTOOS - 1] = augId;
+    } else {
+      state.augments[a.slot] = augId;
+    }
     applyUpgrades();
     showLoot(`Crafted & Equipped ${a.icon} ${a.name}`, 2.4);
     return true;
   }
 
   function equipAugment(slotId, augId) {
+    // Support ring0..ring9, tattoo0..tattoo9, ring, tattoo, and single slots
+    const ringM = /^ring(\d+)$/.exec(slotId);
+    const tatM = /^tattoo(\d+)$/.exec(slotId);
+    if (slotId === 'ring' || slotId === 'rings' || ringM) {
+      const idx = ringM ? Number(ringM[1]) : -1;
+      if (!augId) {
+        if (idx >= 0 && idx < state.augments.rings.length) state.augments.rings.splice(idx, 1);
+        else state.augments.rings.pop();
+        applyUpgrades();
+        return true;
+      }
+      const a = AUGMENTS[augId];
+      if (!a || a.slot !== 'ring') return false;
+      if (!state.ownedAugs.includes(augId)) state.ownedAugs.push(augId);
+      if (idx >= 0 && idx < state.augments.rings.length) state.augments.rings[idx] = augId;
+      else if (state.augments.rings.length < MAX_RINGS) state.augments.rings.push(augId);
+      else return false;
+      applyUpgrades();
+      return true;
+    }
+    if (slotId === 'tattoo' || slotId === 'tattoos' || tatM) {
+      const idx = tatM ? Number(tatM[1]) : -1;
+      if (!augId) {
+        if (idx >= 0 && idx < state.augments.tattoos.length) state.augments.tattoos.splice(idx, 1);
+        else state.augments.tattoos.pop();
+        applyUpgrades();
+        return true;
+      }
+      const a = AUGMENTS[augId];
+      if (!a || a.slot !== 'tattoo') return false;
+      discoverAugSlot('tattoo');
+      if (!state.ownedAugs.includes(augId)) state.ownedAugs.push(augId);
+      if (idx >= 0 && idx < state.augments.tattoos.length) state.augments.tattoos[idx] = augId;
+      else if (state.augments.tattoos.length < MAX_TATTOOS) state.augments.tattoos.push(augId);
+      else return false;
+      applyUpgrades();
+      return true;
+    }
     if (!(slotId in state.augments)) return false;
     if (!augId) {
       state.augments[slotId] = null;
@@ -363,10 +525,8 @@ export function createPlayer() {
     }
     const a = AUGMENTS[augId];
     if (!a || !augmentFitsSlot(a, slotId)) return false;
+    if (a.slot === 'implant' || a.slot === 'relic') discoverAugSlot(a.slot);
     if (!state.ownedAugs.includes(augId)) state.ownedAugs.push(augId);
-    // Prevent duplicate ring in both ring1 & ring2
-    if (slotId === 'ring1' && state.augments.ring2 === augId) state.augments.ring2 = null;
-    if (slotId === 'ring2' && state.augments.ring1 === augId) state.augments.ring1 = null;
     state.augments[slotId] = augId;
     applyUpgrades();
     return true;
@@ -426,6 +586,10 @@ export function createPlayer() {
     if (isNew) {
       state.codex.push(entryId);
       if (entry.civ && entry.civ in state.mastery) state.mastery[entry.civ] += 1;
+      if (entry.civ === 'east' || entry.civ === 'west') discoverAugSlot('tattoo');
+      if (entry.civ === 'north' || entry.civ === 'south') discoverAugSlot('implant');
+      discoverAugSlot('relic');
+      gainSkillXp('arcane', 12);
     }
     return { isNew, entry };
   }
@@ -433,11 +597,10 @@ export function createPlayer() {
   function computeResonance(nearbyTech = 0, nearbyMagic = 0) {
     let techLoad = nearbyTech;
     let magicLoad = nearbyMagic;
-    // Active hotbar items contribute their axis load (selected item counts 1.5x)
+    // Active hotbar row contributes its axis load (selected item counts 1.5x)
+    const base = state.hotbarPage * 9;
     for (let i = 0; i < 9; i++) {
-      const s = state.slots[i];
-      if (!s) continue;
-      const def = ITEMS[s.id];
+      const def = getSlotDef(base + i);
       if (!def || !def.load) continue;
       const w = i === state.selected ? 1.5 : 0.6;
       if (def.axis === 'tech') techLoad += def.load * w;
@@ -461,9 +624,13 @@ export function createPlayer() {
   }
 
   function sortBackpack() {
-    // Merge stacks and sort backpack slots (9..26) by axis -> kind -> name
+    // Merge stacks and sort all rows except the currently active hotbar row
+    const activeStart = state.hotbarPage * 9, activeEnd = activeStart + 9;
     const items = [];
-    for (let i = 9; i < SLOT_COUNT; i++) {
+    const targetIdxs = [];
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      if (i >= activeStart && i < activeEnd) continue;
+      targetIdxs.push(i);
       if (state.slots[i]) { items.push(state.slots[i]); state.slots[i] = null; }
     }
     const merged = [];
@@ -487,8 +654,8 @@ export function createPlayer() {
       const da = ITEMS[a.id], db = ITEMS[b.id];
       return (ordAxis[da.axis] - ordAxis[db.axis]) || (ordKind[da.kind] - ordKind[db.kind]) || da.name.localeCompare(db.name);
     });
-    for (let i = 0; i < merged.length && 9 + i < SLOT_COUNT; i++) state.slots[9 + i] = merged[i];
-    setStatus('Backpack sorted', 1.2);
+    for (let i = 0; i < merged.length && i < targetIdxs.length; i++) state.slots[targetIdxs[i]] = merged[i];
+    setStatus('Pack sorted', 1.2);
   }
 
   function savePreset(slotName) {
@@ -521,16 +688,32 @@ export function createPlayer() {
       stamina: state.stamina,
       mana: state.mana,
       selected: state.selected,
+      hotbarPage: state.hotbarPage,
       spellIdx: state.spellIdx,
       upgrades: { ...state.upgrades },
       research: { ...state.research },
       capstones: { ...state.capstones },
       codex: [...state.codex],
       mastery: { ...state.mastery },
-      augments: { ...state.augments },
+      augments: {
+        head: state.augments.head,
+        body: state.augments.body,
+        legs: state.augments.legs,
+        feet: state.augments.feet,
+        socket: state.augments.socket,
+        offhand: state.augments.offhand,
+        piercing: state.augments.piercing,
+        implant: state.augments.implant,
+        relic: state.augments.relic,
+        rings: [...state.augments.rings],
+        tattoos: [...state.augments.tattoos],
+      },
+      discoveredAugs: { ...state.discoveredAugs },
       ownedAugs: [...state.ownedAugs],
+      skills: Object.fromEntries(SKILL_DEFS.map((d) => [d.id, { lvl: state.skills[d.id].lvl, xp: Math.round(state.skills[d.id].xp * 10) / 10 }])),
       presets: { tech: state.presets.tech ? [...state.presets.tech] : null, magic: state.presets.magic ? [...state.presets.magic] : null },
-      slots: state.slots.map((s) => (s ? { id: s.id, count: s.count } : null)),
+      bag: { ...state.bag },
+      hotbars: [...state.hotbars],
     };
   }
 
@@ -556,37 +739,88 @@ export function createPlayer() {
       for (const k of ['north', 'south', 'west', 'east']) state.mastery[k] = Math.max(0, data.mastery[k] | 0);
     }
     if (Array.isArray(data.ownedAugs)) state.ownedAugs = data.ownedAugs.filter((id) => !!AUGMENTS[id]);
+    if (data.discoveredAugs && typeof data.discoveredAugs === 'object') {
+      for (const k of ['tattoo', 'implant', 'relic']) state.discoveredAugs[k] = !!data.discoveredAugs[k];
+    }
     if (data.augments) {
-      for (const k of Object.keys(state.augments)) {
+      for (const k of ['head', 'body', 'legs', 'feet', 'socket', 'offhand', 'piercing', 'implant', 'relic']) {
         const id = data.augments[k];
         state.augments[k] = id && AUGMENTS[id] ? id : null;
       }
+      if (Array.isArray(data.augments.rings)) {
+        state.augments.rings = data.augments.rings.filter((id) => !!AUGMENTS[id]).slice(0, MAX_RINGS);
+      } else {
+        state.augments.rings = [data.augments.ring1, data.augments.ring2].filter((id) => id && !!AUGMENTS[id]);
+      }
+      if (Array.isArray(data.augments.tattoos)) {
+        state.augments.tattoos = data.augments.tattoos.filter((id) => !!AUGMENTS[id]).slice(0, MAX_TATTOOS);
+      } else {
+        state.augments.tattoos = data.augments.tattoo && AUGMENTS[data.augments.tattoo] ? [data.augments.tattoo] : [];
+      }
+    }
+    if (data.skills && typeof data.skills === 'object') {
+      for (const d of SKILL_DEFS) {
+        const s = data.skills[d.id];
+        if (s) {
+          state.skills[d.id].lvl = clamp(s.lvl | 0, 0, MAX_SKILL_LVL);
+          state.skills[d.id].xp = Math.max(0, Number(s.xp) || 0);
+        }
+      }
+      state.skillBonuses = computeSkillBonuses(state.skills);
     }
     applyUpgrades();
     if (data.presets) {
       if (Array.isArray(data.presets.tech)) state.presets.tech = data.presets.tech.slice(0, 9);
       if (Array.isArray(data.presets.magic)) state.presets.magic = data.presets.magic.slice(0, 9);
     }
-    applyUpgrades();
     if (typeof data.spellIdx === 'number') state.spellIdx = ((data.spellIdx % SPELLS.length) + SPELLS.length) % SPELLS.length;
     if (typeof data.health === 'number') state.health = clamp(data.health, 1, state.maxHealth);
     if (typeof data.stamina === 'number') state.stamina = clamp(data.stamina, 0, state.maxStamina);
     if (typeof data.mana === 'number') state.mana = clamp(data.mana, 0, state.maxMana);
     if (typeof data.selected === 'number') state.selected = ((data.selected % 9) + 9) % 9;
-    if (Array.isArray(data.slots)) {
-      for (let i = 0; i < SLOT_COUNT; i++) {
+    if (typeof data.hotbarPage === 'number') state.hotbarPage = ((data.hotbarPage % HOTBAR_PAGES) + HOTBAR_PAGES) % HOTBAR_PAGES;
+    if (data.bag && typeof data.bag === 'object') {
+      for (const k of Object.keys(state.bag)) delete state.bag[k];
+      state.bag.hands = 1;
+      for (const [id, cnt] of Object.entries(data.bag)) {
+        if (ITEMS[id] && cnt > 0) state.bag[id] = Math.max(1, cnt | 0);
+      }
+      if (Array.isArray(data.hotbars)) {
+        for (let i = 0; i < SLOT_COUNT; i++) {
+          const id = data.hotbars[i];
+          state.hotbars[i] = id && ITEMS[id] ? id : null;
+        }
+      }
+    } else if (Array.isArray(data.slots)) {
+      // Seamless migration from legacy fixed-slot saves
+      for (const k of Object.keys(state.bag)) delete state.bag[k];
+      state.bag.hands = 1;
+      state.hotbars.fill(null);
+      for (let i = 0; i < data.slots.length; i++) {
         const s = data.slots[i];
-        state.slots[i] = s && ITEMS[s.id] ? { id: s.id, count: Math.max(1, s.count | 0) } : null;
+        if (s && ITEMS[s.id]) {
+          const qty = Math.max(1, s.count | 0);
+          state.bag[s.id] = (state.bag[s.id] || 0) + qty;
+          if (i < SLOT_COUNT) state.hotbars[i] = s.id;
+        }
       }
     }
   }
 
   return {
     state,
+    activeSlotIndex,
+    getSlotItem,
     getSlotDef,
     getSelectedDef,
     selectSlot,
+    setHotbarPage,
+    cycleHotbarPage,
     cycleSlot,
+    bindHotbar,
+    deleteItem,
+    clearBag,
+    useItem,
     canSprint,
     consumeJump,
     consumeSwing,
@@ -598,6 +832,9 @@ export function createPlayer() {
     craftWorkbench,
     craftAugment,
     equipAugment,
+    isAugSlotDiscovered,
+    gainSkillXp,
+    setSkillLevel,
     completeResearch,
     discoverLore,
     computeResonance,
@@ -609,8 +846,9 @@ export function createPlayer() {
     hasGlider,
     getActiveSpell,
     cycleSpell,
+    selectSpell,
     swapSlots,
-    useSelected: () => useSlot(state.selected),
+    useSelected: () => useSlot(activeSlotIndex()),
     useSlot,
     setStatus,
     showLoot,

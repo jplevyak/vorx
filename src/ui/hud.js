@@ -1,12 +1,25 @@
 // ============================================================================
 // first-person HUD, target prompt, inventory & crafting modal
 // ============================================================================
-import { ITEMS, RECIPES, WORKBENCH_RECIPES, ALCHEMY_RECIPES, RESEARCH_TIERS } from '../game/items.js';
+import { ITEMS, RECIPES, WORKBENCH_RECIPES, ALCHEMY_RECIPES, RESEARCH_TIERS, SPELLS } from '../game/items.js';
 import { CIV_META, LORE_ENTRIES } from '../game/lore.js';
-import { AUGMENTS, AUG_LIST, AUG_SLOT_META } from '../game/augments.js';
-import { SLOT_COUNT } from '../game/player.js';
+import { AUGMENTS, AUG_LIST, AUG_SLOT_META, MAX_RINGS, MAX_TATTOOS } from '../game/augments.js';
+import { SKILL_DEFS, MAX_SKILL_LVL, xpForLevel } from '../game/skills.js';
+import { SLOT_COUNT, HOTBAR_PAGES } from '../game/player.js';
 import { BUILD_PIECES, PIECE_MAP } from '../game/buildings.js';
 import { MACHINE_RECIPES, ensureMachineState, getRecipe } from '../game/factory.js';
+
+export const BUILD_PAGES = [
+  { name: 'Structure', ids: ['foundation', 'floor', 'wall', 'doorway', 'ramp', 'roof', 'pillar', 'workbench', 'lantern'] },
+  { name: 'Factory', ids: ['generator', 'pole', 'miner', 'smelter', 'assembler', 'storage', 'splitter', 'conveyor', 'hub'] },
+  { name: 'Tech & Craft', ids: ['faraday_wall', 'raft', 'fission', 'turret', 'tank', 'booster', 'solar', 'drone_hub', 'stardrive'] },
+  { name: 'Magic', ids: ['spire', 'alembic', 'plan_gate', 'sanctuary', 'planar_altar'] },
+].map((pg) => ({ ...pg, idxs: pg.ids.map((id) => PIECE_MAP[id].idx) }));
+
+export function findBuildPage(pieceIdx) {
+  const p = BUILD_PAGES.findIndex((pg) => pg.idxs.includes(pieceIdx));
+  return p >= 0 ? p : 0;
+}
 
 export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiece, onMachineClose, onMachineChanged, onQuickStack, onGateTeleport, getBuildings, onNewWorld } = {}) {
   const hpFill = document.getElementById('hp-fill');
@@ -33,51 +46,144 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   const targetHpFill = document.getElementById('target-hp-fill');
 
   const invModal = document.getElementById('inv-modal');
-  const invGrid = document.getElementById('inv-grid');
+  const hbMatrix = document.getElementById('hb-matrix');
+  const bagGrid = document.getElementById('bag-grid');
+  const bagCountLbl = document.getElementById('bag-count-lbl');
   const craftList = document.getElementById('craft-list');
   const invCloseBtn = document.getElementById('inv-close');
 
   const buildBar = document.getElementById('build-bar');
-  const buildPiecesEl = document.getElementById('build-pieces');
   const buildInfoEl = document.getElementById('build-info');
+  const hbUpBtn = document.getElementById('hb-up');
+  const hbDnBtn = document.getElementById('hb-dn');
+  const hbPageLbl = document.getElementById('hb-page-lbl');
+  const modeWrap = document.getElementById('mode-wrap');
+  const modeBarEl = document.getElementById('mode-bar');
+  const modePager = document.getElementById('mode-pager');
+  const modeUpBtn = document.getElementById('mode-up');
+  const modeDnBtn = document.getElementById('mode-dn');
+  const modePageLbl = document.getElementById('mode-page-lbl');
   const powerPill = document.getElementById('power-pill');
   const resPill = document.getElementById('res-pill');
   const invSearch = document.getElementById('inv-search');
   const invFilters = document.getElementById('inv-filters');
-  const tabInvBtn = document.getElementById('tab-inv');
+  const craftSearch = document.getElementById('craft-search');
+  const craftFilters = document.getElementById('craft-filters');
+  const buildSearch = document.getElementById('build-search');
+  const buildFilters = document.getElementById('build-filters');
+  const buildCatList = document.getElementById('build-cat-list');
+  const tabPackBtn = document.getElementById('tab-pack');
+  const tabCraftBtn = document.getElementById('tab-craft');
+  const tabSkillsBtn = document.getElementById('tab-skills');
   const tabAugBtn = document.getElementById('tab-aug');
+  const tabResBtn = document.getElementById('tab-res');
+  const tabBuildBtn = document.getElementById('tab-build');
   const invViewPack = document.getElementById('inv-view-pack');
+  const invViewCraft = document.getElementById('inv-view-craft');
+  const invViewSkills = document.getElementById('inv-view-skills');
   const invViewAug = document.getElementById('inv-view-aug');
+  const invViewRes = document.getElementById('inv-view-res');
+  const invViewBuild = document.getElementById('inv-view-build');
+  const skillSearch = document.getElementById('skill-search');
+  const skillFilters = document.getElementById('skill-filters');
+  const skillGrid = document.getElementById('skill-grid');
+  const skillTotalLbl = document.getElementById('skill-total-lbl');
   let invTab = 'pack';
-  let axisFilter = 'all';
-  let searchQuery = '';
+  let packFilter = 'all', packQuery = '';
+  let craftFilter = 'all', craftQuery = '';
+  let skillFilter = 'all', skillQuery = '';
+  let augFilter = 'all', augQuery = '';
+  let buildFilter = 'all', buildQuery = '';
+  let buildPage = 0;
+  let activeBuildPieceIdx = 0;
+
+  const fmtCnt = (n) => (n >= 10000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
   const setInvTab = (t) => {
     invTab = t;
-    if (tabInvBtn) tabInvBtn.classList.toggle('active', t === 'pack');
+    if (tabPackBtn) tabPackBtn.classList.toggle('active', t === 'pack');
+    if (tabCraftBtn) tabCraftBtn.classList.toggle('active', t === 'craft');
+    if (tabSkillsBtn) tabSkillsBtn.classList.toggle('active', t === 'skills');
     if (tabAugBtn) tabAugBtn.classList.toggle('active', t === 'aug');
+    if (tabResBtn) tabResBtn.classList.toggle('active', t === 'res');
+    if (tabBuildBtn) tabBuildBtn.classList.toggle('active', t === 'build');
     if (invViewPack) invViewPack.hidden = t !== 'pack';
+    if (invViewCraft) invViewCraft.hidden = t !== 'craft';
+    if (invViewSkills) invViewSkills.hidden = t !== 'skills';
     if (invViewAug) invViewAug.hidden = t !== 'aug';
+    if (invViewRes) invViewRes.hidden = t !== 'res';
+    if (invViewBuild) invViewBuild.hidden = t !== 'build';
     hideTip();
-    if (t === 'aug') syncAugmentView();
+    if (t === 'pack') syncInventory();
+    else if (t === 'craft') syncCraftView();
+    else if (t === 'skills') syncSkillsView();
+    else if (t === 'aug') syncAugmentView();
+    else if (t === 'res') syncResonanceView();
+    else if (t === 'build') syncBuildCatalog();
   };
-  tabInvBtn?.addEventListener('click', () => setInvTab('pack'));
+  tabPackBtn?.addEventListener('click', () => setInvTab('pack'));
+  tabCraftBtn?.addEventListener('click', () => setInvTab('craft'));
+  tabSkillsBtn?.addEventListener('click', () => setInvTab('skills'));
   tabAugBtn?.addEventListener('click', () => setInvTab('aug'));
-  invSearch?.addEventListener('input', () => { searchQuery = invSearch.value.trim().toLowerCase(); syncInventory(); });
+  tabResBtn?.addEventListener('click', () => setInvTab('res'));
+  tabBuildBtn?.addEventListener('click', () => setInvTab('build'));
+
+  skillSearch?.addEventListener('input', () => { skillQuery = skillSearch.value.trim().toLowerCase(); syncSkillsView(); });
+  skillSearch?.addEventListener('keydown', (e) => e.stopPropagation());
+  skillFilters?.addEventListener('click', (e) => {
+    const b = e.target.closest('.flt-btn');
+    if (!b) return;
+    skillFilter = b.dataset.flt || 'all';
+    skillFilters.querySelectorAll('.flt-btn').forEach((x) => x.classList.toggle('active', x === b));
+    syncSkillsView();
+  });
+
+  invSearch?.addEventListener('input', () => { packQuery = invSearch.value.trim().toLowerCase(); syncInventory(); });
   invSearch?.addEventListener('keydown', (e) => e.stopPropagation());
   invFilters?.addEventListener('click', (e) => {
     const b = e.target.closest('.flt-btn');
     if (!b) return;
-    axisFilter = b.dataset.flt || 'all';
+    packFilter = b.dataset.flt || 'all';
     invFilters.querySelectorAll('.flt-btn').forEach((x) => x.classList.toggle('active', x === b));
     syncInventory();
   });
-  document.getElementById('btn-sort')?.addEventListener('click', () => { player.sortBackpack(); sync(); syncInventory(); onMachineChanged?.(); });
+
+  craftSearch?.addEventListener('input', () => { craftQuery = craftSearch.value.trim().toLowerCase(); syncCraftView(); });
+  craftSearch?.addEventListener('keydown', (e) => e.stopPropagation());
+  craftFilters?.addEventListener('click', (e) => {
+    const b = e.target.closest('.flt-btn');
+    if (!b) return;
+    craftFilter = b.dataset.flt || 'all';
+    craftFilters.querySelectorAll('.flt-btn').forEach((x) => x.classList.toggle('active', x === b));
+    syncCraftView();
+  });
+
+  buildSearch?.addEventListener('input', () => { buildQuery = buildSearch.value.trim().toLowerCase(); syncBuildCatalog(); });
+  buildSearch?.addEventListener('keydown', (e) => e.stopPropagation());
+  buildFilters?.addEventListener('click', (e) => {
+    const b = e.target.closest('.flt-btn');
+    if (!b) return;
+    buildFilter = b.dataset.flt || 'all';
+    buildFilters.querySelectorAll('.flt-btn').forEach((x) => x.classList.toggle('active', x === b));
+    syncBuildCatalog();
+  });
+
   document.getElementById('btn-qstack')?.addEventListener('click', () => { onQuickStack?.(); sync(); syncInventory(); });
-  document.getElementById('btn-save-t')?.addEventListener('click', () => { player.savePreset('tech'); sync(); onMachineChanged?.(); });
-  document.getElementById('btn-load-t')?.addEventListener('click', () => { if (player.loadPreset('tech')) { sync(); syncInventory(); } });
-  document.getElementById('btn-save-m')?.addEventListener('click', () => { player.savePreset('magic'); sync(); onMachineChanged?.(); });
-  document.getElementById('btn-load-m')?.addEventListener('click', () => { if (player.loadPreset('magic')) { sync(); syncInventory(); } });
+  hbUpBtn?.addEventListener('click', (e) => { e.stopPropagation(); player.cycleHotbarPage(-1); sync(); syncInventory(); });
+  hbDnBtn?.addEventListener('click', (e) => { e.stopPropagation(); player.cycleHotbarPage(1); sync(); syncInventory(); });
+  function setBuildPage(p) {
+    buildPage = ((p % BUILD_PAGES.length) + BUILD_PAGES.length) % BUILD_PAGES.length;
+    lastModeKey = '';
+    syncModeBar();
+  }
+  function cycleModePage(delta) {
+    if (player.getSelectedDef().kind !== 'build') return false;
+    setBuildPage(buildPage + (delta > 0 ? 1 : -1));
+    player.setStatus(`Build ${buildPage + 1}/${BUILD_PAGES.length} · ${BUILD_PAGES[buildPage].name}`, 1.1);
+    return true;
+  }
+  modeUpBtn?.addEventListener('click', (e) => { e.stopPropagation(); cycleModePage(-1); });
+  modeDnBtn?.addEventListener('click', (e) => { e.stopPropagation(); cycleModePage(1); });
   const machModal = document.getElementById('mach-modal');
   const machTitle = document.getElementById('mach-title');
   const machSub = document.getElementById('mach-sub');
@@ -177,21 +283,40 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     lastTipKey = '';
   }
 
-  buildPiecesEl.addEventListener('pointermove', (e) => {
-    const btn = e.target.closest('.bp-btn');
-    if (!btn) { hideTip(); return; }
-    const idx = Number(btn.dataset.bpIdx);
-    showTip(`bp:${idx}:${player.state.creative}`, pieceTooltipHtml(idx), e.clientX, e.clientY);
+  modeBarEl?.addEventListener('pointermove', (e) => {
+    const btn = e.target.closest('.hb-slot');
+    if (!btn || btn.classList.contains('empty-mode')) { hideTip(); return; }
+    const def = player.getSelectedDef();
+    if (def.kind === 'build') {
+      const idx = Number(btn.dataset.bpIdx);
+      if (Number.isFinite(idx)) showTip(`bp:${idx}:${player.state.creative}`, pieceTooltipHtml(idx), e.clientX, e.clientY);
+    } else if (def.kind === 'mana') {
+      const si = Number(btn.dataset.spIdx);
+      const sp = SPELLS[si];
+      if (sp) showTip(`sp:${si}`, `<div class="ht-head"><span class="ht-ico">${sp.icon}</span><span class="ht-name">${sp.name}</span><span class="ht-tag">${sp.cost} MP</span></div><div class="ht-desc">${sp.desc || ''}</div>`, e.clientX, e.clientY);
+    }
   });
-  buildPiecesEl.addEventListener('pointerleave', hideTip);
+  modeBarEl?.addEventListener('pointerleave', hideTip);
 
   invModal.addEventListener('pointermove', (e) => {
     const slotBtn = e.target.closest('.inv-slot');
     if (slotBtn) {
       const idx = Number(slotBtn.dataset.invIdx);
-      const st = player.state.slots[idx];
+      const st = player.getSlotItem(idx);
       if (st) showTip(`item:${st.id}:${player.state.codex.length}`, itemTooltipHtml(st.id), e.clientX, e.clientY);
       else hideTip();
+      return;
+    }
+    const bagBtn = e.target.closest('.bag-item');
+    if (bagBtn && bagBtn.dataset.itemId) {
+      const id = bagBtn.dataset.itemId;
+      showTip(`item:${id}:${player.state.codex.length}`, itemTooltipHtml(id), e.clientX, e.clientY);
+      return;
+    }
+    const card = e.target.closest('.bc-card');
+    if (card && card.dataset.bpIdx) {
+      const idx = Number(card.dataset.bpIdx);
+      showTip(`bp:${idx}:${player.state.creative}`, pieceTooltipHtml(idx), e.clientX, e.clientY);
       return;
     }
     const row = e.target.closest('.craft-row');
@@ -204,23 +329,136 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   });
   invModal.addEventListener('pointerleave', hideTip);
 
-  const buildBtns = BUILD_PIECES.map((p, idx) => {
-    if (idx > 0 && p.cat !== BUILD_PIECES[idx - 1].cat) {
-      const sep = document.createElement('span');
-      sep.className = 'bp-sep';
-      buildPiecesEl.appendChild(sep);
-    }
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'bp-btn';
-    b.dataset.bpIdx = String(idx);
-    b.textContent = p.icon;
-    b.addEventListener('click', (e) => {
+  // Build 9 Mode Hotbar slots (Shift+1..9)
+  const modeSlotEls = [];
+  for (let i = 0; i < 9; i++) {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'hb-slot';
+    el.innerHTML = `<span class="hb-key">⇧${i + 1}</span><span class="hb-ico"></span><span class="hb-cnt"></span>`;
+    el.addEventListener('click', (e) => {
       e.stopPropagation();
-      onSelectBuildPiece?.(idx);
+      selectModeSlot(i);
     });
-    buildPiecesEl.appendChild(b);
-    return b;
+    modeBarEl?.appendChild(el);
+    modeSlotEls.push({ root: el, ico: el.querySelector('.hb-ico'), cnt: el.querySelector('.hb-cnt') });
+  }
+
+  function selectModeSlot(slotIdx) {
+    const def = player.getSelectedDef();
+    if (def.kind === 'build') {
+      const pg = BUILD_PAGES[buildPage];
+      if (slotIdx < 0 || slotIdx >= pg.idxs.length) return false;
+      const pIdx = pg.idxs[slotIdx];
+      onSelectBuildPiece?.(pIdx);
+      return true;
+    }
+    if (def.kind === 'mana') {
+      if (slotIdx < 0 || slotIdx >= SPELLS.length) return false;
+      player.selectSpell(slotIdx);
+      sync();
+      return true;
+    }
+    return false;
+  }
+
+  let lastModeKey = '';
+  function syncModeBar() {
+    if (!modeWrap) return;
+    const def = player.getSelectedDef();
+    const kind = def.kind === 'build' ? 'build' : def.kind === 'mana' ? 'mana' : '';
+    if (!kind) {
+      if (!modeWrap.hidden) { modeWrap.hidden = true; hideTip(); }
+      lastModeKey = '';
+      return;
+    }
+    modeWrap.hidden = false;
+    modeBarEl.classList.toggle('spells', kind === 'mana');
+    if (modePager) modePager.hidden = kind !== 'build';
+    if (kind === 'build') {
+      const pg = BUILD_PAGES[buildPage];
+      const key = `b:${buildPage}:${activeBuildPieceIdx}:${player.state.creative}`;
+      if (key === lastModeKey) return;
+      lastModeKey = key;
+      if (modePageLbl) modePageLbl.textContent = `${buildPage + 1}/${BUILD_PAGES.length}`;
+      for (let i = 0; i < 9; i++) {
+        const sl = modeSlotEls[i];
+        sl.root.hidden = false;
+        const pIdx = pg.idxs[i];
+        if (pIdx !== undefined) {
+          const p = BUILD_PIECES[pIdx];
+          sl.root.classList.remove('empty-mode');
+          sl.root.classList.toggle('active', pIdx === activeBuildPieceIdx);
+          sl.root.dataset.bpIdx = String(pIdx);
+          sl.root.title = `${p.name} (Shift+${i + 1})`;
+          sl.ico.textContent = p.icon;
+          sl.cnt.textContent = '';
+        } else {
+          sl.root.classList.add('empty-mode');
+          sl.root.classList.remove('active');
+          delete sl.root.dataset.bpIdx;
+          sl.root.title = '';
+          sl.ico.textContent = '';
+          sl.cnt.textContent = '';
+        }
+      }
+    } else {
+      const spIdx = player.state.spellIdx;
+      const key = `m:${spIdx}:${player.state.research.t3 ? 1 : 0}`;
+      if (key === lastModeKey) return;
+      lastModeKey = key;
+      for (let i = 0; i < 9; i++) {
+        const sl = modeSlotEls[i];
+        if (i >= SPELLS.length) { sl.root.hidden = true; sl.ico.textContent = ''; sl.cnt.textContent = ''; continue; }
+        sl.root.hidden = false;
+        const sp = SPELLS[i];
+        const cost = Math.round(sp.cost * (player.state.research.t3 ? 0.75 : 1));
+        sl.root.classList.remove('empty-mode');
+        sl.root.classList.toggle('active', i === spIdx);
+        sl.root.dataset.spIdx = String(i);
+        sl.root.title = `${sp.name} (${cost} MP · Shift+${i + 1})`;
+        sl.ico.textContent = sp.icon;
+        sl.cnt.textContent = `${cost}`;
+      }
+    }
+  }
+
+  function syncBuildCatalog() {
+    if (!buildCatList) return;
+    const html = BUILD_PAGES.map((pg, pi) => {
+      if (buildFilter !== 'all' && String(pi) !== buildFilter) return '';
+      const cards = pg.idxs.map((idx, si) => {
+        const p = BUILD_PIECES[idx];
+        if (buildQuery && !p.name.toLowerCase().includes(buildQuery) && !(p.desc || '').toLowerCase().includes(buildQuery)) return '';
+        const costHtml = player.state.creative
+          ? '<span class="ok">✦ FREE</span>'
+          : Object.entries(p.cost).map(([id, n]) => {
+            const have = player.countItem(id);
+            return `<span class="${have >= n ? 'ok' : 'no'}">${ITEMS[id].icon}${have}/${n}</span>`;
+          }).join('');
+        return `<button type="button" class="bc-card ${idx === activeBuildPieceIdx ? 'active' : ''}" data-bp-idx="${idx}">
+          <span class="bc-ico">${p.icon}</span>
+          <span class="bc-meta">
+            <span class="bc-name">${p.name}</span>
+            <span class="bc-cost">${costHtml}</span>
+          </span>
+          <span class="bc-key">P${pi + 1}·⇧${si + 1}</span>
+        </button>`;
+      }).filter(Boolean).join('');
+      if (!cards) return '';
+      return `<div class="bc-sec"><h3>Page ${pi + 1}/${BUILD_PAGES.length} · ${pg.name}</h3><div class="bc-grid">${cards}</div></div>`;
+    }).filter(Boolean).join('');
+    buildCatList.innerHTML = html || '<p class="inv-tip">No matching build pieces.</p>';
+  }
+
+  buildCatList?.addEventListener('click', (e) => {
+    const card = e.target.closest('.bc-card');
+    if (!card) return;
+    const idx = Number(card.dataset.bpIdx);
+    if (!Number.isFinite(idx)) return;
+    buildPage = findBuildPage(idx);
+    onSelectBuildPiece?.(idx);
+    onInventoryClose?.();
   });
 
   // Build 9 hotbar slots
@@ -244,47 +482,208 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     });
   }
 
-  // Build 27 inventory slots (0..8 hotbar row + 9..26 backpack)
+  // Build 8 x 9 Hotbar Matrix (left column of Pack tab) + Drag & Drop
   let pickSlot = -1;
+  let hoverSlot = -1;
+  let dragData = null; // { source: 'hotbar'|'bag', slotIdx, itemId, shift }
+  let shiftHeld = false;
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Shift') shiftHeld = true;
+    if (!invOpen || invTab !== 'pack') return;
+    if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      const tgt = pickSlot >= 0 ? pickSlot : hoverSlot;
+      if (tgt >= 0 && player.state.hotbars[tgt]) {
+        e.preventDefault();
+        player.bindHotbar(tgt, null);
+        if (pickSlot === tgt) pickSlot = -1;
+        sync();
+        syncInventory();
+        onMachineChanged?.();
+      }
+    }
+  }, true);
+  window.addEventListener('keyup', (e) => { if (e.key === 'Shift') shiftHeld = false; }, true);
+  window.addEventListener('blur', () => { shiftHeld = false; });
+  const trashZone = document.getElementById('trash-zone');
+  const clearDragStyles = () => {
+    invModal.querySelectorAll('.drag-over').forEach((n) => n.classList.remove('drag-over'));
+  };
+  const hbRowEls = [];
   const invSlotEls = [];
-  for (let i = 0; i < SLOT_COUNT; i++) {
-    const el = document.createElement('button');
-    el.type = 'button';
-    el.className = i < 9 ? 'inv-slot is-hb' : 'inv-slot';
-    el.dataset.invIdx = String(i);
-    el.innerHTML = `${i < 9 ? `<span class="hb-key">${i + 1}</span>` : ''}<span class="hb-ico"></span><span class="hb-cnt"></span>`;
-    el.addEventListener('click', (e) => {
+  for (let p = 0; p < HOTBAR_PAGES; p++) {
+    const row = document.createElement('div');
+    row.className = 'hb-row';
+    const rowBtn = document.createElement('button');
+    rowBtn.type = 'button';
+    rowBtn.className = 'hb-row-btn';
+    rowBtn.textContent = `B${p + 1}`;
+    rowBtn.title = `Activate Hotbar ${p + 1}/${HOTBAR_PAGES}`;
+    rowBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (pickSlot < 0) {
-        if (player.state.slots[i]) {
-          pickSlot = i;
+      player.setHotbarPage(p);
+      sync();
+      syncInventory();
+    });
+    row.appendChild(rowBtn);
+    for (let j = 0; j < 9; j++) {
+      const idx = p * 9 + j;
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'inv-slot';
+      el.dataset.invIdx = String(idx);
+      el.innerHTML = `<span class="hb-key">${j + 1}</span><span class="hb-ico"></span><span class="hb-cnt"></span>`;
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (pickSlot < 0) {
+          pickSlot = idx;
           syncInventory();
+        } else if (pickSlot === idx) {
+          pickSlot = -1;
+          syncInventory();
+        } else {
+          if (e.shiftKey) {
+            const src = player.state.hotbars[pickSlot];
+            if (src) player.bindHotbar(idx, src);
+          } else {
+            player.swapSlots(pickSlot, idx);
+          }
+          pickSlot = -1;
+          sync();
+          syncInventory();
+          onMachineChanged?.();
         }
-      } else {
-        player.swapSlots(pickSlot, i);
+      });
+      el.addEventListener('pointerenter', () => { hoverSlot = idx; });
+      el.addEventListener('pointerleave', () => { if (hoverSlot === idx) hoverSlot = -1; });
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        player.bindHotbar(idx, null);
+        if (pickSlot === idx) pickSlot = -1;
+        sync();
+        syncInventory();
+        onMachineChanged?.();
+      });
+      el.addEventListener('dragstart', (e) => {
+        const id = player.state.hotbars[idx];
+        if (!id) { e.preventDefault(); return; }
+        dragData = { source: 'hotbar', slotIdx: idx, itemId: id, shift: e.shiftKey || shiftHeld };
+        e.dataTransfer.effectAllowed = 'copyMove';
+        e.dataTransfer.setData('text/plain', id);
+        hideTip();
+      });
+      el.addEventListener('dragover', (e) => {
+        if (!dragData) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = (e.shiftKey || shiftHeld || dragData.shift || dragData.source === 'bag') ? 'copy' : 'move';
+        el.classList.add('drag-over');
+      });
+      el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+      el.addEventListener('drop', (e) => {
+        e.preventDefault();
+        el.classList.remove('drag-over');
+        if (!dragData) return;
+        if (dragData.source === 'bag') {
+          player.bindHotbar(idx, dragData.itemId);
+        } else if (dragData.source === 'hotbar' && dragData.slotIdx !== idx) {
+          if (e.shiftKey || shiftHeld || dragData.shift) {
+            player.bindHotbar(idx, dragData.itemId);
+          } else {
+            player.swapSlots(dragData.slotIdx, idx);
+          }
+        }
+        dragData = null;
         pickSlot = -1;
         sync();
         syncInventory();
-      }
-    });
-    el.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      const def = player.getSlotDef(i);
-      if (def && def.kind === 'food') {
-        player.useSlot(i);
-        sync();
-        syncInventory();
-      }
-    });
-    invGrid.appendChild(el);
-    invSlotEls.push({
-      root: el,
-      ico: el.querySelector('.hb-ico'),
-      cnt: el.querySelector('.hb-cnt'),
-    });
+        onMachineChanged?.();
+      });
+      el.addEventListener('dragend', () => { dragData = null; clearDragStyles(); });
+      row.appendChild(el);
+      invSlotEls.push({
+        root: el,
+        key: el.querySelector('.hb-key'),
+        ico: el.querySelector('.hb-ico'),
+        cnt: el.querySelector('.hb-cnt'),
+      });
+    }
+    hbMatrix?.appendChild(row);
+    hbRowEls.push(row);
   }
 
-  // Build crafting recipe rows
+  bagGrid?.addEventListener('dragstart', (e) => {
+    const btn = e.target.closest('.bag-item');
+    if (!btn || !btn.dataset.itemId) { e.preventDefault(); return; }
+    dragData = { source: 'bag', slotIdx: -1, itemId: btn.dataset.itemId, shift: e.shiftKey };
+    e.dataTransfer.effectAllowed = 'copyMove';
+    e.dataTransfer.setData('text/plain', btn.dataset.itemId);
+    hideTip();
+  });
+  bagGrid?.addEventListener('dragend', () => { dragData = null; clearDragStyles(); });
+
+  trashZone?.addEventListener('dragover', (e) => {
+    if (!dragData) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    trashZone.classList.add('drag-over');
+  });
+  trashZone?.addEventListener('dragleave', () => trashZone.classList.remove('drag-over'));
+  trashZone?.addEventListener('drop', (e) => {
+    e.preventDefault();
+    trashZone.classList.remove('drag-over');
+    if (!dragData) return;
+    if (dragData.source === 'hotbar') {
+      player.bindHotbar(dragData.slotIdx, null);
+    } else if (dragData.source === 'bag') {
+      player.deleteItem(dragData.itemId);
+    }
+    dragData = null;
+    pickSlot = -1;
+    sync();
+    syncInventory();
+    onMachineChanged?.();
+  });
+
+  bagGrid?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.bag-item');
+    if (!btn || !btn.dataset.itemId) return;
+    const id = btn.dataset.itemId;
+    if (pickSlot >= 0) {
+      player.bindHotbar(pickSlot, id);
+      pickSlot = -1;
+    } else {
+      const base = player.state.hotbarPage * 9;
+      let target = -1;
+      for (let i = 0; i < 9; i++) {
+        if (!player.state.hotbars[base + i]) { target = base + i; break; }
+      }
+      if (target < 0) target = base + player.state.selected;
+      player.bindHotbar(target, id);
+    }
+    sync();
+    syncInventory();
+    onMachineChanged?.();
+  });
+  bagGrid?.addEventListener('contextmenu', (e) => {
+    const btn = e.target.closest('.bag-item');
+    if (!btn || !btn.dataset.itemId) return;
+    e.preventDefault();
+    const id = btn.dataset.itemId;
+    if (e.shiftKey) {
+      if (player.deleteItem(id)) {
+        sync();
+        syncInventory();
+        onMachineChanged?.();
+      }
+    } else if (ITEMS[id]?.kind === 'food') {
+      player.useItem(id);
+      sync();
+      syncInventory();
+      onMachineChanged?.();
+    }
+  });
+
+  // Build crafting recipe rows (Craft tab, 2-column grid with Craft + x5)
   const recipeRows = RECIPES.map((r) => {
     const def = ITEMS[r.out];
     const row = document.createElement('div');
@@ -297,19 +696,31 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         <div class="cr-desc">${r.desc}</div>
         <div class="cr-cost"></div>
       </div>
-      <button type="button" class="cr-btn">Craft</button>
+      <div class="cr-btns">
+        <button type="button" class="cr-btn">Craft</button>
+        <button type="button" class="cr-btn x5" title="Craft 5">×5</button>
+      </div>
     `;
-    const btn = row.querySelector('.cr-btn');
+    const btn = row.querySelector('.cr-btn:not(.x5)');
+    const btn5 = row.querySelector('.cr-btn.x5');
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (player.craft(r.id)) {
+      if (player.craft(r.id, 1)) {
         onCraft?.(r);
         sync();
-        syncInventory();
+        syncCraftView();
+      }
+    });
+    btn5.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (player.craft(r.id, 5)) {
+        onCraft?.(r);
+        sync();
+        syncCraftView();
       }
     });
     craftList.appendChild(row);
-    return { root: row, recipe: r, costEl: row.querySelector('.cr-cost'), btn };
+    return { root: row, recipe: r, costEl: row.querySelector('.cr-cost'), btn, btn5 };
   });
 
   if (invCloseBtn) {
@@ -317,18 +728,206 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   }
 
   let invOpen = false;
-  function setInventoryOpen(open) {
+  function setInventoryOpen(open, tab = null) {
     invOpen = open;
     pickSlot = -1;
     invModal.hidden = !open;
     if (open) {
-      syncInventory();
-      if (invTab === 'aug') syncAugmentView();
+      if (tab) setInvTab(tab);
+      else setInvTab(invTab);
     } else hideTip();
+  }
+
+  function matchesCategory(def, flt, q) {
+    if (!def) return false;
+    if (flt === 'tech' || flt === 'magic') {
+      if ((def.axis || 'neutral') !== flt) return false;
+    } else if (flt === 'tool') {
+      if (def.kind !== 'tool' && def.kind !== 'mana' && def.kind !== 'build') return false;
+    } else if (flt === 'food' || flt === 'mat') {
+      if (def.kind !== flt) return false;
+    }
+    if (q && !def.name.toLowerCase().includes(q) && !(def.desc || '').toLowerCase().includes(q)) return false;
+    return true;
+  }
+
+  function syncSkillsView() {
+    if (!skillGrid) return;
+    const sk = player.state.skills;
+    const totalLvl = SKILL_DEFS.reduce((acc, d) => acc + (sk[d.id]?.lvl || 0), 0);
+    if (skillTotalLbl) skillTotalLbl.textContent = `Total Skill Level: ${totalLvl} / ${SKILL_DEFS.length * MAX_SKILL_LVL}`;
+    const cards = SKILL_DEFS.filter((d) => {
+      if (skillFilter !== 'all' && d.cat !== skillFilter) return false;
+      if (skillQuery && !d.name.toLowerCase().includes(skillQuery) && !d.desc.toLowerCase().includes(skillQuery) && !d.perks.some(([, t]) => t.toLowerCase().includes(skillQuery))) return false;
+      return true;
+    }).map((d) => {
+      const st = sk[d.id] || { lvl: 0, xp: 0 };
+      const need = xpForLevel(st.lvl);
+      const pct = st.lvl >= MAX_SKILL_LVL ? 100 : Math.min(100, Math.round((st.xp / need) * 100));
+      const perks = d.perks.map(([req, txt]) => `<span class="sk-perk ${st.lvl >= req ? 'on' : ''}">Lv.${req} ${txt}</span>`).join('');
+      return `
+        <div class="sk-card">
+          <div class="sk-head">
+            <span class="sk-ico">${d.icon}</span>
+            <span class="sk-title">${d.name}</span>
+            <span class="sk-lvl">Lv. ${st.lvl}</span>
+          </div>
+          <div class="sk-bar"><div class="sk-fill" style="width:${pct}%"></div></div>
+          <div class="sk-xp"><span>${d.cat.toUpperCase()}</span><span>${st.lvl >= MAX_SKILL_LVL ? 'MAX' : `${Math.floor(st.xp)} / ${need} XP`}</span></div>
+          <div class="sk-bonus">${d.bonusText(st.lvl)}</div>
+          <div class="sk-desc">${d.desc}</div>
+          <div class="sk-perks">${perks}</div>
+        </div>
+      `;
+    }).join('');
+    skillGrid.innerHTML = cards || '<p class="inv-tip">No matching skills.</p>';
+  }
+
+  function syncCraftView() {
+    if (!invOpen) return;
+    for (const row of recipeRows) {
+      const outDef = ITEMS[row.recipe.out];
+      row.root.hidden = !matchesCategory(outDef, craftFilter, craftQuery);
+      row.btn.disabled = !player.hasIngredients(row.recipe.cost, 1);
+      row.btn5.disabled = !player.hasIngredients(row.recipe.cost, 5);
+      row.costEl.innerHTML = Object.entries(row.recipe.cost)
+        .map(([id, need]) => {
+          const have = player.countItem(id);
+          const item = ITEMS[id];
+          return `<span class="${have >= need ? 'ok' : 'no'}">${item.icon} ${fmtCnt(have)}/${need}</span>`;
+        })
+        .join('');
+    }
   }
 
   function syncAugmentView() {
     if (!invViewAug) return;
+    const s = player.state;
+    const b = s.augBonuses;
+    const held = player.getSelectedDef();
+    const is2H = Boolean(held?.twoHanded);
+
+    // Build dynamic Equipped list:
+    // - Weapon/Tool Socket, Off-Hand (greyed out when holding 2H), Piercing
+    // - Dynamic Rings (1 slot initially; each equipped ring opens another up to 10)
+    // - Hidden until discovered: Tattoos (dynamic 1..10), Implant/Blessing, Carried Relic
+    const slotsHtml = [];
+    const pushSlot = (key, label, ico, augId, disabled2H = false) => {
+      const eq = augId ? AUGMENTS[augId] : null;
+      const cls = `aug-slot ${eq ? 'on' : ''} ${disabled2H ? 'disabled-2h' : ''}`;
+      const sub = disabled2H ? `${label} · 2H (${held.name})` : label;
+      const val = eq ? eq.name : (disabled2H ? 'Inactive (2-Handed)' : 'Empty');
+      slotsHtml.push(`<div class="${cls}" ${eq ? `data-unequip="${key}" style="cursor:pointer" title="Click to unequip"` : ''}><span>${eq ? eq.icon : ico}</span><div><div style="font-size:10px;opacity:.72">${sub}</div><div>${val}</div></div></div>`);
+    };
+
+    pushSlot('head', 'Head', '⛑️', s.augments.head);
+    pushSlot('body', 'Body', '🦺', s.augments.body);
+    pushSlot('legs', 'Legs', '👖', s.augments.legs);
+    pushSlot('feet', 'Feet', '🥾', s.augments.feet);
+    pushSlot('socket', 'Weapon / Tool Socket', '🔩', s.augments.socket);
+    pushSlot('offhand', 'Off-Hand', '🛡', s.augments.offhand, is2H);
+    pushSlot('piercing', 'Piercing Conduit', '💎', s.augments.piercing);
+
+    const ringCount = Math.min(MAX_RINGS, s.augments.rings.length + 1);
+    for (let i = 0; i < ringCount; i++) {
+      pushSlot(`ring${i}`, `Ring ${i + 1}${i === 0 && s.augments.rings.length === 0 ? '' : ` / ${MAX_RINGS}`}`, '💍', s.augments.rings[i] || null);
+    }
+
+    const discTattoo = player.isAugSlotDiscovered('tattoo');
+    const discImplant = player.isAugSlotDiscovered('implant');
+    const discRelic = player.isAugSlotDiscovered('relic');
+    if (discTattoo) {
+      const tatCount = Math.min(MAX_TATTOOS, s.augments.tattoos.length + 1);
+      for (let i = 0; i < tatCount; i++) {
+        pushSlot(`tattoo${i}`, `Tattoo ${i + 1}${i === 0 && s.augments.tattoos.length === 0 ? '' : ` / ${MAX_TATTOOS}`}`, '🖋', s.augments.tattoos[i] || null);
+      }
+    }
+    if (discImplant) pushSlot('implant', 'Implant / Blessing', '🧬', s.augments.implant);
+    if (discRelic) pushSlot('relic', 'Carried Relic', '🏺', s.augments.relic);
+
+    const synHtml = b.synergies.length
+      ? b.synergies.map((sy) => `<span class="m-chip" style="border-color:#fbbf2488;color:#fde68a">${sy}</span>`).join('')
+      : '<span class="m-chip" style="opacity:.6">No active set synergies yet — pair rare augments to discover hidden combos</span>';
+
+    const forgeRows = AUG_LIST.filter((a) => {
+      if (!player.isAugSlotDiscovered(a.slot)) return false;
+      if (augFilter === 'tech' && a.axis !== 'tech') return false;
+      if (augFilter === 'magic' && a.axis !== 'magic') return false;
+      if (augFilter === 'owned' && !s.ownedAugs.includes(a.id)) return false;
+      if (augQuery && !a.name.toLowerCase().includes(augQuery) && !a.desc.toLowerCase().includes(augQuery) && !a.slot.toLowerCase().includes(augQuery)) return false;
+      return true;
+    }).map((a) => {
+      const isMulti = a.slot === 'ring' || a.slot === 'tattoo';
+      const owned = s.ownedAugs.includes(a.id);
+      const isEq = isMulti
+        ? (a.slot === 'ring' ? s.augments.rings.includes(a.id) : s.augments.tattoos.includes(a.id))
+        : s.augments[a.slot] === a.id;
+      const canForge = (isMulti || !owned) && player.hasIngredients(a.cost);
+      const canAddMore = a.slot === 'ring' ? s.augments.rings.length < MAX_RINGS : a.slot === 'tattoo' ? s.augments.tattoos.length < MAX_TATTOOS : !isEq;
+      const costs = Object.entries(a.cost).map(([id, need]) => {
+        const have = player.countItem(id);
+        return `<span class="${have >= need ? 'ok' : 'no'}">${ITEMS[id].icon}${fmtCnt(have)}/${need}</span>`;
+      }).join('');
+      const act = isMulti
+        ? (owned && canAddMore
+          ? `<button class="m-btn primary" data-aug-equip="${a.id}">+ Equip</button>`
+          : !canAddMore
+            ? `<button class="m-btn" disabled>Full</button>`
+            : `<button class="m-btn primary" data-aug-craft="${a.id}" ${canForge ? '' : 'disabled'}>Forge</button>`)
+        : (isEq
+          ? `<button class="m-btn" disabled>✓ Equipped</button>`
+          : owned
+            ? `<button class="m-btn primary" data-aug-equip="${a.id}">Equip</button>`
+            : `<button class="m-btn primary" data-aug-craft="${a.id}" ${canForge ? '' : 'disabled'}>Forge</button>`);
+      return `<div class="craft-row"><div class="cr-ico">${a.icon}</div><div><div class="cr-name">${a.name} <span style="font-size:10px;opacity:.7">(${a.slot} · ${a.axis})</span></div><div class="cr-desc">${a.desc}</div><div class="cr-cost">${costs}</div></div>${act}</div>`;
+    }).join('');
+
+    invViewAug.innerHTML = `
+      <div class="aug-card" style="overflow-y:auto">
+        <h3>Equipped</h3>
+        <div class="aug-grid">${slotsHtml.join('')}</div>
+        <h3>Active Synergies</h3>
+        <div class="m-row">${synHtml}</div>
+        <h3>Total Bonuses</h3>
+        <div class="m-row">
+          <span class="m-chip">❤ ${s.maxHealth} HP</span>
+          <span class="m-chip">⚡ ${s.maxStamina} STA</span>
+          <span class="m-chip">✦ ${s.maxMana} MP</span>
+          <span class="m-chip">🛠 ×${b.toolMult.toFixed(2)}</span>
+          <span class="m-chip">🔮 ×${b.spellMult.toFixed(2)}</span>
+          <span class="m-chip">🏃 ×${b.moveMult.toFixed(2)}</span>
+          ${b.dmgReduce > 0 ? `<span class="m-chip">🛡 -${Math.round(b.dmgReduce * 100)}% Dmg</span>` : ''}
+        </div>
+      </div>
+      <div class="aug-card" style="overflow:hidden">
+        <h3>Augment &amp; Gear Forge</h3>
+        <div class="inv-tools row-tools">
+          <input id="aug-search" type="text" placeholder="Search augments &amp; off-hand…" value="${augQuery.replace(/"/g, '&quot;')}" autocomplete="off">
+          <div class="flt-bar">
+            <button type="button" class="flt-btn ${augFilter === 'all' ? 'active' : ''}" data-aug-flt="all">All</button>
+            <button type="button" class="flt-btn ${augFilter === 'tech' ? 'active' : ''}" data-aug-flt="tech">⚙ Tech</button>
+            <button type="button" class="flt-btn ${augFilter === 'magic' ? 'active' : ''}" data-aug-flt="magic">✦ Magic</button>
+            <button type="button" class="flt-btn ${augFilter === 'owned' ? 'active' : ''}" data-aug-flt="owned">Owned</button>
+          </div>
+        </div>
+        <div style="flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:4px">${forgeRows || '<p class="inv-tip">No matching augments.</p>'}</div>
+      </div>
+    `;
+    const augIn = invViewAug.querySelector('#aug-search');
+    if (augIn) {
+      augIn.addEventListener('keydown', (e) => e.stopPropagation());
+      augIn.addEventListener('input', () => {
+        augQuery = augIn.value.trim().toLowerCase();
+        const pos = augIn.selectionStart;
+        syncAugmentView();
+        const next = invViewAug.querySelector('#aug-search');
+        if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+      });
+    }
+  }
+
+  function syncResonanceView() {
+    if (!invViewRes) return;
     const s = player.state;
     const r = s.resonance;
     const b = s.augBonuses;
@@ -337,63 +936,59 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     const mPct = Math.round((r.magicLoad / tot) * 100);
     const modeColor = r.mode === 'INTERFERENCE' ? '#f87171' : r.mode === 'TECH' ? '#fbbf24' : r.mode === 'MAGIC' ? '#c084fc' : '#94a3b8';
 
-    const paperDoll = AUG_SLOT_META.map((sl) => {
-      const eqId = s.augments[sl.id];
-      const eq = eqId ? AUGMENTS[eqId] : null;
-      return `<div class="aug-slot ${eq ? 'on' : ''}" ${eq ? `data-unequip="${sl.id}" style="cursor:pointer" title="Click to unequip"` : ''}><span>${eq ? eq.icon : sl.ico}</span><div><div style="font-size:10px;opacity:.7">${sl.label}</div><div>${eq ? eq.name : 'Empty'}</div></div></div>`;
+    const hbBase = s.hotbarPage * 9;
+    const loadRows = [];
+    for (let i = 0; i < 9; i++) {
+      const def = player.getSlotDef(hbBase + i);
+      if (!def || !def.load) continue;
+      const w = i === s.selected ? 1.5 : 0.6;
+      const col = def.axis === 'tech' ? '#fbbf24' : '#c084fc';
+      loadRows.push(`<div class="res-item"><span>${def.icon} ${def.name} <span style="opacity:.6">(Slot ${i + 1}${i === s.selected ? ' · Held 1.5×' : ''})</span></span><strong style="color:${col}">${def.axis === 'tech' ? '⚙' : '✦'} +${(def.load * w).toFixed(1)}</strong></div>`);
+    }
+    if (s.upgrades.amulet) loadRows.push(`<div class="res-item"><span>📿 Crystal Amulet (Upgrade)</span><strong style="color:#c084fc">✦ +2.0</strong></div>`);
+    if (s.upgrades.glider) loadRows.push(`<div class="res-item"><span>🪂 Mana Glider (Upgrade)</span><strong style="color:#c084fc">✦ +1.0</strong></div>`);
+    if (b.techLoad > 0) loadRows.push(`<div class="res-item"><span>🧬 Equipped Tech Augments</span><strong style="color:#fbbf24">⚙ +${b.techLoad.toFixed(1)}</strong></div>`);
+    if (b.magicLoad > 0) loadRows.push(`<div class="res-item"><span>🧬 Equipped Magic Augments</span><strong style="color:#c084fc">✦ +${b.magicLoad.toFixed(1)}</strong></div>`);
+
+    const civCards = ['north', 'south', 'west', 'east'].map((k) => {
+      const m = CIV_META[k];
+      const cap = s.capstones[k];
+      return `<div class="res-item"><span>${m.icon} <strong>${m.name}</strong> <span style="opacity:.7">(${m.dir})</span></span><span style="display:flex;gap:6px;align-items:center"><span class="m-chip">Mastery ${s.mastery[k] || 0}</span><span class="m-chip" style="border-color:${cap ? '#4ade8077' : '#ffffff22'};color:${cap ? '#4ade80' : '#94a3b8'}">${cap ? '✅ Capstone' : '⏳ Pending'}</span></span></div>`;
     }).join('');
 
-    const synHtml = b.synergies.length
-      ? b.synergies.map((sy) => `<span class="m-chip" style="border-color:#fbbf2488;color:#fde68a">${sy}</span>`).join('')
-      : '<span class="m-chip" style="opacity:.6">No active set synergies yet — pair rare augments to discover hidden combos</span>';
-
-    const forgeRows = AUG_LIST.map((a) => {
-      const owned = s.ownedAugs.includes(a.id);
-      const isEq = Object.values(s.augments).includes(a.id);
-      const can = !owned && player.hasIngredients(a.cost);
-      const costs = Object.entries(a.cost).map(([id, need]) => {
-        const have = player.countItem(id);
-        return `<span class="${have >= need ? 'ok' : 'no'}">${ITEMS[id].icon}${have}/${need}</span>`;
-      }).join('');
-      const act = isEq
-        ? `<button class="m-btn" disabled>✓ Equipped</button>`
-        : owned
-          ? `<button class="m-btn primary" data-aug-equip="${a.id}">Equip</button>`
-          : `<button class="m-btn primary" data-aug-craft="${a.id}" ${can ? '' : 'disabled'}>Forge</button>`;
-      return `<div class="craft-row"><div class="cr-ico">${a.icon}</div><div><div class="cr-name">${a.name} <span style="font-size:10px;opacity:.7">(${a.slot} · ${a.axis})</span></div><div class="cr-desc">${a.desc}</div><div class="cr-cost">${costs}</div></div>${act}</div>`;
-    }).join('');
-
-    invViewAug.innerHTML = `
+    invViewRes.innerHTML = `
       <div class="aug-card" style="overflow-y:auto">
         <h3>Tech vs. Magic Resonance</h3>
-        <div style="font-size:12.5px;font-weight:800;color:${modeColor}">${r.mode === 'INTERFERENCE' ? '⚠ TECH / MAGIC INTERFERENCE' : `● ${r.mode} ALIGNMENT`}${b.interfReduce > 0 ? ` · -${Math.round(b.interfReduce * 100)}% Dampening` : ''}</div>
-        <div class="res-meter"><div class="res-t" style="width:${tPct}%"></div><div class="res-m" style="width:${mPct}%"></div></div>
+        <div style="font-size:14px;font-weight:800;color:${modeColor}">${r.mode === 'INTERFERENCE' ? '⚠ TECH / MAGIC INTERFERENCE' : `● ${r.mode} ALIGNMENT`}${b.interfReduce > 0 ? ` · -${Math.round(b.interfReduce * 100)}% Dampening` : ''}</div>
+        <div class="res-meter" style="height:14px"><div class="res-t" style="width:${tPct}%"></div><div class="res-m" style="width:${mPct}%"></div></div>
         <div class="m-row">
-          <span class="m-chip" style="color:#fbbf24">⚙ Tech ${r.techLoad.toFixed(1)} (${Math.round(r.techEff * 100)}%)</span>
-          <span class="m-chip" style="color:#c084fc">✦ Magic ${r.magicLoad.toFixed(1)} (${Math.round(r.magicEff * 100)}%)</span>
+          <span class="m-chip" style="color:#fbbf24">⚙ Tech Load ${r.techLoad.toFixed(1)} · Eff ${Math.round(r.techEff * 100)}%</span>
+          <span class="m-chip" style="color:#c084fc">✦ Magic Load ${r.magicLoad.toFixed(1)} · Eff ${Math.round(r.magicEff * 100)}%</span>
         </div>
-        <h3>7-Layer Augment Paper-Doll</h3>
-        <div class="aug-grid">${paperDoll}</div>
-        <h3>Active Synergies</h3>
-        <div class="m-row">${synHtml}</div>
-        <div class="m-row" style="margin-top:2px">
-          <span class="m-chip">❤ ${s.maxHealth}</span>
-          <span class="m-chip">⚡ ${s.maxStamina}</span>
-          <span class="m-chip">✦ ${s.maxMana}</span>
-          <span class="m-chip">🛠 ×${b.toolMult.toFixed(2)}</span>
-          <span class="m-chip">🔮 ×${b.spellMult.toFixed(2)}</span>
-          <span class="m-chip">🏃 ×${b.moveMult.toFixed(2)}</span>
-        </div>
+        <h3>Active Hotbar (${s.hotbarPage + 1}/${HOTBAR_PAGES}) &amp; Gear Load</h3>
+        <div class="res-list">${loadRows.length ? loadRows.join('') : '<span class="m-chip" style="opacity:.65">No Tech or Magic load on active hotbar — Neutral survival mode (100% efficiency).</span>'}</div>
+        <p class="inv-tip">Tip: Keep Tech gear on one hotbar and Magic gear on another (switch instantly with ↑/↓), or place 🛡 Faraday Shield Walls to block 65% of nearby structure interference.</p>
       </div>
-      <div class="aug-card" style="overflow:hidden">
-        <h3>Augment &amp; Rare-Combo Forge</h3>
-        <div style="flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:4px">${forgeRows}</div>
+      <div class="aug-card" style="overflow-y:auto">
+        <h3>Civilization Mastery &amp; Endgame Convergence</h3>
+        <div class="res-list">${civCards}</div>
+        <div class="m-row" style="margin-top:4px">
+          <span class="m-chip">📜 Lore Codex: ${s.codex.length}/${LORE_ENTRIES.length}</span>
+          <span class="m-chip" style="color:${s.capstones.north && s.capstones.south ? '#4ade80' : '#94a3b8'}">🚀 Starship (N+S): ${s.capstones.north && s.capstones.south ? 'READY' : 'Locked'}</span>
+          <span class="m-chip" style="color:${s.capstones.west && s.capstones.east ? '#4ade80' : '#94a3b8'}">✨ Planar Gate (W+E): ${s.capstones.west && s.capstones.east ? 'READY' : 'Locked'}</span>
+        </div>
       </div>
     `;
   }
 
   invViewAug?.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
+    const flt = e.target.closest('[data-aug-flt]');
+    if (flt) {
+      augFilter = flt.dataset.augFlt || 'all';
+      syncAugmentView();
+      return;
+    }
     const un = e.target.closest('[data-unequip]');
     if (un) {
       player.equipAugment(un.dataset.unequip, null);
@@ -408,7 +1003,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       }
     } else if (btn.dataset.augEquip) {
       const a = AUGMENTS[btn.dataset.augEquip];
-      const slot = a.slot === 'ring' ? (!player.state.augments.ring1 ? 'ring1' : !player.state.augments.ring2 ? 'ring2' : 'ring1') : a.slot;
+      const slot = a.slot === 'ring' ? 'ring' : a.slot === 'tattoo' ? 'tattoo' : a.slot;
       if (player.equipAugment(slot, a.id)) {
         sync(); syncAugmentView(); onMachineChanged?.();
       }
@@ -418,35 +1013,39 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   function syncInventory() {
     if (!invOpen) return;
     const s = player.state;
-    const matches = (def) => {
-      if (!def) return axisFilter === 'all' && !searchQuery;
-      if (axisFilter !== 'all' && (def.axis || 'neutral') !== axisFilter) return false;
-      if (searchQuery && !def.name.toLowerCase().includes(searchQuery) && !(def.desc || '').toLowerCase().includes(searchQuery)) return false;
-      return true;
-    };
+    for (let p = 0; p < HOTBAR_PAGES; p++) {
+      hbRowEls[p]?.classList.toggle('active-row', p === s.hotbarPage);
+    }
     for (let i = 0; i < SLOT_COUNT; i++) {
-      const stack = s.slots[i];
-      const def = stack ? ITEMS[stack.id] : null;
+      const st = player.getSlotItem(i);
+      const def = st ? ITEMS[st.id] : null;
       const el = invSlotEls[i];
+      el.root.draggable = Boolean(def);
+      el.root.classList.toggle('is-hb', (i / 9 | 0) === s.hotbarPage);
       el.ico.textContent = def ? def.icon : '';
-      el.cnt.textContent = def && def.maxStack > 1 && stack.count > 0 ? String(stack.count) : '';
+      el.cnt.textContent = def && (st.count > 1 || (def.maxStack > 1 && st.count > 0)) ? fmtCnt(st.count) : '';
+      el.root.classList.toggle('zero', Boolean(st && st.id !== 'hands' && st.count <= 0));
       el.root.classList.toggle('picked', i === pickSlot);
-      el.root.classList.toggle('dim', Boolean(def && !matches(def)));
       el.root.classList.toggle('ax-tech', def?.axis === 'tech');
       el.root.classList.toggle('ax-magic', def?.axis === 'magic');
     }
-    for (const row of recipeRows) {
-      const outDef = ITEMS[row.recipe.out];
-      row.root.hidden = !matches(outDef);
-      const ok = player.hasIngredients(row.recipe.cost);
-      row.btn.disabled = !ok;
-      row.costEl.innerHTML = Object.entries(row.recipe.cost)
-        .map(([id, need]) => {
-          const have = player.countItem(id);
-          const item = ITEMS[id];
-          return `<span class="${have >= need ? 'ok' : 'no'}">${item.icon} ${have}/${need}</span>`;
-        })
-        .join('');
+    // Render Full Unlimited Bag on the right
+    if (bagGrid) {
+      const ordKind = { tool: 0, mana: 1, build: 2, food: 3, mat: 4 };
+      const entries = Object.entries(s.bag)
+        .filter(([id, cnt]) => (id === 'hands' || cnt > 0) && ITEMS[id])
+        .sort(([a], [b]) => {
+          const da = ITEMS[a], db = ITEMS[b];
+          return (ordKind[da.kind] - ordKind[db.kind]) || da.name.localeCompare(db.name);
+        });
+      if (bagCountLbl) bagCountLbl.textContent = `${entries.length} item types · ∞ stack`;
+      const filtered = entries.filter(([id]) => matchesCategory(ITEMS[id], packFilter, packQuery));
+      bagGrid.innerHTML = filtered.map(([id, cnt]) => {
+        const def = ITEMS[id];
+        const ax = def.axis === 'tech' ? 'ax-tech' : def.axis === 'magic' ? 'ax-magic' : '';
+        const cntHtml = id === 'hands' ? '' : `<span class="hb-cnt">${fmtCnt(cnt)}</span>`;
+        return `<button type="button" class="bag-item ${ax}" draggable="true" data-item-id="${id}">${cntHtml}<span class="hb-ico">${def.icon}</span><span class="bag-name">${def.name}</span></button>`;
+      }).join('') || '<p class="inv-tip">No matching items in inventory.</p>';
     }
   }
 
@@ -514,25 +1113,29 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       mpVal.textContent = `${mp}/${s.maxMana}`;
     }
 
+    const hbBase = s.hotbarPage * 9;
+    if (hbPageLbl) hbPageLbl.textContent = `${s.hotbarPage + 1}/${HOTBAR_PAGES}`;
     for (let i = 0; i < 9; i++) {
-      const stack = s.slots[i];
-      const def = stack ? ITEMS[stack.id] : null;
+      const st = player.getSlotItem(hbBase + i);
+      const def = st ? ITEMS[st.id] : null;
       const slot = slotEls[i];
       const ico = def ? def.icon : '';
-      const cnt = def && def.maxStack > 1 && stack.count > 0 ? String(stack.count) : '';
+      const cnt = def && (st.count > 1 || (def.maxStack > 1 && st.count > 0)) ? fmtCnt(st.count) : '';
       if (slot.ico.textContent !== ico) slot.ico.textContent = ico;
       if (slot.cnt.textContent !== cnt) slot.cnt.textContent = cnt;
+      slot.root.classList.toggle('empty-mode', Boolean(st && st.id !== 'hands' && st.count <= 0));
       if (lastSel !== s.selected) slot.root.classList.toggle('active', i === s.selected);
-      slot.root.title = def ? def.name : `Empty Slot ${i + 1}`;
+      slot.root.title = def ? `${def.name}${st.count > 1 ? ` (${st.count})` : ''}` : `Empty Slot ${i + 1}`;
     }
     lastSel = s.selected;
 
-    const selDef = player.getSlotDef(s.selected);
+    const selDef = player.getSlotDef(hbBase + s.selected);
     const label = s.statusMsg || (selDef ? selDef.name : '');
     if (label !== lastStatus) {
       lastStatus = label;
       statusEl.textContent = label;
     }
+    syncModeBar();
 
     if (s.lootToast !== lastLoot) {
       lastLoot = s.lootToast;
@@ -570,8 +1173,15 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
 
   let lastBuildKey = '';
   function syncBuild(active, pieceIdx, snapped, mode = 'snap', locked = false, yOff = 0, beltInfo = null) {
+    if (pieceIdx !== activeBuildPieceIdx) {
+      activeBuildPieceIdx = pieceIdx;
+      const fp = findBuildPage(pieceIdx);
+      if (fp !== buildPage) buildPage = fp;
+      lastModeKey = '';
+    }
     buildBar.hidden = !active || invOpen;
-    if (buildBar.hidden) { hideTip(); return; }
+    if (buildBar.hidden) { syncModeBar(); return; }
+    syncModeBar();
     const p = BUILD_PIECES[pieceIdx];
     const costObj = (beltInfo && beltInfo.cost) || p.cost;
     const costStr = player.state.creative
@@ -584,10 +1194,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         .join(' ');
     const yStr = Math.abs(yOff) > 0.01 ? `${yOff > 0 ? '+' : ''}${yOff.toFixed(2)}m` : '';
     const bKey = beltInfo ? `${beltInfo.phase}:${beltInfo.snapLabel || ''}:${beltInfo.segs || 0}` : '';
-    const key = `${pieceIdx}:${snapped}:${mode}:${locked}:${yStr}:${costStr}:${bKey}`;
+    const key = `${pieceIdx}:${snapped}:${mode}:${locked}:${yStr}:${costStr}:${bKey}:${buildPage}`;
     if (key === lastBuildKey) return;
     lastBuildKey = key;
-    buildBtns.forEach((b, i) => b.classList.toggle('active', i === pieceIdx));
     if (beltInfo) {
       if (beltInfo.phase === 'drag') {
         const dst = beltInfo.snapLabel || 'Ground';
@@ -595,14 +1204,15 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         buildInfoEl.innerHTML = `<div class="bp-meta">${tag} <strong>${p.name} (${beltInfo.segs || 0} segs)</strong> ${costStr}</div><div class="bp-hint">[LMB] Connect &amp; Build · [RMB / Esc] Cancel Belt</div>`;
       } else {
         const tag = beltInfo.snapLabel ? `<span class="bp-tag">SNAP: ${beltInfo.snapLabel}</span>` : `<span class="bp-tag">BELT START</span>`;
-        buildInfoEl.innerHTML = `<div class="bp-meta">${tag} <strong>${p.name}</strong> ${costStr}</div><div class="bp-hint">[LMB] Anchor on OUT port (amber), belt, or ground · [Z/C] Piece · [X] Dismantle</div>`;
+        buildInfoEl.innerHTML = `<div class="bp-meta">${tag} <strong>${p.name}</strong> ${costStr}</div><div class="bp-hint">[LMB] Anchor on OUT port (amber), belt, or ground · [Shift+1-9] Piece · [Tab] Catalog · [X] Dismantle</div>`;
       }
       return;
     }
     const modeTag = `<span class="bp-tag mode-${mode}">${mode.toUpperCase()}</span>`;
     const lockTag = locked ? `<span class="bp-tag mode-lock">LOCKED</span>` : '';
     const yTag = yStr ? `<span class="bp-tag">${yStr}</span>` : '';
-    buildInfoEl.innerHTML = `<div class="bp-meta">${modeTag}${lockTag}${yTag} <strong>${p.name}</strong> ${costStr}</div><div class="bp-hint">[G] Mode · [Z/C] Piece · [R/Shift+R] Rot · [-/=] Elev · [V+Arrows] Lock/Nudge · [X] Dismantle</div>`;
+    const pgTag = `<span class="bp-tag">${BUILD_PAGES[buildPage].name}</span>`;
+    buildInfoEl.innerHTML = `<div class="bp-meta">${modeTag}${lockTag}${yTag}${pgTag} <strong>${p.name}</strong> ${costStr}</div><div class="bp-hint">[Shift+1-9] Piece · [Tab] Build Catalog · [G] Mode · [R] Rot · [-/=] Elev · [V] Lock · [X] Dismantle</div>`;
   }
 
   let lastPowerStr = '';
@@ -1160,5 +1770,5 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   }
 
   sync();
-  return { sync, syncInventory, setInventoryOpen, setTarget, syncBuild, syncPower, syncResonance, syncActionHint, setMachineOpen, syncMachine };
+  return { sync, syncInventory, setInventoryOpen, setInvTab, setTarget, syncBuild, syncPower, syncResonance, syncActionHint, setMachineOpen, syncMachine, selectModeSlot, cycleModePage };
 }

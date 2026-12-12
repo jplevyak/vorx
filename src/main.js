@@ -525,10 +525,10 @@ async function boot() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => { doSave(false); }, 1200);
   };
-  const toggleInv = (open = !invOpen, reCapture = true) => {
+  const toggleInv = (open = !invOpen, reCapture = true, tab = null) => {
     if (menu || dead) return;
     invOpen = open;
-    hudUI.setInventoryOpen(invOpen);
+    hudUI.setInventoryOpen(invOpen, tab);
     if (invOpen) {
       release();
       if (document.pointerLockElement) document.exitPointerLock?.();
@@ -609,8 +609,7 @@ async function boot() {
       return n;
     },
     clearInv: (all) => {
-      const start = all ? 0 : 9;
-      for (let i = start; i < player.state.slots.length; i++) player.state.slots[i] = null;
+      player.clearBag(all);
       hudUI.sync();
       scheduleSave();
     },
@@ -637,7 +636,9 @@ async function boot() {
     },
     setAugment: (slot, augId) => {
       if (slot === 'reset') {
-        for (const k of Object.keys(player.state.augments)) player.state.augments[k] = null;
+        const a = player.state.augments;
+        a.head = a.body = a.legs = a.feet = a.socket = a.offhand = a.piercing = a.implant = a.relic = null;
+        a.rings = []; a.tattoos = [];
         player.applyUpgrades(); scheduleSave();
         return 'Cleared all equipped augments.';
       }
@@ -647,6 +648,11 @@ async function boot() {
         return `Equipped ${augId || 'none'} in ${slot}.${syn.length ? ` Synergies: ${syn.join(', ')}` : ''}`;
       }
       return `Cannot equip "${augId}" in slot "${slot}". Use "augment list".`;
+    },
+    setSkill: (sk, lv) => {
+      if (!player.setSkillLevel(sk, lv)) return `Unknown skill "${sk}"`;
+      hudUI.sync(); scheduleSave();
+      return sk === 'all' ? `Set all skills to Lv. ${Math.round(clamp(lv, 0, 100))}` : `Set ${sk} to Lv. ${Math.round(clamp(lv, 0, 100))}`;
     },
     setCapstones: (arg) => {
       const c = player.state.capstones;
@@ -711,23 +717,22 @@ async function boot() {
     onQuickStack: () => {
       const crates = buildings.filter((b) => b.type === 'storage' && hypot(b.x - F[CX], b.y - F[CY], b.z - F[CZ]) <= 18);
       if (!crates.length) { player.setStatus('No Storage Crate within 18 m', 1.4); return; }
+      const pinned = new Set(player.state.hotbars.filter(Boolean));
       let moved = 0;
-      for (let i = 9; i < player.state.slots.length; i++) {
-        const st = player.state.slots[i];
-        if (!st || ITEMS[st.id]?.maxStack <= 1) continue;
-        // Deposit into any nearby crate that already holds this item (or first crate with space)
-        const tgt = crates.find((c) => (ensureMachineState(c).outBuf[st.id] || 0) > 0) || crates[0];
+      for (const [id, cnt] of Object.entries(player.state.bag)) {
+        if (cnt <= 0 || pinned.has(id) || ITEMS[id]?.kind !== 'mat') continue;
+        const tgt = crates.find((c) => (ensureMachineState(c).outBuf[id] || 0) > 0) || crates[0];
         const buf = ensureMachineState(tgt).outBuf;
-        buf[st.id] = (buf[st.id] || 0) + st.count;
-        moved += st.count;
-        player.state.slots[i] = null;
+        buf[id] = (buf[id] || 0) + cnt;
+        moved += cnt;
+        delete player.state.bag[id];
       }
       if (moved > 0) {
         playSfx('craft');
-        player.showLoot(`📦 Quick-stacked ${moved} items into nearby Storage`, 1.8);
+        player.showLoot(`📦 Quick-stacked ${moved} materials into nearby Storage`, 1.8);
         scheduleSave();
       } else {
-        player.setStatus('No stackable items in backpack', 1.3);
+        player.setStatus('No unpinned materials to quick-stack', 1.3);
       }
     },
   });
@@ -1348,6 +1353,64 @@ async function boot() {
     if (fd > best) best = fd;
     return best;
   }
+  function raftObstacleD(px, py, pz, selfRaft) {
+    const x = px / VS, y = (py - OY) / VS, z = pz / VS;
+    const ix = floor(x), iy = floor(y), iz = floor(z), u = x - ix, v = y - iy;
+    const a = cv(ix, iy, iz), b = cv(ix, iy + 1, iz), c = cv(ix, iy, iz + 1), d = cv(ix, iy + 1, iz + 1);
+    const p = a + (cv(ix + 1, iy, iz) - a) * u, q = b + (cv(ix + 1, iy + 1, iz) - b) * u;
+    const r = c + (cv(ix + 1, iy, iz + 1) - c) * u, s = d + (cv(ix + 1, iy + 1, iz + 1) - d) * u;
+    const e = p + (q - p) * v;
+    let best = (e + (r + (s - r) * v - e) * (z - iz)) / 127;
+    const ci = floor(px / CHK), cj = floor(pz / CHK);
+    const lx = px - ci * CHK, lz = pz - cj * CHK;
+    const ox = lx < 10 ? -1 : lx > CHK - 10 ? 1 : 0;
+    const oz = lz < 10 ? -1 : lz > CHK - 10 ? 1 : 0;
+    const ch0 = chunks.get(ckey(ci, cj));
+    if (ch0) { const pd = propDChunk(ch0, px, py, pz); if (pd > best) best = pd; }
+    if (ox) { const ch = chunks.get(ckey(ci + ox, cj)); if (ch) { const pd = propDChunk(ch, px, py, pz); if (pd > best) best = pd; } }
+    if (oz) { const ch = chunks.get(ckey(ci, cj + oz)); if (ch) { const pd = propDChunk(ch, px, py, pz); if (pd > best) best = pd; } }
+    if (ox && oz) { const ch = chunks.get(ckey(ci + ox, cj + oz)); if (ch) { const pd = propDChunk(ch, px, py, pz); if (pd > best) best = pd; } }
+    for (let i = 0; i < buildings.length; i++) {
+      const ob = buildings[i];
+      if (ob === selfRaft) continue;
+      const bd = buildingPieceD(ob, px, py, pz);
+      if (bd > best) best = bd;
+    }
+    return best;
+  }
+  function raftHullClear(nx, nz, rfx, rfz, ry, selfRaft) {
+    if (!chunkAt(nx, nz)) return false;
+    const rrx = -rfz, rrz = rfx;
+    if (landH(nx, nz) >= -0.15) return false;
+    const pts = [
+      [nx + rfx * 1.95, nz + rfz * 1.95],
+      [nx + rfx * 1.45 + rrx * 1.15, nz + rfz * 1.45 + rrz * 1.15],
+      [nx + rfx * 1.45 - rrx * 1.15, nz + rfz * 1.45 - rrz * 1.15],
+      [nx - rfx * 1.65 + rrx * 1.15, nz - rfz * 1.65 + rrz * 1.15],
+      [nx - rfx * 1.65 - rrx * 1.15, nz - rfz * 1.65 - rrz * 1.15],
+    ];
+    for (let i = 0; i < pts.length; i++) {
+      const [px, pz] = pts[i];
+      if (landH(px, pz) >= -0.22) return false;
+      if (raftObstacleD(px, ry + 0.35, pz, selfRaft) > -0.32) return false;
+      if (i < 3 && raftObstacleD(px, ry + 1.05, pz, selfRaft) > -0.25) return false;
+    }
+    return true;
+  }
+  function raftSurfaceY(rx, rz, rot, t) {
+    const rfx = -sin(rot), rfz = -cos(rot), rrx = -rfz, rrz = rfx;
+    const wC = swellY(rx, rz, t);
+    const wB = swellY(rx + rfx * 1.35, rz + rfz * 1.35, t);
+    const wS = swellY(rx - rfx * 1.35, rz - rfz * 1.35, t);
+    const wP = swellY(rx + rrx * 0.85, rz + rrz * 0.85, t);
+    const wR = swellY(rx - rrx * 0.85, rz - rrz * 0.85, t);
+    const avg = (wC * 2 + wB + wS + wP + wR) / 6;
+    const hi = max(wC, wB, wS, wP, wR);
+    const curH = landH(rx, rz);
+    return max(curH + 0.16, mix(avg, hi, 0.25) + 0.06);
+  }
+  let raftBumpCd = 0;
+
   function rockD(px, py, pz) {
     const x = px / VS, y = (py - OY) / VS, z = pz / VS;
     const ix = floor(x), iy = floor(y), iz = floor(z), u = x - ix, v = y - iy;
@@ -2108,7 +2171,17 @@ async function boot() {
       buildLocked = false;
       rebuildBuildingBuffers();
       playSfx('chop');
-      player.showLoot(`Placed ${buildPreview.piece.icon} ${buildPreview.piece.name}`);
+      player.gainSkillXp('construction', 10);
+      if (buildPreview.piece.machine) player.gainSkillXp('industry', 5);
+      if (!player.state.creative && Math.random() < (player.state.skillBonuses.buildRefundChance || 0)) {
+        const firstMat = Object.keys(buildPreview.piece.cost)[0];
+        if (firstMat) {
+          player.addItem(firstMat, 1);
+          player.showLoot(`Placed ${buildPreview.piece.icon} ${buildPreview.piece.name} (🔨 +1 ${ITEMS[firstMat].icon} saved!)`);
+        }
+      } else {
+        player.showLoot(`Placed ${buildPreview.piece.icon} ${buildPreview.piece.name}`);
+      }
       scheduleSave();
       hudUI.sync();
       return;
@@ -2120,7 +2193,10 @@ async function boot() {
     if (def.kind === 'gun' || def.kind === 'laser') {
       if (player.state.actionCooldown > 0) return;
       const isLaser = def.kind === 'laser';
-      const tEff = (player.state.resonance.techEff || 1) * (player.state.augBonuses.toolMult || 1);
+      const skb = player.state.skillBonuses;
+      const tEff = (player.state.resonance.techEff || 1) * (player.state.augBonuses.toolMult || 1) * (skb.techDmgMult || 1) * (skb.combatMult || 1);
+      player.gainSkillXp('industry', 3);
+      player.gainSkillXp('combat', 3);
       player.state.actionCooldown = isLaser ? 0.18 : 0.24;
       player.state.hitPulse = 1.0;
       const spd = isLaser ? 85 : 52;
@@ -2147,7 +2223,9 @@ async function boot() {
         if (!player.consumeSwing(7)) { hudUI.sync(); return; }
       }
       const res = player.state.resonance;
-      const axMult = (def.axis === 'tech' ? res.techEff : def.axis === 'magic' ? res.magicEff : 1) * (player.state.augBonuses.toolMult || 1);
+      const skb = player.state.skillBonuses;
+      const skDmgMult = node.type === 'tree' ? (skb.treeMult || 1) : node.type === 'fauna' ? (skb.combatMult || 1) : (skb.mineMult || 1);
+      const axMult = (def.axis === 'tech' ? res.techEff : def.axis === 'magic' ? res.magicEff : 1) * (player.state.augBonuses.toolMult || 1) * skDmgMult;
       const rawDmg = node.type === 'tree'
         ? (def.treeDmg || 12)
         : node.type === 'crystal'
@@ -2157,13 +2235,18 @@ async function boot() {
             : (def.rockDmg || 10);
       const dmg = max(1, round(rawDmg * axMult));
       node.hp = max(0, node.hp - dmg);
+      player.gainSkillXp(node.type === 'tree' ? 'woodcutting' : node.type === 'fauna' ? 'combat' : 'mining', 4);
       playSfx(node.type === 'tree' || node.type === 'fauna' ? 'chop' : node.type === 'crystal' ? 'crystal' : 'mine');
       if (node.hp <= 0) {
         removeNodeFromChunk(chunk, node);
+        player.gainSkillXp(node.type === 'tree' ? 'woodcutting' : node.type === 'fauna' ? 'combat' : 'mining', 12);
+        const bonusChance = node.type === 'tree' ? (skb.woodBonusChance || 0) : node.type === 'fauna' ? 0 : (skb.oreBonusChance || 0);
         const parts = [];
         for (const [itemId, qty] of Object.entries(node.drops)) {
-          const left = player.addItem(itemId, qty);
-          const got = qty - left;
+          const extra = bonusChance > 0 && Math.random() < bonusChance ? 1 : 0;
+          const totalQty = qty + extra;
+          const left = player.addItem(itemId, totalQty);
+          const got = totalQty - left;
           if (got > 0) parts.push(`+${got} ${ITEMS[itemId].icon} ${ITEMS[itemId].name}`);
         }
         playSfx('break');
@@ -2180,14 +2263,16 @@ async function boot() {
     if (def.kind === 'mana') {
       const sp = player.getActiveSpell();
       const res = player.state.resonance;
-      const mEff = (res.magicEff || 1) * (player.state.augBonuses.spellMult || 1);
-      const cost = round(sp.cost * (player.state.research.t3 ? 0.75 : 1) / (res.magicEff || 1));
+      const skb = player.state.skillBonuses;
+      const mEff = (res.magicEff || 1) * (player.state.augBonuses.spellMult || 1) * (skb.spellMult || 1);
+      const cost = max(1, round(sp.cost * (player.state.research.t3 ? 0.75 : 1) * (skb.spellCostMult || 1) / (res.magicEff || 1)));
       if (player.state.actionCooldown > 0) return;
       if (player.state.mana < cost) { player.setStatus(`Need ${cost} Mana`, 1.1); hudUI.sync(); return; }
       player.state.mana = max(0, player.state.mana - cost);
       player.state.manaDelay = 0.85;
       player.state.actionCooldown = 0.35;
       player.state.hitPulse = 1.0;
+      player.gainSkillXp('arcane', 8);
       if (res.interference > 0.2) player.setStatus(`⚠ Tech/Magic Interference (${round(mEff * 100)}% power)`, 1.5);
       const isT2 = def.id === 'arcane_conduit';
       if (sp.id === 'bolt') {
@@ -2417,7 +2502,27 @@ async function boot() {
           else if (e.code === 'KeyN') mmBox.hidden = !mmBox.hidden;
           else if (e.code === 'KeyJ') { if (machOpen?.type === 'codex') toggleMach(null); else toggleMach({ id: 'codex', type: 'codex' }); }
           else if (e.code === 'Backquote' || e.code === 'F1') { e.preventDefault(); toggleDev(); }
-          else if (e.code === 'Tab' || e.code === 'KeyI') { e.preventDefault(); toggleInv(); }
+          else if (e.code === 'Tab') {
+            e.preventDefault();
+            if (invOpen) toggleInv(false);
+            else toggleInv(true, true, player.getSelectedDef()?.kind === 'build' ? 'build' : 'pack');
+          }
+          else if (e.code === 'KeyI') {
+            e.preventDefault();
+            if (invOpen) toggleInv(false);
+            else toggleInv(true, true, 'pack');
+          }
+          else if (e.code === 'PageUp' || e.code === 'PageDown') {
+            e.preventDefault();
+            const dir = e.code === 'PageUp' ? -1 : 1;
+            if (e.shiftKey && player.getSelectedDef()?.kind === 'build') {
+              hudUI.cycleModePage(dir);
+            } else {
+              beltStart = null;
+              player.cycleHotbarPage(dir);
+              hudUI.sync();
+            }
+          }
           else if (e.code === 'Escape') {
             e.preventDefault();
             if (machOpen) toggleMach(null, false);
@@ -2425,7 +2530,16 @@ async function boot() {
             else if (beltStart) { beltStart = null; player.setStatus('Belt cancelled', 1.1); }
             else { doSave(false); ui(true); }
           }
-          else if (e.code >= 'Digit1' && e.code <= 'Digit9') { beltStart = null; player.selectSlot(e.code.charCodeAt(5) - 49); hudUI.sync(); }
+          else if (e.code >= 'Digit1' && e.code <= 'Digit9') {
+            const idx = e.code.charCodeAt(5) - 49;
+            if (e.shiftKey && hudUI.selectModeSlot(idx)) {
+              // Mode Hotbar (Shift+1..9) handled build piece or spell selection
+            } else {
+              beltStart = null;
+              player.selectSlot(idx);
+              hudUI.sync();
+            }
+          }
           else if (e.code === 'KeyF') { primaryAction(); }
           else if (e.code === 'KeyZ' && player.getSelectedDef()?.kind === 'build') { beltStart = null; buildPieceIdx = (buildPieceIdx + BUILD_PIECES.length - 1) % BUILD_PIECES.length; }
           else if (e.code === 'KeyC' && player.getSelectedDef()?.kind === 'build') { beltStart = null; buildPieceIdx = (buildPieceIdx + 1) % BUILD_PIECES.length; }
@@ -2463,8 +2577,21 @@ async function boot() {
             if (buildLocked) nudgeBuild(0, 0, 1); else buildYOff = clamp(buildYOff + 0.25, -2.5, 3.0);
           }
           else if (e.code === 'Backspace' && player.getSelectedDef()?.kind === 'build') { buildYOff = 0; }
-          else if (e.code === 'ArrowUp' && buildLocked) { e.preventDefault(); nudgeBuild(1, 0); }
-          else if (e.code === 'ArrowDown' && buildLocked) { e.preventDefault(); nudgeBuild(-1, 0); }
+          else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+            e.preventDefault();
+            if (buildLocked) {
+              nudgeBuild(e.code === 'ArrowUp' ? 1 : -1, 0);
+            } else {
+              const dir = e.code === 'ArrowUp' ? -1 : 1;
+              if (e.shiftKey && player.getSelectedDef()?.kind === 'build') {
+                hudUI.cycleModePage(dir);
+              } else {
+                beltStart = null;
+                player.cycleHotbarPage(dir);
+                hudUI.sync();
+              }
+            }
+          }
           else if (e.code === 'ArrowLeft' && buildLocked) { e.preventDefault(); nudgeBuild(0, -1); }
           else if (e.code === 'ArrowRight' && buildLocked) { e.preventDefault(); nudgeBuild(0, 1); }
           else if (e.code === 'KeyX' && player.getSelectedDef()?.kind === 'build') { dismantleAimedBuilding(); }
@@ -2484,7 +2611,11 @@ async function boot() {
   addEventListener('keyup', (e) => key(e, 0));
   addEventListener('wheel', (e) => {
     if (menu || invOpen || machOpen || devOpen) return;
-    if (abs(e.deltaY) > 0) { player.cycleSlot(e.deltaY); hudUI.sync(); }
+    if (abs(e.deltaY) > 0) {
+      if (e.shiftKey && player.getSelectedDef()?.kind === 'build') { hudUI.cycleModePage(e.deltaY); }
+      else if (e.altKey) { beltStart = null; player.cycleHotbarPage(e.deltaY); hudUI.sync(); }
+      else { player.cycleSlot(e.deltaY); hudUI.sync(); }
+    }
   }, { passive: true });
   canvas.addEventListener('mousedown', (e) => {
     if (menu || invOpen || machOpen || devOpen) return;
@@ -2562,7 +2693,8 @@ async function boot() {
 
       let vx, vy, vz, x, y, z;
       let gliding = false;
-      const moveMult = (player.state.research.t4 ? 1.2 : 1.0) * (player.state.augBonuses.moveMult || 1) * dev.speed;
+      const skb = player.state.skillBonuses;
+      const moveMult = (player.state.research.t4 ? 1.2 : 1.0) * (player.state.augBonuses.moveMult || 1) * (skb.moveMult || 1) * dev.speed;
       // Slowly shifting world wind direction & strength (unless locked via dev console)
       if (!menu && !windLocked) {
         windAngle = (windAngle + (sin(F[TIME] * 0.027) * 0.045 + cos(F[TIME] * 0.013) * 0.025) * dt + TAU) % TAU;
@@ -2600,7 +2732,7 @@ async function boot() {
         vx = tfx * tankSpeed; vy = 0; vz = tfz * tankSpeed;
         F[WALK] = 1; F[GND] = drivingTank.y;
       } else if (sailingRaft) {
-        const dRot = (kl - kr) * 1.45 * dt;
+        const dRot = (kl - kr) * 1.45 * (skb.sailTurnMult || 1) * dt;
         sailingRaft.rot = (sailingRaft.rot + dRot) % TAU;
         yaw -= dRot; // rotate player view with the raft so mouse look is relative to the boat
         const sailLvl = sailingRaft.sail || 0; // 0 = reefed, 1 = low, 2 = half, 3 = full
@@ -2629,23 +2761,25 @@ async function boot() {
             sailWindLbl = wDot > 0.45 ? 'Tailwind' : 'Crosswind';
           }
         }
-        raftSpeed += (tgtSp - raftSpeed) * (1 - exp(-dt * 2.8));
+        raftSpeed += (tgtSp * (skb.sailSpeedMult || 1) - raftSpeed) * (1 - exp(-dt * 2.8));
+        if (abs(raftSpeed) > 1.2) player.gainSkillXp('sailing', dt * 2.2);
+        raftBumpCd = max(0, raftBumpCd - dt);
         const nx = sailingRaft.x + rfx * raftSpeed * dt;
         const nz = sailingRaft.z + rfz * raftSpeed * dt;
-        // Check water depth at leading bow/stern edge (1.85 m ahead) so raft stops cleanly at shoreline
-        const lead = raftSpeed >= 0 ? 1.85 : -1.85;
-        const leadH = landH(nx + rfx * lead, nz + rfz * lead);
-        const midH = landH(nx, nz);
-        if (chunkAt(nx, nz) && leadH < -0.25 && midH < -0.15) {
+        const ry = sailingRaft.y;
+        if (raftHullClear(nx, nz, rfx, rfz, ry, sailingRaft)) {
           sailingRaft.x = nx; sailingRaft.z = nz;
+        } else if (abs(nx - sailingRaft.x) > 1e-4 && raftHullClear(nx, sailingRaft.z, rfx, rfz, ry, sailingRaft)) {
+          sailingRaft.x = nx; raftSpeed *= 0.65;
+        } else if (abs(nz - sailingRaft.z) > 1e-4 && raftHullClear(sailingRaft.x, nz, rfx, rfz, ry, sailingRaft)) {
+          sailingRaft.z = nz; raftSpeed *= 0.65;
         } else {
+          if (abs(raftSpeed) > 1.8 && raftBumpCd <= 0) { playSfx('stone'); raftBumpCd = 0.55; }
           raftSpeed = 0;
         }
-        // Dampen wave bobbing in shallow water / against shore so raft never bobs inside dry sand
-        const curH = landH(sailingRaft.x, sailingRaft.z);
-        const bobF = clamp((-curH - 0.15) / 1.1, 0, 1);
-        const swellH = swellY(sailingRaft.x, sailingRaft.z, F[TIME]) + 0.05;
-        sailingRaft.y = mix(max(curH + 0.14, 0.04), swellH, bobF);
+        // Smooth 5-point hull buoyancy riding directly on the actual wave surface (resting cleanly on sand in shallows)
+        const tgtY = raftSurfaceY(sailingRaft.x, sailingRaft.z, sailingRaft.rot, F[TIME]);
+        sailingRaft.y += (tgtY - sailingRaft.y) * (1 - exp(-dt * 12));
         rebuildBuildingBuffers();
         // Helm position at stern (+0.95 m local z), eye height 1.65 m looking cleanly under the high-cut sail
         x = sailingRaft.x - rfx * 0.95; y = sailingRaft.y + 1.65; z = sailingRaft.z - rfz * 0.95;
@@ -2655,6 +2789,7 @@ async function boot() {
         vx = vy = vz = 0; x = F[CX]; y = F[CY]; z = F[CZ];
       } else if (F[WALK]) {
         const sp = (fast ? 9.2 : 4.4) * moveMult, k = 1 - exp(-dt * 8);
+        if (fast && moving) player.gainSkillXp('athletics', dt * 2.0);
         vx = F[VX] + ((sy * mf + cw * mr) * sp - F[VX]) * k;
         vz = F[VZ] + ((-cw * mf + sy * mr) * sp - F[VZ]) * k;
         vy = F[VY];
@@ -2678,8 +2813,9 @@ async function boot() {
               const gSp = 11.5 * moveMult;
               vx = sy * gSp; vz = -cw * gSp;
               x = F[CX] + vx * dt; z = F[CZ] + vz * dt;
-              player.state.mana = max(0, player.state.mana - (player.state.research.t3 ? 5.2 : 7.0) * (player.state.augBonuses.gliderMult || 1) * dt);
+              player.state.mana = max(0, player.state.mana - (player.state.research.t3 ? 5.2 : 7.0) * (player.state.augBonuses.gliderMult || 1) * (skb.gliderMpMult || 1) * dt);
               player.state.manaDelay = 0.5;
+              player.gainSkillXp('athletics', dt * 3.0);
             } else {
               vy -= 16 * dt;
             }
@@ -2692,20 +2828,40 @@ async function boot() {
           }
         }
       } else {
-        const sp = fast ? 14 : 6.5, k = 1 - exp(-dt * 4.5), mu = (ku || kj) - kd;
-        vx = F[VX] + ((sy * cp * mf + cw * mr) * sp - F[VX]) * k;
-        vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k;
-        vz = F[VZ] + ((-cw * cp * mf + sy * mr) * sp - F[VZ]) * k;
+        const sp = (fast ? 14 : 6.5) * (skb.swimSpeedMult || 1), k = 1 - exp(-dt * 4.5), mu = (ku || kj) - kd;
+        if (moving) player.gainSkillXp('swimming', dt * 2.4);
+        const w0 = swellY(F[CX], F[CZ], F[TIME]);
+        const atSurface = F[CY] >= w0 - 0.15 && mu >= 0 && !(mf > 0 && pitch < -0.25);
+        const hcp = atSurface ? 1 : cp;
+        vx = F[VX] + ((sy * hcp * mf + cw * mr) * sp - F[VX]) * k;
+        if (atSurface) {
+          // Tread water / swim smoothly along the surface with head above the waves
+          vy = ((w0 + 0.65) - F[CY]) * 6;
+        } else {
+          vy = F[VY] + ((sin(pitch) * mf + mu) * sp - F[VY]) * k;
+        }
+        vz = F[VZ] + ((-cw * hcp * mf + sy * mr) * sp - F[VZ]) * k;
         x = F[CX] + vx * dt; y = F[CY] + vy * dt; z = F[CZ] + vz * dt;
         if (chunkAt(F[CX], F[CZ]) && !chunkAt(x, z)) { x = F[CX]; z = F[CZ]; }
-        const w = swellY(x, z, F[TIME]), top = w - 1.2;
-        if (y > top) { y = max(top, min(y, F[CY]) - 3 * dt); if (vy > 0) vy = 0; }
+        const w = swellY(x, z, F[TIME]), top = w + 0.65;
+        if (y > top) { y = top; if (vy > 0) vy = 0; }
         if (y < -52) y = -52;
         const g = ground(x, y + 0.6, z, 3);
         if (g > -1e8 && g < 1e8 && w - g < 1.6) { F[WALK] = 1; F[GND] = g; }
       }
 
       if (!menu) {
+        let parkedRaftMoved = false;
+        for (let i = 0; i < buildings.length; i++) {
+          const rb = buildings[i];
+          if (rb.type !== 'raft' || rb === sailingRaft) continue;
+          if (hypot(rb.x - F[CX], rb.z - F[CZ]) > 140) continue;
+          const ty = raftSurfaceY(rb.x, rb.z, rb.rot, F[TIME]);
+          const ny = rb.y + (ty - rb.y) * (1 - exp(-dt * 10));
+          if (abs(ny - rb.y) > 0.002) { rb.y = ny; parkedRaftMoved = true; }
+        }
+        if (parkedRaftMoved && !sailingRaft) rebuildBuildingBuffers();
+
         const sunFactor = clamp(sin((dayTime - 0.25) * TAU) * 1.4, 0, 1);
         lastGrid = tickFactory(buildings, dt, {
           beltMult: player.state.research.t1 ? 1.45 : 1.0,
@@ -2972,11 +3128,12 @@ async function boot() {
       }
 
       if (!menu && !invOpen && !machOpen && !devOpen) {
+        const submerged = !F[WALK] && !sailingRaft && !dev.fly && F[CY] <= swellY(F[CX], F[CZ], F[TIME]) + 0.05;
         player.tick(dt, {
           sprinting: Boolean(F[WALK] && wantFast && !sailingRaft && !dev.fly),
           swimmingFast: Boolean(!F[WALK] && wantFast),
           moving,
-          inWater: !F[WALK] && !sailingRaft && !dev.fly,
+          inWater: submerged,
         });
         raycastNodes();
         updateBuildPreview();

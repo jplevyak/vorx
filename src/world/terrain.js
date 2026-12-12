@@ -68,7 +68,7 @@ export function landH(x, z) {
   const islMask = sstep(0.64, 0.78, islN) * sstep(0.56, 0.44, cont);
 
   // Combined land factor (0 = deep ocean, 0.5 = coastline, 1 = deep inland)
-  const land = clamp(max(cont, 0.44 + islMask * 0.22), 0, 1);
+  const land = clamp(mix(cont, max(cont, 0.66), islMask), 0, 1);
 
   // Ocean bathymetry vs coastal shelf vs inland relief
   if (land < 0.49) {

@@ -30,51 +30,102 @@
 </div>
 <div id="hover-tip" hidden></div>
 <div id="build-bar" hidden>
-  <div id="build-pieces"></div>
   <div id="build-info"></div>
 </div>
 
 <div id="inv-modal" hidden>
   <div class="inv-panel">
     <div class="inv-head">
-      <div style="display:flex;align-items:center;gap:12px">
-        <h2>Inventory &amp; Augments</h2>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <div class="inv-tabs">
-          <button id="tab-inv" type="button" class="inv-tab active">Pack &amp; Craft</button>
-          <button id="tab-aug" type="button" class="inv-tab">Augments &amp; Resonance</button>
+          <button id="tab-pack" type="button" class="inv-tab active">Pack</button>
+          <button id="tab-craft" type="button" class="inv-tab">Craft</button>
+          <button id="tab-skills" type="button" class="inv-tab">Skills</button>
+          <button id="tab-aug" type="button" class="inv-tab">Augments</button>
+          <button id="tab-res" type="button" class="inv-tab">Resonance</button>
+          <button id="tab-build" type="button" class="inv-tab">Build Catalog</button>
         </div>
-        <span>Tab / I to close</span>
+        <span>Tab / I / Esc</span>
       </div>
       <button id="inv-close" type="button" aria-label="Close">×</button>
     </div>
+
     <div id="inv-view-pack" class="inv-body">
       <div class="inv-col">
-        <div class="inv-tools">
-          <input id="inv-search" type="text" placeholder="Search items &amp; recipes…" autocomplete="off">
-          <div id="inv-filters">
-            <button type="button" class="flt-btn active" data-flt="all">All</button>
-            <button type="button" class="flt-btn" data-flt="tech">⚙ Tech</button>
-            <button type="button" class="flt-btn" data-flt="magic">✦ Magic</button>
-            <button type="button" class="flt-btn" data-flt="neutral">🌿 Neutral</button>
-          </div>
-          <div class="inv-actions">
-            <button id="btn-sort" type="button" class="m-btn">Sort Pack</button>
-            <button id="btn-qstack" type="button" class="m-btn">Quick-Stack</button>
-            <button id="btn-save-t" type="button" class="m-btn">Save Tech</button>
-            <button id="btn-load-t" type="button" class="m-btn">Load Tech</button>
-            <button id="btn-save-m" type="button" class="m-btn">Save Magic</button>
-            <button id="btn-load-m" type="button" class="m-btn">Load Magic</button>
-          </div>
+        <div class="col-head">
+          <h3>8 Hotbars <span class="col-sub">Click B1–B8 to activate · Drag/Shift+Drag · Del/RMB to clear</span></h3>
         </div>
-        <div id="inv-grid"></div>
-        <p class="inv-tip">Click two slots to swap · Right-click food/elixirs to use · Hover for learned info</p>
+        <div id="hb-matrix"></div>
       </div>
       <div class="inv-col">
-        <h3>Hand Crafting</h3>
-        <div id="craft-list"></div>
+        <div class="col-head">
+          <h3>Unlimited Inventory <span id="bag-count-lbl" class="col-sub"></span></h3>
+          <div style="display:flex;gap:6px;align-items:center">
+            <div id="trash-zone" class="trash-zone" title="Drop inventory item to delete, or hotbar slot to unpin">🗑 Trash</div>
+            <button id="btn-qstack" type="button" class="m-btn">Quick-Stack</button>
+          </div>
+        </div>
+        <div class="inv-tools">
+          <input id="inv-search" type="text" placeholder="Search all items…" autocomplete="off">
+          <div id="inv-filters" class="flt-bar">
+            <button type="button" class="flt-btn active" data-flt="all">All</button>
+            <button type="button" class="flt-btn" data-flt="tool">Tools</button>
+            <button type="button" class="flt-btn" data-flt="food">Food &amp; Brews</button>
+            <button type="button" class="flt-btn" data-flt="mat">Materials</button>
+            <button type="button" class="flt-btn" data-flt="tech">⚙ Tech</button>
+            <button type="button" class="flt-btn" data-flt="magic">✦ Magic</button>
+          </div>
+        </div>
+        <div id="bag-grid"></div>
+        <p class="inv-tip">Drag to hotbar · Shift+Drag to copy · Drop on 🗑 to delete/unpin · RMB food to use</p>
       </div>
     </div>
+
+    <div id="inv-view-craft" class="tab-full" hidden>
+      <div class="inv-tools row-tools">
+        <input id="craft-search" type="text" placeholder="Search hand-crafting recipes…" autocomplete="off">
+        <div id="craft-filters" class="flt-bar">
+          <button type="button" class="flt-btn active" data-flt="all">All</button>
+          <button type="button" class="flt-btn" data-flt="tool">Tools &amp; Gear</button>
+          <button type="button" class="flt-btn" data-flt="mat">Materials</button>
+          <button type="button" class="flt-btn" data-flt="food">Food &amp; Brews</button>
+          <button type="button" class="flt-btn" data-flt="tech">⚙ Tech</button>
+          <button type="button" class="flt-btn" data-flt="magic">✦ Magic</button>
+        </div>
+      </div>
+      <div id="craft-list" class="craft-grid"></div>
+    </div>
+
+    <div id="inv-view-skills" class="tab-full" hidden>
+      <div class="inv-tools row-tools">
+        <input id="skill-search" type="text" placeholder="Search skills &amp; perks…" autocomplete="off">
+        <div id="skill-filters" class="flt-bar">
+          <button type="button" class="flt-btn active" data-flt="all">All</button>
+          <button type="button" class="flt-btn" data-flt="survival">Survival</button>
+          <button type="button" class="flt-btn" data-flt="mobility">Mobility</button>
+          <button type="button" class="flt-btn" data-flt="mastery">Mastery</button>
+        </div>
+        <span id="skill-total-lbl" class="col-sub"></span>
+      </div>
+      <div id="skill-grid" class="skill-grid"></div>
+    </div>
+
     <div id="inv-view-aug" class="aug-body" hidden></div>
+    <div id="inv-view-res" class="res-body" hidden></div>
+
+    <div id="inv-view-build" class="tab-full" hidden>
+      <div class="inv-tools row-tools">
+        <input id="build-search" type="text" placeholder="Search build pieces…" autocomplete="off">
+        <div id="build-filters" class="flt-bar">
+          <button type="button" class="flt-btn active" data-flt="all">All</button>
+          <button type="button" class="flt-btn" data-flt="0">Structure</button>
+          <button type="button" class="flt-btn" data-flt="1">Factory</button>
+          <button type="button" class="flt-btn" data-flt="2">Tech &amp; Craft</button>
+          <button type="button" class="flt-btn" data-flt="3">Magic</button>
+        </div>
+      </div>
+      <div id="build-cat-list" class="build-cat-body"></div>
+    </div>
   </div>
 </div>
 
@@ -108,7 +159,24 @@
       <div class="v-meta"><span class="v-lbl">MP</span><span id="mp-val">100/100</span></div>
     </div>
   </div>
-  <div id="hotbar" role="toolbar" aria-label="Hotbar"></div>
+  <div id="bar-row">
+    <div id="hb-wrap">
+      <div id="hb-pager" aria-label="Switch hotbar set">
+        <button id="hb-up" type="button" class="pg-btn" title="Previous Hotbar Set (↑ or Option+Scroll)">▲</button>
+        <span id="hb-page-lbl">1/8</span>
+        <button id="hb-dn" type="button" class="pg-btn" title="Next Hotbar Set (↓ or Option+Scroll)">▼</button>
+      </div>
+      <div id="hotbar" role="toolbar" aria-label="Hotbar"></div>
+    </div>
+    <div id="mode-wrap" hidden>
+      <div id="mode-bar" role="toolbar" aria-label="Mode Hotbar"></div>
+      <div id="mode-pager" aria-label="Switch mode page">
+        <button id="mode-up" type="button" class="pg-btn" title="Previous Build Page (Shift+↑ or Shift+Scroll)">▲</button>
+        <span id="mode-page-lbl">1/4</span>
+        <button id="mode-dn" type="button" class="pg-btn" title="Next Build Page (Shift+↓ or Shift+Scroll)">▼</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div id="bm" hidden><canvas id="bc"></canvas></div>
