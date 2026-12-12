@@ -4,7 +4,7 @@
 import { clamp } from '../engine/math.js';
 import { ITEMS, RECIPES, WORKBENCH_RECIPES, RESEARCH_TIERS, SPELLS, makeStack } from './items.js';
 import { LORE_MAP } from './lore.js';
-import { AUGMENTS, MAX_RINGS, MAX_TATTOOS, augmentFitsSlot, computeAugmentBonuses } from './augments.js';
+import { AUGMENTS, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS, augmentFitsSlot, computeAugmentBonuses } from './augments.js';
 import { SKILL_DEFS, SKILL_MAP, MAX_SKILL_LVL, xpForLevel, createSkillsState, computeSkillBonuses } from './skills.js';
 
 export const HOTBAR_PAGES = 8;
@@ -50,8 +50,8 @@ export function createPlayer() {
     capstones: { north: false, south: false, west: false, east: false },
     codex: [],
     mastery: { north: 0, south: 0, west: 0, east: 0 },
-    augments: { head: null, body: null, legs: null, feet: null, socket: null, offhand: null, piercing: null, implant: null, relic: null, rings: [], tattoos: [] },
-    discoveredAugs: { tattoo: false, implant: false, relic: false },
+    augments: { head: null, body: null, legs: null, feet: null, socket: null, offhand: null, implant: null, relic: null, rings: [], piercings: [], tattoos: [] },
+    discoveredAugs: { piercing: false, tattoo: false, implant: false, relic: false },
     ownedAugs: [],
     augBonuses: computeAugmentBonuses({}),
     skills: createSkillsState(),
@@ -197,7 +197,7 @@ export function createPlayer() {
   function discoverAugSlot(slotType) {
     if (!(slotType in state.discoveredAugs) || state.discoveredAugs[slotType]) return false;
     state.discoveredAugs[slotType] = true;
-    const lbl = slotType === 'tattoo' ? '🖋 Body Tattoo (1–10)' : slotType === 'implant' ? '🧬 Implant / Blessing' : '🏺 Carried Relic';
+    const lbl = slotType === 'piercing' ? '💎 Piercing (1–10)' : slotType === 'tattoo' ? '🖋 Body Tattoo (1–10)' : slotType === 'implant' ? '🧬 Implant / Blessing' : '🏺 Carried Relic';
     showLoot(`✨ New Equipment Slot Unlocked: ${lbl}`, 3.0);
     return true;
   }
@@ -208,6 +208,7 @@ export function createPlayer() {
     const prev = state.bag[id] || 0;
     state.bag[id] = prev + count;
     // Discover hidden augment slots when acquiring related rare oddities
+    if (id === 'photonic_paste') discoverAugSlot('piercing');
     if (id === 'moth_wing' || id === 'slag_lens') discoverAugSlot('tattoo');
     if (id === 'spirit_dew' || id === 'root_heart' || id === 'mech_frame') discoverAugSlot('implant');
     if (id === 'void_salt' || id === 'static_quartz' || id === 'relay_pin') discoverAugSlot('relic');
@@ -428,10 +429,16 @@ export function createPlayer() {
     setStatus(`Spell: ${sp.icon} ${sp.name}`, 1.4);
   }
 
-  function applyUpgrades() {
+  function applyUpgrades(announceSynergy = false) {
+    const prevSyn = new Set(state.augBonuses?.synergies || []);
     const twoHanded = Boolean(getSelectedDef()?.twoHanded);
     state.augBonuses = computeAugmentBonuses(state.augments, { twoHanded });
     const b = state.augBonuses;
+    if (announceSynergy && b.synergies.length) {
+      for (const sy of b.synergies) {
+        if (!prevSyn.has(sy)) showLoot(`✨ Synergy Activated: ${sy}`, 3.0);
+      }
+    }
     const rBonus = state.research.t4 ? 30 : 0;
     state.maxHealth = (state.upgrades.tunic ? 150 : 100) + rBonus + (b.maxHp || 0);
     state.maxStamina = (state.upgrades.satchel ? 150 : 100) + rBonus + (b.maxSta || 0);
@@ -442,8 +449,9 @@ export function createPlayer() {
   }
 
   function isAugSlotDiscovered(slotType) {
-    if (slotType !== 'tattoo' && slotType !== 'implant' && slotType !== 'relic') return true;
+    if (slotType !== 'piercing' && slotType !== 'tattoo' && slotType !== 'implant' && slotType !== 'relic') return true;
     if (state.creative || state.discoveredAugs[slotType]) return true;
+    if (slotType === 'piercing' && state.augments.piercings.length > 0) return true;
     if (slotType === 'tattoo' && state.augments.tattoos.length > 0) return true;
     if (slotType === 'implant' && state.augments.implant) return true;
     if (slotType === 'relic' && state.augments.relic) return true;
@@ -453,7 +461,7 @@ export function createPlayer() {
   function craftAugment(augId) {
     const a = AUGMENTS[augId];
     if (!a) return false;
-    if (a.slot !== 'ring' && a.slot !== 'tattoo' && state.ownedAugs.includes(augId)) {
+    if (a.slot !== 'ring' && a.slot !== 'piercing' && a.slot !== 'tattoo' && state.ownedAugs.includes(augId)) {
       setStatus('Augment already owned', 1.2);
       return false;
     }
@@ -463,24 +471,28 @@ export function createPlayer() {
     }
     if (!consumeIngredients(a.cost)) return false;
     if (!state.ownedAugs.includes(augId)) state.ownedAugs.push(augId);
-    if (a.slot === 'tattoo' || a.slot === 'implant' || a.slot === 'relic') discoverAugSlot(a.slot);
+    if (a.slot === 'piercing' || a.slot === 'tattoo' || a.slot === 'implant' || a.slot === 'relic') discoverAugSlot(a.slot);
     if (a.slot === 'ring') {
       if (state.augments.rings.length < MAX_RINGS) state.augments.rings.push(augId);
       else state.augments.rings[MAX_RINGS - 1] = augId;
+    } else if (a.slot === 'piercing') {
+      if (state.augments.piercings.length < MAX_PIERCINGS) state.augments.piercings.push(augId);
+      else state.augments.piercings[MAX_PIERCINGS - 1] = augId;
     } else if (a.slot === 'tattoo') {
       if (state.augments.tattoos.length < MAX_TATTOOS) state.augments.tattoos.push(augId);
       else state.augments.tattoos[MAX_TATTOOS - 1] = augId;
     } else {
       state.augments[a.slot] = augId;
     }
-    applyUpgrades();
-    showLoot(`Crafted & Equipped ${a.icon} ${a.name}`, 2.4);
+    applyUpgrades(true);
+    if (!state.lootTimer) showLoot(`Crafted & Equipped ${a.icon} ${a.name}`, 2.4);
     return true;
   }
 
   function equipAugment(slotId, augId) {
-    // Support ring0..ring9, tattoo0..tattoo9, ring, tattoo, and single slots
+    // Support ring0..ring9, piercing0..piercing9, tattoo0..tattoo9, and single slots
     const ringM = /^ring(\d+)$/.exec(slotId);
+    const prcM = /^piercing(\d+)$/.exec(slotId);
     const tatM = /^tattoo(\d+)$/.exec(slotId);
     if (slotId === 'ring' || slotId === 'rings' || ringM) {
       const idx = ringM ? Number(ringM[1]) : -1;
@@ -496,7 +508,25 @@ export function createPlayer() {
       if (idx >= 0 && idx < state.augments.rings.length) state.augments.rings[idx] = augId;
       else if (state.augments.rings.length < MAX_RINGS) state.augments.rings.push(augId);
       else return false;
-      applyUpgrades();
+      applyUpgrades(true);
+      return true;
+    }
+    if (slotId === 'piercing' || slotId === 'piercings' || prcM) {
+      const idx = prcM ? Number(prcM[1]) : -1;
+      if (!augId) {
+        if (idx >= 0 && idx < state.augments.piercings.length) state.augments.piercings.splice(idx, 1);
+        else state.augments.piercings.pop();
+        applyUpgrades();
+        return true;
+      }
+      const a = AUGMENTS[augId];
+      if (!a || a.slot !== 'piercing') return false;
+      discoverAugSlot('piercing');
+      if (!state.ownedAugs.includes(augId)) state.ownedAugs.push(augId);
+      if (idx >= 0 && idx < state.augments.piercings.length) state.augments.piercings[idx] = augId;
+      else if (state.augments.piercings.length < MAX_PIERCINGS) state.augments.piercings.push(augId);
+      else return false;
+      applyUpgrades(true);
       return true;
     }
     if (slotId === 'tattoo' || slotId === 'tattoos' || tatM) {
@@ -514,7 +544,7 @@ export function createPlayer() {
       if (idx >= 0 && idx < state.augments.tattoos.length) state.augments.tattoos[idx] = augId;
       else if (state.augments.tattoos.length < MAX_TATTOOS) state.augments.tattoos.push(augId);
       else return false;
-      applyUpgrades();
+      applyUpgrades(true);
       return true;
     }
     if (!(slotId in state.augments)) return false;
@@ -528,7 +558,7 @@ export function createPlayer() {
     if (a.slot === 'implant' || a.slot === 'relic') discoverAugSlot(a.slot);
     if (!state.ownedAugs.includes(augId)) state.ownedAugs.push(augId);
     state.augments[slotId] = augId;
-    applyUpgrades();
+    applyUpgrades(true);
     return true;
   }
 
@@ -588,6 +618,7 @@ export function createPlayer() {
       if (entry.civ && entry.civ in state.mastery) state.mastery[entry.civ] += 1;
       if (entry.civ === 'east' || entry.civ === 'west') discoverAugSlot('tattoo');
       if (entry.civ === 'north' || entry.civ === 'south') discoverAugSlot('implant');
+      discoverAugSlot('piercing');
       discoverAugSlot('relic');
       gainSkillXp('arcane', 12);
     }
@@ -702,10 +733,10 @@ export function createPlayer() {
         feet: state.augments.feet,
         socket: state.augments.socket,
         offhand: state.augments.offhand,
-        piercing: state.augments.piercing,
         implant: state.augments.implant,
         relic: state.augments.relic,
         rings: [...state.augments.rings],
+        piercings: [...state.augments.piercings],
         tattoos: [...state.augments.tattoos],
       },
       discoveredAugs: { ...state.discoveredAugs },
@@ -740,10 +771,10 @@ export function createPlayer() {
     }
     if (Array.isArray(data.ownedAugs)) state.ownedAugs = data.ownedAugs.filter((id) => !!AUGMENTS[id]);
     if (data.discoveredAugs && typeof data.discoveredAugs === 'object') {
-      for (const k of ['tattoo', 'implant', 'relic']) state.discoveredAugs[k] = !!data.discoveredAugs[k];
+      for (const k of ['piercing', 'tattoo', 'implant', 'relic']) state.discoveredAugs[k] = !!data.discoveredAugs[k];
     }
     if (data.augments) {
-      for (const k of ['head', 'body', 'legs', 'feet', 'socket', 'offhand', 'piercing', 'implant', 'relic']) {
+      for (const k of ['head', 'body', 'legs', 'feet', 'socket', 'offhand', 'implant', 'relic']) {
         const id = data.augments[k];
         state.augments[k] = id && AUGMENTS[id] ? id : null;
       }
@@ -751,6 +782,11 @@ export function createPlayer() {
         state.augments.rings = data.augments.rings.filter((id) => !!AUGMENTS[id]).slice(0, MAX_RINGS);
       } else {
         state.augments.rings = [data.augments.ring1, data.augments.ring2].filter((id) => id && !!AUGMENTS[id]);
+      }
+      if (Array.isArray(data.augments.piercings)) {
+        state.augments.piercings = data.augments.piercings.filter((id) => !!AUGMENTS[id]).slice(0, MAX_PIERCINGS);
+      } else {
+        state.augments.piercings = data.augments.piercing && AUGMENTS[data.augments.piercing] ? [data.augments.piercing] : [];
       }
       if (Array.isArray(data.augments.tattoos)) {
         state.augments.tattoos = data.augments.tattoos.filter((id) => !!AUGMENTS[id]).slice(0, MAX_TATTOOS);

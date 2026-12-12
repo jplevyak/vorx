@@ -3,7 +3,7 @@
 // ============================================================================
 import { ITEMS, RECIPES, WORKBENCH_RECIPES, ALCHEMY_RECIPES, RESEARCH_TIERS, SPELLS } from '../game/items.js';
 import { CIV_META, LORE_ENTRIES } from '../game/lore.js';
-import { AUGMENTS, AUG_LIST, AUG_SLOT_META, MAX_RINGS, MAX_TATTOOS } from '../game/augments.js';
+import { AUGMENTS, AUG_LIST, AUG_SLOT_META, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS } from '../game/augments.js';
 import { SKILL_DEFS, MAX_SKILL_LVL, xpForLevel } from '../game/skills.js';
 import { SLOT_COUNT, HOTBAR_PAGES } from '../game/player.js';
 import { BUILD_PIECES, PIECE_MAP } from '../game/buildings.js';
@@ -826,16 +826,22 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     pushSlot('feet', 'Feet', '🥾', s.augments.feet);
     pushSlot('socket', 'Weapon / Tool Socket', '🔩', s.augments.socket);
     pushSlot('offhand', 'Off-Hand', '🛡', s.augments.offhand, is2H);
-    pushSlot('piercing', 'Piercing Conduit', '💎', s.augments.piercing);
 
     const ringCount = Math.min(MAX_RINGS, s.augments.rings.length + 1);
     for (let i = 0; i < ringCount; i++) {
       pushSlot(`ring${i}`, `Ring ${i + 1}${i === 0 && s.augments.rings.length === 0 ? '' : ` / ${MAX_RINGS}`}`, '💍', s.augments.rings[i] || null);
     }
 
+    const discPiercing = player.isAugSlotDiscovered('piercing');
     const discTattoo = player.isAugSlotDiscovered('tattoo');
     const discImplant = player.isAugSlotDiscovered('implant');
     const discRelic = player.isAugSlotDiscovered('relic');
+    if (discPiercing) {
+      const prcCount = Math.min(MAX_PIERCINGS, s.augments.piercings.length + 1);
+      for (let i = 0; i < prcCount; i++) {
+        pushSlot(`piercing${i}`, `Piercing ${i + 1}${i === 0 && s.augments.piercings.length === 0 ? '' : ` / ${MAX_PIERCINGS}`}`, '💎', s.augments.piercings[i] || null);
+      }
+    }
     if (discTattoo) {
       const tatCount = Math.min(MAX_TATTOOS, s.augments.tattoos.length + 1);
       for (let i = 0; i < tatCount; i++) {
@@ -845,9 +851,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     if (discImplant) pushSlot('implant', 'Implant / Blessing', '🧬', s.augments.implant);
     if (discRelic) pushSlot('relic', 'Carried Relic', '🏺', s.augments.relic);
 
-    const synHtml = b.synergies.length
-      ? b.synergies.map((sy) => `<span class="m-chip" style="border-color:#fbbf2488;color:#fde68a">${sy}</span>`).join('')
-      : '<span class="m-chip" style="opacity:.6">No active set synergies yet — pair rare augments to discover hidden combos</span>';
+    const synSection = b.synergies.length
+      ? `<h3>Active Synergies</h3><div class="m-row">${b.synergies.map((sy) => `<span class="m-chip" style="border-color:#fbbf2488;color:#fde68a">${sy}</span>`).join('')}</div>`
+      : '';
 
     const forgeRows = AUG_LIST.filter((a) => {
       if (!player.isAugSlotDiscovered(a.slot)) return false;
@@ -857,13 +863,13 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       if (augQuery && !a.name.toLowerCase().includes(augQuery) && !a.desc.toLowerCase().includes(augQuery) && !a.slot.toLowerCase().includes(augQuery)) return false;
       return true;
     }).map((a) => {
-      const isMulti = a.slot === 'ring' || a.slot === 'tattoo';
+      const isMulti = a.slot === 'ring' || a.slot === 'piercing' || a.slot === 'tattoo';
       const owned = s.ownedAugs.includes(a.id);
       const isEq = isMulti
-        ? (a.slot === 'ring' ? s.augments.rings.includes(a.id) : s.augments.tattoos.includes(a.id))
+        ? (a.slot === 'ring' ? s.augments.rings.includes(a.id) : a.slot === 'piercing' ? s.augments.piercings.includes(a.id) : s.augments.tattoos.includes(a.id))
         : s.augments[a.slot] === a.id;
       const canForge = (isMulti || !owned) && player.hasIngredients(a.cost);
-      const canAddMore = a.slot === 'ring' ? s.augments.rings.length < MAX_RINGS : a.slot === 'tattoo' ? s.augments.tattoos.length < MAX_TATTOOS : !isEq;
+      const canAddMore = a.slot === 'ring' ? s.augments.rings.length < MAX_RINGS : a.slot === 'piercing' ? s.augments.piercings.length < MAX_PIERCINGS : a.slot === 'tattoo' ? s.augments.tattoos.length < MAX_TATTOOS : !isEq;
       const costs = Object.entries(a.cost).map(([id, need]) => {
         const have = player.countItem(id);
         return `<span class="${have >= need ? 'ok' : 'no'}">${ITEMS[id].icon}${fmtCnt(have)}/${need}</span>`;
@@ -884,25 +890,23 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
 
     invViewAug.innerHTML = `
       <div class="aug-card" style="overflow-y:auto">
+        <div class="gear-bonuses">
+          <span class="gb-pill">❤${s.maxHealth}</span>
+          <span class="gb-pill">⚡${s.maxStamina}</span>
+          <span class="gb-pill">✦${s.maxMana}</span>
+          <span class="gb-pill">🛠×${b.toolMult.toFixed(2)}</span>
+          <span class="gb-pill">🔮×${b.spellMult.toFixed(2)}</span>
+          <span class="gb-pill">🏃×${b.moveMult.toFixed(2)}</span>
+          ${b.dmgReduce > 0 ? `<span class="gb-pill">🛡-${Math.round(b.dmgReduce * 100)}%</span>` : ''}
+        </div>
         <h3>Equipped</h3>
         <div class="aug-grid">${slotsHtml.join('')}</div>
-        <h3>Active Synergies</h3>
-        <div class="m-row">${synHtml}</div>
-        <h3>Total Bonuses</h3>
-        <div class="m-row">
-          <span class="m-chip">❤ ${s.maxHealth} HP</span>
-          <span class="m-chip">⚡ ${s.maxStamina} STA</span>
-          <span class="m-chip">✦ ${s.maxMana} MP</span>
-          <span class="m-chip">🛠 ×${b.toolMult.toFixed(2)}</span>
-          <span class="m-chip">🔮 ×${b.spellMult.toFixed(2)}</span>
-          <span class="m-chip">🏃 ×${b.moveMult.toFixed(2)}</span>
-          ${b.dmgReduce > 0 ? `<span class="m-chip">🛡 -${Math.round(b.dmgReduce * 100)}% Dmg</span>` : ''}
-        </div>
+        ${synSection}
       </div>
       <div class="aug-card" style="overflow:hidden">
-        <h3>Augment &amp; Gear Forge</h3>
+        <h3>Gear Forge</h3>
         <div class="inv-tools row-tools">
-          <input id="aug-search" type="text" placeholder="Search augments &amp; off-hand…" value="${augQuery.replace(/"/g, '&quot;')}" autocomplete="off">
+          <input id="aug-search" type="text" placeholder="Search gear &amp; augments…" value="${augQuery.replace(/"/g, '&quot;')}" autocomplete="off">
           <div class="flt-bar">
             <button type="button" class="flt-btn ${augFilter === 'all' ? 'active' : ''}" data-aug-flt="all">All</button>
             <button type="button" class="flt-btn ${augFilter === 'tech' ? 'active' : ''}" data-aug-flt="tech">⚙ Tech</button>

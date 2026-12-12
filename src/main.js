@@ -637,8 +637,8 @@ async function boot() {
     setAugment: (slot, augId) => {
       if (slot === 'reset') {
         const a = player.state.augments;
-        a.head = a.body = a.legs = a.feet = a.socket = a.offhand = a.piercing = a.implant = a.relic = null;
-        a.rings = []; a.tattoos = [];
+        a.head = a.body = a.legs = a.feet = a.socket = a.offhand = a.implant = a.relic = null;
+        a.rings = []; a.piercings = []; a.tattoos = [];
         player.applyUpgrades(); scheduleSave();
         return 'Cleared all equipped augments.';
       }

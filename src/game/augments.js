@@ -2,6 +2,7 @@
 // Milestone 10: 7-Layer Augment Stack, Rare-Combo Crafting & Named Synergies
 // ============================================================================
 export const MAX_RINGS = 10;
+export const MAX_PIERCINGS = 10;
 export const MAX_TATTOOS = 10;
 
 export const AUG_SLOT_META = [
@@ -11,7 +12,7 @@ export const AUG_SLOT_META = [
   { id: 'feet',     label: 'Feet',                 ico: '🥾' },
   { id: 'socket',   label: 'Weapon / Tool Socket', ico: '🔩' },
   { id: 'offhand',  label: 'Off-Hand',             ico: '🛡' },
-  { id: 'piercing', label: 'Piercing Conduit',     ico: '💎' },
+  { id: 'piercing', label: 'Piercing',             ico: '💎', hiddenUntilDiscovered: true },
   { id: 'implant',  label: 'Implant / Blessing',   ico: '🧬', hiddenUntilDiscovered: true },
   { id: 'relic',    label: 'Carried Relic',        ico: '🏺', hiddenUntilDiscovered: true },
 ];
@@ -219,6 +220,7 @@ export const AUG_LIST = Object.values(AUGMENTS);
 export function augmentFitsSlot(aug, slotId) {
   if (!aug) return false;
   if (aug.slot === 'ring') return slotId === 'ring' || slotId === 'rings' || /^ring\d+$/.test(slotId);
+  if (aug.slot === 'piercing') return slotId === 'piercing' || slotId === 'piercings' || /^piercing\d+$/.test(slotId);
   if (aug.slot === 'tattoo') return slotId === 'tattoo' || slotId === 'tattoos' || /^tattoo\d+$/.test(slotId);
   return aug.slot === slotId;
 }

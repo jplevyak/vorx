@@ -532,6 +532,12 @@ p { margin: 0; }
 }
 .aug-slot.on { border-color: #4ade8066; color: #e8fbff; background: #0a2834; }
 .aug-slot.disabled-2h { opacity: .45; filter: grayscale(.85); border-style: dashed; border-color: #94a3b855; background: #0a141c; color: #94a3b8; }
+.gear-bonuses {
+  display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+  padding: 5px 7px; border-radius: 7px; background: #05141e; border: 1px solid #7ff3ff26;
+  font: 700 10.5px/1 ui-monospace, Consolas, monospace; color: #e8fbff;
+}
+.gb-pill { padding: 2px 5px; border-radius: 4px; background: #0b2434; white-space: nowrap; }
 .res-meter { height: 10px; border-radius: 6px; background: #04131c; overflow: hidden; display: flex; border: 1px solid #ffffff22; }
 .res-t { background: #f59e0b; height: 100%; }
 .res-m { background: #c084fc; height: 100%; }
