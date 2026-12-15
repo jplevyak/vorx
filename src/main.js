@@ -2627,12 +2627,12 @@ async function boot() {
       case 'ShiftLeft': case 'ShiftRight': ks = v; break;
       default:
         if (v && !e.repeat) {
-          if (e.code === 'KeyH') { hudStats = !hudStats; hTot = 0; hPer = 1e9; info.textContent = ''; }
+          if (e.code === 'F3' || e.code === 'KeyH') { e.preventDefault(); hudStats = !hudStats; hTot = 0; hPer = 1e9; F[HUDT] = 1; if (!hudStats) info.textContent = ''; }
           else if (e.code === 'KeyP') mute();
           else if (e.code === 'KeyM') bmBox.hidden = !bmBox.hidden;
           else if (e.code === 'KeyN') mmBox.hidden = !mmBox.hidden;
           else if (e.code === 'KeyJ') { if (machOpen?.type === 'codex') toggleMach(null); else toggleMach({ id: 'codex', type: 'codex' }); }
-          else if (e.code === 'Backquote' || e.code === 'F1') { e.preventDefault(); toggleDev(); }
+          else if ((e.code === 'Backquote' && e.shiftKey) || e.key === '~') { e.preventDefault(); toggleDev(); }
           else if (e.code === 'Tab') {
             e.preventDefault();
             if (invOpen) toggleInv(false);
@@ -2732,11 +2732,11 @@ async function boot() {
     }
   };
   addEventListener('keydown', (e) => {
-    if (menu && e.code !== 'KeyH' && e.code !== 'KeyP') return;
+    if (menu && e.code !== 'F3' && e.code !== 'KeyH' && e.code !== 'KeyP') return;
     if (devOpen) return;
-    if (invOpen && e.code !== 'Tab' && e.code !== 'KeyI' && e.code !== 'Escape') return;
-    if (machOpen && e.code !== 'KeyE' && e.code !== 'KeyJ' && e.code !== 'Escape') return;
-    if (e.code === 'Space' || e.code === 'Tab' || e.code === 'F1') e.preventDefault();
+    if (invOpen && e.code !== 'Tab' && e.code !== 'KeyI' && e.code !== 'Escape' && e.code !== 'F3') return;
+    if (machOpen && e.code !== 'KeyE' && e.code !== 'KeyJ' && e.code !== 'Escape' && e.code !== 'F3') return;
+    if (e.code === 'Space' || e.code === 'Tab' || e.code === 'F3') e.preventDefault();
     sound(); key(e, 1);
   });
   addEventListener('keyup', (e) => key(e, 0));
@@ -3429,8 +3429,20 @@ async function boot() {
     if (hudStats) {
       hN++; if (dtr > hMax) hMax = dtr; if (dtr < hMin) hMin = dtr; if (dtr > hPer * 1.5) { hLate++; hTot++; }
       F[HUDT] += dtr / 1000;
-      if (F[HUDT] > 0.5) {
-        info.textContent = `${(hN / F[HUDT]).toFixed(0)} fps  ·  worst ${hMax.toFixed(1)} ms  ·  GPU ${F[GPU].toFixed(2)} ms  ·  ${W}x${H} (${(W * 100 / DW) | 0}%)  ·  ${gpuName}`;
+      if (F[HUDT] > 0.35) {
+        const fps = (hN / F[HUDT]).toFixed(0);
+        const card = cardinalAt(F[CX], F[CZ]);
+        let hd = (F[YAW] * 180 / PI) % 360; if (hd < 0) hd += 360;
+        const dir = COMPASS[round(hd / 45) % 8];
+        const ci = floor(F[CX] / CHK), cj = floor(F[CZ] / CHK);
+        const mph = round(5 + windStr * 17);
+        const fl = [dev.creative && 'CREATIVE', dev.fly && 'FLY', dev.noclip && 'NOCLIP', dev.god && 'GOD', dev.speed !== 1 && `${dev.speed}x`].filter(Boolean).join(' ') || 'SURVIVAL';
+        info.textContent =
+          `Vorx [F3]  ·  ${fps} fps  ·  worst ${hMax.toFixed(1)} ms  ·  GPU ${F[GPU].toFixed(2)} ms  ·  ${W}x${H} (${(W * 100 / DW) | 0}%)\n` +
+          `GPU: ${gpuName}  ·  Detail: ${['High', 'Medium', 'Low'][LV]}  ·  MSAA ${AA}x  ·  Shadow ${SHADOW}px\n` +
+          `XYZ: ${F[CX].toFixed(1)}, ${F[CY].toFixed(1)}, ${F[CZ].toFixed(1)}  ·  Chunk (${ci}, ${cj})  ·  Facing ${dir} (${hd.toFixed(0)}° / ${(F[PIT] * 180 / PI).toFixed(0)}°)\n` +
+          `Region: ${regionName(F[CX], F[CZ])}  ·  Ring ${card.ring} (${round(card.dist)}m)  ·  N:${round(card.wN * 100)} S:${round(card.wS * 100)} E:${round(card.wE * 100)} W:${round(card.wW * 100)} WZ:${round(card.warZone * 100)}\n` +
+          `World: ${fmtClock(dayTime)}  ·  Wind ${mph} mph  ·  Chunks ${chunks.size}  ·  Buildings ${buildings.length}  ·  ${fl}`;
         F[HUDT] = 0; hPer = hMin; hN = 0; hMax = 0; hMin = 1e9; hLate = 0;
       }
     }

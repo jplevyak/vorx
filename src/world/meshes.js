@@ -1077,17 +1077,17 @@ export function meshBuilding(type) {
     addBox(m, 0, -0.95, 0, 3.0, 1.7, 3.0, 0);
     addBox(m, 0, -0.05, 0, 3.04, 0.10, 3.04, 0.3);
   } else if (type === 'floor') {
-    addBox(m, 0, -0.11, 0, 3.0, 0.22, 3.0, 0);
+    addBox(m, 0, -0.102, 0, 2.984, 0.22, 2.984, 0);
     // Joist trim beams underneath
-    addBox(m, -1.35, -0.22, 0, 0.16, 0.14, 2.96, 0.2);
-    addBox(m, 1.35, -0.22, 0, 0.16, 0.14, 2.96, 0.2);
+    addBox(m, -1.35, -0.22, 0, 0.16, 0.14, 2.94, 0.2);
+    addBox(m, 1.35, -0.22, 0, 0.16, 0.14, 2.94, 0.2);
   } else if (type === 'wall') {
-    addBox(m, 0, 1.5, 0, 3.0, 3.0, 0.24, 0);
-    // Frame posts & top/bottom rails
-    addBox(m, -1.42, 1.5, 0, 0.18, 3.0, 0.30, 0.2);
-    addBox(m, 1.42, 1.5, 0, 0.18, 3.0, 0.30, 0.2);
-    addBox(m, 0, 2.92, 0, 3.0, 0.16, 0.30, 0.2);
-    addBox(m, 0, 0.08, 0, 3.0, 0.16, 0.30, 0.2);
+    addBox(m, 0, 1.5, 0, 2.98, 2.98, 0.24, 0);
+    // Frame posts & top/bottom rails (inset slightly to prevent coplanar Z-fighting at corners/roofs)
+    addBox(m, -1.41, 1.5, 0, 0.18, 2.996, 0.30, 0.2);
+    addBox(m, 1.41, 1.5, 0, 0.18, 2.996, 0.30, 0.2);
+    addBox(m, 0, 2.92, 0, 2.99, 0.16, 0.30, 0.2);
+    addBox(m, 0, 0.08, 0, 2.99, 0.16, 0.30, 0.2);
   } else if (type === 'doorway') {
     // Left & right wall panels + header lintel (open 1.24 m x 2.35 m doorway)
     addBox(m, -1.06, 1.5, 0, 0.88, 3.0, 0.24, 0);
@@ -1117,29 +1117,32 @@ export function meshBuilding(type) {
     addBox(m, 0, 0.46, 0.10, 1.16, 0.22, 1.76, 0.05);       // woven mattress & blanket
     addBox(m, 0, 0.60, -0.78, 0.96, 0.16, 0.38, 0.55);      // plump bolster pillow
   } else if (type === 'ramp') {
-    // Stepped/sloped wooden ramp rising from (z=+1.5, y=0) to (z=-1.5, y=3.0)
+    // Stepped/sloped wooden ramp rising from (z=+1.48, y=0) to (z=-1.48, y=2.985) — inset cleanly from walls/floors
     const steps = 10;
+    const zSpan = 2.96;
+    const stepD = zSpan / steps;
     for (let i = 0; i < steps; i++) {
       const f0 = i / steps, f1 = (i + 1) / steps;
-      const yTop = f1 * 3.0;
-      const zMid = 1.5 - (f0 + f1) * 1.5;
-      addBox(m, 0, yTop * 0.5, zMid, 3.0, yTop, 3.0 / steps + 0.02, 0);
+      const yTop = f1 * 2.985;
+      const zMid = zSpan * 0.5 - (f0 + f1) * zSpan * 0.5;
+      addBox(m, 0, yTop * 0.5 + 0.004, zMid, 2.96, yTop - 0.008, stepD - 0.002, 0);
     }
     // Side stringers
     for (const sx of [-1.42, 1.42]) {
       const face = (a, b, c, e) => m.quad(m.v(...a, 0.2), m.v(...b, 0.2), m.v(...c, 0.2), m.v(...e, 0.2));
-      face([sx, 0, 1.5], [sx, 0, -1.5], [sx, 3.0, -1.5], [sx, 0.25, 1.5]);
+      face([sx, 0.01, 1.48], [sx, 0.01, -1.48], [sx, 2.98, -1.48], [sx, 0.25, 1.48]);
     }
   } else if (type === 'roof') {
-    // Pitched roof slab rising from (z=+1.5, y=0) to (z=-1.5, y=1.5)
-    const x0 = -1.52, x1 = 1.52, th = 0.22;
+    // Pitched roof slab rising from (z=+1.58, y=0.025) to (z=-1.52, y=1.55) with sloped underside (zero wall Z-fighting)
+    const x0 = -1.53, x1 = 1.53, th = 0.20;
+    const yLo = 0.025, yHi = 1.55, zLo = 1.58, zHi = -1.52;
     const face = (a, b, c, e) => m.quad(m.v(...a, 0), m.v(...b, 0), m.v(...c, 0), m.v(...e, 0));
-    face([x0, 0, 1.52], [x1, 0, 1.52], [x1, 1.52, -1.52], [x0, 1.52, -1.52]); // top slope
-    face([x0, -th, -1.52], [x1, -th, -1.52], [x1, -th, 1.52], [x0, -th, 1.52]); // bottom (approx)
-    face([x0, 1.52 - th, -1.52], [x1, 1.52 - th, -1.52], [x1, 1.52, -1.52], [x0, 1.52, -1.52]); // ridge cap
-    face([x0, -th, 1.52], [x1, -th, 1.52], [x1, 0, 1.52], [x0, 0, 1.52]); // eave cap
-    face([x1, -th, 1.52], [x1, 1.52 - th, -1.52], [x1, 1.52, -1.52], [x1, 0, 1.52]); // +X
-    face([x0, 0, 1.52], [x0, 1.52, -1.52], [x0, 1.52 - th, -1.52], [x0, -th, 1.52]); // -X
+    face([x0, yLo, zLo], [x1, yLo, zLo], [x1, yHi, zHi], [x0, yHi, zHi]); // top slope
+    face([x0, yHi - th, zHi], [x1, yHi - th, zHi], [x1, yLo - th, zLo], [x0, yLo - th, zLo]); // sloped underside
+    face([x0, yHi - th, zHi], [x1, yHi - th, zHi], [x1, yHi, zHi], [x0, yHi, zHi]); // ridge cap
+    face([x0, yLo - th, zLo], [x1, yLo - th, zLo], [x1, yLo, zLo], [x0, yLo, zLo]); // eave cap
+    face([x1, yLo - th, zLo], [x1, yHi - th, zHi], [x1, yHi, zHi], [x1, yLo, zLo]); // +X
+    face([x0, yLo, zLo], [x0, yHi, zHi], [x0, yHi - th, zHi], [x0, yLo - th, zLo]); // -X
   } else if (type === 'pillar') {
     addBox(m, 0, 1.5, 0, 0.34, 3.0, 0.34, 0);
     addBox(m, 0, 0.12, 0, 0.44, 0.24, 0.44, 0.25);

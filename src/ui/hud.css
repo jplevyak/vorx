@@ -130,11 +130,15 @@ p { margin: 0; }
   box-shadow: 0 0 0 2px #7ff3ffb3, 0 1em 3em #000c;
 }
 
-/* Performance stats */
+/* F3 Minecraft-style Semi-Transparent Debug & Performance Overlay */
 #i {
-  position: absolute; top: .9em; left: 1.1em; margin: 0; font: 600 .75em/1.5 ui-monospace, Consolas, monospace;
-  white-space: pre-wrap; text-shadow: 0 1px 4px #000; pointer-events: none; z-index: 5;
+  position: absolute; top: 76px; left: 16px; margin: 0; padding: 8px 12px; border-radius: 9px;
+  background: rgba(4, 15, 24, 0.56); border: 1px solid #7ff3ff30; backdrop-filter: blur(4px);
+  box-shadow: 0 4px 18px #0006; color: #e8fbff;
+  font: 600 11.5px/1.5 ui-monospace, Consolas, monospace;
+  white-space: pre; text-shadow: 0 1px 3px #000c; pointer-events: none; z-index: 11;
 }
+#i:empty { display: none; }
 
 /* First-person crosshair */
 #crosshair {

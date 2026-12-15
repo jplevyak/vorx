@@ -43,7 +43,7 @@ export function createDevConsole(api) {
     root.hidden = !open;
     if (open) {
       input.value = '';
-      hintEl.textContent = 'Type "help" · Tab to autocomplete · Esc or ` to close';
+      hintEl.textContent = 'Type "help" · Tab to autocomplete · Esc or ~ to close';
       setTimeout(() => input.focus(), 10);
     } else {
       input.blur();
@@ -287,7 +287,7 @@ export function createDevConsole(api) {
       e.preventDefault();
       exec(input.value);
       input.value = '';
-    } else if (e.code === 'Escape' || e.code === 'Backquote' || e.code === 'F1') {
+    } else if (e.code === 'Escape' || (e.code === 'Backquote' && e.shiftKey) || e.key === '~') {
       e.preventDefault();
       api.onClose();
     } else if (e.code === 'Tab') {
