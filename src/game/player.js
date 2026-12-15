@@ -6,6 +6,7 @@ import { ITEMS, RECIPES, WORKBENCH_RECIPES, RESEARCH_TIERS, SPELLS, makeStack } 
 import { LORE_MAP } from './lore.js';
 import { AUGMENTS, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS, augmentFitsSlot, computeAugmentBonuses } from './augments.js';
 import { SKILL_DEFS, SKILL_MAP, MAX_SKILL_LVL, xpForLevel, createSkillsState, computeSkillBonuses } from './skills.js';
+import { BUILD_MATERIALS } from './buildings.js';
 
 export const HOTBAR_PAGES = 8;
 export const SLOT_COUNT = HOTBAR_PAGES * 9; // 8 x 9 = 72 hotbar bindings backed by unlimited bag
@@ -62,6 +63,7 @@ export function createPlayer() {
     augments: { head: null, body: null, legs: null, feet: null, socket: null, offhand: null, implant: null, relic: null, rings: [], piercings: [], tattoos: [] },
     discoveredAugs: { piercing: false, tattoo: false, implant: false, relic: false },
     discoveredEndgame: { starship: false, planar: false },
+    unlockedBuildMats: ['wood', 'stone'],
     spawnPos: null,
     ownedAugs: [],
     augBonuses: computeAugmentBonuses({}),
@@ -190,16 +192,18 @@ export function createPlayer() {
     return true;
   }
 
-  function consumeSwing(cost = 7) {
+  function consumeSwing(cost = 7, cooldown = 0.30) {
     if (state.actionCooldown > 0) return false;
-    const effCost = cost * (state.skillBonuses.swingStaMult || 1);
-    if (state.stamina < effCost * 0.7) {
+    const effCost = cost > 0 ? cost * (state.skillBonuses.swingStaMult || 1) : 0;
+    if (effCost > 0 && state.stamina < effCost * 0.7) {
       setStatus('Exhausted', 1.0);
       return false;
     }
-    state.stamina = max0(state.stamina - effCost);
-    state.staminaDelay = 0.6;
-    state.actionCooldown = 0.30;
+    if (effCost > 0) {
+      state.stamina = max0(state.stamina - effCost);
+      state.staminaDelay = 0.6;
+    }
+    state.actionCooldown = cooldown;
     state.hitPulse = 1.0;
     if (state.stamina <= 0) state.exhausted = true;
     return true;
@@ -213,16 +217,32 @@ export function createPlayer() {
     return true;
   }
 
+  function isBuildMatUnlocked(matId) {
+    if (state.creative || matId === 'wood' || matId === 'stone') return true;
+    return state.unlockedBuildMats.includes(matId);
+  }
+
+  function unlockBuildMatForItem(id, silent = false) {
+    for (let i = 0; i < BUILD_MATERIALS.length; i++) {
+      const m = BUILD_MATERIALS[i];
+      if (m.unlockItem === id && !state.unlockedBuildMats.includes(m.id)) {
+        state.unlockedBuildMats.push(m.id);
+        if (!silent) showLoot(`🧱 New Building Material Unlocked: ${m.icon} ${m.name} (${m.hp} HP)!`, 3.0);
+      }
+    }
+  }
+
   function addItem(id, count = 1) {
     const def = ITEMS[id];
     if (!def || count <= 0) return count;
     const prev = state.bag[id] || 0;
     state.bag[id] = prev + count;
-    // Discover hidden augment slots when acquiring related rare oddities
+    // Discover hidden augment slots & building materials when acquiring related resources
     if (id === 'photonic_paste') discoverAugSlot('piercing');
     if (id === 'moth_wing' || id === 'slag_lens') discoverAugSlot('tattoo');
     if (id === 'spirit_dew' || id === 'root_heart' || id === 'mech_frame') discoverAugSlot('implant');
     if (id === 'void_salt' || id === 'static_quartz' || id === 'relay_pin') discoverAugSlot('relic');
+    unlockBuildMatForItem(id, false);
     // Auto-pin newly acquired usable gear/consumables onto an empty slot on the active hotbar if not pinned anywhere
     if (prev === 0 && (def.kind === 'tool' || def.kind === 'mana' || def.kind === 'build' || def.kind === 'food')) {
       if (!state.hotbars.includes(id)) {
@@ -338,7 +358,7 @@ export function createPlayer() {
       return true;
     }
 
-    return consumeSwing(7);
+    return consumeSwing(def.staCost ?? 7, def.atkSpeed ?? 0.30);
   }
 
   function useSlot(idx = activeSlotIndex()) {
@@ -792,6 +812,7 @@ export function createPlayer() {
       bag: { ...state.bag },
       hotbars: [...state.hotbars],
       buildHotbars: [...state.buildHotbars],
+      unlockedBuildMats: [...state.unlockedBuildMats],
     };
   }
 
@@ -898,6 +919,15 @@ export function createPlayer() {
         }
       }
     }
+    state.unlockedBuildMats = ['wood', 'stone'];
+    if (Array.isArray(data.unlockedBuildMats)) {
+      for (const id of data.unlockedBuildMats) {
+        if (!state.unlockedBuildMats.includes(id)) state.unlockedBuildMats.push(id);
+      }
+    }
+    for (const id of Object.keys(state.bag)) {
+      if ((state.bag[id] || 0) > 0) unlockBuildMatForItem(id, true);
+    }
   }
 
   return {
@@ -929,6 +959,7 @@ export function createPlayer() {
     craftAugment,
     equipAugment,
     isAugSlotDiscovered,
+    isBuildMatUnlocked,
     gainSkillXp,
     setSkillLevel,
     completeResearch,

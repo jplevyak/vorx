@@ -5,16 +5,42 @@ import { abs, atan2, ceil, clamp, cos, hypot, max, min, PI, qAxis, qMul, sin } f
 
 export const BGRID = 3.0; // 3 m modular grid
 
+export const STRUCT_MAT_IDS = new Set(['foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar']);
+export const isMaterialPiece = (id) => STRUCT_MAT_IDS.has(id);
+
+export const BUILD_MATERIALS = [
+  { id: 'wood',      name: 'Timber',          icon: '🪵', axis: 'neutral', mat: 15, seed: 0.42, hp: 100, resist: 0.00, unlockItem: null,          desc: 'Fast, lightweight starter timber (100 HP).' },
+  { id: 'stone',     name: 'Stone Masonry',   icon: '🧱', axis: 'neutral', mat: 16, seed: 0.42, hp: 260, resist: 0.25, unlockItem: null,          desc: 'Fortified dressed stone blocks (260 HP · 25% dmg resist).' },
+  { id: 'steel',     name: 'Iron Steel',      icon: '🔩', axis: 'tech',    mat: 18, seed: 0.42, hp: 550, resist: 0.50, unlockItem: 'steel_plate', desc: 'North Iron Dominion heavy armor plate (550 HP · 50% resist).' },
+  { id: 'solaris',   name: 'Solaris Alloy',   icon: '💠', axis: 'tech',    mat: 18, seed: 0.88, hp: 700, resist: 0.62, unlockItem: 'silicon',     desc: 'South Solaris white photonic composite (700 HP · 62% resist).' },
+  { id: 'obsidian',  name: 'Obsidian Rune',   icon: '🟣', axis: 'magic',   mat: 17, seed: 0.42, hp: 520, resist: 0.48, unlockItem: 'void_salt',   desc: 'West Obsidian Conclave warded basalt (520 HP · 48% resist).' },
+  { id: 'heartwood', name: 'Heartwood',       icon: '🌿', axis: 'magic',   mat: 17, seed: 0.88, hp: 480, resist: 0.42, unlockItem: 'spirit_dew',  regen: 6, desc: 'East Verdant self-repairing spirit timber (480 HP · +6 HP/s).' },
+];
+export const BUILD_MAT_MAP = Object.fromEntries(BUILD_MATERIALS.map((m) => [m.id, m]));
+
+export function costForMaterial(piece, matId = 'wood') {
+  if (!piece || !isMaterialPiece(piece.id)) return piece?.cost || {};
+  const scale = piece.id === 'pillar' ? 1 : piece.id === 'foundation' || piece.id === 'ramp' ? 3 : 2;
+  switch (matId) {
+    case 'stone':     return { stone: scale + 1 };
+    case 'steel':     return { steel_plate: Math.max(1, scale - 1), copper_ingot: 1 };
+    case 'solaris':   return { steel_plate: Math.max(1, scale - 1), silicon: 1 };
+    case 'obsidian':  return { stone_brick: Math.max(1, scale), void_salt: 1 };
+    case 'heartwood': return { wood: scale + 1, spirit_dew: 1 };
+    default:          return { wood: scale };
+  }
+}
+
 export const BUILD_PIECES = [
-  { id: 'foundation', name: 'Stone Foundation', icon: '🧱', mat: 16, cost: { stone: 3 }, snap: 'floor', cat: 'struct', desc: 'Level 3×3 m stone base anchoring cleanly into sloped terrain.' },
-  { id: 'floor', name: 'Wood Floor', icon: '🪵', mat: 15, cost: { wood: 2 }, snap: 'floor', cat: 'struct', desc: '3×3 m timber deck snapping to foundations, walls & ramps.' },
-  { id: 'wall', name: 'Wood Wall', icon: '🟫', mat: 15, cost: { wood: 2 }, snap: 'wall', cat: 'struct', desc: 'Solid 3×3 m timber wall.' },
-  { id: 'doorway', name: 'Wood Doorway', icon: '⛩', mat: 15, cost: { wood: 2 }, snap: 'wall', cat: 'struct', desc: 'Walk-through framed doorway. Snap a Wood Door inside it.' },
-  { id: 'door', name: 'Wood Door', icon: '🚪', mat: 15, cost: { wood: 2 }, snap: 'door', cat: 'struct', desc: 'Hinged timber door snapping into Doorways. Press [E] to open/close.' },
+  { id: 'foundation', name: 'Foundation', icon: '🧱', mat: 16, defaultMat: 'stone', cost: { stone: 3 }, snap: 'floor', cat: 'struct', desc: 'Level 3×3 m base anchoring cleanly into sloped terrain. Press [T] to change material.' },
+  { id: 'floor', name: 'Floor', icon: '🪵', mat: 15, defaultMat: 'wood', cost: { wood: 2 }, snap: 'floor', cat: 'struct', desc: '3×3 m structural deck snapping to foundations, walls & ramps. Press [T] for material.' },
+  { id: 'wall', name: 'Wall', icon: '🟫', mat: 15, defaultMat: 'wood', cost: { wood: 2 }, snap: 'wall', cat: 'struct', desc: 'Solid 3×3 m structural wall. Press [T] to switch Wood / Stone / Steel / Solaris / Obsidian / Heartwood.' },
+  { id: 'doorway', name: 'Doorway', icon: '⛩', mat: 15, defaultMat: 'wood', cost: { wood: 2 }, snap: 'wall', cat: 'struct', desc: 'Walk-through framed doorway. Snap a Door inside it; [T] changes material.' },
+  { id: 'door', name: 'Door', icon: '🚪', mat: 15, defaultMat: 'wood', cost: { wood: 2 }, snap: 'door', cat: 'struct', desc: 'Hinged door snapping into Doorways. Press [E] to open/close; [T] changes material.' },
   { id: 'bed', name: 'Timber Bed', icon: '🛏️', mat: 15, cost: { wood: 6, fiber: 6, hide: 2 }, snap: 'prop', cat: 'struct', desc: 'Press [E] to set your respawn point & sleep through the night until dawn.' },
-  { id: 'ramp', name: 'Wood Ramp', icon: '📐', mat: 15, cost: { wood: 3 }, snap: 'floor', cat: 'struct', desc: 'Sloped 3 m ramp connecting floor levels.' },
-  { id: 'roof', name: 'Sloped Roof', icon: '🏠', mat: 15, cost: { wood: 2 }, snap: 'roof', cat: 'struct', desc: 'Angled timber roof slab.' },
-  { id: 'pillar', name: 'Wood Pillar', icon: '🏛', mat: 15, cost: { wood: 1 }, snap: 'corner', cat: 'struct', desc: 'Corner support column for upper stories.' },
+  { id: 'ramp', name: 'Ramp', icon: '📐', mat: 15, defaultMat: 'wood', cost: { wood: 3 }, snap: 'floor', cat: 'struct', desc: 'Sloped 3 m ramp connecting floor levels. Press [T] to change material.' },
+  { id: 'roof', name: 'Sloped Roof', icon: '🏠', mat: 15, defaultMat: 'wood', cost: { wood: 2 }, snap: 'roof', cat: 'struct', desc: 'Angled roof slab with overhanging eaves. Press [T] to change material.' },
+  { id: 'pillar', name: 'Pillar', icon: '🏛', mat: 15, defaultMat: 'wood', cost: { wood: 1 }, snap: 'corner', cat: 'struct', desc: 'Corner support column for upper stories. Press [T] to change material.' },
   { id: 'workbench', name: 'Workbench', icon: '🛠', mat: 15, cost: { wood: 4, stone: 2 }, snap: 'prop', cat: 'struct', desc: 'Press [E] to forge Tier-2 gear & permanent character upgrades.' },
   { id: 'lantern', name: 'Mana Lantern', icon: '🏮', mat: 17, cost: { wood: 2, mana_shard: 1 }, snap: 'prop', cat: 'struct', desc: 'Arcane post casting a 20 m night light.' },
   // Milestone 5 & 6: Factory, Power, Arcane & Traversal

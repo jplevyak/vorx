@@ -113,17 +113,35 @@ export const AUGMENTS = {
   },
 
   // Off-Hand (disabled while wielding 2-handed weapons or tools)
+  oh_bone_dirk: {
+    id: 'oh_bone_dirk', slot: 'offhand', name: 'Bone Off-Hand Dirk', icon: '🔪', axis: 'neutral', load: 0,
+    cost: { bone: 3, sinew: 2 },
+    desc: 'Quick starter off-hand dagger: +12% melee dmg & +6% move speed (1H only).',
+    fx: { toolMult: 0.12, moveMult: 0.06 },
+  },
   oh_buckler: {
     id: 'oh_buckler', slot: 'offhand', name: 'Timber Buckler', icon: '🛡', axis: 'neutral', load: 0,
     cost: { wood: 6, copper_ingot: 2 },
     desc: 'Sturdy off-hand shield: +25 Max HP & 15% damage reduction (1H only).',
     fx: { maxHp: 25, dmgReduce: 0.15 },
   },
+  oh_iron_kite: {
+    id: 'oh_iron_kite', slot: 'offhand', name: 'Dominion Iron Kite Shield', icon: '🛡️', axis: 'tech', load: 1.0,
+    cost: { steel_plate: 3, copper_ingot: 2 },
+    desc: 'North heavy tower shield: +40 Max HP & 22% damage reduction (1H only).',
+    fx: { maxHp: 40, dmgReduce: 0.22 },
+  },
   oh_dagger: {
     id: 'oh_dagger', slot: 'offhand', name: 'Obsidian Parrying Dagger', icon: '🗡️', axis: 'magic', load: 0.8,
     cost: { stone_brick: 3, mana_shard: 2, void_salt: 1 },
-    desc: 'Swift off-hand blade: +18% tool/combat dmg & +10% move speed (1H only).',
+    desc: 'Swift West off-hand blade: +18% melee dmg & +10% move speed (1H only).',
     fx: { toolMult: 0.18, moveMult: 0.10 },
+  },
+  oh_fang_dagger: {
+    id: 'oh_fang_dagger', slot: 'offhand', name: 'Verdant Spirit Stiletto', icon: '🌿', axis: 'magic', load: 0.8,
+    cost: { spirit_dew: 1, bone: 3, mana_shard: 2 },
+    desc: 'East off-hand stiletto: +24% melee dmg, +12% speed & +1.5 HP/s (1H only).',
+    fx: { toolMult: 0.24, moveMult: 0.12, hpRegen: 1.5 },
   },
   oh_aegis: {
     id: 'oh_aegis', slot: 'offhand', name: 'Aegis Energy Buckler', icon: '💠', axis: 'tech', load: 1.0,

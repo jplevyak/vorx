@@ -1,12 +1,12 @@
 // ============================================================================
 // first-person HUD, target prompt, inventory & crafting modal
 // ============================================================================
-import { ITEMS, RECIPES, WORKBENCH_RECIPES, ALCHEMY_RECIPES, RESEARCH_TIERS, SPELLS } from '../game/items.js';
+import { ITEMS, RECIPES, WORKBENCH_RECIPES, ALCHEMY_RECIPES, RESEARCH_TIERS, SPELLS, MOB_RESIST, DMG_TYPE_META } from '../game/items.js';
 import { CIV_META, LORE_ENTRIES } from '../game/lore.js';
 import { AUGMENTS, AUG_LIST, AUG_SLOT_META, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS } from '../game/augments.js';
 import { SKILL_DEFS, MAX_SKILL_LVL, xpForLevel } from '../game/skills.js';
 import { SLOT_COUNT, HOTBAR_PAGES, BUILD_HOTBAR_PAGES } from '../game/player.js';
-import { BUILD_PIECES, PIECE_MAP } from '../game/buildings.js';
+import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial } from '../game/buildings.js';
 import { MACHINE_RECIPES, ensureMachineState, getRecipe } from '../game/factory.js';
 
 export const BUILD_PAGES = [
@@ -21,7 +21,7 @@ export function findBuildPage(pieceIdx) {
   return p >= 0 ? p : 0;
 }
 
-export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiece, onMachineClose, onMachineChanged, onQuickStack, onGateTeleport, getBuildings, onNewWorld } = {}) {
+export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiece, onSelectBuildMat, onMachineClose, onMachineChanged, onQuickStack, onGateTeleport, getBuildings, onNewWorld } = {}) {
   const hpFill = document.getElementById('hp-fill');
   const hpVal = document.getElementById('hp-val');
   const staFill = document.getElementById('sta-fill');
@@ -72,6 +72,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   const buildSearch = document.getElementById('build-search');
   const buildFilters = document.getElementById('build-filters');
   const buildHbMatrix = document.getElementById('build-hb-matrix');
+  const buildMatBar = document.getElementById('build-mat-bar');
   const buildBagGrid = document.getElementById('build-bag-grid');
   const buildCountLbl = document.getElementById('build-count-lbl');
   const resetBuildBarsBtn = document.getElementById('btn-reset-build-bars');
@@ -99,6 +100,22 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   let buildFilter = 'all', buildQuery = '';
   let buildPage = 0;
   let activeBuildPieceIdx = 0;
+  let activeBuildMatId = 'wood';
+
+  if (buildMatBar) {
+    buildMatBar.innerHTML = BUILD_MATERIALS.map((m, idx) =>
+      `<button type="button" class="flt-btn ${idx === 0 ? 'active' : ''}" data-bmat-idx="${idx}" title="${m.desc}">${m.icon} ${m.name} (${m.hp})</button>`
+    ).join('');
+    buildMatBar.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-bmat-idx]');
+      if (!btn) return;
+      const idx = Number(btn.dataset.bmatIdx);
+      if (!Number.isFinite(idx)) return;
+      activeBuildMatId = BUILD_MATERIALS[idx].id;
+      onSelectBuildMat?.(idx);
+      syncBuildCatalog();
+    });
+  }
 
   const fmtCnt = (n) => (n >= 10000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
@@ -200,11 +217,15 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     const def = ITEMS[id];
     if (!def) return '';
     const stats = [];
-    if (def.kind === 'tool' || def.kind === 'mana') {
-      if (def.treeDmg) stats.push(`Tree ${def.treeDmg}`);
-      if (def.rockDmg) stats.push(`Rock ${def.rockDmg}`);
-      if (def.crystalDmg) stats.push(`Crystal ${def.crystalDmg}`);
-      if (def.huntDmg) stats.push(`Hunt ${def.huntDmg}`);
+    if (def.kind === 'tool' || def.kind === 'mana' || def.kind === 'gun' || def.kind === 'laser') {
+      if (def.unique) stats.push('✨ UNIQUE RELIC');
+      if (def.dmgType && DMG_TYPE_META[def.dmgType]) stats.push(`${DMG_TYPE_META[def.dmgType].icon} ${DMG_TYPE_META[def.dmgType].label}`);
+      if (def.wclass) stats.push(def.twoHanded ? '2H' : '1H');
+      if (def.huntDmg) stats.push(`Dmg ${def.huntDmg}`);
+      if (def.atkSpeed) stats.push(`${def.atkSpeed.toFixed(2)}s`);
+      if (def.treeDmg > 20) stats.push(`Tree ${def.treeDmg}`);
+      if (def.rockDmg > 20) stats.push(`Rock ${def.rockDmg}`);
+      if (def.crystalDmg > 20) stats.push(`Crystal ${def.crystalDmg}`);
       if (def.range) stats.push(`Range ${def.range}m`);
       if (def.lightR) stats.push(`Light ${def.lightR}m`);
     } else if (def.kind === 'food') {
@@ -240,8 +261,12 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   function pieceTooltipHtml(idx) {
     const p = BUILD_PIECES[idx];
     if (!p) return '';
-    const costParts = Object.entries(p.cost).map(([id, n]) => `${ITEMS[id].icon}${player.countItem(id)}/${n}`).join(' ');
+    const isMat = isMaterialPiece(p.id);
+    const matObj = isMat ? (BUILD_MAT_MAP[activeBuildMatId] || BUILD_MATERIALS[0]) : null;
+    const costObj = isMat ? costForMaterial(p, matObj.id) : p.cost;
+    const costParts = Object.entries(costObj).map(([id, n]) => `${ITEMS[id].icon}${player.countItem(id)}/${n}`).join(' ');
     const learned = [];
+    if (matObj) learned.push(`${matObj.icon} ${matObj.name}: ${matObj.hp} HP · ${Math.round(matObj.resist * 100)}% Dmg Resist${matObj.regen ? ` · +${matObj.regen} HP/s` : ''} ([T] switch)`);
     if (p.id === 'generator' && player.state.research.t2) learned.push('⚡ Wind Mastery unlocked: +60 W output');
     if (p.id === 'conveyor' && player.state.research.t1) learned.push('⚡ Belt Overclock unlocked: +45% belt speed');
     if (p.id === 'raft' && player.state.research.t4) learned.push('👑 Master Surveyor unlocked: +20% sailing speed');
@@ -256,8 +281,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     if (p.id === 'spire' && player.state.codex.length > 0) {
       learned.push(`📜 Codex: ${player.state.codex.length}/${LORE_ENTRIES.length} archives studied`);
     }
+    const title = matObj ? `${matObj.name} ${p.name}` : p.name;
     return `
-      <div class="ht-head"><span class="ht-ico">${p.icon}</span><span class="ht-name">${p.name}</span><span class="ht-tag">${p.cat}</span></div>
+      <div class="ht-head"><span class="ht-ico">${p.icon}</span><span class="ht-name">${title}</span><span class="ht-tag">${p.cat}</span></div>
       <div class="ht-desc">${p.desc || ''}</div>
       <div class="ht-stats">${player.state.creative ? '✦ CREATIVE (FREE)' : `Cost: ${costParts}`}</div>
       ${learned.length ? `<div class="ht-learned">${learned.join('<br>')}</div>` : ''}
@@ -581,6 +607,15 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
 
   function syncBuildCatalog() {
     if (!buildBagGrid) return;
+    if (buildMatBar) {
+      if (!player.isBuildMatUnlocked(activeBuildMatId)) activeBuildMatId = 'wood';
+      buildMatBar.querySelectorAll('[data-bmat-idx]').forEach((b) => {
+        const m = BUILD_MATERIALS[Number(b.dataset.bmatIdx)];
+        const unlocked = m ? player.isBuildMatUnlocked(m.id) : false;
+        b.hidden = !unlocked;
+        b.classList.toggle('active', unlocked && m?.id === activeBuildMatId);
+      });
+    }
     for (let p = 0; p < BUILD_HOTBAR_PAGES; p++) {
       buildHbRowEls[p]?.classList.toggle('active-row', p === buildPage);
     }
@@ -601,7 +636,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     if (buildCountLbl) buildCountLbl.textContent = `${filtered.length} / ${BUILD_PIECES.length} pieces`;
     buildBagGrid.innerHTML = filtered.map((p) => {
       const ax = (p.cat === 'north' || p.cat === 'south') ? 'ax-tech' : p.cat === 'magic' ? 'ax-magic' : '';
-      const can = player.state.creative || player.hasIngredients(p.cost);
+      const can = player.state.creative || player.hasIngredients(isMaterialPiece(p.id) ? costForMaterial(p, activeBuildMatId) : p.cost);
       const badge = player.state.creative ? '' : `<span class="hb-cnt" style="color:${can ? '#4ade80' : '#f87171'}">${can ? '✓' : '·'}</span>`;
       return `<button type="button" class="bag-item ${ax}" draggable="true" data-piece-id="${p.id}" data-bp-idx="${p.idx}">${badge}<span class="hb-ico">${p.icon}</span><span class="bag-name">${p.name}</span></button>`;
     }).join('') || '<p class="inv-tip">No matching build pieces.</p>';
@@ -1244,7 +1279,10 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       targetHint.textContent =
         node.type === 'tree' ? '[LMB] Chop' :
         node.type === 'crystal' ? '[LMB] Harvest' :
-        node.type === 'fauna' ? '[LMB] Hunt' :
+        node.type === 'fauna' ? (() => {
+          const mr = MOB_RESIST[node.kind];
+          return mr ? `[LMB] Hunt · Weak: ${mr.weak} · Resist: ${mr.resist}` : '[LMB] Hunt';
+        })() :
         node.type === 'workbench' ? '[E] Open Workbench' :
         node.type === 'hub' ? '[E] Open Research Hub' :
         node.type === 'raft' ? '[E] Board Sailing Raft' :
@@ -1349,7 +1387,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   }
 
   let lastBuildKey = '';
-  function syncBuild(active, pieceIdx, snapped, mode = 'snap', locked = false, yOff = 0, beltInfo = null) {
+  function syncBuild(active, pieceIdx, snapped, mode = 'snap', locked = false, yOff = 0, beltInfo = null, matId = activeBuildMatId) {
+    if (matId && matId !== activeBuildMatId) activeBuildMatId = matId;
     if (pieceIdx !== activeBuildPieceIdx) {
       activeBuildPieceIdx = pieceIdx;
       const pid = BUILD_PIECES[pieceIdx]?.id;
@@ -1365,7 +1404,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     if (buildBar.hidden) { syncModeBar(); return; }
     syncModeBar();
     const p = BUILD_PIECES[pieceIdx];
-    const costObj = (beltInfo && beltInfo.cost) || p.cost;
+    const isMat = isMaterialPiece(p.id);
+    const matObj = isMat ? (BUILD_MAT_MAP[activeBuildMatId] || BUILD_MATERIALS[0]) : null;
+    const costObj = (beltInfo && beltInfo.cost) || (isMat ? costForMaterial(p, matObj.id) : p.cost);
     const costStr = player.state.creative
       ? '<span class="ok">✦ CREATIVE (FREE)</span>'
       : Object.entries(costObj)
@@ -1376,7 +1417,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         .join(' ');
     const yStr = Math.abs(yOff) > 0.01 ? `${yOff > 0 ? '+' : ''}${yOff.toFixed(2)}m` : '';
     const bKey = beltInfo ? `${beltInfo.phase}:${beltInfo.snapLabel || ''}:${beltInfo.segs || 0}` : '';
-    const key = `${pieceIdx}:${snapped}:${mode}:${locked}:${yStr}:${costStr}:${bKey}:${buildPage}`;
+    const key = `${pieceIdx}:${snapped}:${mode}:${locked}:${yStr}:${costStr}:${bKey}:${buildPage}:${matObj?.id || ''}`;
     if (key === lastBuildKey) return;
     lastBuildKey = key;
     if (beltInfo) {
@@ -1386,15 +1427,16 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         buildInfoEl.innerHTML = `<div class="bp-meta">${tag} <strong>${p.name} (${beltInfo.segs || 0} segs)</strong> ${costStr}</div><div class="bp-hint">[LMB] Connect &amp; Build · [RMB / Esc] Cancel Belt</div>`;
       } else {
         const tag = beltInfo.snapLabel ? `<span class="bp-tag">SNAP: ${beltInfo.snapLabel}</span>` : `<span class="bp-tag">BELT START</span>`;
-        buildInfoEl.innerHTML = `<div class="bp-meta">${tag} <strong>${p.name}</strong> ${costStr}</div><div class="bp-hint">[LMB] Anchor on OUT port (amber), belt, or ground · [Shift+1-9] Piece · [Tab] Catalog · [X] Dismantle</div>`;
+        buildInfoEl.innerHTML = `<div class="bp-meta">${tag} <strong>${p.name}</strong> ${costStr}</div><div class="bp-hint">[LMB] Anchor on OUT port (amber), belt, or ground · [Shift+1-9] Piece · [Tab] Build · [X] Dismantle</div>`;
       }
       return;
     }
     const modeTag = `<span class="bp-tag mode-${mode}">${mode.toUpperCase()}</span>`;
     const lockTag = locked ? `<span class="bp-tag mode-lock">LOCKED</span>` : '';
     const yTag = yStr ? `<span class="bp-tag">${yStr}</span>` : '';
-    const pgTag = `<span class="bp-tag">${BUILD_PAGES[buildPage]?.name || `Bar ${buildPage + 1}`}</span>`;
-    buildInfoEl.innerHTML = `<div class="bp-meta">${modeTag}${lockTag}${yTag}${pgTag} <strong>${p.name}</strong> ${costStr}</div><div class="bp-hint">[Shift+1-9] Piece · [Tab] Build Catalog · [G] Mode · [R] Rot · [-/=] Elev · [V] Lock · [X] Dismantle</div>`;
+    const matTag = matObj ? `<span class="bp-tag">${matObj.icon} ${matObj.name} (${matObj.hp} HP)</span>` : '';
+    const dispName = matObj ? `${matObj.name} ${p.name}` : p.name;
+    buildInfoEl.innerHTML = `<div class="bp-meta">${modeTag}${lockTag}${yTag}${matTag} <strong>${dispName}</strong> ${costStr}</div><div class="bp-hint">[Shift+1-9] Piece · ${isMat ? '[T] Material · ' : ''}[Tab] Build · [G] Mode · [R] Rot · [-/=] Elev · [V] Lock · [X] Dismantle</div>`;
   }
 
   let lastPowerStr = '';

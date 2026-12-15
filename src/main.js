@@ -4,7 +4,7 @@
 import { LV, SV, SHADOW, AA, WATER, mob, keep } from './engine/quality.js';
 import {
   sin, cos, sqrt, min, max, abs, floor, ceil, PI, atan2, hypot, exp, round,
-  TAU, rnd, rseed, clamp, mix, sstep, qAxis,
+  TAU, rnd, rseed, clamp, mix, sstep, qAxis, qMul,
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, RAD, KS, NCHUNK,
   SURF_R, SURF_S, swellY,
 } from './engine/math.js';
@@ -19,12 +19,12 @@ import {
 import {
   meshChunk, meshLathe, meshCoral, meshTubes, meshFluke, meshShip,
   meshManta, meshFish, meshBarracuda, meshDolphin, meshTuna, meshShark,
-  meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshRuin, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard,
+  meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshRuin, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
 } from './world/meshes.js';
 import { initAudio, sound, mute, playSfx } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
-import { ITEMS } from './game/items.js';
-import { BUILD_PIECES, PIECE_MAP, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, POWER_MAST_Y, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
+import { ITEMS, MOB_RESIST, DMG_TYPE_META, UNIQUE_WEAPONS_BY_CIV } from './game/items.js';
+import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, POWER_MAST_Y, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
 import { POWER_GEN, POWER_USE, isMachineType, ensureMachineState, tickFactory } from './game/factory.js';
 import { createHud } from './ui/hud.js';
 import { createDevConsole } from './ui/devconsole.js';
@@ -415,6 +415,12 @@ async function boot() {
   let saveTimer = null;
   let buildings = []; // placed modular structures: { id, type, x, y, z, rot }
   let buildPieceIdx = 0;
+  let buildMatIdx = 0;
+  const activeBuildMat = () => {
+    const m = BUILD_MATERIALS[buildMatIdx] || BUILD_MATERIALS[0];
+    if (!player.isBuildMatUnlocked(m.id)) { buildMatIdx = 0; return BUILD_MATERIALS[0]; }
+    return m;
+  };
   let buildRot = 0;
   let buildMode = 'snap'; // 'snap' | 'grid' | 'free'
   let buildYOff = 0;
@@ -463,6 +469,52 @@ async function boot() {
   let impCount = 0;
   let calmTimer = 0;
 
+  // First-person held tool / weapon viewmodel & chopping/attacking animation state
+  const vmData = new Float32Array(2 * 12);
+  const vmBuf = device.createBuffer({ size: 2 * 48, usage: BU.VERTEX | BU.COPY_DST });
+  const vmDraw = [];
+  let vmSwing = 0;       // 0 = idle, (0..1] = active swing progress
+  let vmDur = 0.30;      // active swing duration in seconds
+  let vmStyle = 'punch'; // 'chop' | 'mine' | 'slash' | 'punch' | 'recoil'
+  let vmEquip = 0;       // 0..1 raise-in progress on hotbar switch
+  let vmLastId = '';
+  let vmBob = 0;
+  let vmBobAmp = 0;
+  let solarCombo = 0;
+
+  function vmConfig(def) {
+    const id = def?.id || 'hands';
+    const wc = def?.wclass || '';
+    const isSol = id.includes('solaris') || id === 'uniq_sunsplitter' || id === 'laser_rifle';
+    const isObs = id.includes('obsidian') || id === 'uniq_ashreaver';
+    const isHrt = id.includes('heartwood') || id.includes('verdant') || id === 'uniq_thornpiercer';
+    const headMat = isObs || isHrt ? 17 : (id === 'axe' || id === 'pickaxe' || id === 'stone_club' || id === 'bone_spear') ? 16 : 18;
+    const headSeed = isSol || isHrt ? 0.88 : 0.42;
+    if (wc === 'axe') return { parts: [{ part: 'haft', mat: 15, seed: 0.42 }, { part: 'axe_head', mat: headMat, seed: headSeed }], style: 'chop', scale: def?.tier >= 4 || def?.unique ? 0.64 : 0.56, off: [0.22, -0.21, -0.36], rot: [-0.14, 0.24, 0.10] };
+    if (wc === 'pick') return { parts: [{ part: 'haft', mat: 15, seed: 0.42 }, { part: 'pick_head', mat: headMat, seed: headSeed }], style: 'mine', scale: 0.56, off: [0.22, -0.21, -0.36], rot: [-0.12, 0.22, 0.08] };
+    if (wc === 'hammer') return { parts: [{ part: 'haft', mat: 15, seed: 0.42 }, { part: 'hammer_head', mat: 18, seed: 0.42 }], style: 'mine', scale: 0.54, off: [0.23, -0.22, -0.36], rot: [-0.16, 0.20, 0.08] };
+    if (wc === 'mace') return { parts: [{ part: 'haft', mat: isHrt ? 17 : 15, seed: isHrt ? 0.88 : 0.42 }, { part: 'mace_head', mat: headMat, seed: headSeed }], style: 'mine', scale: def?.twoHanded ? 0.62 : 0.52, off: [0.23, -0.22, -0.36], rot: [-0.14, 0.22, 0.08] };
+    if (wc === 'spear') return { parts: [{ part: 'haft', mat: isHrt ? 17 : 15, seed: isHrt ? 0.88 : 0.42 }, { part: 'spear_head', mat: headMat, seed: headSeed }], style: 'thrust', scale: 0.56, off: [0.22, -0.22, -0.34], rot: [-0.72, 0.14, 0.06] };
+    if (wc === 'sword1h') return { parts: [{ part: 'sword_hilt', mat: 15, seed: 0.42 }, { part: 'shortsword_blade', mat: headMat, seed: headSeed }], style: 'slash', scale: 0.56, off: [0.23, -0.22, -0.36], rot: [-0.20, 0.24, 0.12] };
+    if (wc === 'sword2h') return { parts: [{ part: 'sword_hilt', mat: isObs ? 17 : 15, seed: 0.42 }, { part: 'sword_blade', mat: headMat, seed: headSeed }], style: 'slash', scale: 0.60, off: [0.24, -0.24, -0.38], rot: [-0.22, 0.26, 0.14] };
+    if (wc === 'staff') return { parts: [{ part: 'haft', mat: id === 'arcane_conduit' ? 17 : 15, seed: 0.42 }, { part: 'staff_head', mat: 17, seed: id === 'arcane_conduit' ? 0.88 : 0.42 }], style: 'recoil', scale: 0.54, off: [0.23, -0.22, -0.37], rot: [-0.18, 0.16, 0.06] };
+    if (wc === 'torch') return { parts: [{ part: 'haft', mat: 15, seed: 0.42 }, { part: 'torch_head', mat: 20, seed: 0.50 }], style: 'chop', scale: 0.52, off: [0.24, -0.22, -0.36], rot: [-0.20, 0.12, 0.08] };
+    if (wc === 'bow') return { parts: [{ part: 'bow_body', mat: isHrt ? 17 : 15, seed: isHrt ? 0.88 : 0.42 }], style: 'recoil', scale: 0.58, off: [0.21, -0.15, -0.38], rot: [-0.08, 0.18, 0.22] };
+    if (wc === 'crossbow') return { parts: [{ part: 'crossbow_body', mat: headMat, seed: headSeed }], style: 'recoil', scale: 0.64, off: [0.21, -0.16, -0.35], rot: [-0.02, 0.06, 0.02] };
+    if (wc === 'gun') return { parts: [{ part: 'gun_body', mat: 18, seed: isSol ? 0.88 : 0.42 }], style: 'recoil', scale: 0.62, off: [0.21, -0.17, -0.35], rot: [-0.02, 0.06, 0.02] };
+    return { parts: [{ part: 'hand', mat: 15, seed: 0.42 }], style: 'punch', scale: 0.66, off: [0.21, -0.19, -0.33], rot: [-0.06, 0.18, 0.08] };
+  }
+
+  function triggerVmSwing(def, hit = false) {
+    const cfg = vmConfig(def);
+    vmStyle = cfg.style;
+    vmDur = clamp(def?.atkSpeed ?? (vmStyle === 'slash' ? 0.34 : 0.30), 0.18, 0.52);
+    vmSwing = 0.001;
+    if (hit && (vmStyle === 'chop' || vmStyle === 'mine' || vmStyle === 'slash' || vmStyle === 'thrust')) {
+      lky += 0.012; // subtle weighty camera impact kick
+    }
+  }
+
   const vehScratch = new Float32Array(256 * 12);
   function updateBuildingGroupInPlace(type) {
     const def = PIECE_MAP[type];
@@ -477,10 +529,11 @@ async function boot() {
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
       const q = qAxis(0, 1, 0, rot);
       const auxW = b.type === 'raft' ? (b.sailVis ?? ((b.sail || 0) / 3)) : 0;
+      const mt = b.matTier ? BUILD_MAT_MAP[b.matTier] : null;
       const o = count * 12;
       vehScratch[o] = b.x; vehScratch[o + 1] = b.y; vehScratch[o + 2] = b.z; vehScratch[o + 3] = 1;
       vehScratch[o + 4] = q[0]; vehScratch[o + 5] = q[1]; vehScratch[o + 6] = q[2]; vehScratch[o + 7] = q[3];
-      vehScratch[o + 8] = def.mat; vehScratch[o + 9] = 0.42; vehScratch[o + 10] = 1; vehScratch[o + 11] = auxW;
+      vehScratch[o + 8] = mt ? mt.mat : def.mat; vehScratch[o + 9] = mt ? mt.seed : 0.42; vehScratch[o + 10] = 1; vehScratch[o + 11] = auxW;
       count++;
     }
     if (count !== slot.n) { rebuildBuildingBuffers(); return; }
@@ -503,7 +556,8 @@ async function boot() {
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
       const q = qAxis(0, 1, 0, rot);
       const auxW = b.type === 'raft' ? (b.sailVis ?? ((b.sail || 0) / 3)) : 0;
-      groups[def.idx].push(b.x, b.y, b.z, 1, q[0], q[1], q[2], q[3], def.mat, 0.42, 1, auxW);
+      const mt = b.matTier ? BUILD_MAT_MAP[b.matTier] : null;
+      groups[def.idx].push(b.x, b.y, b.z, 1, q[0], q[1], q[2], q[3], mt ? mt.mat : def.mat, mt ? mt.seed : 0.42, 1, auxW);
     }
     for (let i = 0; i < BUILD_PIECES.length; i++) {
       if (bBufs[i].buf) { bBufs[i].buf.destroy(); bBufs[i].buf = null; }
@@ -771,7 +825,12 @@ async function boot() {
   const hudUI = createHud(player, {
     onCraft: () => { playSfx('craft'); scheduleSave(); },
     onInventoryClose: () => toggleInv(false),
-    onSelectBuildPiece: (idx) => { beltStart = null; buildPieceIdx = idx; hudUI.syncBuild(true, buildPieceIdx, false); },
+    onSelectBuildPiece: (idx) => { beltStart = null; buildPieceIdx = idx; hudUI.syncBuild(true, buildPieceIdx, false, buildMode, buildLocked, buildYOff, null, activeBuildMat().id); },
+    onSelectBuildMat: (idx) => {
+      const next = ((idx % BUILD_MATERIALS.length) + BUILD_MATERIALS.length) % BUILD_MATERIALS.length;
+      if (player.isBuildMatUnlocked(BUILD_MATERIALS[next].id)) buildMatIdx = next;
+      hudUI.syncBuild(player.getSelectedDef()?.kind === 'build', buildPieceIdx, false, buildMode, buildLocked, buildYOff, null, activeBuildMat().id);
+    },
     onMachineClose: () => toggleMach(null),
     onMachineChanged: () => { rebuildBuildingBuffers(); scheduleSave(); },
     getBuildings: () => buildings,
@@ -847,11 +906,6 @@ async function boot() {
     meshRuin(0).build(), meshRuin(1).build(), meshRuin(2).build(), meshRuin(3).build(), meshRuin(4).build(),
   );
 
-  let nV = 0, nI = 0;
-  for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
-  const allV = new Uint8Array(nV * 16), allI = new Uint32Array(nI);
-  for (const m of meshes) { allV.set(new Uint8Array(m.vb), m.v0 * 16); allI.set(m.ib, m.i0); }
-  const vbMesh = buf(allV, BU.VERTEX), ibMesh = buf(allI, BU.INDEX);
   const NB_PIECES = BUILD_PIECES.length;
   const RUIN = meshes.slice(-5);
   const IMP = meshes[meshes.length - 6];
@@ -865,6 +919,17 @@ async function boot() {
   const LEOPARD = M_PRE[M_PRE.length - 1], WOLF = M_PRE[M_PRE.length - 2];
   const DEER = M_PRE.slice(-4, -2), RABBIT = M_PRE[M_PRE.length - 5];
   const CRYSTAL = M_PRE[M_PRE.length - 6];
+  const VM_MESH = {};
+  for (const part of VM_PARTS) {
+    const m = meshViewmodel(part).build();
+    VM_MESH[part] = m;
+    meshes.push(m);
+  }
+  let nV = 0, nI = 0;
+  for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
+  const allV = new Uint8Array(nV * 16), allI = new Uint32Array(nI);
+  for (const m of meshes) { allV.set(new Uint8Array(m.vb), m.v0 * 16); allI.set(m.ib, m.i0); }
+  const vbMesh = buf(allV, BU.VERTEX), ibMesh = buf(allI, BU.INDEX);
   const OAK = M_PRE.slice(-8, -6), PINE = M_PRE.slice(-11, -8), JELLY = M_PRE[M_PRE.length - 12];
   const SHELL = M_PRE.slice(-16, -12), BIRD = M_PRE.slice(-19, -16), PALM = M_PRE[M_PRE.length - 20], M0 = M_PRE.slice(0, -20);
   const MANTA = M0[12], FISH = M0[13], BARRA = M0.slice(-13, -11), DOLPHIN = M0[M0.length - 11], TUNA = M0[M0.length - 10], SHARK = M0[M0.length - 9], TURTLE = M0.slice(-8, -5), REEF = [...M0.slice(-5, -3), M0[M0.length - 3], M0[M0.length - 3]], CRAWL = M0.slice(-2);
@@ -1227,6 +1292,13 @@ async function boot() {
     if (droneCount > 0) { r.setVertexBuffer(1, droneBuf); r.drawIndexed(DRONE.ib.length, droneCount, DRONE.i0, DRONE.v0, 0); }
     if (impCount > 0) { r.setVertexBuffer(1, impBuf); r.drawIndexed(IMP.ib.length, impCount, IMP.i0, IMP.v0, 0); }
     if (beltItemCount > 0 && beltItemBuf) { r.setVertexBuffer(1, beltItemBuf); r.drawIndexed(BELT_ITEM.ib.length, beltItemCount, BELT_ITEM.i0, BELT_ITEM.v0, 0); }
+    if (vmDraw.length > 0) {
+      r.setVertexBuffer(1, vmBuf);
+      for (let k = 0; k < vmDraw.length; k++) {
+        const d = vmDraw[k];
+        r.drawIndexed(d.ib.length, 1, d.i0, d.v0, k);
+      }
+    }
     for (let k = 0; k < 4; k++) for (const c of vis) { const o = c.shells[k]; if (o.n) { r.setVertexBuffer(1, o.buf); drawCells(r, c, o.start, o.lo, o.hi, 1, SHELL[k], 0, 0, 25); } }
     for (let i = 0; i < NCHUNK; i++) {
       const big = i > 2 && i < 6;
@@ -2075,9 +2147,14 @@ async function boot() {
     }
 
     beltStart = null;
-    const ok = player.hasIngredients(piece.cost);
+    const isMat = isMaterialPiece(piece.id);
+    const matObj = isMat ? activeBuildMat() : null;
+    const reqCost = isMat ? costForMaterial(piece, matObj.id) : piece.cost;
+    const ok = player.hasIngredients(reqCost);
     if (buildLocked && buildPreview) {
       buildPreview.piece = piece;
+      buildPreview.cost = reqCost;
+      buildPreview.matObj = matObj;
       buildPreview.ok = ok;
       buildPreview.rot = buildRot;
     } else {
@@ -2107,10 +2184,10 @@ async function boot() {
         if (gy > -1e8 && gy < 1e8) pl.y = piece.id === 'foundation' ? gy + 0.55 : gy;
       }
       pl.y += buildYOff;
-      buildPreview = { ...pl, ok, piece };
+      buildPreview = { ...pl, ok, piece, cost: reqCost, matObj };
     }
     const q = qAxis(0, 1, 0, buildPreview.rot);
-    ghostData.set([buildPreview.x, buildPreview.y, buildPreview.z, 1, q[0], q[1], q[2], q[3], piece.mat, 0.5, ok ? 1 : 0, 0], 0);
+    ghostData.set([buildPreview.x, buildPreview.y, buildPreview.z, 1, q[0], q[1], q[2], q[3], matObj ? matObj.mat : piece.mat, matObj ? matObj.seed : 0.5, ok ? 1 : 0, 0], 0);
     Q.writeBuffer(ghostBuf, 0, ghostData.subarray(0, 12));
     ghostCount = 1;
     ghostIsBeltSeg = false;
@@ -2134,7 +2211,7 @@ async function boot() {
       if (n > 0) Q.writeBuffer(cableGhostBuf, 0, cableGhostData.subarray(0, n * 12));
       cableGhostCount = n;
     }
-    hudUI.syncBuild(true, buildPieceIdx, buildPreview.snapped, buildMode, buildLocked, buildYOff, null);
+    hudUI.syncBuild(true, buildPieceIdx, buildPreview.snapped, buildMode, buildLocked, buildYOff, null, matObj ? matObj.id : undefined);
   }
 
   function nudgeBuild(forwardStep, rightStep, upStep = 0) {
@@ -2259,7 +2336,9 @@ async function boot() {
         hudUI.sync();
         return;
       }
-      if (!player.consumeIngredients(buildPreview.piece.cost)) return;
+      const reqCost = buildPreview.cost || buildPreview.piece.cost;
+      if (!player.consumeIngredients(reqCost)) return;
+      const matObj = buildPreview.matObj || null;
       const newB = {
         id: `b_${Date.now().toString(36)}_${buildings.length}`,
         type: buildPreview.piece.id,
@@ -2267,22 +2346,28 @@ async function boot() {
         y: buildPreview.y,
         z: buildPreview.z,
         rot: buildPreview.rot,
+        matTier: matObj ? matObj.id : null,
+        hp: matObj ? matObj.hp : 100,
+        maxHp: matObj ? matObj.hp : 100,
+        cost: reqCost,
       };
       ensureMachineState(newB);
       buildings.push(newB);
       buildLocked = false;
       rebuildBuildingBuffers();
+      triggerVmSwing(def, true);
       playSfx('chop');
       player.gainSkillXp('construction', 10);
       if (buildPreview.piece.machine) player.gainSkillXp('industry', 5);
+      const pieceLabel = matObj ? `${matObj.icon} ${matObj.name} ${buildPreview.piece.name}` : `${buildPreview.piece.icon} ${buildPreview.piece.name}`;
       if (!player.state.creative && Math.random() < (player.state.skillBonuses.buildRefundChance || 0)) {
-        const firstMat = Object.keys(buildPreview.piece.cost)[0];
+        const firstMat = Object.keys(reqCost)[0];
         if (firstMat) {
           player.addItem(firstMat, 1);
-          player.showLoot(`Placed ${buildPreview.piece.icon} ${buildPreview.piece.name} (🔨 +1 ${ITEMS[firstMat].icon} saved!)`);
+          player.showLoot(`Placed ${pieceLabel} (🔨 +1 ${ITEMS[firstMat].icon} saved!)`);
         }
       } else {
-        player.showLoot(`Placed ${buildPreview.piece.icon} ${buildPreview.piece.name}`);
+        player.showLoot(`Placed ${pieceLabel}`);
       }
       scheduleSave();
       hudUI.sync();
@@ -2301,6 +2386,7 @@ async function boot() {
       player.gainSkillXp('combat', 3);
       player.state.actionCooldown = isLaser ? 0.18 : 0.24;
       player.state.hitPulse = 1.0;
+      triggerVmSwing(def, true);
       const spd = isLaser ? 85 : 52;
       bolts.push({
         x: F[CX] + F[FX] * 1.0, y: F[CY] + F[FY] * 1.0 - 0.1, z: F[CZ] + F[FZ] * 1.0,
@@ -2322,8 +2408,9 @@ async function boot() {
         player.state.actionCooldown = 0.30;
         player.state.hitPulse = 1.0;
       } else {
-        if (!player.consumeSwing(7)) { hudUI.sync(); return; }
+        if (!player.consumeSwing(def.staCost ?? 7, def.atkSpeed ?? 0.30)) { hudUI.sync(); return; }
       }
+      triggerVmSwing(def, true);
       const res = player.state.resonance;
       const skb = player.state.skillBonuses;
       const skDmgMult = node.type === 'tree' ? (skb.treeMult || 1) : node.type === 'fauna' ? (skb.combatMult || 1) : (skb.mineMult || 1);
@@ -2335,7 +2422,54 @@ async function boot() {
           : node.type === 'fauna'
             ? (def.huntDmg || 14)
             : (def.rockDmg || 10);
-      const dmg = max(1, round(rawDmg * axMult));
+      const dType = def.dmgType || 'blunt';
+      const resMult = node.type === 'fauna' ? (MOB_RESIST[node.kind]?.[dType] ?? 1.0) : 1.0;
+      let dmg = max(1, round(rawDmg * axMult * resMult));
+      let specNote = '';
+      if (node.type === 'fauna') {
+        if (def.special === 'silent_crit' && Math.random() < 0.35) {
+          dmg *= 2;
+          specNote = ' · 🌙 CRIT 2×!';
+        } else if (def.special === 'solar_flare') {
+          solarCombo = (solarCombo + 1) % 3;
+          if (solarCombo === 0) {
+            dmg += 55;
+            player.state.stamina = min(player.state.maxStamina, player.state.stamina + 15);
+            specNote = ' · ☀️ SOLAR FLARE +55!';
+          }
+        } else if (def.special === 'soul_leech') {
+          const heal = max(1, round(dmg * 0.20));
+          player.state.health = min(player.state.maxHealth, player.state.health + heal);
+          specNote = ` · 🩸 +${heal} HP`;
+        } else if (def.special === 'verdant_drain') {
+          player.state.mana = min(player.state.maxMana, player.state.mana + 18);
+          player.state.health = min(player.state.maxHealth, player.state.health + 8);
+          specNote = ' · 🌿 +18 MP +8 HP';
+        } else if (def.special === 'shockwave') {
+          const tNow = F[TIME];
+          const p0 = faunaPos(node, tNow);
+          const splash = max(1, round(dmg * 0.45));
+          let hits = 0;
+          if (chunk.fauna) for (const f2 of chunk.fauna) {
+            if (f2.dead || f2 === node) continue;
+            const p2 = faunaPos(f2, tNow);
+            if (hypot(p2[0] - p0[0], p2[2] - p0[2]) <= 6.0) {
+              f2.hp = max(0, f2.hp - splash);
+              hits++;
+              if (f2.hp <= 0) removeNodeFromChunk(chunk, f2);
+            }
+          }
+          if (hits > 0) specNote = ` · ⚡ SHOCKWAVE (${hits} hit)`;
+        }
+        if (def.healOnHit) {
+          player.state.health = min(player.state.maxHealth, player.state.health + def.healOnHit);
+          specNote += ` · +${def.healOnHit} HP`;
+        }
+        const dm = DMG_TYPE_META[dType] || DMG_TYPE_META.blunt;
+        if (resMult >= 1.2) player.setStatus(`💥 WEAK! ${dmg} ${dm.label} (${resMult.toFixed(1)}×)${specNote}`, 1.2);
+        else if (resMult <= 0.8) player.setStatus(`🛡 RESIST ${dmg} ${dm.label} (${resMult.toFixed(1)}×)${specNote}`, 1.2);
+        else if (specNote) player.setStatus(`${dm.icon} ${dmg} ${dm.label}${specNote}`, 1.2);
+      }
       node.hp = max(0, node.hp - dmg);
       player.gainSkillXp(node.type === 'tree' ? 'woodcutting' : node.type === 'fauna' ? 'combat' : 'mining', 4);
       playSfx(node.type === 'tree' || node.type === 'fauna' ? 'chop' : node.type === 'crystal' ? 'crystal' : 'mine');
@@ -2374,6 +2508,7 @@ async function boot() {
       player.state.manaDelay = 0.85;
       player.state.actionCooldown = 0.35;
       player.state.hitPulse = 1.0;
+      triggerVmSwing(def, true);
       player.gainSkillXp('arcane', 8);
       if (res.interference > 0.2) player.setStatus(`⚠ Tech/Magic Interference (${round(mEff * 100)}% power)`, 1.5);
       const isT2 = def.id === 'arcane_conduit';
@@ -2446,6 +2581,7 @@ async function boot() {
       return;
     }
     if (player.useSelected()) {
+      triggerVmSwing(def, false);
       hudUI.sync();
     }
   }
@@ -2603,7 +2739,17 @@ async function boot() {
                 if (got > 0) parts.push(`+${got} ${ITEMS[id].icon}`);
               }
               playSfx('crystal');
-              player.showLoot(`📜 ${isNew ? 'Archive Unlocked: ' : ''}${entry?.title || nd.name}${parts.length ? ` (${parts.join(' ')})` : ''}`, 2.8);
+              let relicMsg = '';
+              const cAt = cardinalAt(nd.x, nd.z);
+              if (cAt.ring >= 2) {
+                const civKey = cAt.warZone > 0.35 ? 'war' : (cAt.dom || 'north');
+                const uid = UNIQUE_WEAPONS_BY_CIV[civKey];
+                if (uid && ITEMS[uid] && player.countItem(uid) === 0) {
+                  player.addItem(uid, 1);
+                  relicMsg = ` · ✨ UNIQUE RELIC: ${ITEMS[uid].name}!`;
+                }
+              }
+              player.showLoot(`📜 ${isNew ? 'Archive Unlocked: ' : ''}${entry?.title || nd.name}${parts.length ? ` (${parts.join(' ')})` : ''}${relicMsg}`, 3.2);
               scheduleSave();
             }
             toggleMach({ id: 'codex', type: 'codex' });
@@ -2678,6 +2824,15 @@ async function boot() {
             buildMode = buildMode === 'snap' ? 'grid' : buildMode === 'grid' ? 'free' : 'snap';
             player.setStatus(`Build Mode: ${buildMode.toUpperCase()}`, 1.2);
           }
+          else if (e.code === 'KeyT' && player.getSelectedDef()?.kind === 'build') {
+            for (let step = 1; step <= BUILD_MATERIALS.length; step++) {
+              const cand = (buildMatIdx + step) % BUILD_MATERIALS.length;
+              if (player.isBuildMatUnlocked(BUILD_MATERIALS[cand].id)) { buildMatIdx = cand; break; }
+            }
+            const m = activeBuildMat();
+            player.setStatus(`Material: ${m.icon} ${m.name} (${m.hp} HP · ${round(m.resist * 100)}% resist)`, 1.5);
+            hudUI.sync();
+          }
           else if (e.code === 'KeyR' && sailingRaft) {
             sailingRaft.sail = ((sailingRaft.sail || 0) + 1) % 4;
             const lbl = ['Reefed (Rowing)', 'Low Sail (1/3)', 'Half Sail (2/3)', 'Full Sail (3/3)'][sailingRaft.sail];
@@ -2740,14 +2895,7 @@ async function boot() {
     sound(); key(e, 1);
   });
   addEventListener('keyup', (e) => key(e, 0));
-  addEventListener('wheel', (e) => {
-    if (menu || invOpen || machOpen || devOpen) return;
-    if (abs(e.deltaY) > 0) {
-      if (e.shiftKey && player.getSelectedDef()?.kind === 'build') { hudUI.cycleModePage(e.deltaY); }
-      else if (e.altKey) { beltStart = null; player.cycleHotbarPage(e.deltaY); hudUI.sync(); }
-      else { player.cycleSlot(e.deltaY); hudUI.sync(); }
-    }
-  }, { passive: true });
+  // Wheel / two-finger trackpad scroll intentionally unbound (no-op in gameplay)
   canvas.addEventListener('mousedown', (e) => {
     if (menu || invOpen || machOpen || devOpen) return;
     if (document.pointerLockElement !== canvas) { capture(); return; }
@@ -3419,6 +3567,129 @@ async function boot() {
       F[MX] = x - F[CX]; F[MY] = y - F[CY]; F[MZ] = z - F[CZ];
       if (!sailingRaft && !drivingTank && !dev.noclip) collide();
       else { F[CX] = x; F[CY] = y; F[CZ] = z; }
+
+      // Update first-person held tool / weapon viewmodel AFTER camera & collision (zero 1-frame lag)
+      vmDraw.length = 0;
+      if (!menu && !drivingTank && !sailingRaft) {
+        const def = player.getSelectedDef();
+        const hid = def?.id || 'hands';
+        if (hid !== vmLastId) { vmLastId = hid; vmEquip = 1.0; vmSwing = 0; }
+        if (vmEquip > 0) vmEquip = max(0, vmEquip - dt * 5.2);
+        if (vmSwing > 0) {
+          vmSwing += dt / vmDur;
+          if (vmSwing >= 1.0) vmSwing = 0;
+        }
+        const bobTgt = (moving && F[WALK]) ? (fast ? 1.0 : 0.55) : 0;
+        vmBobAmp += (bobTgt - vmBobAmp) * (1 - exp(-dt * 10));
+        vmBob += dt * (fast ? 11.5 : 7.5) * (0.25 + 0.75 * vmBobAmp);
+
+        const cfg = vmConfig(def);
+        let lx = cfg.off[0], ly = cfg.off[1], lz = cfg.off[2];
+        let lp = cfg.rot[0], lyw = cfg.rot[1], lr = cfg.rot[2];
+
+        const tB = F[TIME];
+        lx += cos(vmBob) * 0.012 * vmBobAmp;
+        ly += abs(sin(vmBob)) * 0.014 * vmBobAmp + sin(tB * 2.1) * 0.004 - vmEquip * vmEquip * 0.18;
+        lp -= vmEquip * vmEquip * 0.55;
+
+        if (vmSwing > 0) {
+          const p = vmSwing;
+          if (vmStyle === 'chop') {
+            if (p < 0.24) {
+              const u = sstep(0, 0.24, p);
+              lx += 0.07 * u; ly += 0.09 * u; lz += 0.04 * u;
+              lp += 0.48 * u; lyw -= 0.28 * u; lr -= 0.36 * u;
+            } else if (p < 0.54) {
+              const u = sstep(0.24, 0.54, p);
+              lx += mix(0.07, -0.22, u); ly += mix(0.09, -0.13, u); lz += mix(0.04, -0.14, u);
+              lp += mix(0.48, -1.22, u); lyw += mix(-0.28, 0.68, u); lr += mix(-0.36, 0.88, u);
+            } else {
+              const u = sstep(0.54, 1.0, p);
+              lx += -0.22 * (1 - u); ly += -0.13 * (1 - u); lz += -0.14 * (1 - u);
+              lp += -1.22 * (1 - u); lyw += 0.68 * (1 - u); lr += 0.88 * (1 - u);
+            }
+          } else if (vmStyle === 'mine') {
+            if (p < 0.26) {
+              const u = sstep(0, 0.26, p);
+              ly += 0.12 * u; lz += 0.04 * u;
+              lp += 0.66 * u;
+            } else if (p < 0.52) {
+              const u = sstep(0.26, 0.52, p);
+              ly += mix(0.12, -0.14, u); lz += mix(0.04, -0.13, u);
+              lp += mix(0.66, -1.32, u); lr += 0.16 * u;
+            } else {
+              const u = sstep(0.52, 1.0, p);
+              ly += -0.14 * (1 - u); lz += -0.13 * (1 - u);
+              lp += -1.32 * (1 - u); lr += 0.16 * (1 - u);
+            }
+          } else if (vmStyle === 'slash') {
+            if (p < 0.22) {
+              const u = sstep(0, 0.22, p);
+              lx += 0.11 * u; ly += 0.06 * u; lz += 0.03 * u;
+              lp += 0.24 * u; lyw -= 0.52 * u; lr -= 0.52 * u;
+            } else if (p < 0.50) {
+              const u = sstep(0.22, 0.50, p);
+              lx += mix(0.11, -0.32, u); ly += mix(0.06, -0.08, u); lz += mix(0.03, -0.13, u);
+              lp += mix(0.24, -0.72, u); lyw += mix(-0.52, 1.15, u); lr += mix(-0.52, 1.22, u);
+            } else {
+              const u = sstep(0.50, 1.0, p);
+              lx += -0.32 * (1 - u); ly += -0.08 * (1 - u); lz += -0.13 * (1 - u);
+              lp += -0.72 * (1 - u); lyw += 1.15 * (1 - u); lr += 1.22 * (1 - u);
+            }
+          } else if (vmStyle === 'thrust') {
+            if (p < 0.20) {
+              const u = sstep(0, 0.20, p);
+              lz += 0.08 * u; lp += 0.14 * u;
+            } else if (p < 0.48) {
+              const u = sstep(0.20, 0.48, p);
+              lx += -0.10 * u; ly += 0.04 * u; lz += mix(0.08, -0.26, u);
+              lp += mix(0.14, -0.22, u);
+            } else {
+              const u = sstep(0.48, 1.0, p);
+              lx += -0.10 * (1 - u); ly += 0.04 * (1 - u); lz += -0.26 * (1 - u);
+              lp += -0.22 * (1 - u);
+            }
+          } else if (vmStyle === 'punch') {
+            if (p < 0.18) {
+              const u = sstep(0, 0.18, p);
+              lz += 0.04 * u;
+            } else if (p < 0.46) {
+              const u = sstep(0.18, 0.46, p);
+              lx += -0.14 * u; ly += 0.04 * u; lz += mix(0.04, -0.19, u);
+              lp += -0.32 * u; lyw += 0.24 * u; lr += 0.42 * u;
+            } else {
+              const u = sstep(0.46, 1.0, p);
+              lx += -0.14 * (1 - u); ly += 0.04 * (1 - u); lz += -0.19 * (1 - u);
+              lp += -0.32 * (1 - u); lyw += 0.24 * (1 - u); lr += 0.42 * (1 - u);
+            }
+          } else {
+            const k = p < 0.22 ? sstep(0, 0.22, p) : 1 - sstep(0.22, 1.0, p);
+            lz += 0.09 * k; ly += 0.025 * k; lp += 0.30 * k;
+          }
+        }
+
+        const cyaw = F[YAW], cpit = F[PIT];
+        const ccp = cos(cpit), cfy = sin(cpit), crx = cos(cyaw), crz = sin(cyaw);
+        const cfx = ccp * crz, cfz = -ccp * crx;
+        const cux = -crz * cfy, cuy = crz * cfx - crx * cfz, cuz = crx * cfy;
+        const wx = F[CX] + crx * lx + cux * ly + cfx * (-lz);
+        const wy = F[CY] + 0   * lx + cuy * ly + cfy * (-lz);
+        const wz = F[CZ] + crz * lx + cuz * ly + cfz * (-lz);
+        const qCam = qMul(qAxis(0, 1, 0, -cyaw), qAxis(1, 0, 0, cpit));
+        const qLoc = qMul(qAxis(0, 1, 0, lyw), qMul(qAxis(1, 0, 0, lp), qAxis(0, 0, 1, lr)));
+        const qW = qMul(qCam, qLoc);
+        for (let k = 0; k < cfg.parts.length && k < 2; k++) {
+          const pt = cfg.parts[k];
+          const msh = VM_MESH[pt.part];
+          if (!msh) continue;
+          const o = vmDraw.length * 12;
+          vmData[o] = wx; vmData[o + 1] = wy; vmData[o + 2] = wz; vmData[o + 3] = cfg.scale;
+          vmData[o + 4] = qW[0]; vmData[o + 5] = qW[1]; vmData[o + 6] = qW[2]; vmData[o + 7] = qW[3];
+          vmData[o + 8] = pt.mat; vmData[o + 9] = pt.seed; vmData[o + 10] = 1; vmData[o + 11] = 0;
+          vmDraw.push(msh);
+        }
+        if (vmDraw.length > 0) Q.writeBuffer(vmBuf, 0, vmData.subarray(0, vmDraw.length * 12));
+      }
     }
 
     render();

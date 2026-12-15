@@ -611,10 +611,20 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     if (i.ao > .2) { alb *= 1.12; }
     gloss = .12; bump = .85;
   } else if (mat == 17) {
-    // mana lantern: dark timber post (ao < .5) + glowing warm-cyan crystal core (ao >= .5)
+    // obsidian runestone / mana structures (sd <= .78) & living heartwood spirit timber (sd > .78)
     if (i.ao < .5) {
-      alb = vec3f(.18, .12, .08) * (.7 + .4 * B.h);
-      gloss = .1; bump = .7;
+      if (sd > .78) {
+        let vein = ss(.58, .78, B.c) * (.75 + .25 * sin(g.cam.w * 2.2 + i.op.y * 2.));
+        alb = mix(vec3f(.12, .26, .16), vec3f(.24, .46, .28), B.h);
+        if (i.ao > .15) { alb *= .78; }
+        emi = vec3f(.05, .36, .18) * vein;
+        gloss = .32; bump = .6;
+      } else {
+        let rune = ss(.66, .84, B.c) * (.7 + .3 * sin(g.cam.w * 2.5 + i.op.x * 1.8));
+        alb = vec3f(.13, .10, .16) * (.72 + .42 * B.h);
+        emi = vec3f(.24, .08, .42) * rune;
+        gloss = .45; bump = .65;
+      }
     } else {
       let pulse = .88 + .12 * sin(g.cam.w * 4.5 + sd * 12.);
       alb = vec3f(.75, .96, 1.0);
@@ -622,7 +632,7 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       gloss = .95; bump = .05;
     }
   } else if (mat == 18) {
-    // industrial machine metal: steel hull, hazard-copper trim, molten firebox (.75..90), cyan mana-power core (>= .92)
+    // industrial steel (sd <= .78) & Solaris photonic alloy (sd > .78)
     if (i.ao > .92) {
       let pls = .85 + .15 * sin(g.cam.w * 4. + sd * 12.);
       alb = vec3f(.55, .95, 1.0); emi = vec3f(.65, 1.85, 2.4) * pls; gloss = .95; bump = .05;
@@ -635,6 +645,11 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       alb = vec3f(.25, .98, .55); emi = vec3f(.16, 1.35, .52); gloss = .8; bump = .1; // glowing emerald IN port
     } else if (i.ao < -.4) {
       alb = vec3f(.86, .89, .92) * (.85 + .2 * B.h); gloss = .5; bump = .15; // white turbine blades
+    } else if (sd > .78) {
+      let seam = ss(.94, .99, abs(sin(i.op.y * 2.1))) + ss(.95, .995, abs(sin((i.op.x + i.op.z) * 1.6)));
+      alb = mix(vec3f(.78, .85, .90), vec3f(.56, .68, .76), i.ao * 2.5) * (.86 + .18 * B.h);
+      emi = vec3f(.08, .38, .52) * clamp(seam, 0., 1.);
+      gloss = .78; bump = .18;
     } else {
       alb = vec3f(.20, .24, .28) * (.75 + .4 * B.h); gloss = .65; bump = .4;
     }

@@ -1,22 +1,80 @@
 // ============================================================================
 // item definitions & hand-crafting recipes
 // ============================================================================
+export const MOB_RESIST = {
+  shoreCrab: { blunt: 1.6,  slash: 0.55, pierce: 0.65, arcane: 1.0,  weak: 'Blunt',          resist: 'Slash / Pierce' },
+  wolf:      { blunt: 0.75, slash: 1.4,  pierce: 1.25, arcane: 1.1,  weak: 'Slash / Pierce', resist: 'Blunt' },
+  leopard:   { blunt: 0.7,  slash: 1.0,  pierce: 1.45, arcane: 1.3,  weak: 'Pierce / Arcane',resist: 'Blunt' },
+  deer:      { blunt: 0.75, slash: 1.0,  pierce: 1.5,  arcane: 1.0,  weak: 'Pierce',         resist: 'Blunt' },
+  rabbit:    { blunt: 1.0,  slash: 1.0,  pierce: 1.5,  arcane: 1.0,  weak: 'Pierce',         resist: 'None' },
+};
+
+export const DMG_TYPE_META = {
+  slash:  { label: 'Slash',  icon: '⚔️', color: '#f87171' },
+  blunt:  { label: 'Blunt',  icon: '🔨', color: '#fbbf24' },
+  pierce: { label: 'Pierce', icon: '🎯', color: '#38bdf8' },
+  arcane: { label: 'Arcane', icon: '✦',  color: '#c084fc' },
+};
+
+export const UNIQUE_WEAPONS_BY_CIV = {
+  north: 'uniq_worldbreaker',
+  south: 'uniq_sunsplitter',
+  west:  'uniq_ashreaver',
+  east:  'uniq_thornpiercer',
+  war:   'uniq_whisperbow',
+};
+
 export const ITEMS = {
-  hands: { id: 'hands', name: 'Hands', icon: '✊', kind: 'tool', axis: 'neutral', load: 0, maxStack: 1, treeDmg: 14, rockDmg: 10, crystalDmg: 12, huntDmg: 14, desc: 'Bare hands for basic gathering.' },
-  axe: { id: 'axe', name: 'Stone Axe', icon: '🪓', kind: 'tool', axis: 'neutral', load: 0, maxStack: 1, twoHanded: true, treeDmg: 38, rockDmg: 12, crystalDmg: 16, huntDmg: 28, desc: 'Two-handed axe. Fells trees efficiently.' },
-  pickaxe: { id: 'pickaxe', name: 'Stone Pickaxe', icon: '⛏', kind: 'tool', axis: 'neutral', load: 0, maxStack: 1, twoHanded: true, treeDmg: 14, rockDmg: 38, crystalDmg: 36, huntDmg: 22, desc: 'Two-handed pickaxe. Mines boulders, ore veins & crystals.' },
-  copper_axe: { id: 'copper_axe', name: 'Copper Axe', icon: '🪓', kind: 'tool', axis: 'tech', load: 2, maxStack: 1, twoHanded: true, treeDmg: 70, rockDmg: 18, crystalDmg: 24, huntDmg: 45, desc: 'Two-handed Tier-2 axe with 2× chopping power.' },
-  copper_pickaxe: { id: 'copper_pickaxe', name: 'Copper Pickaxe', icon: '⛏', kind: 'tool', axis: 'tech', load: 2, maxStack: 1, twoHanded: true, treeDmg: 20, rockDmg: 72, crystalDmg: 70, huntDmg: 34, desc: 'Two-handed Tier-2 pick with 2× mining power.' },
-  bone_spear: { id: 'bone_spear', name: 'Bone Hunting Spear', icon: '🔱', kind: 'tool', axis: 'neutral', load: 0, maxStack: 1, treeDmg: 14, rockDmg: 12, crystalDmg: 16, huntDmg: 58, desc: 'Balanced spear for close-range hunting.' },
-  heavy_sword: { id: 'heavy_sword', name: 'Iron Greatsword', icon: '🗡️', kind: 'tool', axis: 'tech', load: 2, maxStack: 1, twoHanded: true, treeDmg: 42, rockDmg: 22, crystalDmg: 24, huntDmg: 92, desc: 'Two-handed Northern steel blade with massive melee cleave (92 dmg).' },
-  autocannon: { id: 'autocannon', name: 'Heavy Autocannon', icon: '🔫', kind: 'gun', axis: 'tech', load: 4, maxStack: 1, twoHanded: true, treeDmg: 18, rockDmg: 30, crystalDmg: 28, huntDmg: 85, range: 38, desc: 'Two-handed Northern kinetic repeater firing shells up to 38 m.' },
-  laser_rifle: { id: 'laser_rifle', name: 'Solaris Laser Rifle', icon: '⚡', kind: 'laser', axis: 'tech', load: 4, maxStack: 1, twoHanded: true, treeDmg: 22, rockDmg: 42, crystalDmg: 60, huntDmg: 96, range: 55, desc: 'Two-handed Southern photonic beam rifle (55 m reach, 96 dmg).' },
-  hunter_bow: { id: 'hunter_bow', name: "Hunter's Bow", icon: '🏹', kind: 'tool', axis: 'neutral', load: 0, maxStack: 1, treeDmg: 8, rockDmg: 6, crystalDmg: 10, huntDmg: 62, range: 24, desc: 'Ranged bow (24 m reach) for hunting wildlife.' },
-  antler_pickaxe: { id: 'antler_pickaxe', name: 'Antler Pickaxe', icon: '⛏', kind: 'tool', axis: 'neutral', load: 0, maxStack: 1, twoHanded: true, treeDmg: 18, rockDmg: 55, crystalDmg: 52, huntDmg: 32, desc: 'Two-handed reinforced antler pick for hard highland stone.' },
-  hammer: { id: 'hammer', name: 'Build Hammer', icon: '🔨', kind: 'build', axis: 'neutral', load: 0, maxStack: 1, twoHanded: true, treeDmg: 10, rockDmg: 10, crystalDmg: 10, huntDmg: 12, desc: 'Two-handed builder. Constructs structures, machines, belts & rafts.' },
-  staff: { id: 'staff', name: 'Mana Focus', icon: '✦', kind: 'mana', axis: 'magic', load: 3, maxStack: 1, treeDmg: 10, rockDmg: 18, crystalDmg: 50, huntDmg: 36, desc: 'Channels Mana spells ([R] switch) & harvests crystals.' },
-  arcane_conduit: { id: 'arcane_conduit', name: 'Arcane Conduit', icon: '🔮', kind: 'mana', axis: 'magic', load: 5, maxStack: 1, treeDmg: 16, rockDmg: 28, crystalDmg: 95, huntDmg: 48, lightR: 22, desc: 'Tier-2 staff: boosted spells, 22 m light & fast crystal harvest.' },
-  torch: { id: 'torch', name: 'Torch', icon: '🔥', kind: 'tool', axis: 'neutral', load: 0, maxStack: 1, treeDmg: 10, rockDmg: 8, crystalDmg: 10, huntDmg: 16, desc: 'Emits warm flickering firelight above water.' },
+  hands:          { id: 'hands',          name: 'Hands',                 icon: '✊', kind: 'tool',  wclass: 'fist',     dmgType: 'blunt',  atkSpeed: 0.25, staCost: 5,  axis: 'neutral', load: 0, maxStack: 1, treeDmg: 14, rockDmg: 10, crystalDmg: 12, huntDmg: 14, desc: 'Bare hands for basic gathering & blunt jabs.' },
+  axe:            { id: 'axe',            name: 'Stone Axe',             icon: '🪓', kind: 'tool',  wclass: 'axe',      dmgType: 'slash',  atkSpeed: 0.34, staCost: 7,  axis: 'neutral', load: 0, maxStack: 1, twoHanded: true, treeDmg: 38, rockDmg: 12, crystalDmg: 16, huntDmg: 28, desc: 'Two-handed axe. Fells trees efficiently (Slash).' },
+  pickaxe:        { id: 'pickaxe',        name: 'Stone Pickaxe',         icon: '⛏', kind: 'tool',  wclass: 'pick',     dmgType: 'pierce', atkSpeed: 0.34, staCost: 7,  axis: 'neutral', load: 0, maxStack: 1, twoHanded: true, treeDmg: 14, rockDmg: 38, crystalDmg: 36, huntDmg: 22, desc: 'Two-handed pickaxe. Mines boulders, ore veins & crystals (Pierce).' },
+  copper_axe:     { id: 'copper_axe',     name: 'Copper Axe',            icon: '🪓', kind: 'tool',  wclass: 'axe',      dmgType: 'slash',  atkSpeed: 0.32, staCost: 7,  axis: 'tech',    load: 2, maxStack: 1, twoHanded: true, treeDmg: 70, rockDmg: 18, crystalDmg: 24, huntDmg: 45, desc: 'Two-handed Tier-2 axe with 2× chopping power (Slash).' },
+  copper_pickaxe: { id: 'copper_pickaxe', name: 'Copper Pickaxe',        icon: '⛏', kind: 'tool',  wclass: 'pick',     dmgType: 'pierce', atkSpeed: 0.32, staCost: 7,  axis: 'tech',    load: 2, maxStack: 1, twoHanded: true, treeDmg: 20, rockDmg: 72, crystalDmg: 70, huntDmg: 34, desc: 'Two-handed Tier-2 pick with 2× mining power (Pierce).' },
+  antler_pickaxe: { id: 'antler_pickaxe', name: 'Antler Pickaxe',        icon: '⛏', kind: 'tool',  wclass: 'pick',     dmgType: 'pierce', atkSpeed: 0.32, staCost: 7,  axis: 'neutral', load: 0, maxStack: 1, twoHanded: true, treeDmg: 18, rockDmg: 55, crystalDmg: 52, huntDmg: 32, desc: 'Two-handed reinforced antler pick for hard highland stone.' },
+
+  // 1-Handed Swords (Slash — fast, pairs with Off-Hand Shields & Daggers)
+  copper_sword:   { id: 'copper_sword',   name: 'Copper Shortsword',     icon: '🗡️', kind: 'tool',  wclass: 'sword1h',  dmgType: 'slash',  atkSpeed: 0.27, staCost: 6,  tier: 2, axis: 'neutral', load: 0, maxStack: 1, treeDmg: 18, rockDmg: 10, crystalDmg: 14, huntDmg: 48, desc: '1H agile blade (48 Slash · 0.27s). Pairs with Off-Hand Shields & Daggers.' },
+  steel_sword:    { id: 'steel_sword',    name: 'Dominion Arming Sword', icon: '⚔️', kind: 'tool',  wclass: 'sword1h',  dmgType: 'slash',  atkSpeed: 0.27, staCost: 7,  tier: 3, axis: 'tech',    load: 1.5, maxStack: 1, treeDmg: 24, rockDmg: 14, crystalDmg: 18, huntDmg: 78, desc: 'North 1H steel sword (78 Slash · 0.27s). Pairs with Shields & Daggers.' },
+  solaris_blade:  { id: 'solaris_blade',  name: 'Solaris Photonic Sabre',icon: '💠', kind: 'tool',  wclass: 'sword1h',  dmgType: 'slash',  atkSpeed: 0.23, staCost: 6,  tier: 4, axis: 'tech',    load: 2.0, maxStack: 1, treeDmg: 30, rockDmg: 22, crystalDmg: 34, huntDmg: 118, desc: 'South Capital 1H photonic sabre (118 Slash · 0.23s). Blazing fast 1H edge.' },
+
+  // 2-Handed Swords & Battleaxes (Slash — heavy cleave, 2H)
+  heavy_sword:    { id: 'heavy_sword',    name: 'Iron Greatsword',       icon: '🗡️', kind: 'tool',  wclass: 'sword2h',  dmgType: 'slash',  atkSpeed: 0.46, staCost: 11, tier: 3, axis: 'tech',    load: 2, maxStack: 1, twoHanded: true, treeDmg: 42, rockDmg: 22, crystalDmg: 24, huntDmg: 98, desc: 'North 2H steel greatsword (98 Slash · 0.46s heavy cleave).' },
+  obsidian_greatsword: { id: 'obsidian_greatsword', name: 'Obsidian Greatsword', icon: '🟣', kind: 'tool', wclass: 'sword2h', dmgType: 'arcane', atkSpeed: 0.46, staCost: 11, tier: 4, axis: 'magic', load: 3, maxStack: 1, twoHanded: true, treeDmg: 40, rockDmg: 30, crystalDmg: 58, huntDmg: 145, desc: 'West Capital 2H runed greatsword (145 Arcane · 0.46s). Cleaves through armor.' },
+  battle_axe:     { id: 'battle_axe',     name: 'Copper Battleaxe',      icon: '🪓', kind: 'tool',  wclass: 'axe',      dmgType: 'slash',  atkSpeed: 0.44, staCost: 10, tier: 2, axis: 'tech',    load: 1.5, maxStack: 1, twoHanded: true, treeDmg: 62, rockDmg: 16, crystalDmg: 22, huntDmg: 72, desc: '2H forged war-axe (72 Slash · 0.44s). Heavy overhead chop.' },
+  dominion_greataxe: { id: 'dominion_greataxe', name: 'Dominion Greataxe', icon: '🪓', kind: 'tool', wclass: 'axe',   dmgType: 'slash',  atkSpeed: 0.50, staCost: 13, tier: 4, axis: 'tech',    load: 2.5, maxStack: 1, twoHanded: true, treeDmg: 95, rockDmg: 28, crystalDmg: 30, huntDmg: 142, desc: 'North Capital 2H executioner axe (142 Slash · 0.50s).' },
+
+  // Maces & Warhammers (Blunt — crushes armored shells & stone)
+  stone_club:     { id: 'stone_club',     name: 'Stone War-Club',        icon: '🏏', kind: 'tool',  wclass: 'mace',     dmgType: 'blunt',  atkSpeed: 0.36, staCost: 8,  tier: 1, axis: 'neutral', load: 0, maxStack: 1, treeDmg: 14, rockDmg: 26, crystalDmg: 20, huntDmg: 36, desc: '1H heavy stone cudgel (36 Blunt · 0.36s). Crushes armored crabs.' },
+  copper_mace:    { id: 'copper_mace',    name: 'Flanged Copper Mace',   icon: '🔨', kind: 'tool',  wclass: 'mace',     dmgType: 'blunt',  atkSpeed: 0.35, staCost: 8,  tier: 2, axis: 'tech',    load: 1, maxStack: 1, treeDmg: 16, rockDmg: 34, crystalDmg: 28, huntDmg: 60, desc: '1H flanged mace (60 Blunt · 0.35s). Pairs with Off-Hand Shields.' },
+  steel_warhammer:{ id: 'steel_warhammer',name: 'Dominion Warhammer',    icon: '⚒️', kind: 'tool',  wclass: 'mace',     dmgType: 'blunt',  atkSpeed: 0.52, staCost: 12, tier: 3, axis: 'tech',    load: 2, maxStack: 1, twoHanded: true, treeDmg: 24, rockDmg: 64, crystalDmg: 45, huntDmg: 115, desc: 'North 2H crushing hammer (115 Blunt · 0.52s). Shatters shells & boulders.' },
+  heartwood_maul: { id: 'heartwood_maul', name: 'Heartwood Spirit Maul', icon: '🌿', kind: 'tool',  wclass: 'mace',     dmgType: 'blunt',  atkSpeed: 0.48, staCost: 11, tier: 4, axis: 'magic',   load: 2.5, maxStack: 1, twoHanded: true, treeDmg: 30, rockDmg: 58, crystalDmg: 52, huntDmg: 138, healOnHit: 8, desc: 'East Capital 2H living maul (138 Blunt · +8 HP per hit).' },
+
+  // Spears & Lances (Pierce — extended melee reach, 1H pairs with Shields!)
+  bone_spear:     { id: 'bone_spear',     name: 'Bone Hunting Spear',    icon: '🔱', kind: 'tool',  wclass: 'spear',    dmgType: 'pierce', atkSpeed: 0.33, staCost: 7,  tier: 1, axis: 'neutral', load: 0, maxStack: 1, range: 8.5, treeDmg: 14, rockDmg: 12, crystalDmg: 16, huntDmg: 58, desc: '1H spear (58 Pierce · 8.5 m reach). Pairs with Shields.' },
+  copper_spear:   { id: 'copper_spear',   name: 'Copper War-Pike',       icon: '🔱', kind: 'tool',  wclass: 'spear',    dmgType: 'pierce', atkSpeed: 0.33, staCost: 7,  tier: 2, axis: 'tech',    load: 1, maxStack: 1, range: 9.0, treeDmg: 16, rockDmg: 18, crystalDmg: 20, huntDmg: 78, desc: '1H reinforced pike (78 Pierce · 9 m reach). Pairs with Shields.' },
+  solaris_lance:  { id: 'solaris_lance',  name: 'Solaris Photonic Lance',icon: '⚡', kind: 'tool',  wclass: 'spear',    dmgType: 'pierce', atkSpeed: 0.30, staCost: 8,  tier: 4, axis: 'tech',    load: 2.5, maxStack: 1, range: 9.8, treeDmg: 22, rockDmg: 28, crystalDmg: 44, huntDmg: 128, desc: 'South Capital 1H photonic lance (128 Pierce · 9.8 m reach).' },
+
+  // Bows (Fast Ranged Pierce) & Crossbows (Heavy Slow Ranged Pierce)
+  hunter_bow:     { id: 'hunter_bow',     name: "Hunter's Bow",          icon: '🏹', kind: 'tool',  wclass: 'bow',      dmgType: 'pierce', atkSpeed: 0.27, staCost: 6,  tier: 1, axis: 'neutral', load: 0, maxStack: 1, twoHanded: true, range: 26, treeDmg: 8, rockDmg: 6, crystalDmg: 10, huntDmg: 56, desc: 'Fast 2H hunting bow (56 Pierce · 0.27s · 26 m reach).' },
+  verdant_longbow:{ id: 'verdant_longbow',name: 'Verdant Spirit Longbow',icon: '🏹', kind: 'tool',  wclass: 'bow',      dmgType: 'pierce', atkSpeed: 0.23, staCost: 6,  tier: 3, axis: 'magic',   load: 1.5, maxStack: 1, twoHanded: true, range: 38, treeDmg: 10, rockDmg: 8, crystalDmg: 18, huntDmg: 90, desc: 'East fast spirit-wood bow (90 Pierce · 0.23s · 38 m reach).' },
+  heavy_crossbow: { id: 'heavy_crossbow', name: 'Iron-Crank Crossbow',   icon: '🎯', kind: 'tool',  wclass: 'crossbow', dmgType: 'pierce', atkSpeed: 0.68, staCost: 9,  tier: 2, axis: 'tech',    load: 1.5, maxStack: 1, twoHanded: true, range: 36, treeDmg: 10, rockDmg: 14, crystalDmg: 16, huntDmg: 112, desc: 'Heavy slow 2H crossbow (112 Pierce · 0.68s · 36 m high impact).' },
+  siege_arbalest: { id: 'siege_arbalest', name: 'Dominion Siege Arbalest',icon: '🎯', kind: 'tool', wclass: 'crossbow', dmgType: 'pierce', atkSpeed: 0.78, staCost: 11, tier: 4, axis: 'tech',    load: 2.5, maxStack: 1, twoHanded: true, range: 48, treeDmg: 14, rockDmg: 24, crystalDmg: 24, huntDmg: 175, desc: 'North Capital slow 2H arbalest (175 Pierce · 0.78s · 48 m).' },
+
+  // Firearms & Energy Weapons
+  autocannon:     { id: 'autocannon',     name: 'Heavy Autocannon',      icon: '🔫', kind: 'gun',   wclass: 'gun',      dmgType: 'pierce', atkSpeed: 0.24, staCost: 0,  tier: 3, axis: 'tech',    load: 4, maxStack: 1, twoHanded: true, treeDmg: 18, rockDmg: 30, crystalDmg: 28, huntDmg: 85, range: 38, desc: 'North 2H kinetic repeater firing shells up to 38 m (85 Pierce).' },
+  laser_rifle:    { id: 'laser_rifle',    name: 'Solaris Laser Rifle',   icon: '⚡', kind: 'laser', wclass: 'gun',      dmgType: 'arcane', atkSpeed: 0.18, staCost: 0,  tier: 4, axis: 'tech',    load: 4, maxStack: 1, twoHanded: true, treeDmg: 22, rockDmg: 42, crystalDmg: 60, huntDmg: 96, range: 55, desc: 'South 2H photonic beam rifle (55 m reach, 96 Arcane).' },
+
+  // Unique Uncraftable One-Off Relic Weapons (Found ONLY in Ancient Ruins)
+  uniq_sunsplitter:  { id: 'uniq_sunsplitter',  name: '☀️ Sunsplitter',        icon: '☀️', kind: 'tool', wclass: 'sword1h', dmgType: 'slash',  atkSpeed: 0.23, staCost: 5,  unique: true, axis: 'tech',    load: 1.5, maxStack: 1, treeDmg: 36, rockDmg: 24, crystalDmg: 48, huntDmg: 132, special: 'solar_flare',  desc: 'UNIQUE RELIC (Uncraftable): South 1H solar sabre (132 Slash). Every 3rd hit erupts for +55 Arcane dmg & +15 STA.' },
+  uniq_ashreaver:    { id: 'uniq_ashreaver',    name: '🩸 Ashreaver',          icon: '🩸', kind: 'tool', wclass: 'axe',     dmgType: 'slash',  atkSpeed: 0.45, staCost: 10, unique: true, axis: 'magic',   load: 2.0, maxStack: 1, twoHanded: true, treeDmg: 85, rockDmg: 28, crystalDmg: 40, huntDmg: 158, special: 'soul_leech',   desc: 'UNIQUE RELIC (Uncraftable): West 2H demon-forged greataxe (158 Slash). Drains 20% of damage dealt as Health.' },
+  uniq_worldbreaker: { id: 'uniq_worldbreaker', name: '⚡ Worldbreaker',       icon: '⚡', kind: 'tool', wclass: 'mace',    dmgType: 'blunt',  atkSpeed: 0.54, staCost: 12, unique: true, axis: 'tech',    load: 2.0, maxStack: 1, twoHanded: true, treeDmg: 40, rockDmg: 95, crystalDmg: 65, huntDmg: 165, special: 'shockwave',    desc: 'UNIQUE RELIC (Uncraftable): North 2H seismic maul (165 Blunt). Deals 45% AoE shockwave damage within 6 m.' },
+  uniq_thornpiercer: { id: 'uniq_thornpiercer', name: '🌿 Thornpiercer',       icon: '🌿', kind: 'tool', wclass: 'spear',   dmgType: 'pierce', atkSpeed: 0.29, staCost: 6,  unique: true, axis: 'magic',   load: 1.5, maxStack: 1, range: 10.5, treeDmg: 26, rockDmg: 20, crystalDmg: 42, huntDmg: 125, special: 'verdant_drain', desc: 'UNIQUE RELIC (Uncraftable): East 1H living spear (125 Pierce · 10.5 m). Restores +18 MP & +8 HP on every hit.' },
+  uniq_whisperbow:   { id: 'uniq_whisperbow',   name: '🌙 Whisperwind Recurve',icon: '🌙', kind: 'tool', wclass: 'bow',     dmgType: 'pierce', atkSpeed: 0.19, staCost: 0,  unique: true, axis: 'neutral', load: 0,   maxStack: 1, twoHanded: true, range: 46, treeDmg: 12, rockDmg: 10, crystalDmg: 22, huntDmg: 110, special: 'silent_crit',  desc: 'UNIQUE RELIC (Uncraftable): War-Zone recurve bow (110 Pierce · 0.19s · 46 m). 0 Stamina cost & 35% double-dmg crit.' },
+
+  hammer:         { id: 'hammer',         name: 'Build Hammer',          icon: '🔨', kind: 'build', wclass: 'hammer',   dmgType: 'blunt',  atkSpeed: 0.32, staCost: 6,  axis: 'neutral', load: 0, maxStack: 1, twoHanded: true, treeDmg: 10, rockDmg: 10, crystalDmg: 10, huntDmg: 12, desc: 'Two-handed builder. Constructs structures, machines, belts & rafts.' },
+  staff:          { id: 'staff',          name: 'Mana Focus',            icon: '✦',  kind: 'mana',  wclass: 'staff',    dmgType: 'arcane', atkSpeed: 0.34, staCost: 0,  axis: 'magic',   load: 3, maxStack: 1, treeDmg: 10, rockDmg: 18, crystalDmg: 50, huntDmg: 36, desc: 'Channels Mana spells ([R] switch) & harvests crystals.' },
+  arcane_conduit: { id: 'arcane_conduit', name: 'Arcane Conduit',        icon: '🔮', kind: 'mana',  wclass: 'staff',    dmgType: 'arcane', atkSpeed: 0.30, staCost: 0,  axis: 'magic',   load: 5, maxStack: 1, treeDmg: 16, rockDmg: 28, crystalDmg: 95, huntDmg: 48, lightR: 22, desc: 'Tier-2 staff: boosted spells, 22 m light & fast crystal harvest.' },
+  torch:          { id: 'torch',          name: 'Torch',                 icon: '🔥', kind: 'tool',  wclass: 'torch',    dmgType: 'blunt',  atkSpeed: 0.30, staCost: 5,  axis: 'neutral', load: 0, maxStack: 1, treeDmg: 10, rockDmg: 8, crystalDmg: 10, huntDmg: 16, desc: 'Emits warm flickering firelight above water.' },
 
   wood: { id: 'wood', name: 'Wood', icon: '🪵', kind: 'mat', axis: 'neutral', load: 0, maxStack: 99, desc: 'Timber harvested from pines, oaks & palms.' },
   fiber: { id: 'fiber', name: 'Plant Fiber', icon: '🌿', kind: 'mat', axis: 'neutral', load: 0, maxStack: 99, desc: 'Tough foliage fibers for rope, torches & sails.' },
@@ -64,7 +122,12 @@ export const RECIPES = [
   { id: 'r_hammer', out: 'hammer', count: 1, cost: { wood: 4, stone: 3 }, desc: 'Base building tool' },
   { id: 'r_torch', out: 'torch', count: 1, cost: { wood: 2, fiber: 1 }, desc: 'Light source for night' },
   { id: 'r_cook_meat', out: 'cooked_meat', count: 1, cost: { raw_meat: 1, wood: 1 }, desc: '+45 HP, +50 STA' },
-  { id: 'r_spear', out: 'bone_spear', count: 1, cost: { wood: 2, bone: 2, sinew: 1 }, desc: 'High hunting damage (58)' },
+  { id: 'r_spear', out: 'bone_spear', count: 1, cost: { wood: 2, bone: 2, sinew: 1 }, desc: '1H Pierce spear (58 dmg, 8.5 m)' },
+  { id: 'r_club', out: 'stone_club', count: 1, cost: { wood: 2, stone: 3 }, desc: '1H Blunt club (36 dmg, crushes crabs)' },
+  { id: 'r_copper_sword', out: 'copper_sword', count: 1, cost: { copper_ingot: 2, wood: 1, sinew: 1 }, desc: '1H Slash shortsword (48 dmg, fast)' },
+  { id: 'r_copper_mace', out: 'copper_mace', count: 1, cost: { copper_ingot: 3, wood: 2 }, desc: '1H Blunt flanged mace (60 dmg)' },
+  { id: 'r_copper_spear', out: 'copper_spear', count: 1, cost: { copper_ingot: 2, wood: 3, sinew: 1 }, desc: '1H Pierce war-pike (78 dmg, 9 m)' },
+  { id: 'r_battle_axe', out: 'battle_axe', count: 1, cost: { copper_ingot: 4, wood: 2, sinew: 1 }, desc: '2H Slash battleaxe (72 dmg)' },
   { id: 'r_antler_pick', out: 'antler_pickaxe', count: 1, cost: { wood: 3, antler: 2, sinew: 1 }, desc: 'Strong antler mining pick' },
   { id: 'r_poultice', out: 'poultice', count: 1, cost: { hide: 2, berries: 2 }, desc: '+65 HP healing wrap' },
   { id: 'r_staff', out: 'staff', count: 1, cost: { wood: 3, mana_shard: 3 }, desc: 'Channels Mana & harvests crystals' },
@@ -77,7 +140,17 @@ export const RECIPES = [
 ];
 
 export const WORKBENCH_RECIPES = [
-  { id: 'wb_bow', out: 'hunter_bow', count: 1, cost: { wood: 3, sinew: 2, bone: 2 }, desc: 'Ranged hunting bow (24 m range, 62 dmg)' },
+  { id: 'wb_bow', out: 'hunter_bow', count: 1, cost: { wood: 3, sinew: 2, bone: 2 }, desc: 'Fast 2H hunting bow (56 Pierce · 26 m)' },
+  { id: 'wb_crossbow', out: 'heavy_crossbow', count: 1, cost: { copper_ingot: 3, wood: 3, sinew: 2 }, desc: 'Slow heavy 2H crossbow (112 Pierce · 36 m)' },
+  { id: 'wb_verdant_bow', out: 'verdant_longbow', count: 1, cost: { wood: 4, sinew: 3, spirit_dew: 1 }, desc: 'East fast spirit bow (90 Pierce · 38 m)' },
+  { id: 'wb_steel_sword', out: 'steel_sword', count: 1, cost: { steel_plate: 2, copper_ingot: 1, wood: 1 }, desc: 'North 1H steel sword (78 Slash · pairs w/ shield)' },
+  { id: 'wb_warhammer', out: 'steel_warhammer', count: 1, cost: { steel_plate: 3, wood: 2, coal: 1 }, desc: 'North 2H crushing warhammer (115 Blunt)' },
+  { id: 'wb_greataxe', out: 'dominion_greataxe', count: 1, cost: { steel_plate: 5, coal: 3, wood: 2 }, desc: 'North Capital 2H greataxe (142 Slash)' },
+  { id: 'wb_arbalest', out: 'siege_arbalest', count: 1, cost: { steel_plate: 4, mech_frame: 1, sinew: 3 }, desc: 'North Capital slow arbalest (175 Pierce · 48 m)' },
+  { id: 'wb_solaris_blade', out: 'solaris_blade', count: 1, cost: { silicon: 3, optic_chip: 2, steel_plate: 1 }, desc: 'South Capital 1H photonic sabre (118 Slash)' },
+  { id: 'wb_solaris_lance', out: 'solaris_lance', count: 1, cost: { silicon: 3, optic_chip: 2, copper_wire: 2 }, desc: 'South Capital 1H lance (128 Pierce · 9.8 m)' },
+  { id: 'wb_obs_sword', out: 'obsidian_greatsword', count: 1, cost: { stone_brick: 4, mana_core: 2, void_salt: 2 }, desc: 'West Capital 2H greatsword (145 Arcane)' },
+  { id: 'wb_heart_maul', out: 'heartwood_maul', count: 1, cost: { wood: 6, root_heart: 1, spirit_dew: 2 }, desc: 'East Capital 2H maul (138 Blunt · +8 HP/hit)' },
   { id: 'wb_conduit', out: 'arcane_conduit', count: 1, cost: { mana_core: 1, copper_ingot: 2, antler: 1 }, desc: 'Tier-2 Mana staff (95 crystal dmg, 22 m light)' },
   { id: 'wb_copper_axe', out: 'copper_axe', count: 1, cost: { copper_ingot: 3, wood: 2, sinew: 1 }, desc: 'Forged Copper Axe (70 tree dmg)' },
   { id: 'wb_copper_pick', out: 'copper_pickaxe', count: 1, cost: { copper_ingot: 3, wood: 2, sinew: 1 }, desc: 'Forged Copper Pickaxe (72 rock dmg)' },

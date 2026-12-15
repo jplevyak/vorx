@@ -1791,3 +1791,136 @@ export function meshLeopard() {
   }
   return m;
 }
+
+// First-person held tool / weapon viewmodel parts (grip at origin, +Y up shaft, -Z forward toward crosshair)
+export const VM_PARTS = [
+  'hand', 'haft', 'axe_head', 'pick_head', 'hammer_head',
+  'sword_hilt', 'sword_blade', 'shortsword_blade', 'mace_head', 'spear_head',
+  'staff_head', 'torch_head', 'gun_body', 'bow_body', 'crossbow_body',
+];
+
+export function meshViewmodel(kind) {
+  const m = new Mesh();
+  const box = (x0, y0, z0, x1, y1, z1, ao = 0.85) => {
+    const v = [
+      m.v(x0, y0, z0, ao), m.v(x1, y0, z0, ao), m.v(x1, y1, z0, ao), m.v(x0, y1, z0, ao),
+      m.v(x0, y0, z1, ao), m.v(x1, y0, z1, ao), m.v(x1, y1, z1, ao), m.v(x0, y1, z1, ao),
+    ];
+    m.quad(v[0], v[3], v[2], v[1]); // -Z
+    m.quad(v[4], v[5], v[6], v[7]); // +Z
+    m.quad(v[0], v[1], v[5], v[4]); // -Y
+    m.quad(v[3], v[7], v[6], v[2]); // +Y
+    m.quad(v[0], v[4], v[7], v[3]); // -X
+    m.quad(v[1], v[2], v[6], v[5]); // +X
+  };
+  if (kind === 'hand') {
+    // Forearm + clenched fist extending forward (-Z)
+    m.tube([[0.01, -0.14, 0.16], [0.00, -0.05, 0.05], [0.00, 0.01, -0.04]], (k) => [0.046, 0.040, 0.038][k], 8, true, () => 0.82);
+    box(-0.042, -0.025, -0.115, 0.042, 0.052, -0.025, 0.90);
+    // Thumb wrap on left side of fist
+    box(-0.052, 0.005, -0.095, -0.034, 0.044, -0.035, 0.86);
+  } else if (kind === 'haft') {
+    // Tapered wooden handle
+    m.tube([[0, -0.16, 0], [0, 0.04, 0], [0, 0.24, 0], [0, 0.34, 0]], (k) => [0.022, 0.018, 0.020, 0.022][k], 8, true, () => 0.85);
+  } else if (kind === 'axe_head') {
+    // Socket collar + flared curved cutting blade facing -Z
+    box(-0.028, 0.25, -0.030, 0.028, 0.33, 0.034, 0.78);
+    // Tapered wedge blade extending forward (-Z) and flaring vertically
+    const b0 = m.v(-0.020, 0.255, -0.028, 0.88), b1 = m.v(0.020, 0.255, -0.028, 0.88);
+    const b2 = m.v(0.020, 0.325, -0.028, 0.88), b3 = m.v(-0.020, 0.325, -0.028, 0.88);
+    const e0 = m.v(-0.004, 0.205, -0.155, 1.00), e1 = m.v(0.004, 0.205, -0.155, 1.00);
+    const e2 = m.v(0.004, 0.360, -0.145, 1.00), e3 = m.v(-0.004, 0.360, -0.145, 1.00);
+    m.quad(b0, e0, e3, b3);
+    m.quad(b1, b2, e2, e1);
+    m.quad(b3, e3, e2, b2);
+    m.quad(b0, b1, e1, e0);
+    m.quad(e0, e1, e2, e3);
+  } else if (kind === 'pick_head') {
+    // Twin curved mining pick arms (-Z front beak, +Z rear spike)
+    box(-0.026, 0.27, -0.030, 0.026, 0.33, 0.030, 0.80);
+    m.tube([[0, 0.30, -0.02], [0, 0.295, -0.10], [0, 0.26, -0.18], [0, 0.21, -0.24]], (k) => [0.022, 0.017, 0.011, 0.003][k], 6, true, () => 0.94);
+    m.tube([[0, 0.30, 0.02], [0, 0.295, 0.09], [0, 0.27, 0.15]], (k) => [0.022, 0.015, 0.006][k], 6, true, () => 0.86);
+  } else if (kind === 'hammer_head') {
+    // Builder's heavy mallet head
+    box(-0.052, 0.255, -0.095, 0.052, 0.350, 0.085, 0.88);
+    box(-0.056, 0.265, -0.102, 0.056, 0.340, -0.086, 0.96);
+  } else if (kind === 'sword_hilt') {
+    // Pommel + grip + wide crossguard
+    box(-0.026, -0.16, -0.026, 0.026, -0.12, 0.026, 0.85);
+    m.tube([[0, -0.13, 0], [0, 0.04, 0]], () => 0.019, 8, true, () => 0.80);
+    box(-0.095, 0.035, -0.028, 0.095, 0.068, 0.028, 0.90);
+  } else if (kind === 'sword_blade') {
+    // Broad tapered double-edged blade from crossguard up to tip
+    const r0 = [m.v(-0.036, 0.068, 0, 0.94), m.v(0, 0.068, -0.016, 1.0), m.v(0.036, 0.068, 0, 0.94), m.v(0, 0.068, 0.016, 0.90)];
+    const r1 = [m.v(-0.028, 0.42, 0, 0.96), m.v(0, 0.42, -0.012, 1.0), m.v(0.028, 0.42, 0, 0.96), m.v(0, 0.42, 0.012, 0.92)];
+    const tip = m.v(0, 0.56, 0, 1.0);
+    for (let k = 0; k < 4; k++) {
+      const k2 = (k + 1) % 4;
+      m.quad(r0[k], r0[k2], r1[k2], r1[k]);
+      m.tri(r1[k], r1[k2], tip);
+    }
+  } else if (kind === 'shortsword_blade') {
+    // Nimble 1H blade from crossguard up to tip
+    const r0 = [m.v(-0.026, 0.068, 0, 0.94), m.v(0, 0.068, -0.012, 1.0), m.v(0.026, 0.068, 0, 0.94), m.v(0, 0.068, 0.012, 0.90)];
+    const r1 = [m.v(-0.020, 0.30, 0, 0.96), m.v(0, 0.30, -0.009, 1.0), m.v(0.020, 0.30, 0, 0.96), m.v(0, 0.30, 0.009, 0.92)];
+    const tip = m.v(0, 0.40, 0, 1.0);
+    for (let k = 0; k < 4; k++) {
+      const k2 = (k + 1) % 4;
+      m.quad(r0[k], r0[k2], r1[k2], r1[k]);
+      m.tri(r1[k], r1[k2], tip);
+    }
+  } else if (kind === 'mace_head') {
+    // Heavy flanged mace / warhammer head with 4 radial flanges
+    box(-0.044, 0.25, -0.044, 0.044, 0.365, 0.044, 0.88);
+    box(-0.070, 0.265, -0.014, 0.070, 0.350, 0.014, 0.96);
+    box(-0.014, 0.265, -0.070, 0.014, 0.350, 0.070, 0.96);
+    box(-0.024, 0.365, -0.024, 0.024, 0.405, 0.024, 0.98);
+  } else if (kind === 'spear_head') {
+    // Extended spear shaft + long diamond piercing spearpoint along +Y
+    m.tube([[0, 0.30, 0], [0, 0.50, 0]], () => 0.017, 7, true, () => 0.82);
+    const r0 = [m.v(-0.028, 0.50, 0, 0.94), m.v(0, 0.50, -0.016, 1.0), m.v(0.028, 0.50, 0, 0.94), m.v(0, 0.50, 0.016, 0.92)];
+    const tip = m.v(0, 0.72, 0, 1.0);
+    for (let k = 0; k < 4; k++) {
+      const k2 = (k + 1) % 4;
+      m.tri(r0[k], r0[k2], tip);
+    }
+  } else if (kind === 'crossbow_body') {
+    // Stock + bolt rail along -Z + horizontal prod bow limbs along +/-X
+    box(-0.024, -0.025, -0.26, 0.024, 0.026, 0.14, 0.84);
+    m.tube([
+      [-0.24, 0.018, -0.14], [-0.12, 0.020, -0.22], [0, 0.022, -0.24], [0.12, 0.020, -0.22], [0.24, 0.018, -0.14],
+    ], (k) => [0.010, 0.016, 0.020, 0.016, 0.010][k], 6, true, () => 0.94);
+    // Loaded bolt shaft resting in rail
+    m.tube([[0, 0.036, -0.02], [0, 0.036, -0.32]], () => 0.008, 6, true, () => 1.0);
+  } else if (kind === 'staff_head') {
+    // Faceted glowing arcane crystal perched atop the staff
+    const bot = m.v(0, 0.32, 0, 0.88), top = m.v(0, 0.47, 0, 1.0);
+    const ring = [];
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * TAU;
+      ring.push(m.v(cos(a) * 0.056, 0.39, sin(a) * 0.056, 0.98));
+    }
+    for (let k = 0; k < 6; k++) {
+      const k2 = (k + 1) % 6;
+      m.tri(bot, ring[k2], ring[k]);
+      m.tri(ring[k], ring[k2], top);
+    }
+  } else if (kind === 'torch_head') {
+    // Wrappings + glowing ember/flame cone
+    box(-0.032, 0.28, -0.032, 0.032, 0.34, 0.032, 0.85);
+    m.tube([[0, 0.33, 0], [0, 0.38, 0], [0, 0.44, 0]], (k) => [0.036, 0.026, 0.006][k], 7, true, () => 1.0);
+  } else if (kind === 'gun_body') {
+    // Stock + receiver + long forward barrel (-Z)
+    box(-0.026, -0.04, 0.02, 0.026, 0.035, 0.16, 0.78);
+    box(-0.032, -0.01, -0.14, 0.032, 0.058, 0.05, 0.88);
+    m.tube([[0, 0.032, -0.12], [0, 0.032, -0.36]], () => 0.018, 8, true, () => 0.95);
+    // Top sight rail
+    box(-0.012, 0.058, -0.11, 0.012, 0.076, 0.02, 0.92);
+  } else if (kind === 'bow_body') {
+    // Curved hunting bow limbs + grip
+    m.tube([
+      [0, -0.34, 0.08], [0, -0.18, -0.02], [0, 0, -0.04], [0, 0.18, -0.02], [0, 0.34, 0.08],
+    ], (k) => [0.010, 0.016, 0.020, 0.016, 0.010][k], 7, true, () => 0.86);
+  }
+  return m;
+}
