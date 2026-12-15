@@ -1239,9 +1239,9 @@ async function boot() {
     let nearL = null, nearD2 = 34 * 34;
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (b.type !== 'lantern' && b.type !== 'spire') continue;
-      const ly = b.type === 'spire' ? b.y + 2.4 : b.y + 1.3;
-      const rad = b.type === 'spire' ? 26.0 : 20.0;
+      if (b.type !== 'lantern' && b.type !== 'spire' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge') continue;
+      const ly = b.type === 'spire' ? b.y + 2.4 : b.type === 'lantern' ? b.y + 1.3 : b.y + 0.8;
+      const rad = b.type === 'spire' ? 26.0 : b.type === 'lantern' || b.type === 'culinary_forge' ? 20.0 : b.type === 'hearth' ? 18.0 : 16.0;
       const d2 = (b.x - cx) ** 2 + (ly - cy) ** 2 + (b.z - cz) ** 2;
       if (d2 < nearD2) { nearD2 = d2; nearL = [b.x, ly, b.z, rad]; }
     }
@@ -1977,7 +1977,7 @@ async function boot() {
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if ((sailingRaft && b === sailingRaft) || (drivingTank && b === drivingTank)) continue;
-      if (!isMachineType(b.type) && b.type !== 'workbench' && b.type !== 'raft' && b.type !== 'tank' && b.type !== 'door' && b.type !== 'bed') continue;
+      if (!isMachineType(b.type) && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && b.type !== 'raft' && b.type !== 'tank' && b.type !== 'door' && b.type !== 'bed') continue;
       const bx = b.x - ox, bz = b.z - oz;
       const reach = maxDist + 3 + (b.length || 0) * 0.6;
       if (bx * bx + bz * bz > reach * reach) continue;
@@ -1988,6 +1988,9 @@ async function boot() {
           bestT = s;
           const nt =
             b.type === 'workbench' ? 'workbench' :
+            b.type === 'campfire' ? 'campfire' :
+            b.type === 'hearth' ? 'hearth' :
+            b.type === 'culinary_forge' ? 'culinary_forge' :
             b.type === 'hub' ? 'hub' :
             b.type === 'raft' ? 'raft' :
             b.type === 'tank' ? 'tank' :
@@ -2398,7 +2401,7 @@ async function boot() {
       hudUI.sync();
       return;
     }
-    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'raft' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'door' && aimTarget.node.type !== 'bed' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin') {
+    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'campfire' && aimTarget.node.type !== 'hearth' && aimTarget.node.type !== 'culinary_forge' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'raft' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'door' && aimTarget.node.type !== 'bed' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin') {
       const { chunk, node } = aimTarget;
       const isManaHarvest = def.kind === 'mana' && node.type === 'crystal';
       if (isManaHarvest) {
@@ -2755,7 +2758,7 @@ async function boot() {
             toggleMach({ id: 'codex', type: 'codex' });
             break;
           }
-          if (!invOpen && (aimTarget?.node?.type === 'machine' || aimTarget?.node?.type === 'workbench' || aimTarget?.node?.type === 'hub' || aimTarget?.node?.type === 'booster' || aimTarget?.node?.type === 'stardrive' || aimTarget?.node?.type === 'alembic' || aimTarget?.node?.type === 'plan_gate' || aimTarget?.node?.type === 'sanctuary' || aimTarget?.node?.type === 'planar_altar')) { toggleMach(aimTarget.node.building); break; }
+          if (!invOpen && (aimTarget?.node?.type === 'machine' || aimTarget?.node?.type === 'workbench' || aimTarget?.node?.type === 'campfire' || aimTarget?.node?.type === 'hearth' || aimTarget?.node?.type === 'culinary_forge' || aimTarget?.node?.type === 'hub' || aimTarget?.node?.type === 'booster' || aimTarget?.node?.type === 'stardrive' || aimTarget?.node?.type === 'alembic' || aimTarget?.node?.type === 'plan_gate' || aimTarget?.node?.type === 'sanctuary' || aimTarget?.node?.type === 'planar_altar')) { toggleMach(aimTarget.node.building); break; }
         }
         ku = v;
         break;

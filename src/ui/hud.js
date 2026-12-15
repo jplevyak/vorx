@@ -1,7 +1,7 @@
 // ============================================================================
 // first-person HUD, target prompt, inventory & crafting modal
 // ============================================================================
-import { ITEMS, RECIPES, WORKBENCH_RECIPES, ALCHEMY_RECIPES, RESEARCH_TIERS, SPELLS, MOB_RESIST, DMG_TYPE_META } from '../game/items.js';
+import { ITEMS, RECIPES, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS, MOB_RESIST, DMG_TYPE_META } from '../game/items.js';
 import { CIV_META, LORE_ENTRIES } from '../game/lore.js';
 import { AUGMENTS, AUG_LIST, AUG_SLOT_META, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS } from '../game/augments.js';
 import { SKILL_DEFS, MAX_SKILL_LVL, xpForLevel } from '../game/skills.js';
@@ -31,6 +31,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   const o2Bar = document.getElementById('o2-bar');
   const o2Fill = document.getElementById('o2-fill');
   const o2Val = document.getElementById('o2-val');
+  const buffBar = document.getElementById('buff-bar');
   const dmgFlash = document.getElementById('dmg-flash');
   const actionPill = document.getElementById('action-pill');
   const staBar = document.getElementById('sta-bar');
@@ -1259,8 +1260,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     }
   }
 
-  let lastSel = -1, lastStatus = '', lastLoot = '';
-  let lastHp = -1, lastSta = -1, lastMp = -1, lastExh = false;
+  let lastSel = -1, lastStatus = '', lastLoot = '', lastBuffKey = '';
+  let lastHp = -1, lastMaxHp = -1, lastSta = -1, lastMaxSta = -1, lastMp = -1, lastMaxMp = -1, lastExh = false;
   let lastTargetId = '', lastTargetHp = -1;
 
   function setTarget(node) {
@@ -1284,6 +1285,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
           return mr ? `[LMB] Hunt · Weak: ${mr.weak} · Resist: ${mr.resist}` : '[LMB] Hunt';
         })() :
         node.type === 'workbench' ? '[E] Open Workbench' :
+        node.type === 'campfire' ? '[E] Cook (Tier 1 Campfire)' :
+        node.type === 'hearth' ? '[E] Cook (Tier 2 Iron Hearth)' :
+        node.type === 'culinary_forge' ? '[E] Cook (Tier 3 Culinary Forge)' :
         node.type === 'hub' ? '[E] Open Research Hub' :
         node.type === 'raft' ? '[E] Board Sailing Raft' :
         node.type === 'tank' ? '[E] Drive Armored Tank' :
@@ -1310,20 +1314,20 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     const sta = Math.round(s.stamina);
     const mp = Math.round(s.mana);
 
-    if (hp !== lastHp) {
-      lastHp = hp;
+    if (hp !== lastHp || s.maxHealth !== lastMaxHp) {
+      lastHp = hp; lastMaxHp = s.maxHealth;
       hpFill.style.transform = `scaleX(${s.health / s.maxHealth})`;
       hpVal.textContent = `${hp}/${s.maxHealth}`;
     }
-    if (sta !== lastSta || s.exhausted !== lastExh) {
-      lastSta = sta;
+    if (sta !== lastSta || s.maxStamina !== lastMaxSta || s.exhausted !== lastExh) {
+      lastSta = sta; lastMaxSta = s.maxStamina;
       lastExh = s.exhausted;
       staFill.style.transform = `scaleX(${s.stamina / s.maxStamina})`;
       staVal.textContent = `${sta}/${s.maxStamina}`;
       staBar.classList.toggle('exhausted', s.exhausted);
     }
-    if (mp !== lastMp) {
-      lastMp = mp;
+    if (mp !== lastMp || s.maxMana !== lastMaxMp) {
+      lastMp = mp; lastMaxMp = s.maxMana;
       mpFill.style.transform = `scaleX(${s.mana / s.maxMana})`;
       mpVal.textContent = `${mp}/${s.maxMana}`;
     }
@@ -1370,6 +1374,32 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       o2Bar.classList.toggle('low', s.oxygen < 25);
     }
     dmgFlash.style.opacity = s.damagePulse > 0.01 ? s.damagePulse.toFixed(2) : '0';
+
+    if (buffBar) {
+      const meal = s.foodBuffs?.meal;
+      const drink = s.foodBuffs?.drink;
+      const fmtT = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+      const bk = `${meal ? `${meal.id}:${Math.floor(meal.rem)}` : ''}|${drink ? `${drink.id}:${Math.floor(drink.rem)}` : ''}`;
+      if (bk !== lastBuffKey) {
+        lastBuffKey = bk;
+        const pills = [];
+        const fmtFx = (fb) => {
+          const b = fb.buff || {};
+          const p = [];
+          if (b.maxHp) p.push(`+${b.maxHp} HP`);
+          if (b.maxSta) p.push(`+${b.maxSta} STA`);
+          if (b.maxMp) p.push(`+${b.maxMp} MP`);
+          if (b.hpRegen) p.push(`+${b.hpRegen} HP/s`);
+          if (b.staRegenMult) p.push(`+${Math.round(b.staRegenMult * 100)}% STA/s`);
+          if (b.mpRegenMult) p.push(`+${Math.round(b.mpRegenMult * 100)}% MP/s`);
+          return p.join(' · ');
+        };
+        if (meal && ITEMS[meal.id]) pills.push(`<span class="fb-pill">${ITEMS[meal.id].icon} ${ITEMS[meal.id].name} (${fmtFx(meal)}) · ${fmtT(meal.rem)}</span>`);
+        if (drink && ITEMS[drink.id]) pills.push(`<span class="fb-pill drink">${ITEMS[drink.id].icon} ${ITEMS[drink.id].name} (${fmtFx(drink)}) · ${fmtT(drink.rem)}</span>`);
+        buffBar.hidden = pills.length === 0;
+        if (pills.length) buffBar.innerHTML = pills.join('');
+      }
+    }
   }
 
   let lastActionTxt = '';
@@ -1474,6 +1504,16 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     const b = openMachine;
     if (btn.dataset.wbCraft) {
       if (player.craftWorkbench(btn.dataset.wbCraft)) {
+        onCraft?.();
+        lastMachHtml = '';
+        sync();
+        syncMachine(lastMachGrid);
+      }
+      return;
+    }
+    if (btn.dataset.cookRecipe) {
+      const sTier = b.type === 'culinary_forge' ? 3 : b.type === 'hearth' ? 2 : 1;
+      if (player.cookMeal(btn.dataset.cookRecipe, sTier)) {
         onCraft?.();
         lastMachHtml = '';
         sync();
@@ -1683,6 +1723,38 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     if (!openMachine) return;
     lastMachGrid = grid || lastMachGrid;
     const b = openMachine;
+    if (b.type === 'campfire' || b.type === 'hearth' || b.type === 'culinary_forge') {
+      const sTier = b.type === 'culinary_forge' ? 3 : b.type === 'hearth' ? 2 : 1;
+      machTitle.textContent = sTier === 3 ? '🍳 Arcane Culinary Forge (Tier 3)' : sTier === 2 ? '🍲 Iron Hearth & Cauldron (Tier 2)' : '🔥 Campfire (Tier 1)';
+      machSub.textContent = 'Cook meals (Max-Stat buff) & infusions (Regen-Speed buff) — stack 1 Meal + 1 Drink!';
+      const recs = COOKING_RECIPES.filter((r) => r.tier <= sTier);
+      const rows = recs.map((r) => {
+        const out = ITEMS[r.out];
+        const can = player.hasIngredients(r.cost);
+        const slotTag = out.buffSlot === 'meal' ? 'MAX STAT' : 'REGEN';
+        const costHtml = Object.entries(r.cost).map(([id, need]) => {
+          const have = player.countItem(id);
+          return `<span class="${have >= need ? 'ok' : 'no'}">${ITEMS[id].icon}${have}/${need}</span>`;
+        }).join(' ');
+        return `<div class="wb-row">
+          <div class="wb-ico">${out.icon}</div>
+          <div class="wb-info">
+            <div class="wb-name">T${r.tier} · ${out.name} ×${r.count} <span class="m-chip" style="font-size:9.5px;padding:1px 5px">${slotTag}</span></div>
+            <div class="wb-desc">${r.desc}</div>
+            <div class="wb-cost">${costHtml}</div>
+          </div>
+          <button class="m-btn" data-cook-recipe="${r.id}" ${can ? '' : 'disabled'}>Cook</button>
+        </div>`;
+      }).join('');
+      const nextHint = sTier === 1
+        ? '<p class="inv-tip">Build a Tier-2 🍲 Iron Hearth to unlock hearty 3-ingredient stews & tonics.</p>'
+        : sTier === 2
+          ? '<p class="inv-tip">Build a Tier-3 🍳 Arcane Culinary Forge to unlock 4–5 ingredient cardinal feasts & elixirs.</p>'
+          : '';
+      const html = `<div class="wb-list">${rows}</div>${nextHint}`;
+      if (html !== lastMachHtml) { lastMachHtml = html; machBody.innerHTML = html; }
+      return;
+    }
     if (b.type === 'victory') {
       const isTech = b.path === 'tech';
       const s = player.state;

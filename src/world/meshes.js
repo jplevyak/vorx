@@ -1357,6 +1357,28 @@ export function meshBuilding(type) {
       addBox(m, sx, 2.75, sz, 0.26, 0.42, 0.26, 1.0); // glowing tuning forks
     }
     addBox(m, 0, 2.35, 0, 0.88, 1.45, 0.88, 1.0);     // central planar prism
+  } else if (type === 'campfire') {
+    // Tier-1 Campfire: stone ring, crossed split logs & glowing central ember flame
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU;
+      addBox(m, cos(a) * 0.62, 0.14, sin(a) * 0.62, 0.32, 0.28, 0.30, 0.15);
+    }
+    addBox(m, 0, 0.16, 0, 0.82, 0.14, 0.18, 0.35);
+    addBox(m, 0, 0.20, 0, 0.18, 0.14, 0.82, 0.35);
+    addBox(m, 0, 0.42, 0, 0.36, 0.48, 0.36, 1.0); // glowing flame core
+  } else if (type === 'hearth') {
+    // Tier-2 Iron Hearth & Cauldron: masonry oven base, side chimney & simmering iron cauldron
+    addBox(m, 0, 0.46, 0, 1.85, 0.92, 1.35, 0.15);
+    addBox(m, -0.58, 1.55, -0.22, 0.52, 1.55, 0.52, 0.12); // stone chimney flue
+    addBox(m, 0.22, 1.15, 0.05, 0.78, 0.52, 0.78, 0.28);   // hanging iron cauldron
+    addBox(m, 0.22, 0.55, 0.66, 0.65, 0.38, 0.12, 1.0);    // glowing firebox grate
+  } else if (type === 'culinary_forge') {
+    // Tier-3 Arcane Culinary Forge: sleek steel/arcane chef counter, twin glowing induction burners & hood
+    addBox(m, 0, 0.50, 0, 2.25, 1.00, 1.40, 0.18);
+    addBox(m, -0.55, 1.05, 0, 0.68, 0.12, 0.68, 1.0);  // glowing induction burner L
+    addBox(m, 0.55, 1.05, 0, 0.68, 0.12, 0.68, 1.0);   // glowing induction burner R
+    addBox(m, 0, 1.35, -0.52, 2.15, 0.85, 0.18, 0.22); // backsplash panel
+    addBox(m, 0, 2.18, -0.10, 2.20, 0.36, 1.10, 0.16); // overhead extractor hood
   } else if (type === 'conveyor') {
     // 3 m modular conveyor belt carrying items from +z -> -z
     addBox(m, 0, 0.22, 0, 0.86, 0.12, 3.0, 0.85); // moving belt surface (aux = 0.85)

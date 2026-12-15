@@ -2,7 +2,7 @@
 // player state: vitals (health, stamina, mana), 27-slot inventory & crafting
 // ============================================================================
 import { clamp } from '../engine/math.js';
-import { ITEMS, RECIPES, WORKBENCH_RECIPES, RESEARCH_TIERS, SPELLS, makeStack } from './items.js';
+import { ITEMS, RECIPES, WORKBENCH_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS, makeStack } from './items.js';
 import { LORE_MAP } from './lore.js';
 import { AUGMENTS, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS, augmentFitsSlot, computeAugmentBonuses } from './augments.js';
 import { SKILL_DEFS, SKILL_MAP, MAX_SKILL_LVL, xpForLevel, createSkillsState, computeSkillBonuses } from './skills.js';
@@ -13,10 +13,11 @@ export const SLOT_COUNT = HOTBAR_PAGES * 9; // 8 x 9 = 72 hotbar bindings backed
 export const BUILD_HOTBAR_PAGES = 8;
 export const DEFAULT_BUILD_HOTBARS = [
   'foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar', 'bed',
-  'workbench', 'lantern', 'generator', 'pole', 'miner', 'smelter', 'assembler', 'storage', 'conveyor',
-  'splitter', 'hub', 'faraday_wall', 'raft', 'fission', 'turret', 'tank', 'booster', 'solar',
-  'drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate', 'sanctuary', 'planar_altar', null, null,
-  ...new Array(4 * 9).fill(null),
+  'workbench', 'campfire', 'hearth', 'culinary_forge', 'lantern', 'generator', 'pole', 'miner', 'smelter',
+  'assembler', 'storage', 'conveyor', 'splitter', 'hub', 'faraday_wall', 'raft', 'fission', 'turret',
+  'tank', 'booster', 'solar', 'drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate', 'sanctuary',
+  'planar_altar', null, null, null, null, null, null, null, null,
+  ...new Array(3 * 9).fill(null),
 ];
 
 export function createPlayer() {
@@ -64,6 +65,7 @@ export function createPlayer() {
     discoveredAugs: { piercing: false, tattoo: false, implant: false, relic: false },
     discoveredEndgame: { starship: false, planar: false },
     unlockedBuildMats: ['wood', 'stone'],
+    foodBuffs: { meal: null, drink: null },
     spawnPos: null,
     ownedAugs: [],
     augBonuses: computeAugmentBonuses({}),
@@ -349,12 +351,16 @@ export function createPlayer() {
       const next = (state.bag[id] || 0) - 1;
       if (next <= 0) delete state.bag[id];
       else state.bag[id] = next;
+      if (def.buffSlot && def.buff) {
+        state.foodBuffs[def.buffSlot] = { id: def.id, rem: def.buffDur || 180, dur: def.buffDur || 180, buff: { ...def.buff } };
+        applyUpgrades();
+      }
       if (def.healHp) state.health = clamp(state.health + def.healHp, 0, state.maxHealth);
       if (def.healSta) state.stamina = clamp(state.stamina + def.healSta, 0, state.maxStamina);
       if (def.healMp) state.mana = clamp(state.mana + def.healMp, 0, state.maxMana);
       state.exhausted = false;
       state.actionCooldown = 0.4;
-      setStatus(`Used ${def.name}`, 1.4);
+      setStatus(def.buffSlot ? `${def.icon} Ate ${def.name} (${Math.round((def.buffDur || 180) / 60)}m buff!)` : `Used ${def.name}`, 1.8);
       return true;
     }
 
@@ -406,6 +412,18 @@ export function createPlayer() {
       state.lootTimer = max0(state.lootTimer - dt);
       if (state.lootTimer === 0) state.lootToast = '';
     }
+    let buffExpired = false;
+    for (const k of ['meal', 'drink']) {
+      const fb = state.foodBuffs[k];
+      if (fb) {
+        fb.rem = max0(fb.rem - dt);
+        if (fb.rem <= 0) { state.foodBuffs[k] = null; buffExpired = true; }
+      }
+    }
+    if (buffExpired) applyUpgrades();
+    const fStaMult = 1 + (state.foodBuffs.meal?.buff?.staRegenMult || 0) + (state.foodBuffs.drink?.buff?.staRegenMult || 0);
+    const fMpMult = 1 + (state.foodBuffs.meal?.buff?.mpRegenMult || 0) + (state.foodBuffs.drink?.buff?.mpRegenMult || 0);
+    const fHpRegen = (state.foodBuffs.meal?.buff?.hpRegen || 0) + (state.foodBuffs.drink?.buff?.hpRegen || 0);
 
     if (state.god) {
       state.health = state.maxHealth;
@@ -425,7 +443,7 @@ export function createPlayer() {
     } else if (state.staminaDelay > 0) {
       state.staminaDelay = max0(state.staminaDelay - dt);
     } else {
-      const rate = (inWater ? 12 : moving ? 16 : 24) * (state.upgrades.satchel ? 1.35 : 1);
+      const rate = (inWater ? 12 : moving ? 16 : 24) * (state.upgrades.satchel ? 1.35 : 1) * fStaMult;
       state.stamina = clamp(state.stamina + rate * dt, 0, state.maxStamina);
       if (state.exhausted && state.stamina >= 25) state.exhausted = false;
     }
@@ -433,7 +451,7 @@ export function createPlayer() {
     if (state.manaDelay > 0) {
       state.manaDelay = max0(state.manaDelay - dt);
     } else {
-      const mRate = (state.upgrades.amulet ? 9 : 6) + (state.augBonuses.mpRegen || 0);
+      const mRate = ((state.upgrades.amulet ? 9 : 6) + (state.augBonuses.mpRegen || 0)) * fMpMult;
       state.mana = clamp(state.mana + mRate * dt, 0, state.maxMana);
     }
 
@@ -448,7 +466,7 @@ export function createPlayer() {
       state.oxygen = clamp(state.oxygen + 38 * dt, 0, state.maxOxygen);
     }
 
-    const hpRate = (state.stamina > 50 && state.oxygen > 10 ? 1.2 : 0) + (state.augBonuses.hpRegen || 0);
+    const hpRate = (state.stamina > 50 && state.oxygen > 10 ? 1.2 : 0) + (state.augBonuses.hpRegen || 0) + fHpRegen;
     if (state.health < state.maxHealth && hpRate > 0) {
       state.health = clamp(state.health + hpRate * dt, 0, state.maxHealth);
     }
@@ -488,9 +506,12 @@ export function createPlayer() {
       }
     }
     const rBonus = state.research.t4 ? 30 : 0;
-    state.maxHealth = (state.upgrades.tunic ? 150 : 100) + rBonus + (b.maxHp || 0);
-    state.maxStamina = (state.upgrades.satchel ? 150 : 100) + rBonus + (b.maxSta || 0);
-    state.maxMana = (state.upgrades.amulet ? 160 : 100) + rBonus + (b.maxMp || 0);
+    const fHp = (state.foodBuffs.meal?.buff?.maxHp || 0) + (state.foodBuffs.drink?.buff?.maxHp || 0);
+    const fSta = (state.foodBuffs.meal?.buff?.maxSta || 0) + (state.foodBuffs.drink?.buff?.maxSta || 0);
+    const fMp = (state.foodBuffs.meal?.buff?.maxMp || 0) + (state.foodBuffs.drink?.buff?.maxMp || 0);
+    state.maxHealth = (state.upgrades.tunic ? 150 : 100) + rBonus + (b.maxHp || 0) + fHp;
+    state.maxStamina = (state.upgrades.satchel ? 150 : 100) + rBonus + (b.maxSta || 0) + fSta;
+    state.maxMana = (state.upgrades.amulet ? 160 : 100) + rBonus + (b.maxMp || 0) + fMp;
     state.health = Math.min(state.health, state.maxHealth);
     state.stamina = Math.min(state.stamina, state.maxStamina);
     state.mana = Math.min(state.mana, state.maxMana);
@@ -626,6 +647,20 @@ export function createPlayer() {
       state.mana = state.maxMana;
     }
     showLoot(`Unlocked ${t.icon} ${t.name}!`, 2.8);
+    return true;
+  }
+
+  function cookMeal(recipeId, stationTier = 1) {
+    const rec = COOKING_RECIPES.find((r) => r.id === recipeId);
+    if (!rec || rec.tier > stationTier) return false;
+    if (!hasIngredients(rec.cost)) {
+      setStatus('Not enough ingredients', 1.2);
+      return false;
+    }
+    if (!consumeIngredients(rec.cost)) return false;
+    addItem(rec.out, rec.count);
+    const out = ITEMS[rec.out];
+    showLoot(`🍳 Cooked +${rec.count} ${out.icon} ${out.name}`, 2.2);
     return true;
   }
 
@@ -813,6 +848,10 @@ export function createPlayer() {
       hotbars: [...state.hotbars],
       buildHotbars: [...state.buildHotbars],
       unlockedBuildMats: [...state.unlockedBuildMats],
+      foodBuffs: {
+        meal: state.foodBuffs.meal ? { ...state.foodBuffs.meal } : null,
+        drink: state.foodBuffs.drink ? { ...state.foodBuffs.drink } : null,
+      },
     };
   }
 
@@ -878,6 +917,16 @@ export function createPlayer() {
         }
       }
       state.skillBonuses = computeSkillBonuses(state.skills);
+    }
+    if (data.foodBuffs && typeof data.foodBuffs === 'object') {
+      for (const k of ['meal', 'drink']) {
+        const fb = data.foodBuffs[k];
+        if (fb && ITEMS[fb.id]?.buff && fb.rem > 0) {
+          state.foodBuffs[k] = { id: fb.id, rem: Number(fb.rem) || 0, dur: Number(fb.dur) || 180, buff: { ...ITEMS[fb.id].buff } };
+        } else {
+          state.foodBuffs[k] = null;
+        }
+      }
     }
     applyUpgrades();
     if (data.presets) {
@@ -955,6 +1004,7 @@ export function createPlayer() {
     hasIngredients,
     consumeIngredients,
     craft,
+    cookMeal,
     craftWorkbench,
     craftAugment,
     equipAugment,

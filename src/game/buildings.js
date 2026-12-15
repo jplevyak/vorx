@@ -42,6 +42,9 @@ export const BUILD_PIECES = [
   { id: 'roof', name: 'Sloped Roof', icon: '🏠', mat: 15, defaultMat: 'wood', cost: { wood: 2 }, snap: 'roof', cat: 'struct', desc: 'Angled roof slab with overhanging eaves. Press [T] to change material.' },
   { id: 'pillar', name: 'Pillar', icon: '🏛', mat: 15, defaultMat: 'wood', cost: { wood: 1 }, snap: 'corner', cat: 'struct', desc: 'Corner support column for upper stories. Press [T] to change material.' },
   { id: 'workbench', name: 'Workbench', icon: '🛠', mat: 15, cost: { wood: 4, stone: 2 }, snap: 'prop', cat: 'struct', desc: 'Press [E] to forge Tier-2 gear & permanent character upgrades.' },
+  { id: 'campfire', name: 'Campfire (Cook T1)', icon: '🔥', mat: 16, cost: { wood: 4, stone: 4 }, snap: 'prop', cat: 'struct', cookTier: 1, desc: 'Tier-1 Cooking Apparatus: press [E] to roast skewers, bone broth & berry tea (+16 m night light).' },
+  { id: 'hearth', name: 'Iron Hearth (Cook T2)', icon: '🍲', mat: 16, cost: { stone_brick: 4, copper_ingot: 3, wood: 4 }, snap: 'prop', cat: 'struct', cookTier: 2, desc: 'Tier-2 Cooking Apparatus: press [E] to simmer hearty stews, glazes & herbal infusions.' },
+  { id: 'culinary_forge', name: 'Culinary Forge (Cook T3)', icon: '🍳', mat: 18, cost: { steel_plate: 3, copper_wire: 2, mana_core: 1, stone_brick: 4 }, snap: 'prop', cat: 'struct', cookTier: 3, desc: 'Tier-3 Arcane Kitchen: press [E] to craft 4–5 ingredient cardinal feasts & vitality elixirs.' },
   { id: 'lantern', name: 'Mana Lantern', icon: '🏮', mat: 17, cost: { wood: 2, mana_shard: 1 }, snap: 'prop', cat: 'struct', desc: 'Arcane post casting a 20 m night light.' },
   // Milestone 5 & 6: Factory, Power, Arcane & Traversal
   { id: 'generator', name: 'Wind Generator (+40W)', icon: '⚡', mat: 18, cost: { wood: 4, stone: 3 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Generates +40 W electricity; auto-links poles & machines within 20–26 m.' },
@@ -462,6 +465,12 @@ export function buildingPieceD(b, px, py, pz) {
       return boxD(lx, ly, lz, 0, 1.5, 0, 0.2, 1.5, 0.2);
     case 'workbench':
       return boxD(lx, ly, lz, 0, 0.5, 0, 0.9, 0.5, 0.5);
+    case 'campfire':
+      return boxD(lx, ly, lz, 0, 0.45, 0, 0.85, 0.45, 0.85);
+    case 'hearth':
+      return boxD(lx, ly, lz, 0, 0.95, 0, 1.0, 0.95, 0.75);
+    case 'culinary_forge':
+      return boxD(lx, ly, lz, 0, 1.15, 0, 1.18, 1.15, 0.75);
     case 'lantern':
       return boxD(lx, ly, lz, 0, 0.7, 0, 0.22, 0.7, 0.22);
     case 'generator':
