@@ -57,6 +57,8 @@ async function boot() {
   if (!navigator.gpu) fail('Vorx requires WebGPU. Please use a recent Chrome or Edge browser.');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) fail('No WebGPU adapter found.');
+  const gpuInfo = adapter.info || {};
+  const gpuName = gpuInfo.description || gpuInfo.device || gpuInfo.vendor || 'WebGPU';
   $('w').hidden = !!navigator.userAgentData;
 
   const hasTS = adapter.features.has('timestamp-query');
@@ -461,6 +463,30 @@ async function boot() {
   let impCount = 0;
   let calmTimer = 0;
 
+  const vehScratch = new Float32Array(256 * 12);
+  function updateBuildingGroupInPlace(type) {
+    const def = PIECE_MAP[type];
+    if (!def) return;
+    const slot = bBufs[def.idx];
+    if (!slot || !slot.buf || slot.n <= 0) { rebuildBuildingBuffers(); return; }
+    let count = 0;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (b.type !== type) continue;
+      if (count >= 256) break;
+      const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
+      const q = qAxis(0, 1, 0, rot);
+      const auxW = b.type === 'raft' ? (b.sailVis ?? ((b.sail || 0) / 3)) : 0;
+      const o = count * 12;
+      vehScratch[o] = b.x; vehScratch[o + 1] = b.y; vehScratch[o + 2] = b.z; vehScratch[o + 3] = 1;
+      vehScratch[o + 4] = q[0]; vehScratch[o + 5] = q[1]; vehScratch[o + 6] = q[2]; vehScratch[o + 7] = q[3];
+      vehScratch[o + 8] = def.mat; vehScratch[o + 9] = 0.42; vehScratch[o + 10] = 1; vehScratch[o + 11] = auxW;
+      count++;
+    }
+    if (count !== slot.n) { rebuildBuildingBuffers(); return; }
+    Q.writeBuffer(slot.buf, 0, vehScratch.subarray(0, count * 12));
+  }
+
   function rebuildBuildingBuffers() {
     const groups = BUILD_PIECES.map(() => []);
     const beltSegs = [];
@@ -474,7 +500,8 @@ async function boot() {
         }
         continue;
       }
-      const q = qAxis(0, 1, 0, b.rot);
+      const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
+      const q = qAxis(0, 1, 0, rot);
       const auxW = b.type === 'raft' ? (b.sailVis ?? ((b.sail || 0) / 3)) : 0;
       groups[def.idx].push(b.x, b.y, b.z, 1, q[0], q[1], q[2], q[3], def.mat, 0.42, 1, auxW);
     }
@@ -507,6 +534,46 @@ async function boot() {
     if (cableBuf.n > 0) cableBuf.buf = buf(new Float32Array(cables), BU.VERTEX);
   }
 
+  const FOG_CELL = 24;
+  const FOG_REVEAL_R = 140;
+  const explored = new Set();
+  let fogAllRevealed = false;
+  let lastFogX = 1e9, lastFogZ = 1e9;
+  let mmDirty = true, bmDirty = true;
+
+  function revealFogAt(wx, wz, rad = FOG_REVEAL_R) {
+    lastFogX = wx; lastFogZ = wz;
+    const rCells = ceil(rad / FOG_CELL);
+    const cx0 = floor(wx / FOG_CELL), cz0 = floor(wz / FOG_CELL);
+    const r2 = rad * rad;
+    let added = false;
+    for (let dz = -rCells; dz <= rCells; dz++) {
+      for (let dx = -rCells; dx <= rCells; dx++) {
+        const cx = cx0 + dx, cz = cz0 + dz;
+        const px = (cx + 0.5) * FOG_CELL - wx, pz = (cz + 0.5) * FOG_CELL - wz;
+        if (px * px + pz * pz <= r2) {
+          const k = `${cx},${cz}`;
+          if (!explored.has(k)) { explored.add(k); added = true; }
+        }
+      }
+    }
+    if (added) { mmDirty = true; bmDirty = true; }
+    return added;
+  }
+
+  function fogVis(wx, wz) {
+    if (fogAllRevealed) return 1;
+    const fx = wx / FOG_CELL - 0.5, fz = wz / FOG_CELL - 0.5;
+    const x0 = floor(fx), z0 = floor(fz);
+    const tx = fx - x0, tz = fz - z0;
+    const sx = tx * tx * (3 - 2 * tx), sz = tz * tz * (3 - 2 * tz);
+    const v00 = explored.has(`${x0},${z0}`) ? 1 : 0;
+    const v10 = explored.has(`${x0 + 1},${z0}`) ? 1 : 0;
+    const v01 = explored.has(`${x0},${z0 + 1}`) ? 1 : 0;
+    const v11 = explored.has(`${x0 + 1},${z0 + 1}`) ? 1 : 0;
+    return mix(mix(v00, v10, sx), mix(v01, v11, sx), sz);
+  }
+
   const doSave = async (toast = false) => {
     await writeSave({
       seed: WORLD_SEED,
@@ -518,6 +585,7 @@ async function boot() {
       gnd: F[GND],
       player: player.exportState(),
       buildings,
+      explored: Array.from(explored),
     });
     if (toast) { player.showLoot('💾 Game Saved', 1.6); hudUI.sync(); }
   };
@@ -653,6 +721,13 @@ async function boot() {
       if (!player.setSkillLevel(sk, lv)) return `Unknown skill "${sk}"`;
       hudUI.sync(); scheduleSave();
       return sk === 'all' ? `Set all skills to Lv. ${Math.round(clamp(lv, 0, 100))}` : `Set ${sk} to Lv. ${Math.round(clamp(lv, 0, 100))}`;
+    },
+    setFog: (arg) => {
+      if (arg === 'all') { fogAllRevealed = true; mmDirty = true; bmDirty = true; return 'Discovery Fog disabled (entire map revealed).'; }
+      if (arg === 'reset') { fogAllRevealed = false; explored.clear(); revealFogAt(F[CX], F[CZ]); mmDirty = true; bmDirty = true; scheduleSave(); return 'Discovery Fog reset to current area.'; }
+      const r = Number(arg);
+      if (Number.isFinite(r) && r > 0) { fogAllRevealed = false; revealFogAt(F[CX], F[CZ], clamp(r, 40, 2000)); scheduleSave(); return `Revealed ${round(clamp(r, 40, 2000))} m around player.`; }
+      return 'Usage: reveal <all|reset|radius>';
     },
     setCapstones: (arg) => {
       const c = player.state.capstones;
@@ -941,8 +1016,10 @@ async function boot() {
   const NB = 6;
 
   function resize() {
-    DW = max(2, round(canvas.clientWidth * devicePixelRatio));
-    DH = max(2, round(canvas.clientHeight * devicePixelRatio));
+    const dprCap = LV === 0 ? 1.5 : LV === 1 ? 1.25 : 1.0;
+    const rDpr = min(devicePixelRatio || 1, dprCap);
+    DW = max(2, round(canvas.clientWidth * rDpr));
+    DH = max(2, round(canvas.clientHeight * rDpr));
     const s = min(1, sqrt(pix / (DW * DH)));
     const w = max(2, round(DW * s) & ~1), h = max(2, round(DH * s) & ~1);
     if (w === W && h === H) return;
@@ -1294,12 +1371,16 @@ async function boot() {
       const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.7 * sin(ta);
       FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.14 * f.sz; FPOS[2] = pz;
     } else if (f.kind === 'wolf' || f.kind === 'leopard') {
-      const cyc = t * 0.09 + f.sd * 11;
-      const fl = floor(cyc), fr = cyc - fl;
-      const walkT = fl * 0.78 + min(fr, 0.78);
-      const ta = walkT * f.spd * 11 + f.ph;
-      const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.75 * sin(ta);
-      FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.62 * f.sz; FPOS[2] = pz;
+      if (f.ai) {
+        FPOS[0] = f.ai.x; FPOS[1] = landH(f.ai.x, f.ai.z) + 0.62 * f.sz; FPOS[2] = f.ai.z;
+      } else {
+        const cyc = t * 0.09 + f.sd * 11;
+        const fl = floor(cyc), fr = cyc - fl;
+        const walkT = fl * 0.78 + min(fr, 0.78);
+        const ta = walkT * f.spd * 11 + f.ph;
+        const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.75 * sin(ta);
+        FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.62 * f.sz; FPOS[2] = pz;
+      }
     } else {
       const cyc = t * 0.075 + f.sd * 9;
       const fl = floor(cyc), fr = cyc - fl;
@@ -1489,6 +1570,15 @@ async function boot() {
       const wz = cz - radius + (py + 0.5) / res * span;
       for (let px = 0; px < res; px++) {
         const wx = cx - radius + (px + 0.5) / res * span;
+        const vis = fogVis(wx, wz);
+        const o = (px + py * res) * 4;
+        const fogR = 7 + ((px * 13 ^ py * 7) & 3);
+        const fogG = 18 + ((px * 11 ^ py * 5) & 3);
+        const fogB = 27 + ((px * 7 ^ py * 13) & 3);
+        if (vis <= 0.01) {
+          d[o] = fogR; d[o + 1] = fogG; d[o + 2] = fogB; d[o + 3] = 255;
+          continue;
+        }
         const b = biomeAt(wx, wz);
         const h = b.h;
         let r, gr, bl;
@@ -1513,8 +1603,10 @@ async function boot() {
           gr = mix(148, 118, b.moist);
           bl = mix(64, 58, b.moist);
         }
-        const o = (px + py * res) * 4;
-        d[o] = r; d[o + 1] = gr; d[o + 2] = bl; d[o + 3] = 255;
+        d[o] = mix(fogR, r, vis);
+        d[o + 1] = mix(fogG, gr, vis);
+        d[o + 2] = mix(fogB, bl, vis);
+        d[o + 3] = 255;
       }
     }
     g.putImageData(img, 0, 0);
@@ -1645,16 +1737,20 @@ async function boot() {
   }
   const mmOff = document.createElement('canvas');
   const mmF = ['', ''];
-  let mmPx = 0, mmCx = 1e9, mmCz = 1e9, mmT = 0;
+  let mmPx = 0, mmCx = 1e9, mmCz = 1e9, mmT = 0, mmRepaintT = 999;
   function minimap(dtr) {
     if (mmBox.hidden || menu) return;
     const S = (mmC.clientWidth * devicePixelRatio) | 0; if (!S) return;
     const c = S / 2, dp = S / 160, s = (c - 14 * dp) / MMR;
     if (S !== mmPx) { mmC.width = mmC.height = mmPx = S; mmF[0] = `800 ${9 * dp}px system-ui, sans-serif`; mmF[1] = `900 ${12 * dp}px system-ui, sans-serif`; }
     const px = F[CX], pz = F[CZ];
-    if (abs(px - mmCx) > 28 || abs(pz - mmCz) > 28) {
+    if (hypot(px - lastFogX, pz - lastFogZ) > 16) revealFogAt(px, pz);
+    mmRepaintT += dtr;
+    if ((mmDirty && mmRepaintT > 300) || abs(px - mmCx) > 28 || abs(pz - mmCz) > 28) {
+      mmDirty = false;
+      mmRepaintT = 0;
       mmCx = px; mmCz = pz;
-      paintBiomeMap(mmOff, mmCx, mmCz, MMR + 60, 128);
+      paintBiomeMap(mmOff, mmCx, mmCz, MMR + 60, 96);
     }
     mg.setTransform(1, 0, 0, 1, 0, 0); mg.clearRect(0, 0, S, S);
     mg.save(); mg.beginPath(); mg.arc(c, c, c - dp, 0, TAU); mg.clip();
@@ -1696,7 +1792,9 @@ async function boot() {
       bmF[2] = `900 ${20 * dp}px system-ui, sans-serif`; bmF[3] = `800 ${11 * dp}px system-ui, sans-serif`;
     }
     const px = F[CX], pz = F[CZ];
-    if (abs(px - bmCx) > 120 || abs(pz - bmCz) > 120) {
+    if (hypot(px - lastFogX, pz - lastFogZ) > 16) revealFogAt(px, pz);
+    if (bmDirty || abs(px - bmCx) > 120 || abs(pz - bmCz) > 120) {
+      bmDirty = false;
       bmCx = px; bmCz = pz;
       paintBiomeMap(bmOff, bmCx, bmCz, BMR + 200, 220);
     }
@@ -1729,6 +1827,7 @@ async function boot() {
       ['⚔ SW WAR ZONE', -950, 950, '#fca5a5cc'],
     ];
     for (const [txt, lx, lz, col] of labels) {
+      if (fogVis(lx, lz) < 0.25) continue;
       const sx = c + (lx - px) * s, sy = c + (lz - pz) * s;
       if (sx > 20 && sx < S - 20 && sy > 20 && sy < S - 20) {
         bg.fillStyle = '#031520b8'; bg.fillRect(sx - 74 * dp, sy - 9 * dp, 148 * dp, 18 * dp);
@@ -1806,19 +1905,22 @@ async function boot() {
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if ((sailingRaft && b === sailingRaft) || (drivingTank && b === drivingTank)) continue;
-      if (!isMachineType(b.type) && b.type !== 'workbench' && b.type !== 'raft' && b.type !== 'tank') continue;
+      if (!isMachineType(b.type) && b.type !== 'workbench' && b.type !== 'raft' && b.type !== 'tank' && b.type !== 'door' && b.type !== 'bed') continue;
       const bx = b.x - ox, bz = b.z - oz;
       const reach = maxDist + 3 + (b.length || 0) * 0.6;
       if (bx * bx + bz * bz > reach * reach) continue;
       const limT = min(bestT, maxDist);
+      const testB = b.type === 'door' && b.open ? { ...b, rot: b.rot + PI * 0.5, open: false } : b;
       for (let s = 0.5; s < limT; s += 0.25) {
-        if (buildingPieceD(b, ox + dx * s, oy + dy * s, oz + dz * s) > -0.15) {
+        if (buildingPieceD(testB, ox + dx * s, oy + dy * s, oz + dz * s) > -0.15) {
           bestT = s;
           const nt =
             b.type === 'workbench' ? 'workbench' :
             b.type === 'hub' ? 'hub' :
             b.type === 'raft' ? 'raft' :
             b.type === 'tank' ? 'tank' :
+            b.type === 'door' ? 'door' :
+            b.type === 'bed' ? 'bed' :
             b.type === 'booster' ? 'booster' :
             b.type === 'stardrive' ? 'stardrive' :
             b.type === 'alembic' ? 'alembic' :
@@ -1826,7 +1928,7 @@ async function boot() {
             b.type === 'sanctuary' ? 'sanctuary' :
             b.type === 'planar_altar' ? 'planar_altar' :
             'machine';
-          best = { chunk: null, node: { id: b.id, name: PIECE_MAP[b.type].name, type: nt, hp: 1, maxHp: 1, building: b }, dist: s };
+          best = { chunk: null, node: { id: b.id + (b.open ? '_o' : ''), name: PIECE_MAP[b.type].name, type: nt, hp: 1, maxHp: 1, building: b }, dist: s };
           break;
         }
       }
@@ -2210,7 +2312,7 @@ async function boot() {
       hudUI.sync();
       return;
     }
-    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'raft' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin') {
+    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'raft' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'door' && aimTarget.node.type !== 'bed' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin') {
       const { chunk, node } = aimTarget;
       const isManaHarvest = def.kind === 'mana' && node.type === 'crystal';
       if (isManaHarvest) {
@@ -2390,7 +2492,7 @@ async function boot() {
   $('btn-export').onclick = async () => {
     const rec = await writeSave({
       seed: WORLD_SEED, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
-      player: player.exportState(), buildings,
+      player: player.exportState(), buildings, explored: Array.from(explored),
     });
     if (!rec) return;
     const blob = new Blob([JSON.stringify(rec, null, 2)], { type: 'application/json' });
@@ -2451,6 +2553,35 @@ async function boot() {
             tankSpeed = 0;
             playSfx('cannon');
             player.setStatus('Driving Armored Tank · W/S Drive · A/D Steer · LMB Cannon · E Exit', 2.2);
+            break;
+          }
+          if (!invOpen && aimTarget?.node?.type === 'door') {
+            const db = aimTarget.node.building;
+            db.open = !db.open;
+            rebuildBuildingBuffers();
+            playSfx('chop');
+            player.setStatus(db.open ? '🚪 Door Opened' : '🚪 Door Closed', 1.1);
+            scheduleSave();
+            hudUI.sync();
+            break;
+          }
+          if (!invOpen && aimTarget?.node?.type === 'bed') {
+            const bb = aimTarget.node.building;
+            player.state.spawnPos = [bb.x, bb.y + 0.6, bb.z];
+            const isNight = dayTime < 0.25 || dayTime > 0.72;
+            if (isNight) {
+              dayTime = 0.27; // 06:30 dawn
+              player.state.health = player.state.maxHealth;
+              player.state.stamina = player.state.maxStamina;
+              player.state.mana = player.state.maxMana;
+              playSfx('mana');
+              player.showLoot('🛏️ Slept until dawn · Spawn point set & Vitals restored!', 2.8);
+            } else {
+              playSfx('craft');
+              player.showLoot('🛏️ Respawn point set! (Rest here after dusk to sleep until dawn)', 2.4);
+            }
+            scheduleSave();
+            hudUI.sync();
             break;
           }
           if (!invOpen && aimTarget?.node?.type === 'raft') {
@@ -2727,7 +2858,7 @@ async function boot() {
         } else {
           tankSpeed = 0;
         }
-        rebuildBuildingBuffers();
+        updateBuildingGroupInPlace('tank');
         x = drivingTank.x; y = drivingTank.y + 2.35; z = drivingTank.z;
         vx = tfx * tankSpeed; vy = 0; vz = tfz * tankSpeed;
         F[WALK] = 1; F[GND] = drivingTank.y;
@@ -2780,7 +2911,7 @@ async function boot() {
         // Smooth 5-point hull buoyancy riding directly on the actual wave surface (resting cleanly on sand in shallows)
         const tgtY = raftSurfaceY(sailingRaft.x, sailingRaft.z, sailingRaft.rot, F[TIME]);
         sailingRaft.y += (tgtY - sailingRaft.y) * (1 - exp(-dt * 12));
-        rebuildBuildingBuffers();
+        updateBuildingGroupInPlace('raft');
         // Helm position at stern (+0.95 m local z), eye height 1.65 m looking cleanly under the high-cut sail
         x = sailingRaft.x - rfx * 0.95; y = sailingRaft.y + 1.65; z = sailingRaft.z - rfz * 0.95;
         vx = rfx * raftSpeed; vy = 0; vz = rfz * raftSpeed;
@@ -2860,7 +2991,7 @@ async function boot() {
           const ny = rb.y + (ty - rb.y) * (1 - exp(-dt * 10));
           if (abs(ny - rb.y) > 0.002) { rb.y = ny; parkedRaftMoved = true; }
         }
-        if (parkedRaftMoved && !sailingRaft) rebuildBuildingBuffers();
+        if (parkedRaftMoved && !sailingRaft) updateBuildingGroupInPlace('raft');
 
         const sunFactor = clamp(sin((dayTime - 0.25) * TAU) * 1.4, 0, 1);
         lastGrid = tickFactory(buildings, dt, {
@@ -3060,7 +3191,7 @@ async function boot() {
         }
         if (impCount > 0) Q.writeBuffer(impBuf, 0, impData.subarray(0, impCount * 12));
 
-        // Territorial predators (Timber Wolves & Snow Leopards bite if approached closely — suppressed by Verdant Mend or Spirit Sanctuary)
+        // Predator AI: Aggro, Pack Alert, Active Chase, Crouch Telegraph & Leaping Lunge Attack
         let inSanctuary = false;
         for (let i = 0; i < buildings.length; i++) {
           const b = buildings[i];
@@ -3072,22 +3203,133 @@ async function boot() {
           }
         }
         if (predAtkCd > 0) predAtkCd = max(0, predAtkCd - dt);
-        if (predAtkCd <= 0 && !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary) {
-          const ci = floor(F[CX] / CHK), cj = floor(F[CZ] / CHK);
-          for (let dj = -1; dj <= 1 && predAtkCd <= 0; dj++) for (let di = -1; di <= 1 && predAtkCd <= 0; di++) {
-            const ch = chunks.get(ckey(ci + di, cj + dj));
-            if (!ch || !ch.fauna) continue;
-            for (const f of ch.fauna) {
-              if (f.dead || (f.kind !== 'wolf' && f.kind !== 'leopard')) continue;
-              const p = faunaPos(f, tNow);
-              if (hypot(F[CX] - p[0], F[CY] - p[1] - 0.8, F[CZ] - p[2]) < 2.2) {
-                const dmg = f.kind === 'leopard' ? 18 : 12;
-                player.takeDamage(dmg, `${f.name} attacked! (-${dmg} HP)`);
-                playSfx('hurt');
-                predAtkCd = 1.5;
-                break;
+        const canAggro = !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.god && landH(F[CX], F[CZ]) > -0.35;
+        const PRED_INST = new Float32Array(8);
+        const ciP = floor(F[CX] / CHK), cjP = floor(F[CZ] / CHK);
+        const nearPreds = [];
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+          const ch = chunks.get(ckey(ciP + di, cjP + dj));
+          if (!ch || !ch.fauna) continue;
+          for (const f of ch.fauna) {
+            if (!f.dead && (f.kind === 'wolf' || f.kind === 'leopard')) nearPreds.push([ch, f]);
+          }
+        }
+        const startAggro = (f) => {
+          if (f.ai) { f.ai.state = 'chase'; return; }
+          const p = faunaPos(f, tNow);
+          const ang = atan2(F[CZ] - p[2], F[CX] - p[0]);
+          f.ai = { state: 'chase', x: p[0], z: p[2], yaw: ang, timer: 0, lungeT: 0, didHit: false, gait: 2.2 };
+          if (predAtkCd <= 0) { playSfx('growl'); predAtkCd = 0.65; }
+        };
+        for (const [ch, f] of nearPreds) {
+          const p = faunaPos(f, tNow);
+          const dPlayer = hypot(F[CX] - p[0], F[CZ] - p[2]);
+          const aggroR = f.hp < f.maxHp ? 42 : 22;
+          if (!f.ai) {
+            if (canAggro && dPlayer < aggroR) {
+              startAggro(f);
+              // Pack alert: nearby packmates within 18 m join the hunt
+              for (const [, ally] of nearPreds) {
+                if (ally !== f && !ally.ai && ally.kind === f.kind) {
+                  const ap = faunaPos(ally, tNow);
+                  if (hypot(ap[0] - p[0], ap[2] - p[2]) < 18) startAggro(ally);
+                }
               }
             }
+            continue;
+          }
+          const ai = f.ai;
+          const dHome = hypot(ai.x - f.ax, ai.z - f.az);
+          const runSpd = f.kind === 'leopard' ? 8.2 : 6.8;
+          const steerToward = (tx, tz, sp, turnRate = 6.5) => {
+            const want = atan2(tz - ai.z, tx - ai.x);
+            let diff = ((want - ai.yaw + PI * 3) % TAU) - PI;
+            ai.yaw += clamp(diff, -turnRate * dt, turnRate * dt);
+            const nx = ai.x + cos(ai.yaw) * sp * dt;
+            const nz = ai.z + sin(ai.yaw) * sp * dt;
+            if (landH(nx, nz) > -0.35) { ai.x = nx; ai.z = nz; }
+          };
+
+          if (ai.state === 'chase') {
+            ai.lungeT = 0; ai.gait = 2.2;
+            if (!canAggro || dPlayer > 48 || dHome > 68) {
+              ai.state = 'return';
+            } else if (dPlayer <= 3.8) {
+              ai.state = 'telegraph';
+              ai.timer = 0.35;
+              ai.gait = 0;
+              ai.yaw = atan2(F[CZ] - ai.z, F[CX] - ai.x);
+            } else {
+              steerToward(F[CX], F[CZ], runSpd, 7.0);
+            }
+          } else if (ai.state === 'telegraph') {
+            ai.gait = 0; ai.lungeT = 0;
+            ai.yaw = atan2(F[CZ] - ai.z, F[CX] - ai.x);
+            ai.timer -= dt;
+            if (!canAggro) ai.state = 'return';
+            else if (ai.timer <= 0) {
+              ai.state = 'lunge';
+              ai.timer = 0.42;
+              ai.didHit = false;
+              playSfx('bite');
+            }
+          } else if (ai.state === 'lunge') {
+            ai.timer -= dt;
+            ai.lungeT = clamp(1 - ai.timer / 0.42, 0, 1);
+            ai.gait = 2.4;
+            const nx = ai.x + cos(ai.yaw) * 8.6 * dt;
+            const nz = ai.z + sin(ai.yaw) * 8.6 * dt;
+            if (landH(nx, nz) > -0.35) { ai.x = nx; ai.z = nz; }
+            if (!ai.didHit && ai.lungeT >= 0.35 && canAggro && hypot(F[CX] - ai.x, F[CZ] - ai.z) < 2.8) {
+              ai.didHit = true;
+              const dmg = f.kind === 'leopard' ? 18 : 12;
+              player.takeDamage(dmg, `${f.name} lunged! (-${round(dmg * (1 - (player.state.augBonuses.dmgReduce || 0)))} HP)`);
+              playSfx('hurt');
+            }
+            if (ai.timer <= 0) {
+              ai.state = 'recover';
+              ai.timer = 0.95;
+              ai.lungeT = 0;
+            }
+          } else if (ai.state === 'recover') {
+            ai.lungeT = 0; ai.gait = 1.0;
+            ai.timer -= dt;
+            // Brief circling recovery before next chase/lunge
+            const sideA = atan2(F[CZ] - ai.z, F[CX] - ai.x) + (f.sd > 0.5 ? 1.15 : -1.15);
+            steerToward(ai.x + cos(sideA) * 4, ai.z + sin(sideA) * 4, 3.0, 5.0);
+            if (!canAggro) ai.state = 'return';
+            else if (ai.timer <= 0) ai.state = 'chase';
+          } else if (ai.state === 'return') {
+            ai.lungeT = 0; ai.gait = 1.1;
+            if (canAggro && dPlayer < 16 && dHome < 42) {
+              ai.state = 'chase';
+            } else if (dHome < 4.5) {
+              // Seamlessly restore GPU patrol loop
+              f.ai = null;
+              const gpuBuf = f.kind === 'wolf' ? ch.wolves?.buf : ch.leopards?.buf;
+              if (gpuBuf) {
+                PRED_INST[0] = f.ax; PRED_INST[1] = 0; PRED_INST[2] = f.az; PRED_INST[3] = f.R;
+                PRED_INST[4] = f.ph; PRED_INST[5] = f.spd; PRED_INST[6] = f.sz; PRED_INST[7] = f.sd;
+                Q.writeBuffer(gpuBuf, f.instIdx * 32, PRED_INST);
+              }
+              continue;
+            } else {
+              steerToward(f.ax, f.az, 4.5, 4.5);
+            }
+          }
+
+          // Upload live AI pose into GPU instance buffer (R < 0 signals AI mode in vsPredator)
+          const gpuBuf = f.kind === 'wolf' ? ch.wolves?.buf : ch.leopards?.buf;
+          if (gpuBuf && f.ai) {
+            PRED_INST[0] = ai.x;
+            PRED_INST[1] = 0;
+            PRED_INST[2] = ai.z;
+            PRED_INST[3] = -1.0 - ai.lungeT;
+            PRED_INST[4] = ai.yaw;
+            PRED_INST[5] = ai.gait;
+            PRED_INST[6] = f.sz;
+            PRED_INST[7] = f.sd;
+            Q.writeBuffer(gpuBuf, f.instIdx * 32, PRED_INST);
           }
         }
         // Compute live Tech vs. Magic Resonance (hotbar + upgrades + augments + nearby buildings, dampened by Faraday Shield Walls)
@@ -3119,11 +3361,19 @@ async function boot() {
           player.state.stamina = player.state.maxStamina;
           player.state.mana = player.state.maxMana;
           player.state.oxygen = player.state.maxOxygen;
-          F[CX] = SPAWN_XZ[0]; F[CZ] = SPAWN_XZ[1];
-          const gy = landH(SPAWN_XZ[0], SPAWN_XZ[1]);
-          F[CY] = max(gy, 1.5) + EYE; F[WALK] = 1; F[GND] = max(gy, 1.5);
-          F[VX] = F[VY] = F[VZ] = 0;
-          player.showLoot('💫 Respawned at Safe Shore', 2.6);
+          const sp = player.state.spawnPos;
+          if (sp) {
+            F[CX] = sp[0]; F[CY] = sp[1] + EYE; F[CZ] = sp[2];
+            F[WALK] = 1; F[GND] = sp[1];
+            F[VX] = F[VY] = F[VZ] = 0;
+            player.showLoot('🛏️ Respawned at Your Bed', 2.6);
+          } else {
+            F[CX] = SPAWN_XZ[0]; F[CZ] = SPAWN_XZ[1];
+            const gy = landH(SPAWN_XZ[0], SPAWN_XZ[1]);
+            F[CY] = max(gy, 1.5) + EYE; F[WALK] = 1; F[GND] = max(gy, 1.5);
+            F[VX] = F[VY] = F[VZ] = 0;
+            player.showLoot('💫 Respawned at Safe Shore', 2.6);
+          }
         }
       }
 
@@ -3180,7 +3430,7 @@ async function boot() {
       hN++; if (dtr > hMax) hMax = dtr; if (dtr < hMin) hMin = dtr; if (dtr > hPer * 1.5) { hLate++; hTot++; }
       F[HUDT] += dtr / 1000;
       if (F[HUDT] > 0.5) {
-        info.textContent = `${(hN / F[HUDT]).toFixed(0)} fps  ·  worst ${hMax.toFixed(1)} ms  ·  GPU ${F[GPU].toFixed(2)} ms  ·  ${W}x${H} (${(W * 100 / DW) | 0}%)`;
+        info.textContent = `${(hN / F[HUDT]).toFixed(0)} fps  ·  worst ${hMax.toFixed(1)} ms  ·  GPU ${F[GPU].toFixed(2)} ms  ·  ${W}x${H} (${(W * 100 / DW) | 0}%)  ·  ${gpuName}`;
         F[HUDT] = 0; hPer = hMin; hN = 0; hMax = 0; hMin = 1e9; hLate = 0;
       }
     }
@@ -3200,6 +3450,10 @@ async function boot() {
       buildings = saved.buildings;
       rebuildBuildingBuffers();
     }
+    if (Array.isArray(saved.explored)) {
+      for (const k of saved.explored) explored.add(k);
+    }
+    revealFogAt(F[CX], F[CZ], 150);
     hudUI.sync();
   } else {
     const spawnGnd = await groundY(SPAWN_XZ[0], SPAWN_XZ[1]);
@@ -3211,6 +3465,7 @@ async function boot() {
     lookAt(SPAWN_XZ[0], spawnGnd + EYE, SPAWN_XZ[1], SPAWN_XZ[0] + lookDx * 30, spawnGnd + EYE + 1.2, SPAWN_XZ[1] + lookDz * 30);
     F[WALK] = 1;
     F[GND] = spawnGnd;
+    revealFogAt(SPAWN_XZ[0], SPAWN_XZ[1], 150);
   }
 
   setInterval(() => { if (!menu && !dead) doSave(false); }, 15000);

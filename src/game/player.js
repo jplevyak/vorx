@@ -9,6 +9,14 @@ import { SKILL_DEFS, SKILL_MAP, MAX_SKILL_LVL, xpForLevel, createSkillsState, co
 
 export const HOTBAR_PAGES = 8;
 export const SLOT_COUNT = HOTBAR_PAGES * 9; // 8 x 9 = 72 hotbar bindings backed by unlimited bag
+export const BUILD_HOTBAR_PAGES = 8;
+export const DEFAULT_BUILD_HOTBARS = [
+  'foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar', 'bed',
+  'workbench', 'lantern', 'generator', 'pole', 'miner', 'smelter', 'assembler', 'storage', 'conveyor',
+  'splitter', 'hub', 'faraday_wall', 'raft', 'fission', 'turret', 'tank', 'booster', 'solar',
+  'drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate', 'sanctuary', 'planar_altar', null, null,
+  ...new Array(4 * 9).fill(null),
+];
 
 export function createPlayer() {
   const bag = {
@@ -45,6 +53,7 @@ export function createPlayer() {
     spellIdx: 0,
     bag,
     hotbars,
+    buildHotbars: [...DEFAULT_BUILD_HOTBARS],
     upgrades: { tunic: false, satchel: false, amulet: false, glider: false },
     research: { t1: false, t2: false, t3: false, t4: false },
     capstones: { north: false, south: false, west: false, east: false },
@@ -52,6 +61,8 @@ export function createPlayer() {
     mastery: { north: 0, south: 0, west: 0, east: 0 },
     augments: { head: null, body: null, legs: null, feet: null, socket: null, offhand: null, implant: null, relic: null, rings: [], piercings: [], tattoos: [] },
     discoveredAugs: { piercing: false, tattoo: false, implant: false, relic: false },
+    discoveredEndgame: { starship: false, planar: false },
+    spawnPos: null,
     ownedAugs: [],
     augBonuses: computeAugmentBonuses({}),
     skills: createSkillsState(),
@@ -269,6 +280,23 @@ export function createPlayer() {
   function bindHotbar(idx, itemId) {
     if (idx < 0 || idx >= SLOT_COUNT) return;
     state.hotbars[idx] = itemId && ITEMS[itemId] ? itemId : null;
+  }
+
+  function bindBuildHotbar(idx, pieceId) {
+    if (idx < 0 || idx >= BUILD_HOTBAR_PAGES * 9) return;
+    state.buildHotbars[idx] = pieceId || null;
+  }
+
+  function swapBuildHotbars(a, b) {
+    const n = BUILD_HOTBAR_PAGES * 9;
+    if (a === b || a < 0 || b < 0 || a >= n || b >= n) return;
+    const tmp = state.buildHotbars[a];
+    state.buildHotbars[a] = state.buildHotbars[b];
+    state.buildHotbars[b] = tmp;
+  }
+
+  function resetBuildHotbars() {
+    for (let i = 0; i < DEFAULT_BUILD_HOTBARS.length; i++) state.buildHotbars[i] = DEFAULT_BUILD_HOTBARS[i];
   }
 
   function swapSlots(a, b) {
@@ -609,6 +637,16 @@ export function createPlayer() {
     return true;
   }
 
+  function discoverEndgame(path) {
+    if (!(path in state.discoveredEndgame) || state.discoveredEndgame[path]) return false;
+    state.discoveredEndgame[path] = true;
+    const msg = path === 'starship'
+      ? '✨ Endgame Lore Revealed: 🚀 Interstellar Starship (North × South)'
+      : '✨ Endgame Lore Revealed: ✨ Interplanar Gate (West × East)';
+    showLoot(msg, 3.2);
+    return true;
+  }
+
   function discoverLore(entryId) {
     const entry = LORE_MAP[entryId];
     if (!entry) return { isNew: false, entry: null };
@@ -616,8 +654,14 @@ export function createPlayer() {
     if (isNew) {
       state.codex.push(entryId);
       if (entry.civ && entry.civ in state.mastery) state.mastery[entry.civ] += 1;
-      if (entry.civ === 'east' || entry.civ === 'west') discoverAugSlot('tattoo');
-      if (entry.civ === 'north' || entry.civ === 'south') discoverAugSlot('implant');
+      if (entry.civ === 'east' || entry.civ === 'west') {
+        discoverAugSlot('tattoo');
+        discoverEndgame('planar');
+      }
+      if (entry.civ === 'north' || entry.civ === 'south') {
+        discoverAugSlot('implant');
+        discoverEndgame('starship');
+      }
       discoverAugSlot('piercing');
       discoverAugSlot('relic');
       gainSkillXp('arcane', 12);
@@ -740,11 +784,14 @@ export function createPlayer() {
         tattoos: [...state.augments.tattoos],
       },
       discoveredAugs: { ...state.discoveredAugs },
+      discoveredEndgame: { ...state.discoveredEndgame },
+      spawnPos: state.spawnPos ? [...state.spawnPos] : null,
       ownedAugs: [...state.ownedAugs],
       skills: Object.fromEntries(SKILL_DEFS.map((d) => [d.id, { lvl: state.skills[d.id].lvl, xp: Math.round(state.skills[d.id].xp * 10) / 10 }])),
       presets: { tech: state.presets.tech ? [...state.presets.tech] : null, magic: state.presets.magic ? [...state.presets.magic] : null },
       bag: { ...state.bag },
       hotbars: [...state.hotbars],
+      buildHotbars: [...state.buildHotbars],
     };
   }
 
@@ -772,6 +819,13 @@ export function createPlayer() {
     if (Array.isArray(data.ownedAugs)) state.ownedAugs = data.ownedAugs.filter((id) => !!AUGMENTS[id]);
     if (data.discoveredAugs && typeof data.discoveredAugs === 'object') {
       for (const k of ['piercing', 'tattoo', 'implant', 'relic']) state.discoveredAugs[k] = !!data.discoveredAugs[k];
+    }
+    if (data.discoveredEndgame && typeof data.discoveredEndgame === 'object') {
+      state.discoveredEndgame.starship = !!data.discoveredEndgame.starship;
+      state.discoveredEndgame.planar = !!data.discoveredEndgame.planar;
+    }
+    if (Array.isArray(data.spawnPos) && data.spawnPos.length === 3) {
+      state.spawnPos = [Number(data.spawnPos[0]) || 0, Number(data.spawnPos[1]) || 0, Number(data.spawnPos[2]) || 0];
     }
     if (data.augments) {
       for (const k of ['head', 'body', 'legs', 'feet', 'socket', 'offhand', 'implant', 'relic']) {
@@ -815,6 +869,9 @@ export function createPlayer() {
     if (typeof data.mana === 'number') state.mana = clamp(data.mana, 0, state.maxMana);
     if (typeof data.selected === 'number') state.selected = ((data.selected % 9) + 9) % 9;
     if (typeof data.hotbarPage === 'number') state.hotbarPage = ((data.hotbarPage % HOTBAR_PAGES) + HOTBAR_PAGES) % HOTBAR_PAGES;
+    if (Array.isArray(data.buildHotbars)) {
+      for (let i = 0; i < BUILD_HOTBAR_PAGES * 9; i++) state.buildHotbars[i] = data.buildHotbars[i] || null;
+    }
     if (data.bag && typeof data.bag === 'object') {
       for (const k of Object.keys(state.bag)) delete state.bag[k];
       state.bag.hands = 1;
@@ -854,6 +911,9 @@ export function createPlayer() {
     cycleHotbarPage,
     cycleSlot,
     bindHotbar,
+    bindBuildHotbar,
+    swapBuildHotbars,
+    resetBuildHotbars,
     deleteItem,
     clearBag,
     useItem,
@@ -873,6 +933,7 @@ export function createPlayer() {
     setSkillLevel,
     completeResearch,
     discoverLore,
+    discoverEndgame,
     computeResonance,
     sortBackpack,
     savePreset,

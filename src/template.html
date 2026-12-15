@@ -39,11 +39,11 @@
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <div class="inv-tabs">
           <button id="tab-pack" type="button" class="inv-tab active">Pack</button>
+          <button id="tab-aug" type="button" class="inv-tab">Gear</button>
           <button id="tab-craft" type="button" class="inv-tab">Craft</button>
           <button id="tab-skills" type="button" class="inv-tab">Skills</button>
-          <button id="tab-aug" type="button" class="inv-tab">Gear</button>
+          <button id="tab-build" type="button" class="inv-tab">Build</button>
           <button id="tab-res" type="button" class="inv-tab">Resonance</button>
-          <button id="tab-build" type="button" class="inv-tab">Build Catalog</button>
         </div>
         <span>Tab / I / Esc</span>
       </div>
@@ -113,18 +113,31 @@
     <div id="inv-view-aug" class="aug-body" hidden></div>
     <div id="inv-view-res" class="res-body" hidden></div>
 
-    <div id="inv-view-build" class="tab-full" hidden>
-      <div class="inv-tools row-tools">
-        <input id="build-search" type="text" placeholder="Search build pieces…" autocomplete="off">
-        <div id="build-filters" class="flt-bar">
-          <button type="button" class="flt-btn active" data-flt="all">All</button>
-          <button type="button" class="flt-btn" data-flt="0">Structure</button>
-          <button type="button" class="flt-btn" data-flt="1">Factory</button>
-          <button type="button" class="flt-btn" data-flt="2">Tech &amp; Craft</button>
-          <button type="button" class="flt-btn" data-flt="3">Magic</button>
+    <div id="inv-view-build" class="inv-body" hidden>
+      <div class="inv-col">
+        <div class="col-head">
+          <h3>8 Build Hotbars <span class="col-sub">Click P1–P8 to activate · Drag/Shift+Drag · Del/RMB to clear</span></h3>
         </div>
+        <div id="build-hb-matrix"></div>
       </div>
-      <div id="build-cat-list" class="build-cat-body"></div>
+      <div class="inv-col">
+        <div class="col-head">
+          <h3>All Build Pieces <span id="build-count-lbl" class="col-sub"></span></h3>
+          <button id="btn-reset-build-bars" type="button" class="m-btn">Reset Bars</button>
+        </div>
+        <div class="inv-tools">
+          <input id="build-search" type="text" placeholder="Search build pieces…" autocomplete="off">
+          <div id="build-filters" class="flt-bar">
+            <button type="button" class="flt-btn active" data-flt="all">All</button>
+            <button type="button" class="flt-btn" data-flt="struct">Structure</button>
+            <button type="button" class="flt-btn" data-flt="factory">Factory</button>
+            <button type="button" class="flt-btn" data-flt="tech">⚙ Tech</button>
+            <button type="button" class="flt-btn" data-flt="magic">✦ Magic</button>
+          </div>
+        </div>
+        <div id="build-bag-grid"></div>
+        <p class="inv-tip">Drag to build hotbar · Shift+Drag to copy · Click piece to build now · Hover for cost</p>
+      </div>
     </div>
   </div>
 </div>
@@ -172,7 +185,7 @@
       <div id="mode-bar" role="toolbar" aria-label="Mode Hotbar"></div>
       <div id="mode-pager" aria-label="Switch mode page">
         <button id="mode-up" type="button" class="pg-btn" title="Previous Build Page (Shift+↑ or Shift+Scroll)">▲</button>
-        <span id="mode-page-lbl">1/4</span>
+        <span id="mode-page-lbl">1/8</span>
         <button id="mode-dn" type="button" class="pg-btn" title="Next Build Page (Shift+↓ or Shift+Scroll)">▼</button>
       </div>
     </div>

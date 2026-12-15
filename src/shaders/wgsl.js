@@ -1479,33 +1479,70 @@ fn landShade(i: VS, alb: vec3f, gloss: f32) -> vec4f {
 @vertex fn vsPredator(i: VI) -> VS {
   var o: VS;
   let t = g.cam.w; let R = i.a.w; let ph = i.b.x; let spd = i.b.y; let sz = i.b.z; let sd = i.b.w;
-  // prowl / trot (78%) + alert scan pause (22%)
-  let cyc = t * .09 + sd * 11.;
-  let fl = floor(cyc); let fr = fract(cyc);
-  let walkT = fl * .78 + min(fr, .78);
-  let moving = ss(.80, .74, fr) * ss(.0, .05, fr);
-  let ta = walkT * spd * 11. + ph;
-  let px = i.a.x + R * cos(ta); let pz = i.a.z + R * .75 * sin(ta);
-  let T0 = normalize(vec3f(-R * sin(ta), 0., R * .75 * cos(ta))) * sign(spd);
+  var px: f32; var pz: f32; var T0: vec3f; var moving: f32; var gaitPhase: f32;
+  var isAI = R < 0.;
+  var lunge = 0.;
+  var crouch = 0.;
+  var sprint = 0.;
+  if (isAI) {
+    px = i.a.x; pz = i.a.z;
+    T0 = vec3f(cos(ph), 0., sin(ph));
+    let gSpd = abs(spd);
+    lunge = clamp(-R - 1., 0., 1.);
+    crouch = select(0., 1., gSpd < .15 && lunge < .05);
+    sprint = clamp((gSpd - .8) / 1.4, 0., 1.);
+    moving = clamp(gSpd, 0., 1.6);
+    gaitPhase = t * (9.5 + 5.5 * sprint) + sd * 15.;
+  } else {
+    // prowl / trot (78%) + alert scan pause (22%)
+    let cyc = t * .09 + sd * 11.;
+    let fl = floor(cyc); let fr = fract(cyc);
+    let walkT = fl * .78 + min(fr, .78);
+    moving = ss(.80, .74, fr) * ss(.0, .05, fr);
+    let ta = walkT * spd * 11. + ph;
+    px = i.a.x + R * cos(ta); pz = i.a.z + R * .75 * sin(ta);
+    T0 = normalize(vec3f(-R * sin(ta), 0., R * .75 * cos(ta))) * sign(spd);
+    gaitPhase = walkT * 58. + sd * 15.;
+  }
   let gy = landY(vec2f(px, pz));
   let gyF = landY(vec2f(px, pz) + T0.xz * .85);
   let slope = clamp((gyF - gy) / .85, -.5, .5);
-  let T = normalize(vec3f(T0.x, slope, T0.z));
+  let arc = sin(lunge * 3.14159);
+  let lungePitch = select(0., (cos(lunge * 3.14159) * .38), lunge > .01);
+  let T = normalize(vec3f(T0.x, slope + lungePitch, T0.z));
   let S = normalize(cross(vec3f(0., 1., 0.), T));
   let Up = cross(T, S);
   var l = i.p; let aux = i.n.w;
+  if (crouch > .5) {
+    // coiled pre-pounce crouch telegraph (forequarters & head drop low)
+    let fW = ss(-.2, .55, l.x);
+    l.y -= .18 * fW;
+    l.x -= .08 * fW;
+  }
   if (aux >= .45) {
     let wLeg = ss(.45, .98, aux);
+    // diagonal walk when patrolling; quadrupedal bounding gallop when sprinting
     let diag = select(0., 3.14159, (l.x > 0.) != (l.z > 0.));
-    let gp = walkT * 58. + diag + sd * 15.;
-    l.x += sin(gp) * .24 * wLeg * moving;
-    l.y += max(cos(gp), 0.) * .09 * wLeg * moving;
+    let bound = select(0., 2.6, l.x < 0.);
+    let gp = gaitPhase + mix(diag, bound, sprint);
+    let stride = mix(.24, .38, sprint);
+    l.x += sin(gp) * stride * wLeg * moving * (1. - .6 * arc);
+    l.y += max(cos(gp), 0.) * mix(.09, .16, sprint) * wLeg * moving * (1. - .5 * arc);
+    if (lunge > .01 && l.x > 0.) {
+      // front paws slash forward during lunge
+      l.x += .34 * arc * wLeg;
+      l.y += .16 * arc * wLeg;
+    }
   } else if (aux < -.2 && aux > -.5) {
-    // sinuous tail sway
+    // sinuous tail sway (streams straighter when sprinting)
     let tailW = clamp((-l.x - .55) * 1.1, 0., 1.);
-    l.z += sin(t * 2.4 + sd * 17. - tailW * 2.2) * .16 * tailW;
+    l.z += sin(t * (2.4 + 3.2 * sprint) + sd * 17. - tailW * 2.2) * mix(.16, .08, sprint) * tailW;
   }
-  let bob = abs(sin(walkT * 58. + sd * 15.)) * .025 * moving;
+  if (lunge > .01 && l.x > .25) {
+    // head & snout lunge forward for the bite
+    l.x += .18 * arc * ss(.25, .75, l.x);
+  }
+  let bob = abs(sin(gaitPhase)) * mix(.025, .11, sprint) * moving * (1. - arc) + arc * .52;
   let P = vec3f(px, gy + bob * sz, pz);
   let w = P + (T * l.x + Up * l.y + S * l.z) * sz;
   o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T * i.n.x + Up * i.n.y + S * i.n.z; o.op = i.p; o.sd = sd; o.tip = aux;

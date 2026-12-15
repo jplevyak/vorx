@@ -9,7 +9,9 @@ export const BUILD_PIECES = [
   { id: 'foundation', name: 'Stone Foundation', icon: '🧱', mat: 16, cost: { stone: 3 }, snap: 'floor', cat: 'struct', desc: 'Level 3×3 m stone base anchoring cleanly into sloped terrain.' },
   { id: 'floor', name: 'Wood Floor', icon: '🪵', mat: 15, cost: { wood: 2 }, snap: 'floor', cat: 'struct', desc: '3×3 m timber deck snapping to foundations, walls & ramps.' },
   { id: 'wall', name: 'Wood Wall', icon: '🟫', mat: 15, cost: { wood: 2 }, snap: 'wall', cat: 'struct', desc: 'Solid 3×3 m timber wall.' },
-  { id: 'doorway', name: 'Wood Doorway', icon: '🚪', mat: 15, cost: { wood: 2 }, snap: 'wall', cat: 'struct', desc: 'Walk-through framed doorway.' },
+  { id: 'doorway', name: 'Wood Doorway', icon: '⛩', mat: 15, cost: { wood: 2 }, snap: 'wall', cat: 'struct', desc: 'Walk-through framed doorway. Snap a Wood Door inside it.' },
+  { id: 'door', name: 'Wood Door', icon: '🚪', mat: 15, cost: { wood: 2 }, snap: 'door', cat: 'struct', desc: 'Hinged timber door snapping into Doorways. Press [E] to open/close.' },
+  { id: 'bed', name: 'Timber Bed', icon: '🛏️', mat: 15, cost: { wood: 6, fiber: 6, hide: 2 }, snap: 'prop', cat: 'struct', desc: 'Press [E] to set your respawn point & sleep through the night until dawn.' },
   { id: 'ramp', name: 'Wood Ramp', icon: '📐', mat: 15, cost: { wood: 3 }, snap: 'floor', cat: 'struct', desc: 'Sloped 3 m ramp connecting floor levels.' },
   { id: 'roof', name: 'Sloped Roof', icon: '🏠', mat: 15, cost: { wood: 2 }, snap: 'roof', cat: 'struct', desc: 'Angled timber roof slab.' },
   { id: 'pillar', name: 'Wood Pillar', icon: '🏛', mat: 15, cost: { wood: 1 }, snap: 'corner', cat: 'struct', desc: 'Corner support column for upper stories.' },
@@ -410,6 +412,12 @@ export function buildingPieceD(b, px, py, pz) {
       const dT = boxD(lx, ly, lz, 0, 2.68, 0, 0.65, 0.32, 0.14);
       return max(dL, max(dR, dT));
     }
+    case 'door': {
+      if (b.open) return -1e3; // walk cleanly through open door
+      return boxD(lx, ly, lz, 0.61, 1.17, 0, 0.61, 1.17, 0.10);
+    }
+    case 'bed':
+      return boxD(lx, ly, lz, 0, 0.42, 0, 0.68, 0.42, 1.12);
     case 'ramp': {
       // Solid wedge rising from y=0 at z=+1.5 to y=3.0 at z=-1.5
       const dBox = boxD(lx, ly, lz, 0, 1.5, 0, 1.5, 1.5, 1.5);
@@ -513,10 +521,10 @@ export function snapPlacement(pieceId, hx, hy, hz, userRot, buildings, mode = 's
   }
 
   let best = null;
-  let bestDist = 1.65; // snap magnet radius (m)
+  let bestDist = pieceId === 'ramp' ? 2.25 : 1.65; // snap magnet radius (m)
 
-  const tryCand = (cx, cy, cz, crot) => {
-    const d = hypot(cx - hx, cy - hy, cz - hz);
+  const tryCand = (cx, cy, cz, crot, distScale = 1) => {
+    const d = hypot(cx - hx, (cy - hy) * 0.75, cz - hz) * distScale;
     if (d < bestDist) {
       bestDist = d;
       best = { x: cx, y: cy, z: cz, rot: crot, snapped: true };
@@ -530,17 +538,41 @@ export function snapPlacement(pieceId, hx, hy, hz, userRot, buildings, mode = 's
     const localToWorld = (lx, ly, lz) => [b.x + lx * c + lz * s, b.y + ly, b.z - lx * s + lz * c];
 
     if (def.snap === 'floor') {
-      if (b.type === 'foundation' || b.type === 'floor' || b.type === 'ramp') {
+      const alignedRot = b.rot + Math.round((userRot - b.rot) / (PI * 0.5)) * (PI * 0.5);
+      if (pieceId === 'ramp') {
+        if (b.type === 'foundation' || b.type === 'floor') {
+          for (const [lx, lz] of [[BGRID, 0], [-BGRID, 0], [0, BGRID], [0, -BGRID]]) {
+            // Going UP from this floor/foundation (base at b.y)
+            const [wx1, wy1, wz1] = localToWorld(lx, 0, lz);
+            tryCand(wx1, wy1, wz1, alignedRot);
+            // Leading UP ONTO this raised floor/foundation (top meets b.y, base at b.y - 3.0)
+            const [wx2, wy2, wz2] = localToWorld(lx, -3.0, lz);
+            tryCand(wx2, wy2, wz2, alignedRot);
+          }
+        } else if (b.type === 'ramp') {
+          // Chain upward, downward, or side-by-side double-wide stairs
+          const [wxU, wyU, wzU] = localToWorld(0, 3.0, -BGRID);
+          tryCand(wxU, wyU, wzU, b.rot);
+          const [wxD, wyD, wzD] = localToWorld(0, -3.0, BGRID);
+          tryCand(wxD, wyD, wzD, b.rot);
+          for (const lx of [-BGRID, BGRID]) {
+            const [wxS, wyS, wzS] = localToWorld(lx, 0, 0);
+            tryCand(wxS, wyS, wzS, b.rot);
+          }
+        }
+      } else if (b.type === 'foundation' || b.type === 'floor' || b.type === 'ramp') {
         const yOff = b.type === 'ramp' ? 3.0 : 0;
         for (const [lx, lz] of [[BGRID, 0], [-BGRID, 0], [0, BGRID], [0, -BGRID]]) {
           const [wx, wy, wz] = localToWorld(lx, b.type === 'ramp' && lz < 0 ? yOff : 0, lz);
-          tryCand(wx, wy, wz, userRot);
+          tryCand(wx, wy, wz, alignedRot);
         }
       }
-      if (b.type === 'wall' || b.type === 'doorway') {
-        for (const lz of [-1.5, 1.5]) {
-          const [wx, wy, wz] = localToWorld(0, 3.0, lz);
-          tryCand(wx, wy, wz, b.rot);
+      if (b.type === 'wall' || b.type === 'doorway' || b.type === 'faraday_wall') {
+        for (const ly of [0, 3.0]) {
+          for (const lz of [-1.5, 1.5]) {
+            const [wx, wy, wz] = localToWorld(0, ly, lz);
+            tryCand(wx, wy, wz, pieceId === 'ramp' ? alignedRot : b.rot);
+          }
         }
       }
     } else if (def.snap === 'wall') {
@@ -555,11 +587,34 @@ export function snapPlacement(pieceId, hx, hy, hz, userRot, buildings, mode = 's
           const [wx, wy, wz] = localToWorld(lx, ly, lz);
           tryCand(wx, wy, wz, b.rot + dr);
         }
-      } else if (b.type === 'wall' || b.type === 'doorway') {
-        tryCand(b.x, b.y + 3.0, b.z, b.rot);
-        for (const lx of [-BGRID, BGRID]) {
-          const [wx, wy, wz] = localToWorld(lx, 0, 0);
-          tryCand(wx, wy, wz, b.rot);
+      } else if (b.type === 'wall' || b.type === 'doorway' || b.type === 'faraday_wall') {
+        const perp = abs(sin(userRot - b.rot)) > 0.5;
+        if (perp) {
+          // User rotated perpendicular -> snap cleanly to any of the 4 90-degree corners
+          const cornerRot = cos(userRot - (b.rot + PI * 0.5)) >= 0 ? b.rot + PI * 0.5 : b.rot - PI * 0.5;
+          for (const lx of [-1.5, 1.5]) {
+            for (const lz of [-1.5, 1.5]) {
+              const [wx, wy, wz] = localToWorld(lx, 0, lz);
+              tryCand(wx, wy, wz, cornerRot);
+            }
+          }
+        } else {
+          // Parallel -> stack on top or extend inline
+          tryCand(b.x, b.y + 3.0, b.z, b.rot);
+          for (const lx of [-BGRID, BGRID]) {
+            const [wx, wy, wz] = localToWorld(lx, 0, 0);
+            tryCand(wx, wy, wz, b.rot);
+          }
+        }
+      }
+    } else if (def.snap === 'door') {
+      if (b.type === 'doorway') {
+        // Measure distance to doorway center (y + 1.2 m) so aiming anywhere at the frame snaps cleanly inside
+        const dCenter = hypot(b.x - hx, (b.y + 1.2) - hy, b.z - hz);
+        if (dCenter < 2.6 && dCenter < bestDist + 1.0) {
+          bestDist = Math.min(bestDist, dCenter);
+          const [wx, wy, wz] = localToWorld(-0.61, 0, 0);
+          best = { x: wx, y: wy, z: wz, rot: b.rot, snapped: true };
         }
       }
     } else if (def.snap === 'roof') {

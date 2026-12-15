@@ -1097,6 +1097,25 @@ export function meshBuilding(type) {
     addBox(m, -0.62, 1.18, 0, 0.10, 2.36, 0.32, 0.25);
     addBox(m, 0.62, 1.18, 0, 0.10, 2.36, 0.32, 0.25);
     addBox(m, 0, 2.38, 0, 1.36, 0.12, 0.32, 0.25);
+  } else if (type === 'door') {
+    // Hinged timber door leaf pivoting from left edge (x = 0) across x = 0..1.22 m
+    addBox(m, 0.61, 1.17, 0, 1.22, 2.34, 0.10, 0);          // main plank leaf
+    addBox(m, 0.61, 0.34, 0, 1.18, 0.14, 0.14, 0.2);        // lower cross-brace
+    addBox(m, 0.61, 1.98, 0, 1.18, 0.14, 0.14, 0.2);        // upper cross-brace
+    addBox(m, 0.12, 0.34, 0, 0.24, 0.09, 0.16, 0.55);       // lower iron hinge strap
+    addBox(m, 0.12, 1.98, 0, 0.24, 0.09, 0.16, 0.55);       // upper iron hinge strap
+    addBox(m, 1.05, 1.08, 0, 0.08, 0.22, 0.22, 0.55);       // iron latch handle (both sides)
+  } else if (type === 'bed') {
+    // Sturdy timber bed: 4 corner posts, headboard, footboard, frame & woven bedding + pillow
+    for (const sx of [-0.62, 0.62]) {
+      addBox(m, sx, 0.56, -1.04, 0.12, 1.12, 0.12, 0.2);    // headboard posts
+      addBox(m, sx, 0.38, 1.04, 0.12, 0.76, 0.12, 0.2);     // footboard posts
+    }
+    addBox(m, 0, 0.78, -1.04, 1.26, 0.52, 0.08, 0);         // headboard panel
+    addBox(m, 0, 0.48, 1.04, 1.26, 0.30, 0.08, 0);          // footboard panel
+    addBox(m, 0, 0.28, 0, 1.28, 0.16, 2.10, 0.2);           // timber bedframe
+    addBox(m, 0, 0.46, 0.10, 1.16, 0.22, 1.76, 0.05);       // woven mattress & blanket
+    addBox(m, 0, 0.60, -0.78, 0.96, 0.16, 0.38, 0.55);      // plump bolster pillow
   } else if (type === 'ramp') {
     // Stepped/sloped wooden ramp rising from (z=+1.5, y=0) to (z=-1.5, y=3.0)
     const steps = 10;

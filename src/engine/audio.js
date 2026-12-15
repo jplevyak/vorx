@@ -209,5 +209,12 @@ export function playSfx(kind) {
   } else if (kind === 'laser') {
     tone('sine', 1950, 480, 0.15, 0.55);
     tone('triangle', 2600, 920, 0.12, 0.35, 0.01);
+  } else if (kind === 'growl') {
+    tone('sawtooth', 112, 68, 0.32, 0.72);
+    tone('triangle', 84, 54, 0.28, 0.55, 0.04);
+    tone('sawtooth', 142, 82, 0.18, 0.40, 0.12);
+  } else if (kind === 'bite') {
+    tone('sawtooth', 260, 74, 0.14, 0.95);
+    tone('square', 165, 48, 0.10, 0.55, 0.02);
   }
 }

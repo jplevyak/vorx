@@ -14,7 +14,7 @@ const RING_DIST = [0, 750, 1900, 3400];
 
 const COMMANDS = [
   'help', 'tp', 'fly', 'noclip', 'speed', 'creative', 'god', 'heal',
-  'give', 'clearinv', 'time', 'wind', 'research', 'upgrade', 'augment', 'skill', 'capstones', 'resonance',
+  'give', 'clearinv', 'time', 'wind', 'research', 'upgrade', 'augment', 'skill', 'reveal', 'capstones', 'resonance',
   'debug', 'inspect', 'save', 'clearbuildings', 'resetworld', 'clear',
 ];
 
@@ -219,6 +219,12 @@ export function createDevConsole(api) {
             break;
           }
           print(api.setSkill(sk, lv), 'ok');
+          break;
+        }
+
+        case 'reveal': {
+          const arg = (args[0] || '400').toLowerCase();
+          print(api.setFog(arg), 'ok');
           break;
         }
 
