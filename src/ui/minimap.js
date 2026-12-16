@@ -1,0 +1,290 @@
+// ============================================================================
+// Biome Minimap, Full World Map (M) & Polar Wind-Efficiency Gauge
+// ============================================================================
+import { abs, ceil, clamp, cos, floor, hypot, mix, PI, round, sin, sstep, TAU } from '../engine/math.js';
+import { biomeAt, regionName, WORLD_SEED } from '../world/terrain.js';
+
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const num = (v) => (v < 0 ? '−' : '') + abs(round(v));
+const fmtClock = (t) => {
+  const mins = floor(((t % 1) + 1) % 1 * 24 * 60);
+  return `${String(floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+};
+
+export function createMapHud({ getState, fogVis, onMoveReveal }) {
+  const $ = (id) => document.getElementById(id);
+  const mmC = $('n'), mg = mmC.getContext('2d'), mmBox = $('nm'), mmTxt = $('nc'), MMR = 420;
+  const wgC = $('wc'), wg = wgC.getContext('2d'), wgBox = $('wg'), wgTxt = $('wt');
+  const bmC = $('bc'), bg = bmC.getContext('2d'), bmBox = $('bm'), BMR = 2000, BMG = 500;
+
+  let mmDirty = true, bmDirty = true;
+  let wgPx = 0, wgT = 0;
+  const mmOff = document.createElement('canvas');
+  const mmF = ['', ''];
+  let mmPx = 0, mmCx = 1e9, mmCz = 1e9, mmT = 0, mmRepaintT = 999;
+
+  const bmOff = document.createElement('canvas');
+  const bmF = ['', '', '', ''], gridL = [new Map(), new Map()];
+  let bmPx = 0, bmCx = 1e9, bmCz = 1e9;
+  const gridLabel = (axis, v) => {
+    const m = gridL[axis];
+    let t = m.get(v);
+    if (t === undefined) m.set(v, t = (axis ? 'z ' : 'x ') + num(v));
+    return t;
+  };
+
+  function paintBiomeMap(canvasEl, cx, cz, radius, res) {
+    if (canvasEl.width !== res) { canvasEl.width = res; canvasEl.height = res; }
+    const g = canvasEl.getContext('2d');
+    const img = g.createImageData(res, res);
+    const d = img.data;
+    const span = radius * 2;
+    for (let py = 0; py < res; py++) {
+      const wz = cz - radius + (py + 0.5) / res * span;
+      for (let px = 0; px < res; px++) {
+        const wx = cx - radius + (px + 0.5) / res * span;
+        const vis = fogVis(wx, wz);
+        const o = (px + py * res) * 4;
+        const fogR = 7 + ((px * 13 ^ py * 7) & 3);
+        const fogG = 18 + ((px * 11 ^ py * 5) & 3);
+        const fogB = 27 + ((px * 7 ^ py * 13) & 3);
+        if (vis <= 0.01) {
+          d[o] = fogR; d[o + 1] = fogG; d[o + 2] = fogB; d[o + 3] = 255;
+          continue;
+        }
+        const b = biomeAt(wx, wz);
+        const h = b.h;
+        let r, gr, bl;
+        if (h < 0) {
+          const t = clamp(-h / 36, 0, 1);
+          const sh = sstep(-5, 0, h);
+          r = mix(10, 44, sh) * (1 - 0.35 * t);
+          gr = mix(54, 178, sh) * (1 - 0.35 * t);
+          bl = mix(78, 188, sh) * (1 - 0.25 * t);
+          if (b.mystic > 0.5) { r = mix(r, 72, 0.35); bl = mix(bl, 145, 0.35); }
+        } else if (h < 2.8) {
+          r = 228; gr = 208; bl = 158;
+        } else if (b.mystic > 0.52) {
+          r = 74; gr = 86; bl = 152;
+        } else if (h > 24.5) {
+          r = 222; gr = 232; bl = 240;
+        } else if (h > 15.5) {
+          const t = clamp((h - 15.5) / 9, 0, 1);
+          r = mix(116, 152, t); gr = mix(120, 154, t); bl = mix(118, 156, t);
+        } else {
+          r = mix(98, 48, b.moist);
+          gr = mix(148, 118, b.moist);
+          bl = mix(64, 58, b.moist);
+        }
+        d[o] = mix(fogR, r, vis);
+        d[o + 1] = mix(fogG, gr, vis);
+        d[o + 2] = mix(fogB, bl, vis);
+        d[o + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+  }
+
+  function arrow(g, c, a, yaw) {
+    g.setTransform(1, 0, 0, 1, c, c); g.rotate(yaw);
+    g.beginPath(); g.moveTo(0, -9 * a); g.lineTo(6 * a, 7 * a); g.lineTo(0, 3.5 * a); g.lineTo(-6 * a, 7 * a); g.closePath();
+    g.fillStyle = '#fff'; g.fill(); g.lineWidth = 1.5 * a; g.strokeStyle = '#03222d'; g.stroke();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  function compass(g, t, x, y, dp, col) {
+    g.beginPath(); g.arc(x, y, 15 * dp, 0, TAU); g.fillStyle = '#062c3ae6'; g.fill();
+    g.lineWidth = dp; g.strokeStyle = '#7ff3ff80'; g.stroke(); g.fillStyle = col; g.fillText(t, x, y + dp);
+  }
+
+  function windGauge(dtr) {
+    const st = getState();
+    if (wgBox.hidden || st.menu) return;
+    const S = (wgC.clientWidth * devicePixelRatio) | 0; if (!S) return;
+    if (S !== wgPx) { wgC.width = wgC.height = wgPx = S; }
+    const c = S / 2, dp = S / 84, rOuter = c - 4 * dp, rInner = c - 11 * dp;
+    wg.setTransform(1, 0, 0, 1, 0, 0);
+    wg.clearRect(0, 0, S, S);
+
+    wg.beginPath(); wg.arc(c, c, rOuter, 0, TAU);
+    wg.fillStyle = '#051824d8'; wg.fill();
+    wg.lineWidth = 1.5 * dp; wg.strokeStyle = '#7ff3ff44'; wg.stroke();
+
+    const rRing = rOuter - 3.2 * dp;
+    const NSEG = 48, stepA = TAU / NSEG;
+    wg.lineWidth = 6.2 * dp;
+    for (let k = 0; k < NSEG; k++) {
+      const midH = (k + 0.5) * stepA;
+      const wDot = cos(midH - st.windAngle);
+      let col;
+      if (wDot < -0.52) {
+        col = '#02060a';
+      } else {
+        const eff = clamp((wDot + 0.52) / 1.52, 0, 1);
+        const e2 = eff * eff * (0.45 + 0.55 * st.windStr);
+        const r = round(mix(6, 18, eff) * (1 - 0.3 * e2));
+        const g = round(mix(24, 225, e2));
+        const b = round(mix(34, 195, eff * (0.5 + 0.5 * st.windStr)));
+        col = `rgb(${r},${g},${b})`;
+      }
+      const a0 = k * stepA - PI * 0.5 - 0.015;
+      const a1 = (k + 1) * stepA - PI * 0.5 + 0.015;
+      wg.beginPath(); wg.arc(c, c, rRing, a0, a1); wg.strokeStyle = col; wg.stroke();
+    }
+    wg.beginPath(); wg.arc(c, c, rInner, 0, TAU);
+    wg.lineWidth = 1 * dp; wg.strokeStyle = '#7ff3ff38'; wg.stroke();
+
+    wg.strokeStyle = '#7ff3ff55'; wg.lineWidth = 1.2 * dp;
+    for (let k = 0; k < 8; k++) {
+      const a = k * PI * 0.25;
+      const len = k % 2 === 0 ? 5 * dp : 2.5 * dp;
+      wg.beginPath();
+      wg.moveTo(c + cos(a) * (rInner - len), c + sin(a) * (rInner - len));
+      wg.lineTo(c + cos(a) * rInner, c + sin(a) * rInner);
+      wg.stroke();
+    }
+
+    wg.save(); wg.translate(c, c); wg.rotate(st.windAngle);
+    const aLen = rInner * (0.52 + 0.34 * st.windStr);
+    wg.beginPath();
+    wg.moveTo(0, -aLen); wg.lineTo(6.5 * dp, 2 * dp); wg.lineTo(2 * dp, 0);
+    wg.lineTo(2 * dp, aLen * 0.62); wg.lineTo(-2 * dp, aLen * 0.62); wg.lineTo(-2 * dp, 0); wg.lineTo(-6.5 * dp, 2 * dp);
+    wg.closePath(); wg.fillStyle = '#38bdf8'; wg.fill();
+    wg.lineWidth = 1 * dp; wg.strokeStyle = '#e0f7ff'; wg.stroke();
+    wg.restore();
+
+    const heading = st.sailingRaft ? (-st.sailingRaft.rot) : st.yaw;
+    wg.save(); wg.translate(c, c); wg.rotate(heading);
+    wg.beginPath();
+    wg.moveTo(0, -(rOuter + 1.5 * dp)); wg.lineTo(4.8 * dp, -(rInner - 2 * dp)); wg.lineTo(-4.8 * dp, -(rInner - 2 * dp));
+    wg.closePath(); wg.fillStyle = st.sailingRaft ? '#fbbf24' : '#ffffffcc'; wg.fill();
+    wg.lineWidth = 1 * dp; wg.strokeStyle = '#031b26'; wg.stroke();
+    wg.restore();
+
+    if (st.sailingRaft) {
+      const sLvl = st.sailingRaft.sail || 0;
+      for (let i = 0; i < 3; i++) {
+        wg.beginPath(); wg.arc(c + (i - 1) * 7 * dp, c + rInner - 5.5 * dp, 2.3 * dp, 0, TAU);
+        wg.fillStyle = i < sLvl ? '#4ade80' : '#ffffff2e'; wg.fill();
+      }
+    }
+
+    if ((wgT += dtr) > 200) {
+      wgT = 0;
+      const mph = round(5 + st.windStr * 17);
+      const kph = round(mph * 1.609);
+      if (st.sailingRaft) {
+        const sTag = ['REEFED', 'LOW', 'HALF', 'FULL'][st.sailingRaft.sail || 0];
+        wgTxt.textContent = `${mph} mph · ${kph} kph\n${sTag} · ${round(st.sailPowerPct * 100)}%`;
+      } else {
+        wgTxt.textContent = `${mph} mph · ${kph} kph`;
+      }
+    }
+  }
+
+  function minimap(dtr) {
+    const st = getState();
+    if (mmBox.hidden || st.menu) return;
+    const S = (mmC.clientWidth * devicePixelRatio) | 0; if (!S) return;
+    const c = S / 2, dp = S / 160, s = (c - 14 * dp) / MMR;
+    if (S !== mmPx) { mmC.width = mmC.height = mmPx = S; mmF[0] = `800 ${9 * dp}px system-ui, sans-serif`; mmF[1] = `900 ${12 * dp}px system-ui, sans-serif`; }
+    const px = st.x, pz = st.z;
+    onMoveReveal(px, pz);
+    mmRepaintT += dtr;
+    if ((mmDirty && mmRepaintT > 300) || abs(px - mmCx) > 28 || abs(pz - mmCz) > 28) {
+      mmDirty = false;
+      mmRepaintT = 0;
+      mmCx = px; mmCz = pz;
+      paintBiomeMap(mmOff, mmCx, mmCz, MMR + 60, 96);
+    }
+    mg.setTransform(1, 0, 0, 1, 0, 0); mg.clearRect(0, 0, S, S);
+    mg.save(); mg.beginPath(); mg.arc(c, c, c - dp, 0, TAU); mg.clip();
+    const ox = (mmCx - px) * s, oz = (mmCz - pz) * s, half = (MMR + 60) * s;
+    mg.drawImage(mmOff, c + ox - half, c + oz - half, half * 2, half * 2);
+    mg.lineWidth = dp; mg.strokeStyle = '#7ff3ff26';
+    for (let k = 200; k < MMR + 200; k += 200) { mg.beginPath(); mg.arc(c, c, k * s, 0, TAU); mg.stroke(); }
+    mg.restore();
+    mg.beginPath(); mg.arc(c, c, c - dp, 0, TAU); mg.lineWidth = 1.5 * dp; mg.strokeStyle = '#7ff3ffb3'; mg.stroke();
+    mg.font = mmF[1]; mg.textAlign = 'center'; mg.textBaseline = 'middle';
+    const e = c - 8 * dp;
+    mg.fillStyle = '#ff6b6b'; mg.fillText('N', c, c - e);
+    mg.fillStyle = '#e8fbff'; mg.fillText('S', c, c + e); mg.fillText('E', c + e, c); mg.fillText('W', c - e, c);
+    arrow(mg, c, dp, st.yaw);
+    if ((mmT += dtr) > 250) {
+      mmT = 0;
+      let hd = (st.yaw * 180 / PI) % 360; if (hd < 0) hd += 360;
+      const y = st.y;
+      mmTxt.textContent = `${regionName(px, pz)} · ${fmtClock(st.dayTime)}\nx ${num(px)} z ${num(pz)} · ${y < 0 ? `${round(-y)}m deep` : `${y.toFixed(1)}m`} · ${COMPASS[round(hd / 45) % 8]}`;
+    }
+  }
+
+  function bigMap() {
+    const st = getState();
+    if (bmBox.hidden || st.menu) return;
+    const S = (bmC.clientWidth * devicePixelRatio) | 0; if (!S) return;
+    const c = S / 2, dp = S / 600, s = S / (2 * BMR);
+    if (S !== bmPx) {
+      bmC.width = bmC.height = bmPx = S;
+      bmF[0] = `800 ${12 * dp}px system-ui, sans-serif`; bmF[1] = `600 ${10 * dp}px ui-monospace, Consolas, monospace`;
+      bmF[2] = `900 ${20 * dp}px system-ui, sans-serif`; bmF[3] = `800 ${11 * dp}px system-ui, sans-serif`;
+    }
+    const px = st.x, pz = st.z;
+    onMoveReveal(px, pz);
+    if (bmDirty || abs(px - bmCx) > 120 || abs(pz - bmCz) > 120) {
+      bmDirty = false;
+      bmCx = px; bmCz = pz;
+      paintBiomeMap(bmOff, bmCx, bmCz, BMR + 200, 220);
+    }
+    bg.setTransform(1, 0, 0, 1, 0, 0);
+    const ox = (bmCx - px) * s, oz = (bmCz - pz) * s, half = (BMR + 200) * s;
+    bg.drawImage(bmOff, c + ox - half, c + oz - half, half * 2, half * 2);
+    bg.lineWidth = dp; bg.strokeStyle = '#ffffff22'; bg.fillStyle = '#e8fbffcc'; bg.font = bmF[1];
+    bg.textAlign = 'left'; bg.textBaseline = 'bottom';
+    for (let v = ceil((px - BMR) / BMG) * BMG; v <= px + BMR; v += BMG) { const x = c + (v - px) * s; bg.beginPath(); bg.moveTo(x, 0); bg.lineTo(x, S); bg.stroke(); bg.fillText(gridLabel(0, v), x + 3 * dp, S - 3 * dp); }
+    for (let v = ceil((pz - BMR) / BMG) * BMG; v <= pz + BMR; v += BMG) { const y = c + (v - pz) * s; bg.beginPath(); bg.moveTo(0, y); bg.lineTo(S, y); bg.stroke(); bg.fillText(gridLabel(1, v), 4 * dp, y - 2 * dp); }
+    const ox0 = c + (0 - px) * s, oz0 = c + (0 - pz) * s;
+    bg.save();
+    bg.setLineDash([6 * dp, 5 * dp]);
+    bg.lineWidth = 1.4 * dp;
+    bg.strokeStyle = '#7ff3ff55';
+    for (const rad of [620, 1500, 3000]) {
+      bg.beginPath(); bg.arc(ox0, oz0, rad * s, 0, TAU); bg.stroke();
+    }
+    bg.setLineDash([]);
+    bg.font = bmF[0]; bg.textAlign = 'center'; bg.textBaseline = 'middle';
+    const labels = [
+      ['⚙ IRON DOMINION (N)', 0, -1100, '#fbbf24'],
+      ['☀ SOLARIS LATTICE (S)', 0, 1100, '#38bdf8'],
+      ['🔮 OBSIDIAN CONCLAVE (W)', -1100, 0, '#c084fc'],
+      ['🌿 VERDANT COMMUNION (E)', 1100, 0, '#4ade80'],
+      ['⚔ NE WAR ZONE', 950, -950, '#fca5a5cc'],
+      ['⚔ NW WAR ZONE', -950, -950, '#fca5a5cc'],
+      ['⚔ SE WAR ZONE', 950, 950, '#fca5a5cc'],
+      ['⚔ SW WAR ZONE', -950, 950, '#fca5a5cc'],
+    ];
+    for (const [txt, lx, lz, col] of labels) {
+      if (fogVis(lx, lz) < 0.25) continue;
+      const sx = c + (lx - px) * s, sy = c + (lz - pz) * s;
+      if (sx > 20 && sx < S - 20 && sy > 20 && sy < S - 20) {
+        bg.fillStyle = '#031520b8'; bg.fillRect(sx - 74 * dp, sy - 9 * dp, 148 * dp, 18 * dp);
+        bg.fillStyle = col; bg.fillText(txt, sx, sy);
+      }
+    }
+    bg.restore();
+    bg.font = bmF[2]; bg.textAlign = 'center'; bg.textBaseline = 'middle';
+    compass(bg, 'N', c, 20 * dp, dp, '#ff6b6b'); compass(bg, 'S', c, S - 34 * dp, dp, '#e8fbff');
+    compass(bg, 'E', S - 20 * dp, c, dp, '#e8fbff'); compass(bg, 'W', 56 * dp, c, dp, '#e8fbff');
+    bg.font = bmF[3]; bg.textAlign = 'left'; bg.textBaseline = 'top'; bg.fillStyle = '#fff';
+    bg.fillText(`WORLD MAP (SEED ${WORLD_SEED}) · ${fmtClock(st.dayTime)} · J CODEX · M CLOSE`, 12 * dp, 10 * dp);
+    const bw = 500 * s, bx = S - 16 * dp - bw, by = S - 30 * dp;
+    bg.fillStyle = '#e8fbff'; bg.fillRect(bx, by, bw, 2 * dp); bg.fillRect(bx, by - 4 * dp, dp, 6 * dp); bg.fillRect(bx + bw - dp, by - 4 * dp, dp, 6 * dp);
+    bg.textAlign = 'center'; bg.textBaseline = 'bottom'; bg.fillText('500 m', bx + bw / 2, by - 4 * dp);
+    arrow(bg, c, 1.6 * dp, st.yaw);
+  }
+
+  return {
+    mmBox, wgBox, bmBox,
+    markDirty: () => { mmDirty = true; bmDirty = true; },
+    minimap, windGauge, bigMap,
+  };
+}

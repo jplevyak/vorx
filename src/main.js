@@ -24,11 +24,13 @@ import {
 import { initAudio, sound, mute, playSfx } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
 import { ITEMS, MOB_RESIST, DMG_TYPE_META, UNIQUE_WEAPONS_BY_CIV } from './game/items.js';
-import { SPAWNER_DEFS, MOB_DEFS, rollStars, starStats } from './game/encounters.js';
+import { SPAWNER_DEFS } from './game/encounters.js';
+import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, POWER_MAST_Y, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
 import { POWER_GEN, POWER_USE, isMachineType, ensureMachineState, tickFactory } from './game/factory.js';
 import { createHud } from './ui/hud.js';
 import { createDevConsole } from './ui/devconsole.js';
+import { createMapHud } from './ui/minimap.js';
 import { loadSave, writeSave, clearSave, markHarvested, getHarvestedList } from './engine/save.js';
 
 const $ = (id) => document.getElementById(id);
@@ -435,76 +437,11 @@ async function boot() {
   const bBufs = BUILD_PIECES.map(() => ({ n: 0, buf: null }));
   const LOG_TYPES = ['foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar'];
   const logBufs = Object.fromEntries(LOG_TYPES.map((t) => [t, { n: 0, buf: null }]));
-  const DYN_MOB_KEYS = ['goblin', 'golem', 'walker', 'strider', 'beast', 'serpent', 'insect', 'dragon', 'mythic', 'imp', 'drone'];
-  const MAX_DYN_MOBS = 24;
-  const dynMobs = [];
-  let dynMobSeq = 1;
-  const dynMobBufs = Object.fromEntries(DYN_MOB_KEYS.map((k) => [
-    k,
-    { n: 0, buf: device.createBuffer({ size: MAX_DYN_MOBS * 48, usage: BU.VERTEX | BU.COPY_DST }), data: new Float32Array(MAX_DYN_MOBS * 12) },
-  ]));
-  const enemyBolts = [];
-
-  function spawnDynMob(mobId, x, z, ring = 1, spawnerId = null, forceStars = -1) {
-    const def = MOB_DEFS[mobId];
-    if (!def || dynMobs.length >= 28) return null;
-    const stars = forceStars >= 0 ? forceStars : rollStars(Math.random(), ring);
-    const st = starStats(def, stars, ring);
-    const gy = landH(x, z);
-    const drops = {};
-    for (const [k, v] of Object.entries(def.drops)) drops[k] = v * st.dropMult;
-    const m = {
-      id: `dm:${dynMobSeq++}`,
-      type: 'dynMob',
-      mobId,
-      kind: mobId,
-      name: st.name,
-      role: def.role,
-      special: def.special || '',
-      mesh: def.mesh,
-      mat: def.mat,
-      seed: def.seed,
-      scale: st.scale,
-      x, y: gy + (def.hoverY || 0), z,
-      yaw: Math.random() * TAU,
-      hp: st.maxHp, maxHp: st.maxHp,
-      dmg: st.dmg,
-      speed: def.speed,
-      atkRange: def.atkRange,
-      aggroR: def.aggroR,
-      cd: def.cd,
-      atkT: 0.6 + Math.random() * 0.6,
-      weakTo: def.weakTo,
-      hoverY: def.hoverY || 0,
-      r: (def.mesh === 'golem' || def.mesh === 'walker' ? 1.15 : 0.72) * st.scale,
-      h: (def.mesh === 'golem' || def.mesh === 'walker' ? 2.4 : 1.5) * st.scale,
-      drops,
-      stars,
-      spawnerId,
-      aggro: false,
-      dead: false,
-      strafeDir: Math.random() < 0.5 ? 1 : -1,
-      strafeT: 1.8 + Math.random() * 2.5,
-      sprintT: 0,
-      sprintCd: 2.5 + Math.random() * 3.0,
-      jumpY: 0,
-      jumpVy: 0,
-      jumpCd: 3.0 + Math.random() * 3.5,
-      rangedCd: 3.5 + Math.random() * 2.5,
-      swingT: 0,
-    };
-    dynMobs.push(m);
-    return m;
-  }
-
-  function spawnDevSpawner(kind = 0) {
-    const def = SPAWNER_DEFS[clamp(kind | 0, 0, SPAWNER_DEFS.length - 1)];
-    const x = F[CX] + F[FX] * 10, z = F[CZ] + F[FZ] * 10;
-    const ring = max(1, cardinalAt(x, z).ring);
-    spawnDynMob(def.subtypes[0], x + 2.5, z + 1.5, ring, null, 0);
-    spawnDynMob(def.subtypes[def.subtypes.length - 1], x - 2.5, z - 1.5, ring, null, 1);
-    return `${def.name} pack spawned near (${round(x)}, ${round(z)})`;
-  }
+  const combatAI = createCombatAI({
+    device, queue: Q, BU, player, playSfx,
+    onDamageFlash: (v) => { dmgFlash = max(dmgFlash, v); },
+  });
+  const { dynMobs, enemyBolts, dynMobBufs, spawnDynMob, spawnDevSpawner } = combatAI;
   const beltSegBuf = { n: 0, buf: null };
   const cableBuf = { n: 0, buf: null };
   const MAX_GHOST = 32;
@@ -682,7 +619,7 @@ async function boot() {
   const explored = new Set();
   let fogAllRevealed = false;
   let lastFogX = 1e9, lastFogZ = 1e9;
-  let mmDirty = true, bmDirty = true;
+  let mapHud = null;
 
   function revealFogAt(wx, wz, rad = FOG_REVEAL_R) {
     lastFogX = wx; lastFogZ = wz;
@@ -700,7 +637,7 @@ async function boot() {
         }
       }
     }
-    if (added) { mmDirty = true; bmDirty = true; }
+    if (added) mapHud?.markDirty();
     return added;
   }
 
@@ -775,9 +712,9 @@ async function boot() {
   const devCon = createDevConsole({
     onClose: () => toggleDev(false, false),
     spawnMob: (id, stars) => {
-      if (id === 'pack') return spawnDevSpawner(0);
+      if (id === 'pack') return spawnDevSpawner(0, F[CX], F[CZ], F[FX], F[FZ]);
       const spIdx = SPAWNER_DEFS.findIndex((s) => s.id === id);
-      if (spIdx >= 0) return spawnDevSpawner(spIdx);
+      if (spIdx >= 0) return spawnDevSpawner(spIdx, F[CX], F[CZ], F[FX], F[FZ]);
       const m = spawnDynMob(id, F[CX] + F[FX] * 9, F[CZ] + F[FZ] * 9, max(1, cardinalAt(F[CX], F[CZ]).ring), null, stars);
       return m ? `Spawned ${m.name} (${m.maxHp} HP · ${m.role} · Weak: ${m.weakTo})` : null;
     },
@@ -892,8 +829,8 @@ async function boot() {
       return sk === 'all' ? `Set all skills to Lv. ${Math.round(clamp(lv, 0, 100))}` : `Set ${sk} to Lv. ${Math.round(clamp(lv, 0, 100))}`;
     },
     setFog: (arg) => {
-      if (arg === 'all') { fogAllRevealed = true; mmDirty = true; bmDirty = true; return 'Discovery Fog disabled (entire map revealed).'; }
-      if (arg === 'reset') { fogAllRevealed = false; explored.clear(); revealFogAt(F[CX], F[CZ]); mmDirty = true; bmDirty = true; scheduleSave(); return 'Discovery Fog reset to current area.'; }
+      if (arg === 'all') { fogAllRevealed = true; mapHud?.markDirty(); return 'Discovery Fog disabled (entire map revealed).'; }
+      if (arg === 'reset') { fogAllRevealed = false; explored.clear(); revealFogAt(F[CX], F[CZ]); mapHud?.markDirty(); scheduleSave(); return 'Discovery Fog reset to current area.'; }
       const r = Number(arg);
       if (Number.isFinite(r) && r > 0) { fogAllRevealed = false; revealFogAt(F[CX], F[CZ], clamp(r, 40, 2000)); scheduleSave(); return `Revealed ${round(clamp(r, 40, 2000))} m around player.`; }
       return 'Usage: reveal <all|reset|radius>';
@@ -1844,299 +1781,13 @@ async function boot() {
     }
   }
 
-  // ---------------------------------------------------------------- biome minimap & world map
-  const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-  const num = (v) => (v < 0 ? '−' : '') + abs(round(v));
-  const fmtClock = (t) => {
-    const mins = floor(((t % 1) + 1) % 1 * 24 * 60);
-    return `${String(floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
-  };
-
-  function paintBiomeMap(canvasEl, cx, cz, radius, res) {
-    if (canvasEl.width !== res) { canvasEl.width = res; canvasEl.height = res; }
-    const g = canvasEl.getContext('2d');
-    const img = g.createImageData(res, res);
-    const d = img.data;
-    const span = radius * 2;
-    for (let py = 0; py < res; py++) {
-      const wz = cz - radius + (py + 0.5) / res * span;
-      for (let px = 0; px < res; px++) {
-        const wx = cx - radius + (px + 0.5) / res * span;
-        const vis = fogVis(wx, wz);
-        const o = (px + py * res) * 4;
-        const fogR = 7 + ((px * 13 ^ py * 7) & 3);
-        const fogG = 18 + ((px * 11 ^ py * 5) & 3);
-        const fogB = 27 + ((px * 7 ^ py * 13) & 3);
-        if (vis <= 0.01) {
-          d[o] = fogR; d[o + 1] = fogG; d[o + 2] = fogB; d[o + 3] = 255;
-          continue;
-        }
-        const b = biomeAt(wx, wz);
-        const h = b.h;
-        let r, gr, bl;
-        if (h < 0) {
-          const t = clamp(-h / 36, 0, 1);
-          const sh = sstep(-5, 0, h);
-          r = mix(10, 44, sh) * (1 - 0.35 * t);
-          gr = mix(54, 178, sh) * (1 - 0.35 * t);
-          bl = mix(78, 188, sh) * (1 - 0.25 * t);
-          if (b.mystic > 0.5) { r = mix(r, 72, 0.35); bl = mix(bl, 145, 0.35); }
-        } else if (h < 2.8) {
-          r = 228; gr = 208; bl = 158;
-        } else if (b.mystic > 0.52) {
-          r = 74; gr = 86; bl = 152;
-        } else if (h > 24.5) {
-          r = 222; gr = 232; bl = 240;
-        } else if (h > 15.5) {
-          const t = clamp((h - 15.5) / 9, 0, 1);
-          r = mix(116, 152, t); gr = mix(120, 154, t); bl = mix(118, 156, t);
-        } else {
-          r = mix(98, 48, b.moist);
-          gr = mix(148, 118, b.moist);
-          bl = mix(64, 58, b.moist);
-        }
-        d[o] = mix(fogR, r, vis);
-        d[o + 1] = mix(fogG, gr, vis);
-        d[o + 2] = mix(fogB, bl, vis);
-        d[o + 3] = 255;
-      }
-    }
-    g.putImageData(img, 0, 0);
-  }
-
-  function arrow(g, c, a) {
-    g.setTransform(1, 0, 0, 1, c, c); g.rotate(F[YAW]);
-    g.beginPath(); g.moveTo(0, -9 * a); g.lineTo(6 * a, 7 * a); g.lineTo(0, 3.5 * a); g.lineTo(-6 * a, 7 * a); g.closePath();
-    g.fillStyle = '#fff'; g.fill(); g.lineWidth = 1.5 * a; g.strokeStyle = '#03222d'; g.stroke();
-    g.setTransform(1, 0, 0, 1, 0, 0);
-  }
-
-  const mmC = $('n'), mg = mmC.getContext('2d'), mmBox = $('nm'), mmTxt = $('nc'), MMR = 420;
-  const wgC = $('wc'), wg = wgC.getContext('2d'), wgBox = $('wg'), wgTxt = $('wt');
-  let wgPx = 0, wgT = 0;
-  function windGauge(dtr) {
-    if (wgBox.hidden || menu) return;
-    const S = (wgC.clientWidth * devicePixelRatio) | 0; if (!S) return;
-    if (S !== wgPx) { wgC.width = wgC.height = wgPx = S; }
-    const c = S / 2, dp = S / 84, rOuter = c - 4 * dp, rInner = c - 11 * dp;
-    wg.setTransform(1, 0, 0, 1, 0, 0);
-    wg.clearRect(0, 0, S, S);
-
-    // Dial background
-    wg.beginPath(); wg.arc(c, c, rOuter, 0, TAU);
-    wg.fillStyle = '#051824d8'; wg.fill();
-    wg.lineWidth = 1.5 * dp; wg.strokeStyle = '#7ff3ff44'; wg.stroke();
-
-    // Polar wind-efficiency gradient ring: shows exact relative boat speed at every heading angle
-    // Pure black in the headwind dead-zone -> smooth shaded falloff peaking at tailwind (windAngle)
-    const rRing = rOuter - 3.2 * dp;
-    const NSEG = 48;
-    const stepA = TAU / NSEG;
-    wg.lineWidth = 6.2 * dp;
-    for (let k = 0; k < NSEG; k++) {
-      const midH = (k + 0.5) * stepA; // compass heading (0 = N)
-      const wDot = cos(midH - windAngle); // +1 tailwind, 0 crosswind, -1 headwind
-      let col;
-      if (wDot < -0.52) {
-        col = '#02060a'; // black no-go headwind zone (boat will not sail here)
-      } else {
-        const eff = clamp((wDot + 0.52) / 1.52, 0, 1); // 0 at edge of no-go -> 1 at pure tailwind
-        const e2 = eff * eff * (0.45 + 0.55 * windStr);
-        // Smooth gradient from near-black -> muted teal -> vivid saturated emerald/cyan at peak speed
-        const r = round(mix(6, 18, eff) * (1 - 0.3 * e2));
-        const g = round(mix(24, 225, e2));
-        const b = round(mix(34, 195, eff * (0.5 + 0.5 * windStr)));
-        col = `rgb(${r},${g},${b})`;
-      }
-      const a0 = k * stepA - PI * 0.5 - 0.015;
-      const a1 = (k + 1) * stepA - PI * 0.5 + 0.015;
-      wg.beginPath();
-      wg.arc(c, c, rRing, a0, a1);
-      wg.strokeStyle = col;
-      wg.stroke();
-    }
-    // Thin inner bezel separator
-    wg.beginPath(); wg.arc(c, c, rInner, 0, TAU);
-    wg.lineWidth = 1 * dp; wg.strokeStyle = '#7ff3ff38'; wg.stroke();
-
-    // Subtle cardinal ticks inside bezel
-    wg.strokeStyle = '#7ff3ff55'; wg.lineWidth = 1.2 * dp;
-    for (let k = 0; k < 8; k++) {
-      const a = k * PI * 0.25;
-      const len = k % 2 === 0 ? 5 * dp : 2.5 * dp;
-      wg.beginPath();
-      wg.moveTo(c + cos(a) * (rInner - len), c + sin(a) * (rInner - len));
-      wg.lineTo(c + cos(a) * rInner, c + sin(a) * rInner);
-      wg.stroke();
-    }
-
-    // Wind direction arrow (points in direction wind is blowing, scaled by windStr)
-    wg.save();
-    wg.translate(c, c);
-    wg.rotate(windAngle);
-    const aLen = rInner * (0.52 + 0.34 * windStr);
-    wg.beginPath();
-    wg.moveTo(0, -aLen);
-    wg.lineTo(6.5 * dp, 2 * dp);
-    wg.lineTo(2 * dp, 0);
-    wg.lineTo(2 * dp, aLen * 0.62);
-    wg.lineTo(-2 * dp, aLen * 0.62);
-    wg.lineTo(-2 * dp, 0);
-    wg.lineTo(-6.5 * dp, 2 * dp);
-    wg.closePath();
-    wg.fillStyle = '#38bdf8';
-    wg.fill();
-    wg.lineWidth = 1 * dp; wg.strokeStyle = '#e0f7ff'; wg.stroke();
-    wg.restore();
-
-    // Sail / Boat direction pointer on the rim (raft heading when sailing, player heading on foot)
-    const heading = sailingRaft ? (-sailingRaft.rot) : F[YAW];
-    wg.save();
-    wg.translate(c, c);
-    wg.rotate(heading);
-    wg.beginPath();
-    wg.moveTo(0, -(rOuter + 1.5 * dp));
-    wg.lineTo(4.8 * dp, -(rInner - 2 * dp));
-    wg.lineTo(-4.8 * dp, -(rInner - 2 * dp));
-    wg.closePath();
-    wg.fillStyle = sailingRaft ? '#fbbf24' : '#ffffffcc';
-    wg.fill();
-    wg.lineWidth = 1 * dp; wg.strokeStyle = '#031b26'; wg.stroke();
-    wg.restore();
-
-    // 3 Sail-level pips at bottom inside dial when sailing
-    if (sailingRaft) {
-      const sLvl = sailingRaft.sail || 0;
-      for (let i = 0; i < 3; i++) {
-        wg.beginPath();
-        wg.arc(c + (i - 1) * 7 * dp, c + rInner - 5.5 * dp, 2.3 * dp, 0, TAU);
-        wg.fillStyle = i < sLvl ? '#4ade80' : '#ffffff2e';
-        wg.fill();
-      }
-    }
-
-    if ((wgT += dtr) > 200) {
-      wgT = 0;
-      const mph = round(5 + windStr * 17);
-      const kph = round(mph * 1.609);
-      if (sailingRaft) {
-        const sTag = ['REEFED', 'LOW', 'HALF', 'FULL'][sailingRaft.sail || 0];
-        wgTxt.textContent = `${mph} mph · ${kph} kph\n${sTag} · ${round(sailPowerPct * 100)}%`;
-      } else {
-        wgTxt.textContent = `${mph} mph · ${kph} kph`;
-      }
-    }
-  }
-  const mmOff = document.createElement('canvas');
-  const mmF = ['', ''];
-  let mmPx = 0, mmCx = 1e9, mmCz = 1e9, mmT = 0, mmRepaintT = 999;
-  function minimap(dtr) {
-    if (mmBox.hidden || menu) return;
-    const S = (mmC.clientWidth * devicePixelRatio) | 0; if (!S) return;
-    const c = S / 2, dp = S / 160, s = (c - 14 * dp) / MMR;
-    if (S !== mmPx) { mmC.width = mmC.height = mmPx = S; mmF[0] = `800 ${9 * dp}px system-ui, sans-serif`; mmF[1] = `900 ${12 * dp}px system-ui, sans-serif`; }
-    const px = F[CX], pz = F[CZ];
-    if (hypot(px - lastFogX, pz - lastFogZ) > 16) revealFogAt(px, pz);
-    mmRepaintT += dtr;
-    if ((mmDirty && mmRepaintT > 300) || abs(px - mmCx) > 28 || abs(pz - mmCz) > 28) {
-      mmDirty = false;
-      mmRepaintT = 0;
-      mmCx = px; mmCz = pz;
-      paintBiomeMap(mmOff, mmCx, mmCz, MMR + 60, 96);
-    }
-    mg.setTransform(1, 0, 0, 1, 0, 0); mg.clearRect(0, 0, S, S);
-    mg.save(); mg.beginPath(); mg.arc(c, c, c - dp, 0, TAU); mg.clip();
-    const ox = (mmCx - px) * s, oz = (mmCz - pz) * s, half = (MMR + 60) * s;
-    mg.drawImage(mmOff, c + ox - half, c + oz - half, half * 2, half * 2);
-    mg.lineWidth = dp; mg.strokeStyle = '#7ff3ff26';
-    for (let k = 200; k < MMR + 200; k += 200) { mg.beginPath(); mg.arc(c, c, k * s, 0, TAU); mg.stroke(); }
-    mg.restore();
-    mg.beginPath(); mg.arc(c, c, c - dp, 0, TAU); mg.lineWidth = 1.5 * dp; mg.strokeStyle = '#7ff3ffb3'; mg.stroke();
-    mg.font = mmF[1]; mg.textAlign = 'center'; mg.textBaseline = 'middle';
-    const e = c - 8 * dp;
-    mg.fillStyle = '#ff6b6b'; mg.fillText('N', c, c - e);
-    mg.fillStyle = '#e8fbff'; mg.fillText('S', c, c + e); mg.fillText('E', c + e, c); mg.fillText('W', c - e, c);
-    arrow(mg, c, dp);
-    if ((mmT += dtr) > 250) {
-      mmT = 0;
-      let hd = (F[YAW] * 180 / PI) % 360; if (hd < 0) hd += 360;
-      const y = F[CY];
-      mmTxt.textContent = `${regionName(px, pz)} · ${fmtClock(dayTime)}\nx ${num(px)} z ${num(pz)} · ${y < 0 ? `${round(-y)}m deep` : `${y.toFixed(1)}m`} · ${COMPASS[round(hd / 45) % 8]}`;
-    }
-  }
-
-  const bmC = $('bc'), bg = bmC.getContext('2d'), bmBox = $('bm'), BMR = 2000, BMG = 500;
-  const bmOff = document.createElement('canvas');
-  const bmF = ['', '', '', ''], gridL = [new Map(), new Map()];
-  let bmPx = 0, bmCx = 1e9, bmCz = 1e9;
-  const gridLabel = (axis, v) => { const m = gridL[axis]; let t = m.get(v); if (t === undefined) m.set(v, t = (axis ? 'z ' : 'x ') + num(v)); return t; };
-  function compass(g, t, x, y, dp, col) {
-    g.beginPath(); g.arc(x, y, 15 * dp, 0, TAU); g.fillStyle = '#062c3ae6'; g.fill();
-    g.lineWidth = dp; g.strokeStyle = '#7ff3ff80'; g.stroke(); g.fillStyle = col; g.fillText(t, x, y + dp);
-  }
-  function bigMap() {
-    if (bmBox.hidden || menu) return;
-    const S = (bmC.clientWidth * devicePixelRatio) | 0; if (!S) return;
-    const c = S / 2, dp = S / 600, s = S / (2 * BMR);
-    if (S !== bmPx) {
-      bmC.width = bmC.height = bmPx = S;
-      bmF[0] = `800 ${12 * dp}px system-ui, sans-serif`; bmF[1] = `600 ${10 * dp}px ui-monospace, Consolas, monospace`;
-      bmF[2] = `900 ${20 * dp}px system-ui, sans-serif`; bmF[3] = `800 ${11 * dp}px system-ui, sans-serif`;
-    }
-    const px = F[CX], pz = F[CZ];
-    if (hypot(px - lastFogX, pz - lastFogZ) > 16) revealFogAt(px, pz);
-    if (bmDirty || abs(px - bmCx) > 120 || abs(pz - bmCz) > 120) {
-      bmDirty = false;
-      bmCx = px; bmCz = pz;
-      paintBiomeMap(bmOff, bmCx, bmCz, BMR + 200, 220);
-    }
-    bg.setTransform(1, 0, 0, 1, 0, 0);
-    const ox = (bmCx - px) * s, oz = (bmCz - pz) * s, half = (BMR + 200) * s;
-    bg.drawImage(bmOff, c + ox - half, c + oz - half, half * 2, half * 2);
-    bg.lineWidth = dp; bg.strokeStyle = '#ffffff22'; bg.fillStyle = '#e8fbffcc'; bg.font = bmF[1];
-    bg.textAlign = 'left'; bg.textBaseline = 'bottom';
-    for (let v = ceil((px - BMR) / BMG) * BMG; v <= px + BMR; v += BMG) { const x = c + (v - px) * s; bg.beginPath(); bg.moveTo(x, 0); bg.lineTo(x, S); bg.stroke(); bg.fillText(gridLabel(0, v), x + 3 * dp, S - 3 * dp); }
-    for (let v = ceil((pz - BMR) / BMG) * BMG; v <= pz + BMR; v += BMG) { const y = c + (v - pz) * s; bg.beginPath(); bg.moveTo(0, y); bg.lineTo(S, y); bg.stroke(); bg.fillText(gridLabel(1, v), 4 * dp, y - 2 * dp); }
-    // Milestone 8: Radial Progression Rings (400m / 1400m / 3000m) & Cardinal Civilization Overlays
-    const ox0 = c + (0 - px) * s, oz0 = c + (0 - pz) * s;
-    bg.save();
-    bg.setLineDash([6 * dp, 5 * dp]);
-    bg.lineWidth = 1.4 * dp;
-    bg.strokeStyle = '#7ff3ff55';
-    for (const rad of [400, 1400, 3000]) {
-      bg.beginPath(); bg.arc(ox0, oz0, rad * s, 0, TAU); bg.stroke();
-    }
-    bg.setLineDash([]);
-    bg.font = bmF[0]; bg.textAlign = 'center'; bg.textBaseline = 'middle';
-    const labels = [
-      ['⚙ IRON DOMINION (N)', 0, -1100, '#fbbf24'],
-      ['☀ SOLARIS LATTICE (S)', 0, 1100, '#38bdf8'],
-      ['🔮 OBSIDIAN CONCLAVE (W)', -1100, 0, '#c084fc'],
-      ['🌿 VERDANT COMMUNION (E)', 1100, 0, '#4ade80'],
-      ['⚔ NE WAR ZONE', 950, -950, '#fca5a5cc'],
-      ['⚔ NW WAR ZONE', -950, -950, '#fca5a5cc'],
-      ['⚔ SE WAR ZONE', 950, 950, '#fca5a5cc'],
-      ['⚔ SW WAR ZONE', -950, 950, '#fca5a5cc'],
-    ];
-    for (const [txt, lx, lz, col] of labels) {
-      if (fogVis(lx, lz) < 0.25) continue;
-      const sx = c + (lx - px) * s, sy = c + (lz - pz) * s;
-      if (sx > 20 && sx < S - 20 && sy > 20 && sy < S - 20) {
-        bg.fillStyle = '#031520b8'; bg.fillRect(sx - 74 * dp, sy - 9 * dp, 148 * dp, 18 * dp);
-        bg.fillStyle = col; bg.fillText(txt, sx, sy);
-      }
-    }
-    bg.restore();
-    bg.font = bmF[2]; bg.textAlign = 'center'; bg.textBaseline = 'middle';
-    compass(bg, 'N', c, 20 * dp, dp, '#ff6b6b'); compass(bg, 'S', c, S - 34 * dp, dp, '#e8fbff');
-    compass(bg, 'E', S - 20 * dp, c, dp, '#e8fbff'); compass(bg, 'W', 56 * dp, c, dp, '#e8fbff');
-    bg.font = bmF[3]; bg.textAlign = 'left'; bg.textBaseline = 'top'; bg.fillStyle = '#fff';
-    bg.fillText(`WORLD MAP (SEED ${WORLD_SEED}) · ${fmtClock(dayTime)} · J CODEX · M CLOSE`, 12 * dp, 10 * dp);
-    const bw = 500 * s, bx = S - 16 * dp - bw, by = S - 30 * dp;
-    bg.fillStyle = '#e8fbff'; bg.fillRect(bx, by, bw, 2 * dp); bg.fillRect(bx, by - 4 * dp, dp, 6 * dp); bg.fillRect(bx + bw - dp, by - 4 * dp, dp, 6 * dp);
-    bg.textAlign = 'center'; bg.textBaseline = 'bottom'; bg.fillText('500 m', bx + bw / 2, by - 4 * dp);
-    arrow(bg, c, 1.6 * dp);
-  }
+  // ---------------------------------------------------------------- biome minimap, world map & wind gauge (src/ui/minimap.js)
+  mapHud = createMapHud({
+    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct }),
+    fogVis,
+    onMoveReveal: (px, pz) => { if (hypot(px - lastFogX, pz - lastFogZ) > 16) revealFogAt(px, pz); },
+  });
+  const { mmBox, wgBox, bmBox, minimap, windGauge, bigMap } = mapHud;
 
   // ---------------------------------------------------------------- raycast targeting & harvesting
   const ZERO_INST = new Float32Array(12);
@@ -2698,7 +2349,7 @@ async function boot() {
       let dmg = max(1, round(rawDmg * axMult * resMult));
       let specNote = '';
       if (node.type === 'spawner') {
-        for (const dm of dynMobs) if (!dm.dead && dm.spawnerId === node.id) dm.aggro = true;
+        combatAI.alertSpawnerPack(node.id);
       } else if (node.type === 'dynMob') {
         node.aggro = true;
       }
@@ -3662,204 +3313,8 @@ async function boot() {
         const canAggro = !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.god && landH(F[CX], F[CZ]) > -0.35;
         const ciP = floor(F[CX] / CHK), cjP = floor(F[CZ] / CHK);
         const isNightPred = dayTime < 0.25 || dayTime > 0.73;
-        // Dynamic Spawners, Solitary Roamers & Mob Subtype AI (melee, ranged, healer, brute/solitary + starred elites)
-        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-          const ch = chunks.get(ckey(ciP + di, cjP + dj));
-          if (!ch) continue;
-          if (ch.solitarySpawns) {
-            for (const ss of ch.solitarySpawns) {
-              if (ss.spawned) continue;
-              if (hypot(ss.x - F[CX], ss.z - F[CZ]) < 68 && dynMobs.length < 28) {
-                ss.spawned = true;
-                spawnDynMob(ss.mobId, ss.x, ss.z, ss.ring || 1, ss.id);
-              }
-            }
-          }
-          if (!ch.nodes) continue;
-          for (const nd of ch.nodes) {
-            if (nd.dead || nd.type !== 'spawner') continue;
-            const dSp = hypot(nd.x - F[CX], nd.z - F[CZ]);
-            if (dSp > 48) continue;
-            nd.spawnTimer = (nd.spawnTimer ?? 4) - dt;
-            if (nd.spawnTimer <= 0) {
-              const sdef = SPAWNER_DEFS[nd.spawnerKind] || SPAWNER_DEFS[0];
-              let aliveCnt = 0;
-              for (const m of dynMobs) if (!m.dead && m.spawnerId === nd.id) aliveCnt++;
-              if (aliveCnt < sdef.maxActive && dynMobs.length < 28) {
-                const subId = sdef.subtypes[floor(Math.random() * sdef.subtypes.length)];
-                const ang = Math.random() * TAU, rad = 3.2 + Math.random() * 3.0;
-                const sx = nd.x + cos(ang) * rad, sz = nd.z + sin(ang) * rad;
-                if (landH(sx, sz) > 0.4) {
-                  const spawned = spawnDynMob(subId, sx, sz, nd.ring || 1, nd.id);
-                  if (spawned && dSp < 28) spawned.aggro = true;
-                }
-              }
-              nd.spawnTimer = sdef.interval * (0.85 + Math.random() * 0.3);
-            }
-          }
-        }
-        for (const k of DYN_MOB_KEYS) dynMobBufs[k].n = 0;
-        for (let i = dynMobs.length - 1; i >= 0; i--) {
-          const m = dynMobs[i];
-          if (m.dead) { dynMobs.splice(i, 1); continue; }
-          const dxP = F[CX] - m.x, dzP = F[CZ] - m.z;
-          const dP = hypot(dxP, dzP);
-          if (dP > 125) { dynMobs.splice(i, 1); continue; }
-          if (canAggro && dP < m.aggroR) m.aggro = true;
-          if (!canAggro) m.aggro = false;
-          if (m.atkT > 0) m.atkT = max(0, m.atkT - dt);
-          if (m.swingT > 0) m.swingT = max(0, m.swingT - dt);
-          if (m.sprintT > 0) m.sprintT = max(0, m.sprintT - dt);
-          if (m.sprintCd > 0) m.sprintCd = max(0, m.sprintCd - dt);
-          if (m.jumpCd > 0) m.jumpCd = max(0, m.jumpCd - dt);
-          if (m.rangedCd > 0) m.rangedCd = max(0, m.rangedCd - dt);
-          m.strafeT = (m.strafeT ?? 2) - dt;
-          if (m.strafeT <= 0) {
-            m.strafeDir = (m.strafeDir || 1) * -1;
-            m.strafeT = 2.0 + Math.random() * 2.6;
-          }
-          // Update vertical jump arc if leaping
-          if (m.jumpY > 0 || m.jumpVy > 0) {
-            m.jumpY += m.jumpVy * dt;
-            m.jumpVy -= 17.5 * dt;
-            if (m.jumpY <= 0) { m.jumpY = 0; m.jumpVy = 0; }
-          }
-          const oxM = m.x, ozM = m.z;
-          if (m.aggro && dP > 0.1) {
-            const nx = dxP / dP, nz = dzP / dP;
-            const tx = -nz * (m.strafeDir || 1), tz = nx * (m.strafeDir || 1);
-            m.yaw = atan2(nx, nz);
-            const fireBolt = (spd, dmgMul = 1.0, spread = 0) => {
-              const bx = m.x, by = m.y + 1.25 * m.scale, bz = m.z;
-              // Slight lead on player velocity so kiting in a straight line gets punished!
-              const tFlight = clamp(dP / spd, 0.18, 1.35);
-              let aimX = F[CX] + F[VX] * tFlight * 0.45 - bx;
-              const aimY = (F[CY] - 0.15) - by;
-              let aimZ = F[CZ] + F[VZ] * tFlight * 0.45 - bz;
-              if (spread !== 0) {
-                const cs = cos(spread), sn = sin(spread);
-                const rx = aimX * cs - aimZ * sn, rz = aimX * sn + aimZ * cs;
-                aimX = rx; aimZ = rz;
-              }
-              const len = max(0.1, hypot(aimX, aimY, aimZ));
-              enemyBolts.push({
-                x: bx, y: by, z: bz,
-                vx: (aimX / len) * spd, vy: (aimY / len) * spd, vz: (aimZ / len) * spd,
-                dmg: max(4, round(m.dmg * dmgMul)), life: 2.4, src: m.name,
-                mat: m.mat === 17 ? 17 : 20,
-              });
-              m.swingT = 0.32;
-            };
-            // Living Heartwood Giant / Planar Elder self-regeneration
-            if ((m.special === 'regen' || m.special === 'regen5') && m.hp < m.maxHp) m.hp = min(m.maxHp, m.hp + (m.special === 'regen5' ? 18 : 10) * dt);
-            if (m.role === 'healer') {
-              let hurt = null, lowPct = 0.85;
-              for (const ally of dynMobs) {
-                if (ally.dead || ally === m) continue;
-                if (ally.hp / ally.maxHp < lowPct && hypot(ally.x - m.x, ally.z - m.z) < 18) {
-                  lowPct = ally.hp / ally.maxHp; hurt = ally;
-                }
-              }
-              // Healers orbit/circle at mid-range while supporting allies
-              const radMove = dP > 15 ? 0.85 : dP < 8 ? -0.65 : 0.0;
-              m.x += (nx * radMove + tx * 0.65) * m.speed * dt;
-              m.z += (nz * radMove + tz * 0.65) * m.speed * dt;
-              if (hurt && m.atkT <= 0) {
-                hurt.hp = min(hurt.maxHp, hurt.hp + round(hurt.maxHp * 0.22));
-                m.atkT = m.cd;
-              } else if (m.atkT <= 0 && dP <= m.atkRange) {
-                fireBolt(21, 0.9);
-                m.atkT = m.cd;
-              }
-            } else if (m.role === 'ranged') {
-              // Ranged mobs actively circle-strafe around the player while keeping optimal distance
-              const radMove = dP > m.atkRange * 0.85 ? 0.9 : dP < 7.5 ? -0.75 : 0.0;
-              const nxP = m.x + (nx * radMove + tx * 0.72) * m.speed * dt;
-              const nzP = m.z + (nz * radMove + tz * 0.72) * m.speed * dt;
-              if (m.hoverY > 0 || landH(nxP, nzP) > 0.2) { m.x = nxP; m.z = nzP; }
-              if (dP <= m.atkRange && m.atkT <= 0) {
-                if (m.special === 'tribeam5') {
-                  for (const ang of [-0.22, -0.11, 0, 0.11, 0.22]) fireBolt(28, 0.72, ang);
-                } else if (m.special === 'tribeam') {
-                  fireBolt(26, 0.72, -0.11); fireBolt(26, 0.85, 0); fireBolt(26, 0.72, 0.11);
-                } else {
-                  fireBolt(23, 1.0);
-                }
-                m.atkT = m.cd;
-              }
-            } else {
-              // Melee / Brute / Solitary: circle-flank, burst sprint, gap-closing leaps, AND anti-kite ranged bolts!
-              if (dP > 7.5 && dP < 24 && m.sprintCd <= 0) {
-                m.sprintT = 1.45;
-                m.sprintCd = 5.0 + Math.random() * 3.0;
-              }
-              if (m.hoverY === 0 && m.jumpY <= 0 && dP > 5.0 && dP < 13.5 && m.jumpCd <= 0) {
-                m.jumpVy = m.role === 'melee' ? 7.0 : 5.8;
-                m.jumpCd = 5.5 + Math.random() * 3.5;
-              }
-              // Secondary ranged anti-kite attack (or Giant / Capital Guardian signature barrage!)
-              if (dP >= 9.0 && dP <= 32.0 && m.rangedCd <= 0) {
-                if (m.special === 'barrage5' || m.special === 'regen5') {
-                  for (const ang of [-0.24, -0.12, 0, 0.12, 0.24]) fireBolt(24, 0.65, ang);
-                  m.rangedCd = 3.8;
-                } else if (m.special === 'barrage' || m.special === 'regen') {
-                  fireBolt(22, 0.65, -0.14); fireBolt(23, 0.75, 0); fireBolt(22, 0.65, 0.14);
-                  m.rangedCd = 4.2;
-                } else {
-                  fireBolt(21, 0.75);
-                  m.rangedCd = 4.6 + Math.random() * 2.4;
-                }
-              }
-              if (dP > m.atkRange * 0.82) {
-                const spdMul = (m.jumpY > 0 ? 1.75 : 1.0) * (m.sprintT > 0 ? 1.62 : 1.0);
-                const flankW = (dP > 3.2 && dP < 15.0 && m.jumpY <= 0) ? 0.48 : 0.10;
-                const mx = nx + tx * flankW, mz = nz + tz * flankW;
-                const mLen = max(0.01, hypot(mx, mz));
-                const nxP = m.x + (mx / mLen) * m.speed * spdMul * dt;
-                const nzP = m.z + (mz / mLen) * m.speed * spdMul * dt;
-                if (m.hoverY > 0 || landH(nxP, nzP) > 0.2) { m.x = nxP; m.z = nzP; }
-              } else if (m.atkT <= 0) {
-                const arm = player.state.augBonuses?.armor || 0;
-                const hitMul = m.special === 'slam' ? 1.25 : 1.0;
-                const taken = max(2, round(m.dmg * hitMul * (1 - min(0.65, arm * 0.025))));
-                player.takeDamage(taken, m.special === 'slam' ? `💥 ${m.name} ground-slam! (-${taken} HP)` : `${m.name} struck you! (-${taken} HP)`);
-                dmgFlash = 1.0;
-                playSfx('hit');
-                m.atkT = m.cd;
-                m.swingT = 0.42;
-              }
-            }
-          }
-          const moved = hypot(m.x - oxM, m.z - ozM) > 0.005;
-          m.y = landH(m.x, m.z) + m.hoverY + (m.jumpY || 0) + (m.hoverY > 0 ? sin(tNow * 2.6 + i) * 0.18 : 0);
-          const bSlot = dynMobBufs[m.mesh];
-          if (bSlot && bSlot.n < MAX_DYN_MOBS) {
-            const o = bSlot.n * 12;
-            const q = qAxis(0, 1, 0, m.yaw);
-            const animCode = (m.swingT || 0) > 0 ? -4.0 : (moved ? -3.0 : -2.0);
-            bSlot.data[o] = m.x; bSlot.data[o + 1] = m.y; bSlot.data[o + 2] = m.z; bSlot.data[o + 3] = m.scale;
-            bSlot.data[o + 4] = q[0]; bSlot.data[o + 5] = q[1]; bSlot.data[o + 6] = q[2]; bSlot.data[o + 7] = q[3];
-            bSlot.data[o + 8] = m.mat; bSlot.data[o + 9] = m.seed; bSlot.data[o + 10] = 1; bSlot.data[o + 11] = animCode;
-            bSlot.n++;
-          }
-        }
-        for (const k of DYN_MOB_KEYS) if (dynMobBufs[k].n > 0) Q.writeBuffer(dynMobBufs[k].buf, 0, dynMobBufs[k].data.subarray(0, dynMobBufs[k].n * 12));
-        for (let i = enemyBolts.length - 1; i >= 0; i--) {
-          const eb = enemyBolts[i];
-          eb.x += eb.vx * dt; eb.y += eb.vy * dt; eb.z += eb.vz * dt; eb.life -= dt;
-          if (hypot(eb.x - F[CX], eb.z - F[CZ]) < 1.15 && abs(eb.y - F[CY]) < 1.35) {
-            if (canAggro) {
-              const arm = player.state.augBonuses?.armor || 0;
-              const taken = max(2, round(eb.dmg * (1 - min(0.65, arm * 0.025))));
-              player.takeDamage(taken, `Hit by ${eb.src || 'enemy bolt'}! (-${taken} HP)`);
-              dmgFlash = 0.85;
-              playSfx('hit');
-            }
-            enemyBolts.splice(i, 1);
-          } else if (eb.life <= 0 || eb.y < landH(eb.x, eb.z)) {
-            enemyBolts.splice(i, 1);
-          }
-        }
+        // Dynamic Spawners, Solitary Roamers, Mob Subtype AI & Enemy Bolts
+        combatAI.tick({ dt, tNow, px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], canAggro, ciP, cjP, chunks, ckey });
         nearPreds.length = 0;
         for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
           const ch = chunks.get(ckey(ciP + di, cjP + dj));
