@@ -576,6 +576,10 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       emi += vec3f(.85, .28, .08) * wEmber * .42;
       let eGlow = wE * cDeep * grassMask * ss(.74, .88, C.c * .5 + B.h * .6);
       emi += vec3f(.08, .62, .45) * eGlow * .28;
+      // Ring 3 Capital atmospheric ground veins (green fission N, white-gold photonic S)
+      let cCap = ss(2900., 3400., cDist);
+      let capV = grassMask * ss(.74, .88, C.c * .6 + B.h * .5) * cCap;
+      emi += vec3f(.16, .82, .22) * wN * capV * .36 + vec3f(.95, .86, .52) * wS * capV * .32;
 
       // Rocky highlands & alpine snow-dusted peaks (tinted by cardinal biome: basalt West, sandstone South, iron crags North)
       let cliffMask = ss(1.5, 5., y) * ss(.64, .42, n0.y);

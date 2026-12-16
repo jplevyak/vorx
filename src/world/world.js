@@ -612,12 +612,12 @@ export function* makeChunk(D, T, ci, cj) {
       const forest = sstep(0.34, 0.62, fbm(x * 0.028, 17, z * 0.028, 3)) * (0.45 + 0.55 * b.moist);
       const altFade = sstep(24.5, 17.5, lh);
       const highPref = 0.55 + 0.45 * sstep(6, 14, lh);
-      const northBoost = b.card.dominant === 'north' ? 1.25 : 1.0;
+      const northBoost = b.card.dominant === 'north' ? 1.25 : (b.card.dominant === 'warzone' ? 0.55 : 1.0);
       if (u > (0.08 + 0.62 * forest) * altFade * highPref * (1 - b.mystic * 0.55) * northBoost) continue;
       const lo = topSurf(x, z);
       if (lo === null || grad(x, lo, z)[1] < 0.72) continue;
       const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(0, 0, 1, rr(-0.06, 0.06)));
-      const deadChance = b.card.dominant === 'west' ? 0.68 : (b.card.dominant === 'north' && b.card.ring >= 2 ? 0.48 : (lh > 14 ? 0.18 : 0.11));
+      const deadChance = (b.card.dominant === 'west' || b.card.dominant === 'warzone') ? 0.70 : (b.card.dominant === 'north' && b.card.ring >= 2 ? 0.48 : (lh > 14 ? 0.18 : 0.11));
       const v = rnd() < deadChance ? 2 : rnd() < 0.52 ? 0 : 1;
       const id = `pn:${ci}:${cj}:${seqPn++}`;
       if (isHarvested(id)) continue;
@@ -1214,21 +1214,23 @@ export function* makeChunk(D, T, ci, cj) {
         nd.drops.coal = (nd.drops.coal || 0) + card.ring;
         nd.drops.copper_ore = (nd.drops.copper_ore || 0) + 1;
         if (card.ring >= 2) nd.drops.steel_plate = (nd.drops.steel_plate || 0) + (card.ring - 1);
+        if (card.ring >= 3 && rnd() < 0.35) nd.drops.uranium_rod = (nd.drops.uranium_rod || 0) + 1;
       } else if (card.dominant === 'south' && nd.type !== 'tree') {
         nd.name = card.ring >= 3 ? 'Quantum Lattice Node' : card.ring === 2 ? 'Prismatic Silicon Monolith' : 'Quartz-Silicon Outcrop';
         nd.drops.silicon = (nd.drops.silicon || 0) + card.ring;
-        if (card.ring >= 2 && nd.type === 'crystal') nd.drops.optic_chip = (nd.drops.optic_chip || 0) + 1;
+        if (card.ring >= 2 && nd.type === 'crystal') nd.drops.optic_chip = (nd.drops.optic_chip || 0) + (card.ring - 1);
       } else if (card.dominant === 'west' && nd.type !== 'tree') {
         nd.name = card.ring >= 3 ? 'Abyssal Runestone Monolith' : card.ring === 2 ? 'Runic Obsidian Pillar' : 'Brimstone Basalt';
         nd.drops.void_salt = (nd.drops.void_salt || 0) + card.ring;
         if (card.ring >= 2) nd.drops.mana_shard = (nd.drops.mana_shard || 0) + card.ring;
+        if (card.ring >= 3 && nd.type === 'crystal' && rnd() < 0.35) nd.drops.mana_core = (nd.drops.mana_core || 0) + 1;
       } else if (card.dominant === 'east' && nd.type === 'tree') {
         nd.name = card.ring >= 3 ? 'World-Root Heartwood' : card.ring === 2 ? 'Heartwood Giant' : 'Briar Oak';
         nd.drops.resin = (nd.drops.resin || 0) + card.ring;
-        if (card.ring >= 2 || rnd() < 0.35) nd.drops.spirit_dew = (nd.drops.spirit_dew || 0) + (card.ring >= 2 ? 2 : 1);
+        if (card.ring >= 2 || rnd() < 0.35) nd.drops.spirit_dew = (nd.drops.spirit_dew || 0) + (card.ring >= 3 ? 3 : card.ring === 2 ? 2 : 1);
       } else if (card.dominant === 'east' && nd.type === 'crystal') {
         nd.name = card.ring >= 3 ? 'Astral Echo-Crystal' : card.ring === 2 ? 'Mind-Crystal Spire' : 'Spirit Crystal';
-        nd.drops.spirit_dew = (nd.drops.spirit_dew || 0) + 1;
+        nd.drops.spirit_dew = (nd.drops.spirit_dew || 0) + card.ring;
       }
     }
   }

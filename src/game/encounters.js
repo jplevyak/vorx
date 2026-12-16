@@ -69,10 +69,16 @@ export const MOB_DEFS = {
   alpha_wolf:       { name: 'Alpha Timber Wolf',   role: 'solitary', mesh: 'beast',   mat: 15, seed: 0.20, scale: 1.08, hp: 150, dmg: 18, speed: 7.4, atkRange: 2.8, aggroR: 32, cd: 1.3, weakTo: 'slash',  drops: { hide: 3, sinew: 2, bone: 2, raw_meat: 2 } },
 
   // Solitary Giants (Ring 2–3 Roamers & Rare Elites with signature abilities)
-  siege_walker:     { name: 'Siege-Walker',      role: 'solitary', special: 'barrage',  mesh: 'walker', mat: 18, seed: 0.42, scale: 1.45, hp: 380, dmg: 34, speed: 4.3, atkRange: 3.8, aggroR: 36, cd: 2.3, weakTo: 'blunt',  drops: { steel_plate: 4, mech_frame: 1, uranium_rod: 1 } },
-  prism_sentinel:   { name: 'Prism Sentinel',    role: 'ranged',   special: 'tribeam',  mesh: 'drone',  mat: 18, seed: 0.88, scale: 1.65, hp: 340, dmg: 30, speed: 5.6, atkRange: 28,  aggroR: 38, cd: 2.2, weakTo: 'blunt',  hoverY: 2.8, drops: { optic_chip: 3, silicon: 6, mana_core: 1 } },
-  obsidian_golem:   { name: 'Obsidian Golem',    role: 'solitary', special: 'slam',     mesh: 'golem',  mat: 17, seed: 0.42, scale: 1.38, hp: 420, dmg: 36, speed: 4.1, atkRange: 4.2, aggroR: 34, cd: 2.4, weakTo: 'blunt',  drops: { void_salt: 4, mana_core: 1, stone_brick: 6 } },
-  briar_warden:     { name: 'Briar-Warden',      role: 'solitary', special: 'regen',    mesh: 'golem',  mat: 17, seed: 0.88, scale: 1.42, hp: 390, dmg: 32, speed: 4.4, atkRange: 4.0, aggroR: 34, cd: 2.2, weakTo: 'slash',  drops: { spirit_dew: 4, resin: 6, wood: 10 } },
+  siege_walker:       { name: 'Siege-Walker',       role: 'solitary', special: 'barrage',  mesh: 'walker',  mat: 18, seed: 0.42, scale: 1.45, hp: 380,  dmg: 34, speed: 4.3, atkRange: 3.8, aggroR: 36, cd: 2.3, weakTo: 'blunt',  drops: { steel_plate: 4, mech_frame: 1, uranium_rod: 1 } },
+  prism_sentinel:     { name: 'Prism Sentinel',     role: 'ranged',   special: 'tribeam',  mesh: 'drone',   mat: 18, seed: 0.88, scale: 1.65, hp: 340,  dmg: 30, speed: 5.6, atkRange: 28,  aggroR: 38, cd: 2.2, weakTo: 'blunt',  hoverY: 2.8, drops: { optic_chip: 3, silicon: 6, mana_core: 1 } },
+  obsidian_golem:     { name: 'Obsidian Golem',     role: 'solitary', special: 'slam',     mesh: 'golem',   mat: 17, seed: 0.42, scale: 1.38, hp: 420,  dmg: 36, speed: 4.1, atkRange: 4.2, aggroR: 34, cd: 2.4, weakTo: 'blunt',  drops: { void_salt: 4, mana_core: 1, stone_brick: 6 } },
+  briar_warden:       { name: 'Briar-Warden',       role: 'solitary', special: 'regen',    mesh: 'golem',   mat: 17, seed: 0.88, scale: 1.42, hp: 390,  dmg: 32, speed: 4.4, atkRange: 4.0, aggroR: 34, cd: 2.2, weakTo: 'slash',  drops: { spirit_dew: 4, resin: 6, wood: 10 } },
+
+  // Ring 3 Capital Guardians (Rare Boss-Class Endgame Encounters)
+  fission_colossus:   { name: '👑 Fission Colossus',   role: 'solitary', special: 'barrage5', mesh: 'walker',  mat: 18, seed: 0.42, scale: 2.15, hp: 950,  dmg: 46, speed: 4.6, atkRange: 4.8, aggroR: 44, cd: 2.1, weakTo: 'blunt',  drops: { uranium_rod: 3, steel_plate: 8, mech_frame: 2 } },
+  solaris_archon:     { name: '👑 Solaris Archon',     role: 'ranged',   special: 'tribeam5', mesh: 'strider', mat: 18, seed: 0.88, scale: 2.25, hp: 860,  dmg: 42, speed: 6.4, atkRange: 34,  aggroR: 46, cd: 2.0, weakTo: 'blunt',  drops: { optic_chip: 5, silicon: 10, mana_core: 2 } },
+  abyssal_gatekeeper: { name: '👑 Abyssal Gatekeeper', role: 'solitary', special: 'slam',     mesh: 'golem',   mat: 17, seed: 0.42, scale: 2.05, hp: 1020, dmg: 48, speed: 4.5, atkRange: 5.0, aggroR: 44, cd: 2.2, weakTo: 'blunt',  drops: { void_salt: 6, mana_core: 3, stone_brick: 10 } },
+  planar_elder:       { name: '👑 Planar Elder',       role: 'solitary', special: 'regen5',   mesh: 'golem',   mat: 17, seed: 0.88, scale: 2.10, hp: 940,  dmg: 44, speed: 4.7, atkRange: 4.8, aggroR: 44, cd: 2.1, weakTo: 'slash',  drops: { spirit_dew: 6, mana_core: 3, resin: 10 } },
 };
 
 export function rollStars(rng, ring = 1) {
@@ -102,31 +108,48 @@ export function starStats(def, stars, ring = 1) {
 // Choose a solitary roamer for a Ring 1–3 chunk based on cardinal direction, ring & sub-biome
 export function pickSolitaryMob(card, subBiome, r) {
   if (!card || card.ring <= 0) return null;
+  if (card.dominant === 'warzone') {
+    // Diagonal War-Zone Margins: mix the two adjacent civilizations' creatures!
+    const m = card.marginName || '';
+    const isNE = m.startsWith('NE'), isNW = m.startsWith('NW'), isSE = m.startsWith('SE');
+    if (card.ring === 1) {
+      const pair = isNE ? ['scrap_hulk', 'moss_stag'] : isNW ? ['scrap_hulk', 'ash_hound'] : isSE ? ['mirror_strider', 'moss_stag'] : ['mirror_strider', 'ash_hound'];
+      return r < 0.5 ? pair[0] : pair[1];
+    }
+    const pair = isNE ? ['siege_walker', 'briar_warden'] : isNW ? ['siege_walker', 'obsidian_golem'] : isSE ? ['prism_sentinel', 'briar_warden'] : ['prism_sentinel', 'obsidian_golem'];
+    return r < 0.5 ? pair[0] : pair[1];
+  }
   if (card.ring === 1) {
     if (card.dominant === 'north') return subBiome === 'forest' && r < 0.45 ? 'alpha_wolf' : 'scrap_hulk';
     if (card.dominant === 'south') return 'mirror_strider';
     if (card.dominant === 'west') return 'ash_hound';
     if (card.dominant === 'east') return subBiome === 'mountains' && r < 0.4 ? 'alpha_wolf' : 'moss_stag';
-    // War-Zone Margins: mix of Ring 1 solitary predators
-    const pool = ['scrap_hulk', 'mirror_strider', 'ash_hound', 'moss_stag'];
-    return pool[Math.floor(r * pool.length) % pool.length];
+  }
+  if (card.ring >= 3 && r < 0.38) {
+    // Rare Capital Guardians (Boss-Class)
+    if (card.dominant === 'north') return 'fission_colossus';
+    if (card.dominant === 'south') return 'solaris_archon';
+    if (card.dominant === 'west') return 'abyssal_gatekeeper';
+    return 'planar_elder';
   }
   // Ring 2–3: heavy solitary giants (with occasional Ring 1 alpha in lowland sub-biomes)
-  if (card.dominant === 'north') return subBiome === 'mountains' || r < 0.65 ? 'siege_walker' : 'scrap_hulk';
-  if (card.dominant === 'south') return subBiome === 'mountains' || r < 0.65 ? 'prism_sentinel' : 'mirror_strider';
-  if (card.dominant === 'west') return subBiome === 'mountains' || r < 0.65 ? 'obsidian_golem' : 'ash_hound';
-  if (card.dominant === 'east') return subBiome === 'mountains' || r < 0.65 ? 'briar_warden' : 'moss_stag';
-  const gPool = ['siege_walker', 'prism_sentinel', 'obsidian_golem', 'briar_warden'];
-  return gPool[Math.floor(r * gPool.length) % gPool.length];
+  if (card.dominant === 'north') return subBiome === 'mountains' || r < 0.72 ? 'siege_walker' : 'scrap_hulk';
+  if (card.dominant === 'south') return subBiome === 'mountains' || r < 0.72 ? 'prism_sentinel' : 'mirror_strider';
+  if (card.dominant === 'west') return subBiome === 'mountains' || r < 0.72 ? 'obsidian_golem' : 'ash_hound';
+  return subBiome === 'mountains' || r < 0.72 ? 'briar_warden' : 'moss_stag';
 }
 
 // Choose a spawner kind for a Ring 1–3 chunk based on cardinal direction & sub-biome
 export function pickSpawnerKind(card, subBiome, r) {
   if (!card || card.ring <= 0) return -1;
-  if (card.dominant === 'west') return r < 0.22 && card.ring === 1 ? 0 : 1; // Summoning Brazier (+ rare Junk Totem in Fringe)
+  if (card.dominant === 'west') return r < 0.22 && card.ring === 1 ? 0 : 1; // Summoning Brazier
   if (card.dominant === 'east') return r < 0.22 && card.ring === 1 ? 0 : 2; // Thorn Mound
   if (card.dominant === 'north') return card.ring >= 2 ? 3 : (subBiome === 'mountains' || r < 0.45 ? 3 : 0); // Automaton Hatch / Junk Totem
   if (card.dominant === 'south') return card.ring >= 2 ? 4 : (r < 0.50 ? 4 : 0); // Drone Relay Pod / Junk Totem
-  // Diagonal War-Zone Margins: mix neighboring spawner families
-  return Math.floor(r * SPAWNER_DEFS.length) % SPAWNER_DEFS.length;
+  // Diagonal War-Zone Margins: mix the two neighboring civilizations' spawner families!
+  const m = card.marginName || '';
+  if (m.startsWith('NE')) return r < 0.5 ? 3 : 2; // North Hatch + East Thorn Mound
+  if (m.startsWith('NW')) return r < 0.5 ? 3 : 1; // North Hatch + West Brazier
+  if (m.startsWith('SE')) return r < 0.5 ? 4 : 2; // South Pod + East Thorn Mound
+  return r < 0.5 ? 4 : 1;                         // South Pod + West Brazier
 }

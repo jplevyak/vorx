@@ -3732,8 +3732,8 @@ async function boot() {
               });
               m.swingT = 0.32;
             };
-            // Living Heartwood Giant self-regeneration
-            if (m.special === 'regen' && m.hp < m.maxHp) m.hp = min(m.maxHp, m.hp + 10 * dt);
+            // Living Heartwood Giant / Planar Elder self-regeneration
+            if ((m.special === 'regen' || m.special === 'regen5') && m.hp < m.maxHp) m.hp = min(m.maxHp, m.hp + (m.special === 'regen5' ? 18 : 10) * dt);
             if (m.role === 'healer') {
               let hurt = null, lowPct = 0.85;
               for (const ally of dynMobs) {
@@ -3760,7 +3760,9 @@ async function boot() {
               const nzP = m.z + (nz * radMove + tz * 0.72) * m.speed * dt;
               if (m.hoverY > 0 || landH(nxP, nzP) > 0.2) { m.x = nxP; m.z = nzP; }
               if (dP <= m.atkRange && m.atkT <= 0) {
-                if (m.special === 'tribeam') {
+                if (m.special === 'tribeam5') {
+                  for (const ang of [-0.22, -0.11, 0, 0.11, 0.22]) fireBolt(28, 0.72, ang);
+                } else if (m.special === 'tribeam') {
                   fireBolt(26, 0.72, -0.11); fireBolt(26, 0.85, 0); fireBolt(26, 0.72, 0.11);
                 } else {
                   fireBolt(23, 1.0);
@@ -3777,9 +3779,12 @@ async function boot() {
                 m.jumpVy = m.role === 'melee' ? 7.0 : 5.8;
                 m.jumpCd = 5.5 + Math.random() * 3.5;
               }
-              // Secondary ranged anti-kite attack (or Giant signature barrage/volley!)
-              if (dP >= 9.0 && dP <= 28.0 && m.rangedCd <= 0) {
-                if (m.special === 'barrage' || m.special === 'regen') {
+              // Secondary ranged anti-kite attack (or Giant / Capital Guardian signature barrage!)
+              if (dP >= 9.0 && dP <= 32.0 && m.rangedCd <= 0) {
+                if (m.special === 'barrage5' || m.special === 'regen5') {
+                  for (const ang of [-0.24, -0.12, 0, 0.12, 0.24]) fireBolt(24, 0.65, ang);
+                  m.rangedCd = 3.8;
+                } else if (m.special === 'barrage' || m.special === 'regen') {
                   fireBolt(22, 0.65, -0.14); fireBolt(23, 0.75, 0); fireBolt(22, 0.65, 0.14);
                   m.rangedCd = 4.2;
                 } else {
