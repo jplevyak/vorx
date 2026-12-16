@@ -436,6 +436,26 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
     let billow = sin(clamp(drop / 1.75, 0., 1.) * 3.14159) * sail;
     lp_.z -= billow * (.18 + .07 * sin(g.cam.w * 4.2 + lp_.x * 2.5));
   }
+  if (i.c.w < -1.5) { // dynamic mob limb, arm, weapon & head animation (-2 idle, -3 moving, -4 attacking)
+    let moveA = clamp(-i.c.w - 2., 0., 1.);
+    let atkA = clamp(-i.c.w - 3., 0., 1.);
+    let ph = g.cam.w * 9.5 + i.c.y * 63. + i.a.x * .37;
+    let side = select(-1., 1., lp_.x >= 0.);
+    // Striding legs (lower body left/right of centerline)
+    let legW = ss(1.05, .35, lp_.y) * ss(.08, .18, abs(lp_.x));
+    let legS = sin(ph) * side * (.24 * moveA + .04);
+    lp_.z += legS * legW;
+    lp_.y += max(0., cos(ph) * side) * .09 * moveA * legW;
+    // Swinging arms / weapons / cannons (counter-phase to legs + forward cleave on attack)
+    let armW = ss(.45, .85, lp_.y) * ss(.20, .34, abs(lp_.x));
+    lp_.z += (-sin(ph) * side * .20 * moveA + sin(g.cam.w * 20.) * .26 * atkA) * armW;
+    lp_.y += (sin(ph) * side * .06 * moveA - .12 * atkA) * armW;
+    // Head & upper torso breathing, stride bob & alert head turn
+    let headW = ss(.95, 1.35, lp_.y);
+    lp_.y += (sin(g.cam.w * 2.8 + i.c.y * 40.) * .03 + abs(sin(ph)) * .06 * moveA) * headW;
+    lp_.x += sin(g.cam.w * 2.1 + i.c.y * 27.) * .055 * headW;
+    lp_.z += .16 * atkA * headW;
+  }
   var w = i.a.xyz + qrot(i.b, lp_ * sc);
   if (abs(i.c.x - 15.) > .5 && i.c.w > -.5) { w.y += sin(g.cam.w * .3 + i.c.y * 40.) * i.c.w; }
   if (i.c.w > -.5 && (abs(i.c.x - 6.) < .5 || abs(i.c.x - 12.) < .5 || abs(i.c.x - 14.) < .5)) { // palm, pine & oak wind sway

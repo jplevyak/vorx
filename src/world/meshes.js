@@ -2418,6 +2418,29 @@ export function meshMob(kind = 'goblin') {
       m.tube([[s * 0.36, 0.95, 0], [s * 0.42, 0.46, 0.06], [s * 0.40, 0.0, 0.04]], (k) => [0.22, 0.20, 0.24][k], 7, true, () => 0.18);
       m.tube([[s * 0.68, 1.98, 0.04], [s * 0.84, 1.32, 0.24], [s * 0.72, 0.72, 0.42]], (k) => [0.22, 0.20, 0.26][k], 7, true, () => 0.22);
     }
+  } else if (kind === 'strider') {
+    // Tall reflective three-legged Solaris Mirror-Strider with hovering optic prism head
+    m.tube([[0, 1.55, 0], [0, 2.25, 0.08], [0, 2.65, 0.14]], (k) => [0.28, 0.34, 0.18][k], 6, true, () => 0.24);
+    box(0, 2.22, 0.42, 0.28, 0.22, 0.16, 0.92); // glowing photonic eye
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * TAU + 0.52;
+      const sx = cos(a), sz = sin(a);
+      m.tube([[sx * 0.24, 1.60, sz * 0.24], [sx * 0.68, 0.92, sz * 0.68], [sx * 0.48, 0.0, sz * 0.48]], (k) => [0.10, 0.08, 0.05][k], 6, true, () => 0.22);
+    }
+  } else if (kind === 'beast') {
+    // Muscular horned/armored solitary quadruped (Scrap-Hulk / Ash-Hound / Moss-Stag / Alpha Wolf)
+    m.tube([[0, 0.85, -0.65], [0, 0.96, 0.0], [0, 1.05, 0.58]], (k) => [0.34, 0.42, 0.38][k], 9, true, () => 0.22);
+    m.tube([[0, 1.06, 0.52], [0, 1.24, 0.82], [0, 1.18, 1.08]], (k) => [0.28, 0.24, 0.14][k], 8, true, () => 0.28);
+    // Glowing eyes + twin swept horns/antlers
+    box(-0.12, 1.28, 0.92, 0.08, 0.08, 0.08, 0.92);
+    box(+0.12, 1.28, 0.92, 0.08, 0.08, 0.08, 0.92);
+    for (const s of [-1, 1]) {
+      m.tube([[s * 0.14, 1.36, 0.78], [s * 0.44, 1.68, 0.66], [s * 0.58, 1.92, 0.82]], (k) => [0.06, 0.045, 0.02][k], 6, true, () => 0.35);
+      // Fore & hind muscular legs
+      m.tube([[s * 0.30, 0.95, 0.42], [s * 0.34, 0.48, 0.48], [s * 0.32, 0.0, 0.44]], (k) => [0.14, 0.11, 0.09][k], 6, true, () => 0.20);
+      m.tube([[s * 0.28, 0.85, -0.46], [s * 0.32, 0.44, -0.52], [s * 0.30, 0.0, -0.44]], (k) => [0.14, 0.11, 0.09][k], 6, true, () => 0.20);
+    }
+    m.tube([[0, 0.92, -0.68], [0, 0.78, -1.06]], (k) => k ? 0.04 : 0.08, 6, true, () => 0.25); // tail
   } else {
     // 'walker': Armored twin-legged industrial Scrap-Jack / Siege-Walker mech
     box(0, 1.65, 0, 1.15, 0.92, 1.25, 0.22); // armored chassis

@@ -434,7 +434,7 @@ async function boot() {
   const bBufs = BUILD_PIECES.map(() => ({ n: 0, buf: null }));
   const LOG_TYPES = ['foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar'];
   const logBufs = Object.fromEntries(LOG_TYPES.map((t) => [t, { n: 0, buf: null }]));
-  const DYN_MOB_KEYS = ['goblin', 'golem', 'walker', 'imp', 'drone'];
+  const DYN_MOB_KEYS = ['goblin', 'golem', 'walker', 'strider', 'beast', 'imp', 'drone'];
   const MAX_DYN_MOBS = 24;
   const dynMobs = [];
   let dynMobSeq = 1;
@@ -459,9 +459,10 @@ async function boot() {
       kind: mobId,
       name: st.name,
       role: def.role,
+      special: def.special || '',
       mesh: def.mesh,
       mat: def.mat,
-      seed: stars === 2 ? 0.92 : stars === 1 ? 0.68 : def.seed,
+      seed: def.seed,
       scale: st.scale,
       x, y: gy + (def.hoverY || 0), z,
       yaw: Math.random() * TAU,
@@ -481,6 +482,15 @@ async function boot() {
       spawnerId,
       aggro: false,
       dead: false,
+      strafeDir: Math.random() < 0.5 ? 1 : -1,
+      strafeT: 1.8 + Math.random() * 2.5,
+      sprintT: 0,
+      sprintCd: 2.5 + Math.random() * 3.0,
+      jumpY: 0,
+      jumpVy: 0,
+      jumpCd: 3.0 + Math.random() * 3.5,
+      rangedCd: 3.5 + Math.random() * 2.5,
+      swingT: 0,
     };
     dynMobs.push(m);
     return m;
@@ -1045,9 +1055,11 @@ async function boot() {
   }
   const SPAWNER_M = [0, 1, 2, 3, 4].map((k) => { const sm = meshSpawner(k).build(); meshes.push(sm); return sm; });
   const DYN_MOB_M = {
-    goblin: (() => { const mm = meshMob('goblin').build(); meshes.push(mm); return mm; })(),
-    golem:  (() => { const mm = meshMob('golem').build(); meshes.push(mm); return mm; })(),
-    walker: (() => { const mm = meshMob('walker').build(); meshes.push(mm); return mm; })(),
+    goblin:  (() => { const mm = meshMob('goblin').build(); meshes.push(mm); return mm; })(),
+    golem:   (() => { const mm = meshMob('golem').build(); meshes.push(mm); return mm; })(),
+    walker:  (() => { const mm = meshMob('walker').build(); meshes.push(mm); return mm; })(),
+    strider: (() => { const mm = meshMob('strider').build(); meshes.push(mm); return mm; })(),
+    beast:   (() => { const mm = meshMob('beast').build(); meshes.push(mm); return mm; })(),
     imp: IMP,
     drone: DRONE,
   };
@@ -1173,6 +1185,7 @@ async function boot() {
     c.coconutCrabs = list(Wd.coconutCrabs || [], 8);
     c.ruins = Wd.ruins.map((r) => list(r, 12));
     c.spawners = (Wd.spawners || [[], [], [], [], []]).map((s) => list(s, 12));
+    c.solitarySpawns = Wd.solitarySpawns || [];
     Q.writeTexture({ texture: tVol, origin: [slot(ci) * CVX / 2, 0, slot(cj) * CVX / 2] }, Wd.volD, { bytesPerRow: CVX, rowsPerImage: NY / 2 }, [CVX / 2, NY / 2, CVX / 2]);
     Q.writeTexture({ texture: tMap, origin: [slot(ci) * 128, slot(cj) * 128] }, Wd.gm, { bytesPerRow: 512 }, [128, 128]);
     return c;
@@ -3339,8 +3352,21 @@ async function boot() {
           x = F[CX]; z = F[CZ]; vx = vz = 0; g = ground(x, y + 0.2, z, 14);
         }
         F[GND] = g;
-        if (g < -1e8 || g > 1e8 || swellY(x, z, F[TIME]) - g > 1.9) {
-          F[WALK] = 0;
+        const lhWalk = landH(x, z);
+        if (g > 1e8 && lhWalk > 0.5) {
+          // Clipped into a slope/rock/bed — lift cleanly onto the surface instead of dropping underground
+          const safeG = max(lhWalk, footY);
+          F[GND] = safeG;
+          y = safeG + EYE + 0.15;
+          vy = 0;
+        } else if (g < -1e8 || g > 1e8 || swellY(x, z, F[TIME]) - g > 1.9) {
+          if (lhWalk > 0.8) {
+            F[GND] = lhWalk;
+            y = lhWalk + EYE;
+            vy = 0;
+          } else {
+            F[WALK] = 0;
+          }
         } else {
           const tgt = g + EYE;
           if (vy > 0 || y > tgt + 0.4) {
@@ -3451,7 +3477,7 @@ async function boot() {
           lightOrbs[i].life -= dt;
           if (lightOrbs[i].life <= 0) lightOrbs.splice(i, 1);
         }
-        orbCount = min(MAX_ORBS, bolts.length + lightOrbs.length);
+        orbCount = min(MAX_ORBS, bolts.length + lightOrbs.length + enemyBolts.length);
         if (orbCount > 0) {
           let k = 0;
           for (let i = 0; i < bolts.length && k < MAX_ORBS; i++, k++) {
@@ -3459,6 +3485,12 @@ async function boot() {
             orbData[o] = b.x; orbData[o + 1] = b.y; orbData[o + 2] = b.z; orbData[o + 3] = b.mat === 18 ? 0.65 : 0.85;
             orbData[o + 4] = 0; orbData[o + 5] = 0; orbData[o + 6] = 0; orbData[o + 7] = 1;
             orbData[o + 8] = b.mat || 17; orbData[o + 9] = 0.5; orbData[o + 10] = 1; orbData[o + 11] = 0;
+          }
+          for (let i = 0; i < enemyBolts.length && k < MAX_ORBS; i++, k++) {
+            const eb = enemyBolts[i], o = k * 12;
+            orbData[o] = eb.x; orbData[o + 1] = eb.y; orbData[o + 2] = eb.z; orbData[o + 3] = 0.72;
+            orbData[o + 4] = 0; orbData[o + 5] = 0; orbData[o + 6] = 0; orbData[o + 7] = 1;
+            orbData[o + 8] = eb.mat || 20; orbData[o + 9] = 0.5; orbData[o + 10] = 1; orbData[o + 11] = 0;
           }
           for (let i = 0; i < lightOrbs.length && k < MAX_ORBS; i++, k++) {
             const lo = lightOrbs[i], o = k * 12;
@@ -3612,10 +3644,20 @@ async function boot() {
         const canAggro = !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.god && landH(F[CX], F[CZ]) > -0.35;
         const ciP = floor(F[CX] / CHK), cjP = floor(F[CZ] / CHK);
         const isNightPred = dayTime < 0.25 || dayTime > 0.73;
-        // Dynamic Spawners & Mob Subtype AI (melee, ranged, healer, brute/solitary + starred elites)
+        // Dynamic Spawners, Solitary Roamers & Mob Subtype AI (melee, ranged, healer, brute/solitary + starred elites)
         for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
           const ch = chunks.get(ckey(ciP + di, cjP + dj));
-          if (!ch || !ch.nodes) continue;
+          if (!ch) continue;
+          if (ch.solitarySpawns) {
+            for (const ss of ch.solitarySpawns) {
+              if (ss.spawned) continue;
+              if (hypot(ss.x - F[CX], ss.z - F[CZ]) < 68 && dynMobs.length < 28) {
+                ss.spawned = true;
+                spawnDynMob(ss.mobId, ss.x, ss.z, ss.ring || 1, ss.id);
+              }
+            }
+          }
+          if (!ch.nodes) continue;
           for (const nd of ch.nodes) {
             if (nd.dead || nd.type !== 'spawner') continue;
             const dSp = hypot(nd.x - F[CX], nd.z - F[CZ]);
@@ -3648,9 +3690,50 @@ async function boot() {
           if (canAggro && dP < m.aggroR) m.aggro = true;
           if (!canAggro) m.aggro = false;
           if (m.atkT > 0) m.atkT = max(0, m.atkT - dt);
+          if (m.swingT > 0) m.swingT = max(0, m.swingT - dt);
+          if (m.sprintT > 0) m.sprintT = max(0, m.sprintT - dt);
+          if (m.sprintCd > 0) m.sprintCd = max(0, m.sprintCd - dt);
+          if (m.jumpCd > 0) m.jumpCd = max(0, m.jumpCd - dt);
+          if (m.rangedCd > 0) m.rangedCd = max(0, m.rangedCd - dt);
+          m.strafeT = (m.strafeT ?? 2) - dt;
+          if (m.strafeT <= 0) {
+            m.strafeDir = (m.strafeDir || 1) * -1;
+            m.strafeT = 2.0 + Math.random() * 2.6;
+          }
+          // Update vertical jump arc if leaping
+          if (m.jumpY > 0 || m.jumpVy > 0) {
+            m.jumpY += m.jumpVy * dt;
+            m.jumpVy -= 17.5 * dt;
+            if (m.jumpY <= 0) { m.jumpY = 0; m.jumpVy = 0; }
+          }
+          const oxM = m.x, ozM = m.z;
           if (m.aggro && dP > 0.1) {
             const nx = dxP / dP, nz = dzP / dP;
+            const tx = -nz * (m.strafeDir || 1), tz = nx * (m.strafeDir || 1);
             m.yaw = atan2(nx, nz);
+            const fireBolt = (spd, dmgMul = 1.0, spread = 0) => {
+              const bx = m.x, by = m.y + 1.25 * m.scale, bz = m.z;
+              // Slight lead on player velocity so kiting in a straight line gets punished!
+              const tFlight = clamp(dP / spd, 0.18, 1.35);
+              let aimX = F[CX] + F[VX] * tFlight * 0.45 - bx;
+              const aimY = (F[CY] - 0.15) - by;
+              let aimZ = F[CZ] + F[VZ] * tFlight * 0.45 - bz;
+              if (spread !== 0) {
+                const cs = cos(spread), sn = sin(spread);
+                const rx = aimX * cs - aimZ * sn, rz = aimX * sn + aimZ * cs;
+                aimX = rx; aimZ = rz;
+              }
+              const len = max(0.1, hypot(aimX, aimY, aimZ));
+              enemyBolts.push({
+                x: bx, y: by, z: bz,
+                vx: (aimX / len) * spd, vy: (aimY / len) * spd, vz: (aimZ / len) * spd,
+                dmg: max(4, round(m.dmg * dmgMul)), life: 2.4, src: m.name,
+                mat: m.mat === 17 ? 17 : 20,
+              });
+              m.swingT = 0.32;
+            };
+            // Living Heartwood Giant self-regeneration
+            if (m.special === 'regen' && m.hp < m.maxHp) m.hp = min(m.maxHp, m.hp + 10 * dt);
             if (m.role === 'healer') {
               let hurt = null, lowPct = 0.85;
               for (const ally of dynMobs) {
@@ -3659,46 +3742,81 @@ async function boot() {
                   lowPct = ally.hp / ally.maxHp; hurt = ally;
                 }
               }
+              // Healers orbit/circle at mid-range while supporting allies
+              const radMove = dP > 15 ? 0.85 : dP < 8 ? -0.65 : 0.0;
+              m.x += (nx * radMove + tx * 0.65) * m.speed * dt;
+              m.z += (nz * radMove + tz * 0.65) * m.speed * dt;
               if (hurt && m.atkT <= 0) {
                 hurt.hp = min(hurt.maxHp, hurt.hp + round(hurt.maxHp * 0.22));
                 m.atkT = m.cd;
-              } else if (dP > 14) {
-                m.x += nx * m.speed * dt; m.z += nz * m.speed * dt;
-              } else if (dP < 8) {
-                m.x -= nx * m.speed * 0.65 * dt; m.z -= nz * m.speed * 0.65 * dt;
-              } else if (m.atkT <= 0) {
-                enemyBolts.push({ x: m.x, y: m.y + 1.2, z: m.z, vx: nx * 18, vy: (F[CY] - (m.y + 1.2)) / max(0.25, dP / 18), vz: nz * 18, dmg: m.dmg, life: 2.2 });
+              } else if (m.atkT <= 0 && dP <= m.atkRange) {
+                fireBolt(21, 0.9);
                 m.atkT = m.cd;
               }
             } else if (m.role === 'ranged') {
-              if (dP > m.atkRange * 0.88) { m.x += nx * m.speed * dt; m.z += nz * m.speed * dt; }
-              else if (dP < 6.5) { m.x -= nx * m.speed * 0.65 * dt; m.z -= nz * m.speed * 0.65 * dt; }
+              // Ranged mobs actively circle-strafe around the player while keeping optimal distance
+              const radMove = dP > m.atkRange * 0.85 ? 0.9 : dP < 7.5 ? -0.75 : 0.0;
+              const nxP = m.x + (nx * radMove + tx * 0.72) * m.speed * dt;
+              const nzP = m.z + (nz * radMove + tz * 0.72) * m.speed * dt;
+              if (m.hoverY > 0 || landH(nxP, nzP) > 0.2) { m.x = nxP; m.z = nzP; }
               if (dP <= m.atkRange && m.atkT <= 0) {
-                enemyBolts.push({ x: m.x, y: m.y + 1.1, z: m.z, vx: nx * 20, vy: (F[CY] - (m.y + 1.1)) / max(0.2, dP / 20), vz: nz * 20, dmg: m.dmg, life: 2.2 });
+                if (m.special === 'tribeam') {
+                  fireBolt(26, 0.72, -0.11); fireBolt(26, 0.85, 0); fireBolt(26, 0.72, 0.11);
+                } else {
+                  fireBolt(23, 1.0);
+                }
                 m.atkT = m.cd;
               }
             } else {
+              // Melee / Brute / Solitary: circle-flank, burst sprint, gap-closing leaps, AND anti-kite ranged bolts!
+              if (dP > 7.5 && dP < 24 && m.sprintCd <= 0) {
+                m.sprintT = 1.45;
+                m.sprintCd = 5.0 + Math.random() * 3.0;
+              }
+              if (m.hoverY === 0 && m.jumpY <= 0 && dP > 5.0 && dP < 13.5 && m.jumpCd <= 0) {
+                m.jumpVy = m.role === 'melee' ? 7.0 : 5.8;
+                m.jumpCd = 5.5 + Math.random() * 3.5;
+              }
+              // Secondary ranged anti-kite attack (or Giant signature barrage/volley!)
+              if (dP >= 9.0 && dP <= 28.0 && m.rangedCd <= 0) {
+                if (m.special === 'barrage' || m.special === 'regen') {
+                  fireBolt(22, 0.65, -0.14); fireBolt(23, 0.75, 0); fireBolt(22, 0.65, 0.14);
+                  m.rangedCd = 4.2;
+                } else {
+                  fireBolt(21, 0.75);
+                  m.rangedCd = 4.6 + Math.random() * 2.4;
+                }
+              }
               if (dP > m.atkRange * 0.82) {
-                const nxP = m.x + nx * m.speed * dt, nzP = m.z + nz * m.speed * dt;
-                if (landH(nxP, nzP) > 0.2) { m.x = nxP; m.z = nzP; }
+                const spdMul = (m.jumpY > 0 ? 1.75 : 1.0) * (m.sprintT > 0 ? 1.62 : 1.0);
+                const flankW = (dP > 3.2 && dP < 15.0 && m.jumpY <= 0) ? 0.48 : 0.10;
+                const mx = nx + tx * flankW, mz = nz + tz * flankW;
+                const mLen = max(0.01, hypot(mx, mz));
+                const nxP = m.x + (mx / mLen) * m.speed * spdMul * dt;
+                const nzP = m.z + (mz / mLen) * m.speed * spdMul * dt;
+                if (m.hoverY > 0 || landH(nxP, nzP) > 0.2) { m.x = nxP; m.z = nzP; }
               } else if (m.atkT <= 0) {
                 const arm = player.state.augBonuses?.armor || 0;
-                const taken = max(2, round(m.dmg * (1 - min(0.65, arm * 0.025))));
-                player.damage(taken);
+                const hitMul = m.special === 'slam' ? 1.25 : 1.0;
+                const taken = max(2, round(m.dmg * hitMul * (1 - min(0.65, arm * 0.025))));
+                player.takeDamage(taken, m.special === 'slam' ? `💥 ${m.name} ground-slam! (-${taken} HP)` : `${m.name} struck you! (-${taken} HP)`);
                 dmgFlash = 1.0;
                 playSfx('hit');
                 m.atkT = m.cd;
+                m.swingT = 0.42;
               }
             }
           }
-          m.y = landH(m.x, m.z) + m.hoverY + (m.hoverY > 0 ? sin(tNow * 2.6 + i) * 0.18 : 0);
+          const moved = hypot(m.x - oxM, m.z - ozM) > 0.005;
+          m.y = landH(m.x, m.z) + m.hoverY + (m.jumpY || 0) + (m.hoverY > 0 ? sin(tNow * 2.6 + i) * 0.18 : 0);
           const bSlot = dynMobBufs[m.mesh];
           if (bSlot && bSlot.n < MAX_DYN_MOBS) {
             const o = bSlot.n * 12;
             const q = qAxis(0, 1, 0, m.yaw);
+            const animCode = (m.swingT || 0) > 0 ? -4.0 : (moved ? -3.0 : -2.0);
             bSlot.data[o] = m.x; bSlot.data[o + 1] = m.y; bSlot.data[o + 2] = m.z; bSlot.data[o + 3] = m.scale;
             bSlot.data[o + 4] = q[0]; bSlot.data[o + 5] = q[1]; bSlot.data[o + 6] = q[2]; bSlot.data[o + 7] = q[3];
-            bSlot.data[o + 8] = m.mat; bSlot.data[o + 9] = m.seed; bSlot.data[o + 10] = 1; bSlot.data[o + 11] = -1;
+            bSlot.data[o + 8] = m.mat; bSlot.data[o + 9] = m.seed; bSlot.data[o + 10] = 1; bSlot.data[o + 11] = animCode;
             bSlot.n++;
           }
         }
@@ -3709,7 +3827,8 @@ async function boot() {
           if (hypot(eb.x - F[CX], eb.z - F[CZ]) < 1.15 && abs(eb.y - F[CY]) < 1.35) {
             if (canAggro) {
               const arm = player.state.augBonuses?.armor || 0;
-              player.damage(max(2, round(eb.dmg * (1 - min(0.65, arm * 0.025)))));
+              const taken = max(2, round(eb.dmg * (1 - min(0.65, arm * 0.025))));
+              player.takeDamage(taken, `Hit by ${eb.src || 'enemy bolt'}! (-${taken} HP)`);
               dmgFlash = 0.85;
               playSfx('hit');
             }
@@ -3879,21 +3998,25 @@ async function boot() {
         }
         // Safe respawn if HP drops to 0 (predators or drowning)
         if (player.state.health <= 0) {
-          sailingRaft = null; raftSpeed = 0;
+          sailingRaft = null; drivingTank = null; raftSpeed = 0; tankSpeed = 0;
+          calmTimer = 3.5; // brief respawn grace while chunks settle
           player.state.health = player.state.maxHealth;
           player.state.stamina = player.state.maxStamina;
           player.state.mana = player.state.maxMana;
           player.state.oxygen = player.state.maxOxygen;
           const sp = player.state.spawnPos;
           if (sp) {
-            F[CX] = sp[0]; F[CY] = sp[1] + EYE; F[CZ] = sp[2];
-            F[WALK] = 1; F[GND] = sp[1];
+            const gy = landH(sp[0], sp[2]);
+            const baseY = max(sp[1], gy, 1.5);
+            F[CX] = sp[0]; F[CY] = baseY + EYE + 0.35; F[CZ] = sp[2];
+            F[WALK] = 1; F[GND] = baseY;
             F[VX] = F[VY] = F[VZ] = 0;
             player.showLoot('🛏️ Respawned at Your Bed', 2.6);
           } else {
             F[CX] = SPAWN_XZ[0]; F[CZ] = SPAWN_XZ[1];
             const gy = landH(SPAWN_XZ[0], SPAWN_XZ[1]);
-            F[CY] = max(gy, 1.5) + EYE; F[WALK] = 1; F[GND] = max(gy, 1.5);
+            const baseY = max(gy, 1.5);
+            F[CY] = baseY + EYE + 0.35; F[WALK] = 1; F[GND] = baseY;
             F[VX] = F[VY] = F[VZ] = 0;
             player.showLoot('💫 Respawned at Safe Shore', 2.6);
           }
@@ -3901,6 +4024,15 @@ async function boot() {
       }
 
       if (!menu && !invOpen && !machOpen && !devOpen) {
+        if (!dev.fly && !dev.noclip && !sailingRaft && !drivingTank) {
+          const lhSafe = landH(F[CX], F[CZ]);
+          if (lhSafe > 0.8 && F[CY] < lhSafe + 0.35) {
+            F[CY] = lhSafe + EYE;
+            F[VY] = 0;
+            F[WALK] = 1;
+            F[GND] = lhSafe;
+          }
+        }
         const submerged = !F[WALK] && !sailingRaft && !dev.fly && F[CY] <= swellY(F[CX], F[CZ], F[TIME]) + 0.05;
         player.tick(dt, {
           sprinting: Boolean(F[WALK] && wantFast && !sailingRaft && !dev.fly),

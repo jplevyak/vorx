@@ -12,7 +12,7 @@ import {
 import { landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone } from './terrain.js';
 import { isHarvested } from '../engine/save.js';
 import { pickLoreForLocation, CASTAWAY_JOURNALS } from '../game/lore.js';
-import { SPAWNER_DEFS, pickSpawnerKind } from '../game/encounters.js';
+import { SPAWNER_DEFS, pickSpawnerKind, pickSolitaryMob } from '../game/encounters.js';
 
 // Mystic/crystal region intensity (both on land and underwater)
 export const zoneP = (x, z) => biomeAt(x, z).mystic;
@@ -608,14 +608,16 @@ export function* makeChunk(D, T, ci, cj) {
       const sc = rr(0.65, 1.55) * (rnd() < 0.14 ? rr(1.05, 1.25) : 1);
       const b = biomeAt(x, z), lh = b.h;
       if (isStarterZone(x, z) || lh < 4.2 || lh > 24.5 || nearSpawn(x, z, 10)) continue;
+      if (b.card.dominant === 'south' && b.moist < 0.45) continue; // open Sunbleached Desert
       const forest = sstep(0.34, 0.62, fbm(x * 0.028, 17, z * 0.028, 3)) * (0.45 + 0.55 * b.moist);
       const altFade = sstep(24.5, 17.5, lh);
       const highPref = 0.55 + 0.45 * sstep(6, 14, lh);
-      if (u > (0.08 + 0.62 * forest) * altFade * highPref * (1 - b.mystic * 0.55)) continue;
+      const northBoost = b.card.dominant === 'north' ? 1.25 : 1.0;
+      if (u > (0.08 + 0.62 * forest) * altFade * highPref * (1 - b.mystic * 0.55) * northBoost) continue;
       const lo = topSurf(x, z);
       if (lo === null || grad(x, lo, z)[1] < 0.72) continue;
       const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(0, 0, 1, rr(-0.06, 0.06)));
-      const deadChance = lh > 14 ? 0.18 : 0.11;
+      const deadChance = b.card.dominant === 'west' ? 0.68 : (b.card.dominant === 'north' && b.card.ring >= 2 ? 0.48 : (lh > 14 ? 0.18 : 0.11));
       const v = rnd() < deadChance ? 2 : rnd() < 0.52 ? 0 : 1;
       const id = `pn:${ci}:${cj}:${seqPn++}`;
       if (isHarvested(id)) continue;
@@ -637,21 +639,24 @@ export function* makeChunk(D, T, ci, cj) {
       const sc = rr(0.72, 1.38);
       const b = biomeAt(x, z), lh = b.h;
       if (isStarterZone(x, z) || lh < 3.2 || lh > 16.5 || b.mystic > 0.58 || nearSpawn(x, z, 11)) continue;
+      if ((b.card.dominant === 'south' || b.card.dominant === 'north' || b.card.dominant === 'west') && b.moist < 0.45) continue; // keep desert/steppe/ash plains open
       const grove = sstep(0.32, 0.60, fbm(x * 0.024, 41, z * 0.024, 3)) * (0.4 + 0.6 * b.moist);
       const elevFade = sstep(16.5, 11.5, lh) * sstep(3.0, 5.2, lh);
-      if (u > (0.12 + 0.52 * grove) * elevFade) continue;
+      const eastBoost = b.card.dominant === 'east' ? 1.35 : 1.0;
+      if (u > (0.12 + 0.52 * grove) * elevFade * eastBoost) continue;
       const lo = topSurf(x, z);
       if (lo === null || grad(x, lo, z)[1] < 0.78) continue;
       const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(0, 0, 1, rr(-0.04, 0.04)));
       const v = rnd() < 0.55 ? 0 : 1;
+      const oakSc = (b.card.dominant === 'east' && b.card.ring >= 2) ? sc * 1.32 : sc;
       const id = `ok:${ci}:${cj}:${seqOk++}`;
       if (isHarvested(id)) continue;
       const oy = lo - 0.3;
       const instIdx = oaks[v].length / 12;
-      oaks[v].push(x, oy, z, sc, q[0], q[1], q[2], q[3], 14, sd, 1, 0);
-      const capRefs = addCap(x, oy, z, x, oy + 3.8 * sc, z, 0.48 * sc);
-      const hp = round(120 * sc);
-      nodes.push({ id, name: 'Oak Tree', type: 'tree', x, y: oy, z, r: 0.75 * sc, h: 4.2 * sc, hp, maxHp: hp, drops: { wood: max(6, round(8 * sc)), berries: 1 }, bufKind: 'oaks', variant: v, instIdx, sphRefs: [], capRefs, dead: false });
+      oaks[v].push(x, oy, z, oakSc, q[0], q[1], q[2], q[3], 14, sd, 1, 0);
+      const capRefs = addCap(x, oy, z, x, oy + 3.8 * oakSc, z, 0.48 * oakSc);
+      const hp = round(120 * oakSc);
+      nodes.push({ id, name: 'Oak Tree', type: 'tree', x, y: oy, z, r: 0.75 * oakSc, h: 4.2 * oakSc, hp, maxHp: hp, drops: { wood: max(6, round(8 * oakSc)), berries: 1 }, bufKind: 'oaks', variant: v, instIdx, sphRefs: [], capRefs, dead: false });
     }
   }
 
@@ -1121,42 +1126,45 @@ export function* makeChunk(D, T, ci, cj) {
     const midX = X0 + CHK * 0.5, midZ = Z0 + CHK * 0.5;
     const midCard = cardinalAt(midX, midZ);
     if (midCard.ring >= 1 && nCore > 40) {
-      // War-zone margins have sparser large ruins (mostly wreckage); cardinal heartlands/capitals have 1–2 ruins per land chunk
-      const tries = midCard.warZone > 0.52 ? 1 : (midCard.ring >= 2 ? 3 : 2);
+      // Uniform low per-chunk density across Rings 1–3 (~4.5% of land chunks; ~2.2% in War-Zone margins)
+      // so Ring 1 has only a few Archives per cardinal direction and larger outer rings keep the same relative density
+      const spawnChance = midCard.warZone > 0.52 ? 0.022 : 0.045;
       let seqR = 0;
-      for (let t = 0; t < tries; t++) {
-        if (midCard.warZone > 0.52 && rnd() > 0.55) continue;
-        const k = pickV();
-        const rx = T.wp[k], ry = T.wp[k + 1], rz = T.wp[k + 2];
-        if (ry < 2.2 || T.wn[k + 1] < 0.84) continue;
-        const cAt = cardinalAt(rx, rz);
-        if (cAt.ring < 1) continue;
-        const kind =
-          cAt.dominant === 'north' ? 0 :
-          cAt.dominant === 'south' ? 1 :
-          cAt.dominant === 'west' ? 2 :
-          cAt.dominant === 'east' ? 3 : 4;
-        const mat = kind === 2 || kind === 3 ? 17 : 18;
-        const rot = rnd() * TAU;
-        const q = qAxis(0, 1, 0, rot);
-        const sc = kind === 4 ? rr(0.85, 1.15) : rr(0.92, 1.18);
-        const instIdx = ruins[kind].length / 12;
-        ruins[kind].push(rx, ry - 0.15, rz, sc, q[0], q[1], q[2], q[3], mat, rnd(), 1, 0);
-        addSph(rx, ry + 1.1 * sc, rz, 1.9 * sc);
-        const lore = pickLoreForLocation(cAt, rnd());
-        const id = `ruin:${ci}:${cj}:${seqR++}`;
-        nodes.push({
-          id,
-          name: lore.title,
-          type: 'ruin',
-          loreId: lore.id,
-          scanned: isHarvested(id),
-          x: rx, y: ry + 1.2 * sc, z: rz, r: 2.6 * sc, h: 0,
-          hp: 1, maxHp: 1,
-          drops: lore.drops,
-          bufKind: 'ruin', variant: kind, instIdx,
-          sphRefs: [], capRefs: [], dead: false,
-        });
+      if (rnd() < spawnChance) {
+        for (let t = 0; t < 6; t++) {
+          const k = pickV();
+          const rx = T.wp[k], ry = T.wp[k + 1], rz = T.wp[k + 2];
+          if (ry < 2.2 || T.wn[k + 1] < 0.84) continue;
+          const cAt = cardinalAt(rx, rz);
+          if (cAt.ring < 1) continue;
+          const kind =
+            cAt.dominant === 'north' ? 0 :
+            cAt.dominant === 'south' ? 1 :
+            cAt.dominant === 'west' ? 2 :
+            cAt.dominant === 'east' ? 3 : 4;
+          const mat = kind === 2 || kind === 3 ? 17 : 18;
+          const rot = rnd() * TAU;
+          const q = qAxis(0, 1, 0, rot);
+          const sc = kind === 4 ? rr(0.85, 1.15) : rr(0.92, 1.18);
+          const instIdx = ruins[kind].length / 12;
+          ruins[kind].push(rx, ry - 0.15, rz, sc, q[0], q[1], q[2], q[3], mat, rnd(), 1, 0);
+          addSph(rx, ry + 1.1 * sc, rz, 1.9 * sc);
+          const lore = pickLoreForLocation(cAt, rnd());
+          const id = `ruin:${ci}:${cj}:${seqR++}`;
+          nodes.push({
+            id,
+            name: lore.title,
+            type: 'ruin',
+            loreId: lore.id,
+            scanned: isHarvested(id),
+            x: rx, y: ry + 1.2 * sc, z: rz, r: 2.6 * sc, h: 0,
+            hp: 1, maxHp: 1,
+            drops: lore.drops,
+            bufKind: 'ruin', variant: kind, instIdx,
+            sphRefs: [], capRefs: [], dead: false,
+          });
+          break;
+        }
       }
     }
   }
@@ -1190,7 +1198,7 @@ export function* makeChunk(D, T, ci, cj) {
     return { data, n, start, lo, hi };
   };
 
-  // Progressive resource hardness, minTier & Ring HP scaling for outer biomes (Ring 1..3)
+  // Progressive resource hardness, minTier, cardinal specialization & Ring HP scaling (Ring 1..3)
   for (let i = 0; i < nodes.length; i++) {
     const nd = nodes[i];
     if (nd.type !== 'tree' && nd.type !== 'rock' && nd.type !== 'crystal') continue;
@@ -1200,24 +1208,41 @@ export function* makeChunk(D, T, ci, cj) {
     const hpMult = 1 + card.ring * 0.55;
     nd.maxHp = round(nd.maxHp * hpMult);
     nd.hp = nd.maxHp;
-    if (card.ring >= 2 && nd.drops) {
-      if (card.dominant === 'north' && nd.type === 'rock') nd.drops.coal = (nd.drops.coal || 0) + card.ring;
-      else if (card.dominant === 'south' && nd.type !== 'tree') nd.drops.silicon = (nd.drops.silicon || 0) + card.ring;
-      else if (card.dominant === 'west' && nd.type !== 'tree') nd.drops.void_salt = (nd.drops.void_salt || 0) + 1;
-      else if (card.dominant === 'east' && nd.type === 'tree') nd.drops.spirit_dew = (nd.drops.spirit_dew || 0) + 1;
+    if (nd.drops) {
+      if (card.dominant === 'north' && nd.type === 'rock') {
+        nd.name = card.ring >= 3 ? 'Tungsten Fission Bulkhead' : card.ring === 2 ? 'Heavy Iron-Slag Vein' : 'Coal-Slag Boulder';
+        nd.drops.coal = (nd.drops.coal || 0) + card.ring;
+        nd.drops.copper_ore = (nd.drops.copper_ore || 0) + 1;
+        if (card.ring >= 2) nd.drops.steel_plate = (nd.drops.steel_plate || 0) + (card.ring - 1);
+      } else if (card.dominant === 'south' && nd.type !== 'tree') {
+        nd.name = card.ring >= 3 ? 'Quantum Lattice Node' : card.ring === 2 ? 'Prismatic Silicon Monolith' : 'Quartz-Silicon Outcrop';
+        nd.drops.silicon = (nd.drops.silicon || 0) + card.ring;
+        if (card.ring >= 2 && nd.type === 'crystal') nd.drops.optic_chip = (nd.drops.optic_chip || 0) + 1;
+      } else if (card.dominant === 'west' && nd.type !== 'tree') {
+        nd.name = card.ring >= 3 ? 'Abyssal Runestone Monolith' : card.ring === 2 ? 'Runic Obsidian Pillar' : 'Brimstone Basalt';
+        nd.drops.void_salt = (nd.drops.void_salt || 0) + card.ring;
+        if (card.ring >= 2) nd.drops.mana_shard = (nd.drops.mana_shard || 0) + card.ring;
+      } else if (card.dominant === 'east' && nd.type === 'tree') {
+        nd.name = card.ring >= 3 ? 'World-Root Heartwood' : card.ring === 2 ? 'Heartwood Giant' : 'Briar Oak';
+        nd.drops.resin = (nd.drops.resin || 0) + card.ring;
+        if (card.ring >= 2 || rnd() < 0.35) nd.drops.spirit_dew = (nd.drops.spirit_dew || 0) + (card.ring >= 2 ? 2 : 1);
+      } else if (card.dominant === 'east' && nd.type === 'crystal') {
+        nd.name = card.ring >= 3 ? 'Astral Echo-Crystal' : card.ring === 2 ? 'Mind-Crystal Spire' : 'Spirit Crystal';
+        nd.drops.spirit_dew = (nd.drops.spirit_dew || 0) + 1;
+      }
     }
   }
 
-  // Destroyable Group-Mob Spawner Structures in Ring 1..3 chunks (0..2 per land chunk, persisted in harvested)
+  // Destroyable Group-Mob Spawner Structures & Solitary Roamers in Ring 1..3 chunks
   const spawners = [[], [], [], [], []];
+  const solitarySpawns = [];
   if (!isStarterZone(X0 + CHK * 0.5, Z0 + CHK * 0.5)) {
     let seqSp = 0;
-    const wantSp = rnd() < 0.72 ? (rnd() < 0.30 ? 2 : 1) : 0;
+    const wantSp = rnd() < 0.28 ? 1 : 0;
     for (let t = 0; t < 24 && seqSp < wantSp; t++) {
       const x = X0 + rr(12, CHK - 12), z = Z0 + rr(12, CHK - 12);
       const sp = biomeSpec(x, z);
       if (sp.h < 3.4 || sp.card.ring <= 0) continue;
-      // Avoid very steep cliffs
       if (abs(landH(x + 2, z) - landH(x - 2, z)) > 2.2 || abs(landH(x, z + 2) - landH(x, z - 2)) > 2.2) continue;
       const kind = pickSpawnerKind(sp.card, sp.subBiome, rnd());
       if (kind < 0) continue;
@@ -1238,6 +1263,18 @@ export function* makeChunk(D, T, ci, cj) {
         spawnTimer: rr(2, 6),
       });
     }
+    // Rare independent Solitary Roamer (~24% of Ring 1..3 land chunks)
+    if (rnd() < 0.24) {
+      for (let t = 0; t < 12; t++) {
+        const x = X0 + rr(14, CHK - 14), z = Z0 + rr(14, CHK - 14);
+        const sp = biomeSpec(x, z);
+        if (sp.h < 3.6 || sp.card.ring <= 0) continue;
+        const mobId = pickSolitaryMob(sp.card, sp.subBiome, rnd());
+        if (!mobId) continue;
+        solitarySpawns.push({ id: `sol:${ci}:${cj}:0`, mobId, x, z, ring: sp.card.ring, spawned: false });
+        break;
+      }
+    }
   }
 
   return {
@@ -1245,6 +1282,7 @@ export function* makeChunk(D, T, ci, cj) {
     nodes,
     fauna,
     spawners: spawners.map((s) => new Float32Array(s)),
+    solitarySpawns,
     propCol: {
       sph: colSph.map((a) => new Float32Array(a)),
       cap: colCap.map((a) => new Float32Array(a)),
