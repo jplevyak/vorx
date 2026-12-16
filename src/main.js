@@ -19,7 +19,7 @@ import {
 import {
   meshChunk, meshLathe, meshCoral, meshTubes, meshFluke, meshShip,
   meshManta, meshFish, meshBarracuda, meshDolphin, meshTuna, meshShark,
-  meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshFanPalm, meshFern, meshElephantEar, meshFallenFrond, meshLizard, meshSkeleton, meshSpawner, meshMob, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshRuin, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
+  meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshFanPalm, meshFern, meshElephantEar, meshFallenFrond, meshLizard, meshTurkey, meshSkeleton, meshSpawner, meshMob, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshRuin, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
 } from './world/meshes.js';
 import { initAudio, sound, mute, playSfx } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
@@ -225,7 +225,8 @@ async function boot() {
     scenePipe(mAnim, 'vsFish', 'fsBoxBlue', [vbSolid, ibAnim]),
   ];
   const pTurtle = [0, 1, 2].map((sp) => scenePipe(mAnim, 'vsTurtle', 'fsTurtle', [vbSolid, ibAnim], { fc: { SP: sp } }));
-  const pBird = [0, 1, 2].map((sp) => scenePipe(mAnim, 'vsBird', 'fsBird', [vbSolid, ibAnim], { constants: { SP: sp }, fc: { SP: sp } }));
+  const pBird = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((sp) => scenePipe(mAnim, 'vsBird', 'fsBird', [vbSolid, ibAnim], { constants: { SP: sp }, fc: { SP: sp } }));
+  const pTurkey = scenePipe(mAnim, 'vsTurkey', 'fsTurkey', [vbSolid, ibAnim]);
   const pRabbit = scenePipe(mAnim, 'vsRabbit', 'fsRabbit', [vbSolid, ibAnim]);
   const pLizard = scenePipe(mAnim, 'vsLizard', 'fsLizard', [vbSolid, ibAnim]);
   const pDeer = scenePipe(mAnim, 'vsDeer', 'fsDeer', [vbSolid, ibAnim]);
@@ -434,7 +435,7 @@ async function boot() {
   const bBufs = BUILD_PIECES.map(() => ({ n: 0, buf: null }));
   const LOG_TYPES = ['foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar'];
   const logBufs = Object.fromEntries(LOG_TYPES.map((t) => [t, { n: 0, buf: null }]));
-  const DYN_MOB_KEYS = ['goblin', 'golem', 'walker', 'strider', 'beast', 'imp', 'drone'];
+  const DYN_MOB_KEYS = ['goblin', 'golem', 'walker', 'strider', 'beast', 'serpent', 'insect', 'dragon', 'mythic', 'imp', 'drone'];
   const MAX_DYN_MOBS = 24;
   const dynMobs = [];
   let dynMobSeq = 1;
@@ -1053,23 +1054,30 @@ async function boot() {
     LOG_MESH[t] = lm;
     meshes.push(lm);
   }
-  const SPAWNER_M = [0, 1, 2, 3, 4].map((k) => { const sm = meshSpawner(k).build(); meshes.push(sm); return sm; });
+  const SPAWNER_M = [0, 1, 2, 3, 4, 5].map((k) => { const sm = meshSpawner(k).build(); meshes.push(sm); return sm; });
   const DYN_MOB_M = {
     goblin:  (() => { const mm = meshMob('goblin').build(); meshes.push(mm); return mm; })(),
     golem:   (() => { const mm = meshMob('golem').build(); meshes.push(mm); return mm; })(),
     walker:  (() => { const mm = meshMob('walker').build(); meshes.push(mm); return mm; })(),
     strider: (() => { const mm = meshMob('strider').build(); meshes.push(mm); return mm; })(),
     beast:   (() => { const mm = meshMob('beast').build(); meshes.push(mm); return mm; })(),
+    serpent: (() => { const mm = meshMob('serpent').build(); meshes.push(mm); return mm; })(),
+    insect:  (() => { const mm = meshMob('insect').build(); meshes.push(mm); return mm; })(),
+    dragon:  (() => { const mm = meshMob('dragon').build(); meshes.push(mm); return mm; })(),
+    mythic:  (() => { const mm = meshMob('mythic').build(); meshes.push(mm); return mm; })(),
     imp: IMP,
     drone: DRONE,
   };
+  const BIRD_EXTRA = [3, 4, 5, 6, 7, 8].map((k) => { const bm = meshBird(k).build(); meshes.push(bm); return bm; });
+  const TURKEY_M = meshTurkey().build(); meshes.push(TURKEY_M);
   let nV = 0, nI = 0;
   for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
   const allV = new Uint8Array(nV * 16), allI = new Uint32Array(nI);
   for (const m of meshes) { allV.set(new Uint8Array(m.vb), m.v0 * 16); allI.set(m.ib, m.i0); }
   const vbMesh = buf(allV, BU.VERTEX), ibMesh = buf(allI, BU.INDEX);
   const OAK = M_PRE.slice(-8, -6), PINE = M_PRE.slice(-11, -8), JELLY = M_PRE[M_PRE.length - 12];
-  const SHELL = M_PRE.slice(-16, -12), BIRD = M_PRE.slice(-19, -16), PALM = M_PRE[M_PRE.length - 20], M0 = M_PRE.slice(0, -20);
+  const SHELL = M_PRE.slice(-16, -12), BIRD_BASE = M_PRE.slice(-19, -16), PALM = M_PRE[M_PRE.length - 20], M0 = M_PRE.slice(0, -20);
+  const BIRD = [...BIRD_BASE, ...BIRD_EXTRA];
   const MANTA = M0[12], FISH = M0[13], BARRA = M0.slice(-13, -11), DOLPHIN = M0[M0.length - 11], TUNA = M0[M0.length - 10], SHARK = M0[M0.length - 9], TURTLE = M0.slice(-8, -5), REEF = [...M0.slice(-5, -3), M0[M0.length - 3], M0[M0.length - 3]], CRAWL = M0.slice(-2);
 
   rseed(15);
@@ -1183,8 +1191,9 @@ async function boot() {
     c.leopards = list(Wd.leopards, 8);
     c.lizards = list(Wd.lizards || [], 8);
     c.coconutCrabs = list(Wd.coconutCrabs || [], 8);
+    c.turkeys = list(Wd.turkeys || [], 8);
     c.ruins = Wd.ruins.map((r) => list(r, 12));
-    c.spawners = (Wd.spawners || [[], [], [], [], []]).map((s) => list(s, 12));
+    c.spawners = (Wd.spawners || [[], [], [], [], [], []]).map((s) => list(s, 12));
     c.solitarySpawns = Wd.solitarySpawns || [];
     Q.writeTexture({ texture: tVol, origin: [slot(ci) * CVX / 2, 0, slot(cj) * CVX / 2] }, Wd.volD, { bytesPerRow: CVX, rowsPerImage: NY / 2 }, [CVX / 2, NY / 2, CVX / 2]);
     Q.writeTexture({ texture: tMap, origin: [slot(ci) * 128, slot(cj) * 128] }, Wd.gm, { bytesPerRow: 512 }, [128, 128]);
@@ -1478,7 +1487,7 @@ async function boot() {
     for (let k = 0; k < 2; k++) for (const c of vis) if (c.oaks[k].n) { r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(OAK[k].ib.length, c.oaks[k].n, OAK[k].i0, OAK[k].v0, 0); }
     for (const c of vis) if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
     for (let k = 0; k < 5; k++) for (const c of vis) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
-    for (let k = 0; k < 5; k++) for (const c of vis) if (c.spawners?.[k]?.n) { r.setVertexBuffer(1, c.spawners[k].buf); r.drawIndexed(SPAWNER_M[k].ib.length, c.spawners[k].n, SPAWNER_M[k].i0, SPAWNER_M[k].v0, 0); }
+    for (let k = 0; k < 6; k++) for (const c of vis) if (c.spawners?.[k]?.n) { r.setVertexBuffer(1, c.spawners[k].buf); r.drawIndexed(SPAWNER_M[k].ib.length, c.spawners[k].n, SPAWNER_M[k].i0, SPAWNER_M[k].v0, 0); }
     for (const k of DYN_MOB_KEYS) if (dynMobBufs[k].n > 0) { const dm = DYN_MOB_M[k]; r.setVertexBuffer(1, dynMobBufs[k].buf); r.drawIndexed(dm.ib.length, dynMobBufs[k].n, dm.i0, dm.v0, 0); }
     for (let k = 0; k < NB_PIECES; k++) if (bBufs[k].n) { r.setVertexBuffer(1, bBufs[k].buf); r.drawIndexed(BMESH[k].ib.length, bBufs[k].n, BMESH[k].i0, BMESH[k].v0, 0); }
     for (const t of LOG_TYPES) if (logBufs[t].n) { const lm = LOG_MESH[t]; r.setVertexBuffer(1, logBufs[t].buf); r.drawIndexed(lm.ib.length, logBufs[t].n, lm.i0, lm.v0, 0); }
@@ -1523,9 +1532,10 @@ async function boot() {
     for (let k = 0; k < 3; k++) { r.setPipeline(pTurtle[k]); for (const c of vis) if (c.turtles[k].n) { r.setVertexBuffer(1, c.turtles[k].buf); r.drawIndexed(TURTLE[k].ib.length, c.turtles[k].n, TURTLE[k].i0, TURTLE[k].v0, 0); } }
     for (let k = 0; k < 4; k++) { r.setPipeline(pReef[k]); for (const c of vis) if (c.reef[k].n) { r.setVertexBuffer(1, c.reef[k].buf); r.drawIndexed(REEF[k].ib.length, c.reef[k].n, REEF[k].i0, REEF[k].v0, 0); } }
     if (air) {
-      for (let k = 0; k < 3; k++) { r.setPipeline(pBird[k]); for (const c of vis) if (c.birds[k].n) { r.setVertexBuffer(1, c.birds[k].buf); r.drawIndexed(BIRD[k].ib.length, c.birds[k].n, BIRD[k].i0, BIRD[k].v0, 0); } }
+      for (let k = 0; k < 9; k++) { r.setPipeline(pBird[k]); for (const c of vis) if (c.birds[k]?.n) { r.setVertexBuffer(1, c.birds[k].buf); r.drawIndexed(BIRD[k].ib.length, c.birds[k].n, BIRD[k].i0, BIRD[k].v0, 0); } }
       r.setPipeline(pRabbit); for (const c of vis) if (c.rabbits.n) { r.setVertexBuffer(1, c.rabbits.buf); r.drawIndexed(RABBIT.ib.length, c.rabbits.n, RABBIT.i0, RABBIT.v0, 0); }
       r.setPipeline(pLizard); for (const c of vis) if (c.lizards.n) { r.setVertexBuffer(1, c.lizards.buf); r.drawIndexed(LIZARD_M.ib.length, c.lizards.n, LIZARD_M.i0, LIZARD_M.v0, 0); }
+      r.setPipeline(pTurkey); for (const c of vis) if (c.turkeys.n) { r.setVertexBuffer(1, c.turkeys.buf); r.drawIndexed(TURKEY_M.ib.length, c.turkeys.n, TURKEY_M.i0, TURKEY_M.v0, 0); }
       r.setPipeline(pDeer); for (let k = 0; k < 2; k++) for (const c of vis) if (c.deer[k].n) { r.setVertexBuffer(1, c.deer[k].buf); r.drawIndexed(DEER[k].ib.length, c.deer[k].n, DEER[k].i0, DEER[k].v0, 0); }
       r.setPipeline(pShoreCrab); for (const c of vis) if (c.shoreCrabs.n) { r.setVertexBuffer(1, c.shoreCrabs.buf); r.drawIndexed(CRAWL[0].ib.length, c.shoreCrabs.n, CRAWL[0].i0, CRAWL[0].v0, 0); }
       r.setPipeline(pWolf); for (const c of vis) if (c.wolves.n) { r.setVertexBuffer(1, c.wolves.buf); r.drawIndexed(WOLF.ib.length, c.wolves.n, WOLF.i0, WOLF.v0, 0); }
@@ -1640,6 +1650,13 @@ async function boot() {
       const ta = runT * f.spd * 4.5 + f.ph;
       const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.75 * sin(ta);
       FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.22 * f.sz; FPOS[2] = pz;
+    } else if (f.kind === 'turkey') {
+      const cyc = t * 0.16 + f.sd * 17;
+      const fl = floor(cyc), fr = cyc - fl;
+      const walkT = fl * 0.65 + min(fr, 0.65);
+      const ta = walkT * f.spd * 3.8 + f.ph;
+      const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.78 * sin(ta);
+      FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.48 * f.sz; FPOS[2] = pz;
     } else if (f.kind === 'shoreCrab') {
       const ta = t * f.spd + f.ph;
       const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.7 * sin(ta);
@@ -2262,6 +2279,7 @@ async function boot() {
       const gpuBuf =
         nd.kind === 'rabbit' ? ch.rabbits?.buf :
         nd.kind === 'lizard' ? ch.lizards?.buf :
+        nd.kind === 'turkey' ? ch.turkeys?.buf :
         nd.kind === 'shoreCrab' ? ch.shoreCrabs?.buf :
         nd.kind === 'coconutCrab' ? ch.coconutCrabs?.buf :
         nd.kind === 'wolf' ? ch.wolves?.buf :

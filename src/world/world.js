@@ -514,21 +514,26 @@ export function* makeChunk(D, T, ci, cj) {
       const q = qMul(qAxis(0, 1, 0, seaYaw + turn), qAxis(0, 0, 1, -tilt));
       const py = lo - 0.2;
       const isFan = rnd() < 0.45;
+      const pAge = rnd();
+      const pSc = pAge < 0.24 ? rr(0.32, 0.54) : pAge < 0.82 ? sc : rr(1.45, 1.88);
+      const pTag = pAge < 0.24 ? 'Young ' : pAge >= 0.82 ? 'Ancient ' : '';
       if (isFan) {
         const instIdx = fanPalms.length / 12;
-        fanPalms.push(x, py, z, sc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
-        const capRefs = addCap(x, py, z, x, py + 5.2 * sc, z, 0.30 * sc);
-        nodes.push({ id, name: 'Fan Palm', type: 'tree', x, y: py, z, r: 0.55 * sc, h: 5.2 * sc, hp: 65, maxHp: 65, drops: { wood: 3, fiber: 3, frond: 1 }, bufKind: 'fanPalms', variant: 0, instIdx, sphRefs: [], capRefs, dead: false });
+        fanPalms.push(x, py, z, pSc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
+        const capRefs = addCap(x, py, z, x, py + 5.2 * pSc, z, 0.30 * pSc);
+        const hp = max(24, round(65 * pSc));
+        nodes.push({ id, name: `${pTag}Fan Palm`, type: 'tree', x, y: py, z, r: 0.55 * pSc, h: 5.2 * pSc, hp, maxHp: hp, drops: { wood: max(1, round(3 * pSc)), fiber: max(1, round(3 * pSc)), frond: 1 }, bufKind: 'fanPalms', variant: 0, instIdx, sphRefs: [], capRefs, dead: false });
       } else {
         const instIdx = palms.length / 12;
-        palms.push(x, py, z, sc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
-        const p1 = qRot(q, 0.375 * sc, 4 * sc, 0);
-        const p2 = qRot(q, 1.5 * sc, 8 * sc, 0);
+        palms.push(x, py, z, pSc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
+        const p1 = qRot(q, 0.375 * pSc, 4 * pSc, 0);
+        const p2 = qRot(q, 1.5 * pSc, 8 * pSc, 0);
         const capRefs = [
-          ...addCap(x, py, z, x + p1[0], py + p1[1], z + p1[2], 0.26 * sc),
-          ...addCap(x + p1[0], py + p1[1], z + p1[2], x + p2[0], py + p2[1], z + p2[2], 0.22 * sc),
+          ...addCap(x, py, z, x + p1[0], py + p1[1], z + p1[2], 0.26 * pSc),
+          ...addCap(x + p1[0], py + p1[1], z + p1[2], x + p2[0], py + p2[1], z + p2[2], 0.22 * pSc),
         ];
-        nodes.push({ id, name: 'Coconut Palm', type: 'tree', x, y: py, z, r: 0.55 * sc, h: 6.5 * sc, hp: 70, maxHp: 70, drops: { wood: 4, fiber: 2, frond: 1 }, bufKind: 'palms', variant: 0, instIdx, sphRefs: [], capRefs, dead: false });
+        const hp = max(26, round(70 * pSc));
+        nodes.push({ id, name: `${pTag}Coconut Palm`, type: 'tree', x, y: py, z, r: 0.55 * pSc, h: 6.5 * pSc, hp, maxHp: hp, drops: { wood: max(1, round(4 * pSc)), fiber: max(1, round(2 * pSc)), frond: 1 }, bufKind: 'palms', variant: 0, instIdx, sphRefs: [], capRefs, dead: false });
       }
     }
   }
@@ -602,10 +607,27 @@ export function* makeChunk(D, T, ci, cj) {
   // Temperate & highland pine forests (2 variants with wide height/size variation)
   cs(21);
   let seqPn = 0;
+  // Smooth ring-to-ring tree type transition (30% overlap across ring borders) & young-to-ancient age distribution
+  const rollTreeRing = (dist) => {
+    const t12 = sstep(1235, 1950, dist);
+    const t23 = sstep(2550, 3450, dist);
+    const r = rnd();
+    if (r < t23) return 3;
+    if (r < t12) return 2;
+    return 1;
+  };
+  const rollTreeAge = () => {
+    const a = rnd();
+    if (a < 0.24) return { sc: rr(0.28, 0.52), tag: 'Young ' };
+    if (a < 0.82) return { sc: rr(0.76, 1.32), tag: '' };
+    return { sc: rr(1.68, 2.35), tag: 'Ancient ' };
+  };
+
   for (let gx = X0 + 3.5; gx < X1; gx += 7) {
     for (let gz = Z0 + 3.5; gz < Z1; gz += 7) {
-      const x = gx + rr(-3.0, 3.0), z = gz + rr(-3.0, 3.0), u = rnd(), sd = rnd();
-      const sc = rr(0.65, 1.55) * (rnd() < 0.14 ? rr(1.05, 1.25) : 1);
+      const x = gx + rr(-3.0, 3.0), z = gz + rr(-3.0, 3.0), u = rnd();
+      const age = rollTreeAge();
+      const sc = age.sc;
       const b = biomeAt(x, z), lh = b.h;
       if (isStarterZone(x, z) || lh < 4.2 || lh > 24.5 || nearSpawn(x, z, 10)) continue;
       if (b.card.dominant === 'south' && b.moist < 0.45) continue; // open Sunbleached Desert
@@ -621,25 +643,29 @@ export function* makeChunk(D, T, ci, cj) {
       const v = rnd() < deadChance ? 2 : rnd() < 0.52 ? 0 : 1;
       const id = `pn:${ci}:${cj}:${seqPn++}`;
       if (isHarvested(id)) continue;
+      const tRing = rollTreeRing(b.card.dist);
+      const sd = (tRing - 1) / 3 + rnd() * 0.30; // encodes ecological ring variant in W_SOLID
       const py = lo - 0.28;
       const instIdx = pines[v].length / 12;
       pines[v].push(x, py, z, sc, q[0], q[1], q[2], q[3], 12, sd, 1, 0);
       const capRefs = addCap(x, py, z, x, py + 7.5 * sc, z, 0.34 * sc);
-      const hp = round((v === 2 ? 65 : 90) * sc);
-      nodes.push({ id, name: v === 2 ? 'Dead Pine' : 'Pine Tree', type: 'tree', x, y: py, z, r: 0.62 * sc, h: 7.5 * sc, hp, maxHp: hp, drops: v === 2 ? { wood: max(4, round(5 * sc)) } : { wood: max(4, round(6 * sc)), fiber: 1, resin: max(1, round(2 * sc)) }, bufKind: 'pines', variant: v, instIdx, sphRefs: [], capRefs, dead: false });
+      const hp = max(24, round((v === 2 ? 65 : 90) * sc));
+      const basePine = v === 2 ? 'Deadwood Pine' : (tRing === 3 ? 'Monolith Conifer' : tRing === 2 ? 'Ironwood Spruce' : 'Pine Tree');
+      nodes.push({ id, name: `${age.tag}${basePine}`, type: 'tree', treeRing: tRing, x, y: py, z, r: 0.62 * sc, h: 7.5 * sc, hp, maxHp: hp, drops: v === 2 ? { wood: max(2, round(5 * sc)) } : { wood: max(2, round(6 * sc)), fiber: 1, resin: max(1, round(2 * sc)) }, bufKind: 'pines', variant: v, instIdx, sphRefs: [], capRefs, dead: false });
     }
   }
 
-  // Meadow & temperate woodland oak trees (2 variants)
+  // Meadow & temperate woodland oak trees (2 variants) with smooth ring transitions & age distribution
   cs(23);
   let seqOk = 0;
   for (let gx = X0 + 5.5; gx < X1; gx += 11) {
     for (let gz = Z0 + 5.5; gz < Z1; gz += 11) {
-      const x = gx + rr(-4.5, 4.5), z = gz + rr(-4.5, 4.5), u = rnd(), sd = rnd();
-      const sc = rr(0.72, 1.38);
+      const x = gx + rr(-4.5, 4.5), z = gz + rr(-4.5, 4.5), u = rnd();
+      const age = rollTreeAge();
+      const sc = age.sc;
       const b = biomeAt(x, z), lh = b.h;
       if (isStarterZone(x, z) || lh < 3.2 || lh > 16.5 || b.mystic > 0.58 || nearSpawn(x, z, 11)) continue;
-      if ((b.card.dominant === 'south' || b.card.dominant === 'north' || b.card.dominant === 'west') && b.moist < 0.45) continue; // keep desert/steppe/ash plains open
+      if ((b.card.dominant === 'south' || b.card.dominant === 'north' || b.card.dominant === 'west') && b.moist < 0.45) continue;
       const grove = sstep(0.32, 0.60, fbm(x * 0.024, 41, z * 0.024, 3)) * (0.4 + 0.6 * b.moist);
       const elevFade = sstep(16.5, 11.5, lh) * sstep(3.0, 5.2, lh);
       const eastBoost = b.card.dominant === 'east' ? 1.35 : 1.0;
@@ -648,15 +674,18 @@ export function* makeChunk(D, T, ci, cj) {
       if (lo === null || grad(x, lo, z)[1] < 0.78) continue;
       const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(0, 0, 1, rr(-0.04, 0.04)));
       const v = rnd() < 0.55 ? 0 : 1;
-      const oakSc = (b.card.dominant === 'east' && b.card.ring >= 2) ? sc * 1.32 : sc;
+      const tRing = rollTreeRing(b.card.dist);
+      const sd = (tRing - 1) / 3 + rnd() * 0.30;
+      const oakSc = (b.card.dominant === 'east' && tRing >= 2) ? sc * 1.18 : sc;
       const id = `ok:${ci}:${cj}:${seqOk++}`;
       if (isHarvested(id)) continue;
       const oy = lo - 0.3;
       const instIdx = oaks[v].length / 12;
       oaks[v].push(x, oy, z, oakSc, q[0], q[1], q[2], q[3], 14, sd, 1, 0);
       const capRefs = addCap(x, oy, z, x, oy + 3.8 * oakSc, z, 0.48 * oakSc);
-      const hp = round(120 * oakSc);
-      nodes.push({ id, name: 'Oak Tree', type: 'tree', x, y: oy, z, r: 0.75 * oakSc, h: 4.2 * oakSc, hp, maxHp: hp, drops: { wood: max(6, round(8 * oakSc)), berries: 1 }, bufKind: 'oaks', variant: v, instIdx, sphRefs: [], capRefs, dead: false });
+      const hp = max(32, round(120 * oakSc));
+      const baseOak = tRing === 3 ? 'World-Root Oak' : tRing === 2 ? (b.card.dominant === 'west' ? 'Crimson Ash-Oak' : b.card.dominant === 'south' ? 'Sun-Acacia' : 'Heartwood Oak') : 'Oak Tree';
+      nodes.push({ id, name: `${age.tag}${baseOak}`, type: 'tree', treeRing: tRing, x, y: oy, z, r: 0.75 * oakSc, h: 4.2 * oakSc, hp, maxHp: hp, drops: { wood: max(2, round(8 * oakSc)), berries: 1 }, bufKind: 'oaks', variant: v, instIdx, sphRefs: [], capRefs, dead: false });
     }
   }
 
@@ -774,8 +803,9 @@ export function* makeChunk(D, T, ci, cj) {
     }
   }
 
-  // --- sea birds wheeling over coastal chunks
-  const birds = [[], [], []];
+  // --- birds wheeling over coastal & biome-specific inland chunks
+  // 0=Gull, 1=Pelican, 2=Cormorant, 3=Crow, 4=Raven, 5=Condor, 6=Hawk, 7=Eagle, 8=Ibis
+  const birds = Array.from({ length: 9 }, () => []);
   cs(17);
   if (hasCoast && rnd() < 0.75) {
     for (let n = 1 + (rnd() * 2 | 0); n > 0; n--) {
@@ -789,6 +819,43 @@ export function* makeChunk(D, T, ci, cj) {
     if (rnd() < 0.5) {
       const R = rr(24, 52);
       birds[2].push(coastX, rr(1.8, 3.2), coastZ, R, rnd() * TAU, (rnd() < 0.5 ? 1 : -1) * rr(14, 18) / R, rr(0.8, 0.92), rnd());
+    }
+  }
+  // Biome & sub-biome inland birds (Crows, Ravens, Condors, Hawks, Eagles, Ibis)
+  if (maxLandY > 2.5) {
+    const midX = X0 + CHK * 0.5, midZ = Z0 + CHK * 0.5;
+    const spB = biomeSpec(midX, midZ);
+    const dom = spB.card.dominant;
+    const sub = spB.subBiome;
+    // 3: Crows — flocks over North, West & Diagonal War Zones
+    if ((dom === 'north' || dom === 'west' || dom === 'warzone') && rnd() < 0.55) {
+      const R = rr(18, 38), y = maxLandY + rr(10, 20), dir = rnd() < 0.5 ? 1 : -1, v = rr(9, 13), ph = rnd() * TAU;
+      for (let k = 4 + (rnd() * 4 | 0); k > 0; k--) birds[3].push(midX + rr(-8, 8), y + rr(-2.5, 2.5), midZ + rr(-8, 8), R * rr(0.85, 1.15), ph + rr(-0.6, 0.6), dir * v / R * rr(0.9, 1.1), rr(0.55, 0.68), rnd());
+    }
+    // 4: Ravens — pairs/trios over North Crags, West Obsidian & War Zones
+    if ((dom === 'north' || dom === 'west' || dom === 'warzone') && rnd() < 0.45) {
+      const R = rr(24, 46), y = maxLandY + rr(14, 26), dir = rnd() < 0.5 ? 1 : -1, v = rr(10, 14), ph = rnd() * TAU;
+      for (let k = 2 + (rnd() * 2 | 0); k > 0; k--) birds[4].push(midX + rr(-6, 6), y + rr(-2, 2), midZ + rr(-6, 6), R * rr(0.9, 1.1), ph + rr(-0.5, 0.5), dir * v / R, rr(0.75, 0.90), rnd());
+    }
+    // 5: Condors — huge scavengers circling high thermals over South Desert, West Volcanic Peaks & War Zones
+    if ((dom === 'south' || dom === 'west' || dom === 'warzone') && (sub === 'plains' || sub === 'mountains' || dom === 'warzone') && rnd() < 0.48) {
+      const R = rr(32, 58), y = maxLandY + rr(20, 36), dir = rnd() < 0.5 ? 1 : -1, v = rr(11, 15), ph = rnd() * TAU;
+      for (let k = 1 + (rnd() * 2 | 0); k > 0; k--) birds[5].push(midX + rr(-10, 10), y + rr(-3, 3), midZ + rr(-10, 10), R * rr(0.9, 1.15), ph + rr(-0.9, 0.9), dir * v / R, rr(1.35, 1.65), rnd());
+    }
+    // 6: Red-Tailed Hawks — soaring over Plains, Steppes, Savanna Glades & Forest edges
+    if (spB.card.ring >= 1 && (sub === 'plains' || sub === 'forest') && rnd() < 0.50) {
+      const R = rr(24, 44), y = maxLandY + rr(14, 24), dir = rnd() < 0.5 ? 1 : -1, v = rr(10, 14), ph = rnd() * TAU;
+      for (let k = 1 + (rnd() * 2 | 0); k > 0; k--) birds[6].push(midX + rr(-6, 6), y + rr(-2, 2), midZ + rr(-6, 6), R, ph + k * 2.1, dir * v / R, rr(0.85, 1.02), rnd());
+    }
+    // 7: Bald / Golden Eagles — majestic high-altitude raptors above Mountains & Crags
+    if ((sub === 'mountains' || maxLandY > 15) && rnd() < 0.62) {
+      const R = rr(28, 52), y = maxLandY + rr(18, 32), dir = rnd() < 0.5 ? 1 : -1, v = rr(12, 16), ph = rnd() * TAU;
+      for (let k = 1 + (rnd() * 2 | 0); k > 0; k--) birds[7].push(midX + rr(-8, 8), y + rr(-2, 2), midZ + rr(-8, 8), R, ph + k * 3.0, dir * v / R, rr(1.15, 1.38), rnd());
+    }
+    // 8: Scarlet / White Ibis — graceful flocks over East Marshes/Canopy, South Mirror Oases & Tropical Lagoons
+    if ((dom === 'east' || (dom === 'south' && sub === 'forest') || (spB.card.ring === 0 && hasCoast)) && rnd() < 0.52) {
+      const R = rr(22, 42), y = maxLandY + rr(6, 14), w = (rnd() < 0.5 ? 1 : -1) * rr(10, 13) / R, ph = rnd() * TAU;
+      for (let k = 0, c = 3 + (rnd() * 4 | 0); k < c; k++) birds[8].push(midX, y + rr(-0.4, 0.4), midZ, R + rr(-1.5, 1.5), ph - k * 3.0 / R * Math.sign(w), w, rr(0.76, 0.90), rnd());
     }
   }
 
@@ -927,6 +994,7 @@ export function* makeChunk(D, T, ci, cj) {
   const leopards = [];
   const lizards = [];
   const coconutCrabs = [];
+  const turkeys = [];
   const fauna = []; // huntable & solid fauna metadata
   const chunkStarter = isStarterZone(X0 + CHK * 0.5, Z0 + CHK * 0.5);
   const landLoopOk = (cx, cz, R, kz, minH, maxH, allowMystic = false) => {
@@ -1074,6 +1142,30 @@ export function* makeChunk(D, T, ci, cj) {
       }
     }
 
+    // 4b) Wild Turkeys strutting in East & Temperate Forests / Savanna Glades (huntable ground bird!)
+    if (!chunkStarter && maxLandY > 3.2) {
+      let seqTk = 0;
+      const midCardTk = cardinalAt(X0 + CHK * 0.5, Z0 + CHK * 0.5);
+      if ((midCardTk.dominant === 'east' || midCardTk.dominant === 'north' || midCardTk.ring === 1) && rnd() < 0.58) {
+        for (let t = 0; t < 18 && seqTk < 4; t++) {
+          const cx = X0 + rr(10, CHK - 10), cz = Z0 + rr(10, CHK - 10);
+          const R = rr(2.5, 5.5);
+          if (!landLoopOk(cx, cz, R + 0.8, 0.78, 3.2, 15.0, false)) continue;
+          const id = `tk:${ci}:${cj}:${seqTk++}`;
+          if (isHarvested(id)) continue;
+          const dir = rnd() < 0.5 ? 1 : -1;
+          const ph = rnd() * TAU, spd = dir * rr(0.22, 0.36) / R, sz = rr(0.88, 1.12), sd = rnd();
+          const instIdx = turkeys.length / 8;
+          turkeys.push(cx, 0, cz, R, ph, spd, sz, sd);
+          fauna.push({
+            id, name: 'Wild Turkey', type: 'fauna', kind: 'turkey', variant: 0, instIdx,
+            ax: cx, az: cz, R, ph, spd, sz, sd,
+            hp: 24, maxHp: 24, drops: { raw_meat: 2, bone: 1 }, dead: false,
+          });
+        }
+      }
+    }
+
     // 5) Mountain & Pine-Ridge Timber Wolf Packs (10.5..26.5 m, outer worlds)
     if (!chunkStarter && maxLandY > 10.5) {
       for (let p = 0; p < 2; p++) {
@@ -1204,8 +1296,9 @@ export function* makeChunk(D, T, ci, cj) {
     if (nd.type !== 'tree' && nd.type !== 'rock' && nd.type !== 'crystal') continue;
     const card = cardinalAt(nd.x, nd.z);
     if (card.ring <= 0) continue;
-    nd.minTier = card.ring;
-    const hpMult = 1 + card.ring * 0.55;
+    const effRing = (nd.type === 'tree' && nd.treeRing) ? nd.treeRing : card.ring;
+    nd.minTier = effRing;
+    const hpMult = 1 + effRing * 0.55;
     nd.maxHp = round(nd.maxHp * hpMult);
     nd.hp = nd.maxHp;
     if (nd.drops) {
@@ -1225,9 +1318,8 @@ export function* makeChunk(D, T, ci, cj) {
         if (card.ring >= 2) nd.drops.mana_shard = (nd.drops.mana_shard || 0) + card.ring;
         if (card.ring >= 3 && nd.type === 'crystal' && rnd() < 0.35) nd.drops.mana_core = (nd.drops.mana_core || 0) + 1;
       } else if (card.dominant === 'east' && nd.type === 'tree') {
-        nd.name = card.ring >= 3 ? 'World-Root Heartwood' : card.ring === 2 ? 'Heartwood Giant' : 'Briar Oak';
-        nd.drops.resin = (nd.drops.resin || 0) + card.ring;
-        if (card.ring >= 2 || rnd() < 0.35) nd.drops.spirit_dew = (nd.drops.spirit_dew || 0) + (card.ring >= 3 ? 3 : card.ring === 2 ? 2 : 1);
+        nd.drops.resin = (nd.drops.resin || 0) + effRing;
+        if (effRing >= 2 || rnd() < 0.35) nd.drops.spirit_dew = (nd.drops.spirit_dew || 0) + (effRing >= 3 ? 3 : effRing === 2 ? 2 : 1);
       } else if (card.dominant === 'east' && nd.type === 'crystal') {
         nd.name = card.ring >= 3 ? 'Astral Echo-Crystal' : card.ring === 2 ? 'Mind-Crystal Spire' : 'Spirit Crystal';
         nd.drops.spirit_dew = (nd.drops.spirit_dew || 0) + card.ring;
@@ -1235,8 +1327,8 @@ export function* makeChunk(D, T, ci, cj) {
     }
   }
 
-  // Destroyable Group-Mob Spawner Structures & Solitary Roamers in Ring 1..3 chunks
-  const spawners = [[], [], [], [], []];
+  // Destroyable Group-Mob Spawner Structures & Solitary Roamers in Ring 1..3 chunks (0..5 spawner kinds)
+  const spawners = [[], [], [], [], [], []];
   const solitarySpawns = [];
   if (!isStarterZone(X0 + CHK * 0.5, Z0 + CHK * 0.5)) {
     let seqSp = 0;
@@ -1326,6 +1418,7 @@ export function* makeChunk(D, T, ci, cj) {
     leopards: new Float32Array(leopards),
     lizards: new Float32Array(lizards),
     coconutCrabs: new Float32Array(coconutCrabs),
+    turkeys: new Float32Array(turkeys),
     ruins: ruins.map((r) => new Float32Array(r)),
     ci,
     cj,

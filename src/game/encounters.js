@@ -33,6 +33,12 @@ export const SPAWNER_DEFS = [
     subtypes: ['scout_skimmer', 'aegis_drone', 'sniper_node'],
     drops: { silicon: 4, optic_chip: 2, copper_wire: 3 },
   },
+  {
+    kind: 5, id: 'brood_hive', name: 'Chitin Brood Hive', icon: '🦂',
+    mat: 15, seed: 0.25, hp: 230, weakTo: 'blunt', maxActive: 3, interval: 19,
+    subtypes: ['acid_beetle', 'swarm_wasp', 'horned_scarab'],
+    drops: { hide: 4, sinew: 3, resin: 4, bone: 3 },
+  },
 ];
 
 export const MOB_DEFS = {
@@ -74,6 +80,27 @@ export const MOB_DEFS = {
   obsidian_golem:     { name: 'Obsidian Golem',     role: 'solitary', special: 'slam',     mesh: 'golem',   mat: 17, seed: 0.42, scale: 1.38, hp: 420,  dmg: 36, speed: 4.1, atkRange: 4.2, aggroR: 34, cd: 2.4, weakTo: 'blunt',  drops: { void_salt: 4, mana_core: 1, stone_brick: 6 } },
   briar_warden:       { name: 'Briar-Warden',       role: 'solitary', special: 'regen',    mesh: 'golem',   mat: 17, seed: 0.88, scale: 1.42, hp: 390,  dmg: 32, speed: 4.4, atkRange: 4.0, aggroR: 34, cd: 2.2, weakTo: 'slash',  drops: { spirit_dew: 4, resin: 6, wood: 10 } },
 
+  // Group 6 — Chitin Brood Hive Insects & Arachnids (small -> giant)
+  acid_beetle:        { name: 'Acid Beetle',          role: 'melee',    mesh: 'insect',  mat: 6,  seed: 0.35, scale: 0.62, hp: 52,   dmg: 11, speed: 7.2, atkRange: 2.2, aggroR: 28, cd: 1.1, weakTo: 'blunt',  drops: { resin: 1, bone: 1, sinew: 1 } },
+  swarm_wasp:         { name: 'Swarm Wasp',           role: 'ranged',   mesh: 'insect',  mat: 15, seed: 0.42, scale: 0.58, hp: 42,   dmg: 10, speed: 7.8, atkRange: 17,  aggroR: 32, cd: 1.8, weakTo: 'slash',  hoverY: 2.0, drops: { resin: 2, sinew: 1 } },
+  horned_scarab:      { name: 'Horned Scarab',        role: 'brute',    mesh: 'insect',  mat: 18, seed: 0.42, scale: 1.05, hp: 165,  dmg: 22, speed: 4.8, atkRange: 2.8, aggroR: 28, cd: 1.8, weakTo: 'blunt',  drops: { copper_ore: 2, resin: 2, bone: 2 } },
+  dread_scorpion:     { name: 'Dread Scorpion',       role: 'solitary', special: 'barrage',  mesh: 'insect',  mat: 15, seed: 0.25, scale: 1.45, hp: 270,  dmg: 26, speed: 5.5, atkRange: 3.4, aggroR: 34, cd: 1.7, weakTo: 'blunt',  drops: { silicon: 3, resin: 4, bone: 4, sinew: 3 } },
+  broodmother:        { name: 'Broodmother Arachnid', role: 'solitary', special: 'barrage',  mesh: 'insect',  mat: 17, seed: 0.42, scale: 1.85, hp: 440,  dmg: 32, speed: 5.2, atkRange: 3.8, aggroR: 36, cd: 1.9, weakTo: 'slash',  drops: { void_salt: 4, resin: 6, sinew: 5, mana_shard: 3 } },
+
+  // Snakes & Giant Serpents (small -> giant)
+  sand_viper:         { name: 'Sand Viper',           role: 'melee',    mesh: 'serpent', mat: 15, seed: 0.42, scale: 0.62, hp: 45,   dmg: 14, speed: 7.6, atkRange: 2.4, aggroR: 26, cd: 1.1, weakTo: 'slash',  drops: { hide: 1, raw_meat: 1, sinew: 1 } },
+  moss_adder:         { name: 'Moss Adder',           role: 'melee',    mesh: 'serpent', mat: 6,  seed: 0.40, scale: 0.66, hp: 50,   dmg: 14, speed: 7.4, atkRange: 2.4, aggroR: 26, cd: 1.1, weakTo: 'slash',  drops: { hide: 1, raw_meat: 1, resin: 1 } },
+  cinder_cobra:       { name: 'Spitting Cinder-Cobra',role: 'ranged',   mesh: 'serpent', mat: 17, seed: 0.42, scale: 0.96, hp: 115,  dmg: 18, speed: 6.2, atkRange: 19,  aggroR: 32, cd: 1.8, weakTo: 'pierce', drops: { void_salt: 2, hide: 2, raw_meat: 2 } },
+  giant_basilisk:     { name: 'Giant Basilisk',       role: 'solitary', special: 'barrage',  mesh: 'serpent', mat: 17, seed: 0.88, scale: 2.10, hp: 460,  dmg: 36, speed: 5.4, atkRange: 4.2, aggroR: 36, cd: 2.0, weakTo: 'pierce', drops: { spirit_dew: 4, hide: 6, bone: 6, mana_core: 1 } },
+
+  // Dragons & Wyverns (aerial predators & Ring 3 mountain apex boss)
+  ash_wyvern:         { name: 'Ash-Wing Wyvern',      role: 'ranged',   special: 'tribeam',  mesh: 'dragon',  mat: 17, seed: 0.42, scale: 1.45, hp: 420,  dmg: 34, speed: 7.2, atkRange: 28,  aggroR: 42, cd: 2.1, weakTo: 'pierce', hoverY: 3.4, drops: { void_salt: 4, hide: 6, bone: 5, mana_shard: 4 } },
+  elder_dragon:       { name: '👑 Elder Dragon',       role: 'solitary', special: 'barrage5', mesh: 'dragon',  mat: 17, seed: 0.42, scale: 2.35, hp: 1150, dmg: 52, speed: 6.8, atkRange: 5.2, aggroR: 50, cd: 2.0, weakTo: 'pierce', hoverY: 4.4, drops: { mana_core: 4, void_salt: 8, steel_plate: 6, spirit_dew: 6 } },
+
+  // Mythical Beasts (Griffins & War-Zone Chimeras)
+  crag_griffin:       { name: 'Crag Griffin',         role: 'solitary', special: 'barrage',  mesh: 'mythic',  mat: 15, seed: 0.42, scale: 1.28, hp: 245,  dmg: 25, speed: 7.4, atkRange: 3.2, aggroR: 36, cd: 1.6, weakTo: 'pierce', hoverY: 1.8, drops: { hide: 4, bone: 4, sinew: 4, raw_meat: 3 } },
+  war_chimera:        { name: 'War-Zone Chimera',     role: 'solitary', special: 'barrage',  mesh: 'mythic',  mat: 17, seed: 0.42, scale: 1.58, hp: 480,  dmg: 36, speed: 6.6, atkRange: 3.8, aggroR: 38, cd: 1.8, weakTo: 'slash',  drops: { void_salt: 4, steel_plate: 4, mana_core: 1, hide: 5 } },
+
   // Ring 3 Capital Guardians (Rare Boss-Class Endgame Encounters)
   fission_colossus:   { name: '👑 Fission Colossus',   role: 'solitary', special: 'barrage5', mesh: 'walker',  mat: 18, seed: 0.42, scale: 2.15, hp: 950,  dmg: 46, speed: 4.6, atkRange: 4.8, aggroR: 44, cd: 2.1, weakTo: 'blunt',  drops: { uranium_rod: 3, steel_plate: 8, mech_frame: 2 } },
   solaris_archon:     { name: '👑 Solaris Archon',     role: 'ranged',   special: 'tribeam5', mesh: 'strider', mat: 18, seed: 0.88, scale: 2.25, hp: 860,  dmg: 42, speed: 6.4, atkRange: 34,  aggroR: 46, cd: 2.0, weakTo: 'blunt',  drops: { optic_chip: 5, silicon: 10, mana_core: 2 } },
@@ -109,47 +136,51 @@ export function starStats(def, stars, ring = 1) {
 export function pickSolitaryMob(card, subBiome, r) {
   if (!card || card.ring <= 0) return null;
   if (card.dominant === 'warzone') {
-    // Diagonal War-Zone Margins: mix the two adjacent civilizations' creatures!
     const m = card.marginName || '';
     const isNE = m.startsWith('NE'), isNW = m.startsWith('NW'), isSE = m.startsWith('SE');
+    if (card.ring >= 2 && r < 0.36) return 'war_chimera';
     if (card.ring === 1) {
-      const pair = isNE ? ['scrap_hulk', 'moss_stag'] : isNW ? ['scrap_hulk', 'ash_hound'] : isSE ? ['mirror_strider', 'moss_stag'] : ['mirror_strider', 'ash_hound'];
+      const pair = isNE ? ['scrap_hulk', 'moss_adder'] : isNW ? ['scrap_hulk', 'cinder_cobra'] : isSE ? ['dread_scorpion', 'moss_stag'] : ['sand_viper', 'ash_hound'];
       return r < 0.5 ? pair[0] : pair[1];
     }
-    const pair = isNE ? ['siege_walker', 'briar_warden'] : isNW ? ['siege_walker', 'obsidian_golem'] : isSE ? ['prism_sentinel', 'briar_warden'] : ['prism_sentinel', 'obsidian_golem'];
+    const pair = isNE ? ['siege_walker', 'briar_warden'] : isNW ? ['siege_walker', 'ash_wyvern'] : isSE ? ['prism_sentinel', 'giant_basilisk'] : ['broodmother', 'obsidian_golem'];
     return r < 0.5 ? pair[0] : pair[1];
   }
   if (card.ring === 1) {
+    if (subBiome === 'mountains' && r < 0.42) return 'crag_griffin';
     if (card.dominant === 'north') return subBiome === 'forest' && r < 0.45 ? 'alpha_wolf' : 'scrap_hulk';
-    if (card.dominant === 'south') return 'mirror_strider';
-    if (card.dominant === 'west') return 'ash_hound';
-    if (card.dominant === 'east') return subBiome === 'mountains' && r < 0.4 ? 'alpha_wolf' : 'moss_stag';
+    if (card.dominant === 'south') return subBiome === 'plains' ? (r < 0.45 ? 'dread_scorpion' : 'sand_viper') : 'mirror_strider';
+    if (card.dominant === 'west') return r < 0.48 ? 'cinder_cobra' : 'ash_hound';
+    return subBiome === 'coast' || r < 0.35 ? 'moss_adder' : 'moss_stag';
   }
-  if (card.ring >= 3 && r < 0.38) {
-    // Rare Capital Guardians (Boss-Class)
+  if (card.ring >= 3 && r < 0.42) {
+    if (subBiome === 'mountains' && r < 0.18) return 'elder_dragon';
     if (card.dominant === 'north') return 'fission_colossus';
     if (card.dominant === 'south') return 'solaris_archon';
     if (card.dominant === 'west') return 'abyssal_gatekeeper';
     return 'planar_elder';
   }
-  // Ring 2–3: heavy solitary giants (with occasional Ring 1 alpha in lowland sub-biomes)
-  if (card.dominant === 'north') return subBiome === 'mountains' || r < 0.72 ? 'siege_walker' : 'scrap_hulk';
-  if (card.dominant === 'south') return subBiome === 'mountains' || r < 0.72 ? 'prism_sentinel' : 'mirror_strider';
-  if (card.dominant === 'west') return subBiome === 'mountains' || r < 0.72 ? 'obsidian_golem' : 'ash_hound';
-  return subBiome === 'mountains' || r < 0.72 ? 'briar_warden' : 'moss_stag';
+  // Ring 2–3: mix heavy solitary giants, wyverns, basilisks & broodmothers by sub-biome
+  if (subBiome === 'mountains' && r < 0.38) return 'ash_wyvern';
+  if (card.dominant === 'north') return subBiome === 'mountains' || r < 0.70 ? 'siege_walker' : 'crag_griffin';
+  if (card.dominant === 'south') return subBiome === 'plains' && r < 0.42 ? 'dread_scorpion' : 'prism_sentinel';
+  if (card.dominant === 'west') return subBiome === 'forest' && r < 0.42 ? 'broodmother' : 'obsidian_golem';
+  return (subBiome === 'coast' || subBiome === 'forest') && r < 0.42 ? 'giant_basilisk' : 'briar_warden';
 }
 
 // Choose a spawner kind for a Ring 1–3 chunk based on cardinal direction & sub-biome
 export function pickSpawnerKind(card, subBiome, r) {
   if (!card || card.ring <= 0) return -1;
+  // Chitin Brood Hives appear in South Deserts, East Marshes/Forests & War Zones
+  if ((card.dominant === 'south' && subBiome === 'plains' && r < 0.38) || (card.dominant === 'east' && subBiome === 'coast' && r < 0.40)) return 5;
   if (card.dominant === 'west') return r < 0.22 && card.ring === 1 ? 0 : 1; // Summoning Brazier
   if (card.dominant === 'east') return r < 0.22 && card.ring === 1 ? 0 : 2; // Thorn Mound
   if (card.dominant === 'north') return card.ring >= 2 ? 3 : (subBiome === 'mountains' || r < 0.45 ? 3 : 0); // Automaton Hatch / Junk Totem
   if (card.dominant === 'south') return card.ring >= 2 ? 4 : (r < 0.50 ? 4 : 0); // Drone Relay Pod / Junk Totem
-  // Diagonal War-Zone Margins: mix the two neighboring civilizations' spawner families!
   const m = card.marginName || '';
-  if (m.startsWith('NE')) return r < 0.5 ? 3 : 2; // North Hatch + East Thorn Mound
-  if (m.startsWith('NW')) return r < 0.5 ? 3 : 1; // North Hatch + West Brazier
-  if (m.startsWith('SE')) return r < 0.5 ? 4 : 2; // South Pod + East Thorn Mound
-  return r < 0.5 ? 4 : 1;                         // South Pod + West Brazier
+  if (r < 0.28) return 5; // Brood Hive in War-Zone battlefields
+  if (m.startsWith('NE')) return r < 0.64 ? 3 : 2;
+  if (m.startsWith('NW')) return r < 0.64 ? 3 : 1;
+  if (m.startsWith('SE')) return r < 0.64 ? 4 : 2;
+  return r < 0.64 ? 4 : 1;
 }

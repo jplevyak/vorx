@@ -310,25 +310,48 @@ export function meshReef(kind) {
 // claw end), 1 spiny lobster (walks forward, long antennae). About 0.4 m across.
 // sea bird (0 gull, 1 pelican, 2 cormorant), about one unit from tail to bill tip, flying along +z with its wings
 // along x. aux (normal.w) is 0 on the body and runs 0 -> +-1 from a wing's root to its tip (vsBird flaps by it).
+// 9 flying bird species (0=Gull, 1=Pelican, 2=Cormorant, 3=Crow, 4=Raven, 5=Condor, 6=Hawk, 7=Eagle, 8=Ibis)
 export function meshBird(kind) {
   const m = new Mesh(), zero = () => 0;
-  // body, neck, head and bill as one tube: z, y, radius
+  // body, neck, head and bill as one tube: [z, y, radius]
   const B = [
+    // 0: Herring Gull
     [[-0.45, 0, 0.03], [-0.32, 0, 0.075], [-0.12, -0.01, 0.1], [0.08, 0, 0.09], [0.22, 0.03, 0.06], [0.31, 0.05, 0.065], [0.39, 0.05, 0.05], [0.41, 0.048, 0.022], [0.52, 0.04, 0.006]],
+    // 1: Brown Pelican
     [[-0.45, 0, 0.04], [-0.3, 0, 0.1], [-0.1, -0.01, 0.13], [0.1, 0.02, 0.11], [0.2, 0.08, 0.07], [0.3, 0.12, 0.075], [0.36, 0.12, 0.05], [0.38, 0.115, 0.032], [0.7, 0.085, 0.026], [0.95, 0.06, 0.012]],
-    [[-0.5, 0, 0.03], [-0.34, 0, 0.065], [-0.12, -0.01, 0.085], [0.1, 0, 0.07], [0.26, 0.02, 0.045], [0.42, 0.04, 0.035], [0.52, 0.05, 0.045], [0.57, 0.05, 0.03], [0.59, 0.05, 0.016], [0.69, 0.04, 0.006]]][kind];
+    // 2: Cormorant
+    [[-0.5, 0, 0.03], [-0.34, 0, 0.065], [-0.12, -0.01, 0.085], [0.1, 0, 0.07], [0.26, 0.02, 0.045], [0.42, 0.04, 0.035], [0.52, 0.05, 0.045], [0.57, 0.05, 0.03], [0.59, 0.05, 0.016], [0.69, 0.04, 0.006]],
+    // 3: Crow (compact corvid)
+    [[-0.42, 0, 0.03], [-0.28, 0, 0.078], [-0.10, -0.01, 0.095], [0.08, 0, 0.085], [0.20, 0.03, 0.06], [0.29, 0.05, 0.062], [0.36, 0.05, 0.044], [0.39, 0.045, 0.024], [0.50, 0.036, 0.006]],
+    // 4: Raven (heavier body & stout bill)
+    [[-0.48, 0, 0.036], [-0.32, 0, 0.092], [-0.11, -0.01, 0.115], [0.10, 0.01, 0.105], [0.24, 0.04, 0.072], [0.34, 0.06, 0.074], [0.42, 0.06, 0.052], [0.46, 0.055, 0.030], [0.60, 0.042, 0.008]],
+    // 5: Condor (massive broad body, naked head & hooked vulture beak)
+    [[-0.54, 0, 0.045], [-0.36, 0, 0.125], [-0.12, -0.02, 0.16], [0.12, 0.01, 0.145], [0.28, 0.05, 0.085], [0.40, 0.07, 0.062], [0.48, 0.07, 0.058], [0.55, 0.06, 0.032], [0.64, 0.025, 0.010]],
+    // 6: Red-Tailed Hawk (sleek raptor, hooked beak)
+    [[-0.46, 0, 0.032], [-0.30, 0, 0.085], [-0.10, -0.01, 0.105], [0.09, 0.01, 0.098], [0.22, 0.04, 0.068], [0.32, 0.06, 0.068], [0.39, 0.06, 0.048], [0.44, 0.05, 0.024], [0.51, 0.022, 0.008]],
+    // 7: Bald / Golden Eagle (powerful raptor, bold hooked beak)
+    [[-0.50, 0, 0.04], [-0.34, 0, 0.105], [-0.12, -0.01, 0.13], [0.11, 0.01, 0.12], [0.25, 0.05, 0.082], [0.36, 0.07, 0.082], [0.44, 0.07, 0.058], [0.50, 0.06, 0.032], [0.59, 0.024, 0.010]],
+    // 8: Ibis (slender outstretched neck & long decurved wading bill)
+    [[-0.44, 0, 0.028], [-0.28, 0, 0.070], [-0.08, -0.01, 0.090], [0.10, 0.01, 0.072], [0.28, 0.03, 0.036], [0.46, 0.05, 0.034], [0.54, 0.055, 0.044], [0.60, 0.05, 0.020], [0.76, 0.022, 0.012], [0.92, -0.045, 0.006]],
+  ][kind];
   m.tube(B.map((p) => [0, p[1], p[0]]), (k) => B[k][2], 8, true, zero);
   // tail fan
-  const tw = [0.13, 0.12, 0.09][kind], tl = [0.27, 0.22, 0.3][kind], z0 = B[0][0] + 0.06;
+  const tw = [0.13, 0.12, 0.09, 0.15, 0.17, 0.22, 0.20, 0.23, 0.10][kind];
+  const tl = [0.27, 0.22, 0.30, 0.26, 0.34, 0.32, 0.30, 0.34, 0.20][kind];
+  const z0 = B[0][0] + 0.06;
   m.quad(m.v(-0.04, 0, z0, 0), m.v(0.04, 0, z0, 0), m.v(tw, 0, z0 - tl, 0), m.v(-tw, 0, z0 - tl, 0));
-  // wings: span W per side, root chord C, swept back at the tip by SW; gulls' wings are long and pointed, pelicans'
-  // broad, cormorants' short
-  const W = [1.15, 1.05, 0.85][kind], C = [0.3, 0.36, 0.27][kind], SW = [0.24, 0.06, 0.12][kind], NS = 10;
+  // wings: span W per side, root chord C, swept back at the tip by SW
+  const W  = [1.15, 1.05, 0.85, 0.92, 1.18, 1.62, 1.16, 1.46, 1.04][kind];
+  const C  = [0.30, 0.36, 0.27, 0.31, 0.35, 0.45, 0.36, 0.40, 0.29][kind];
+  const SW = [0.24, 0.06, 0.12, 0.10, 0.08, 0.04, 0.08, 0.06, 0.16][kind];
+  const broad = kind === 1 || kind === 4 || kind === 5 || kind === 6 || kind === 7;
+  const NS = 10;
   for (const s of [1, -1]) {
     let prev = null;
     for (let j = 0; j <= NS; j++) {
-      const u = j / NS, x = s * (0.07 + (W - 0.07) * u), le = 0.12 - SW * u * u, ch = kind === 1 ? C * (1 - 0.3 * u * u * u) : C * (1 - 0.8 * u * u) + 0.03;
-      const y = 0.04 * sin(PI * u) * (kind === 0 ? 1 : 0.4), a = s * u;
+      const u = j / NS, x = s * (0.07 + (W - 0.07) * u), le = 0.12 - SW * u * u;
+      const ch = broad ? C * (1 - 0.28 * u * u * u) : C * (1 - 0.8 * u * u) + 0.03;
+      const y = 0.04 * sin(PI * u) * (kind === 0 || kind === 8 ? 1 : 0.4), a = s * u;
       const st = [m.v(x, y, le, a), m.v(x, y - 0.01, le - ch, a)];
       if (prev) { if (s > 0) m.quad(prev[0], st[0], st[1], prev[1]); else m.quad(prev[0], prev[1], st[1], st[0]); }
       prev = st;
@@ -2252,6 +2275,34 @@ export function meshLizard() {
   return m;
 }
 
+// Ground-foraging Wild Turkey (feet at y = 0, nose at +x): plump feathered body, arched red-wattled neck, upright tail fan
+export function meshTurkey() {
+  const m = new Mesh();
+  // Plump body + arched neck + small head + beak (aux: 0.1 = bronze body, 0.65 = red head/wattle, 0.9 = tail fan)
+  m.tube([
+    [-0.30, 0.42, 0], [-0.10, 0.44, 0], [0.14, 0.48, 0],
+    [0.28, 0.62, 0], [0.32, 0.80, 0], [0.38, 0.84, 0], [0.47, 0.80, 0],
+  ], (k) => [0.14, 0.24, 0.22, 0.075, 0.058, 0.068, 0.016][k], 9, true, (k) => k >= 4 ? 0.65 : 0.10);
+  // Dangling red wattle under beak
+  m.tube([[0.36, 0.78, 0], [0.38, 0.68, 0]], (k) => k ? 0.022 : 0.030, 6, true, () => 0.68);
+  // Upright semicircular fanned tail feathers (aux = 0.92)
+  const hub = m.v(-0.28, 0.48, 0, 0.85);
+  const rim = [];
+  for (let s = -4; s <= 4; s++) {
+    const a = (s / 4) * 1.15;
+    rim.push(m.v(-0.44 - 0.08 * cos(a), 0.56 + 0.46 * cos(a), 0.44 * sin(a), 0.95));
+  }
+  for (let s = 0; s < rim.length - 1; s++) {
+    m.tri(hub, rim[s], rim[s + 1]);
+    m.tri(hub, rim[s + 1], rim[s]);
+  }
+  // Sturdy walking legs (aux = 0.40)
+  for (const s of [-1, 1]) {
+    m.tube([[0.02, 0.34, s * 0.10], [-0.02, 0.16, s * 0.11], [0.04, 0.0, s * 0.11]], (k) => [0.038, 0.024, 0.022][k], 6, true, () => 0.40);
+  }
+  return m;
+}
+
 // Abandoned Castaway Skeleton sitting slumped on the beach beside a weathered journal page
 export function meshSkeleton() {
   const m = new Mesh();
@@ -2377,10 +2428,19 @@ export function meshSpawner(kind = 0) {
     m.tube([[-0.75, 1.3, -0.75], [-0.75, 2.6, -0.75]], () => 0.14, 7, true, () => 0.22);
     m.tube([[+0.75, 1.3, -0.75], [+0.75, 2.6, -0.75]], () => 0.14, 7, true, () => 0.22);
     box(0, 1.85, 0, 0.55, 0.55, 0.55, 0.90); // active assembly beacon
-  } else {
+  } else if (kind === 4) {
     // Drone Relay Pod (South Solaris pod): sleek hexagonal spire + floating optic emitter
     m.tube([[0, 0, 0], [0, 0.5, 0], [0, 2.2, 0], [0, 2.6, 0]], (k) => [0.95, 0.65, 0.32, 0.48][k], 6, true, () => 0.22);
     box(0, 3.05, 0, 0.52, 0.52, 0.52, 0.92); // photonic emitter
+  } else {
+    // 5: Chitin Brood Hive (Insect / Arachnid nest): ribbed organic dome + glowing egg sacs
+    m.tube([[0, 0, 0], [0, 0.7, 0], [0, 1.55, 0], [0, 2.15, 0]], (k) => [1.35, 1.15, 0.72, 0.26][k], 9, true, () => 0.20);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU;
+      m.tube([[cos(a) * 1.25, 0.1, sin(a) * 1.25], [cos(a) * 0.85, 0.95, sin(a) * 0.85], [cos(a) * 0.35, 1.8, sin(a) * 0.35]], (k) => [0.24, 0.18, 0.10][k], 6, true, () => 0.26);
+      box(cos(a + 0.5) * 0.82, 0.55 + (i & 1) * 0.38, sin(a + 0.5) * 0.82, 0.34, 0.38, 0.34, 0.90);
+    }
+    box(0, 2.30, 0, 0.48, 0.48, 0.48, 0.92); // pulsing brood core
   }
   return m;
 }
@@ -2441,6 +2501,71 @@ export function meshMob(kind = 'goblin') {
       m.tube([[s * 0.28, 0.85, -0.46], [s * 0.32, 0.44, -0.52], [s * 0.30, 0.0, -0.44]], (k) => [0.14, 0.11, 0.09][k], 6, true, () => 0.20);
     }
     m.tube([[0, 0.92, -0.68], [0, 0.78, -1.06]], (k) => k ? 0.04 : 0.08, 6, true, () => 0.25); // tail
+  } else if (kind === 'serpent') {
+    // Undulating S-curved snake / giant basilisk with reared hooded head, glowing eyes & fangs
+    m.tube([
+      [0.00, 0.10, -1.65], [-0.28, 0.12, -1.20], [0.24, 0.15, -0.70],
+      [-0.18, 0.18, -0.22], [0.06, 0.32, 0.22], [0.00, 0.68, 0.52],
+      [0.00, 0.92, 0.68], [0.00, 0.88, 0.94],
+    ], (k) => [0.04, 0.09, 0.14, 0.18, 0.19, 0.17, 0.20, 0.09][k], 8, true, (k) => k >= 6 ? 0.34 : 0.22);
+    // Flared cobra/basilisk hood behind head
+    box(0, 0.78, 0.54, 0.56, 0.34, 0.10, 0.32);
+    // Glowing eyes & twin fangs
+    box(-0.11, 0.96, 0.80, 0.07, 0.07, 0.07, 0.92);
+    box(+0.11, 0.96, 0.80, 0.07, 0.07, 0.07, 0.92);
+    m.tube([[-0.06, 0.82, 0.92], [-0.06, 0.68, 0.96]], (k) => k ? 0.01 : 0.03, 5, true, () => 0.95);
+    m.tube([[+0.06, 0.82, 0.92], [+0.06, 0.68, 0.96]], (k) => k ? 0.01 : 0.03, 5, true, () => 0.95);
+  } else if (kind === 'insect') {
+    // Armored chitinous beetle / giant scorpion / broodmother arachnid: segmented body, 6 splayed legs, pincers & raised tail
+    m.tube([[0, 0.42, -0.78], [0, 0.48, -0.24], [0, 0.44, 0.26], [0, 0.40, 0.62]], (k) => [0.30, 0.36, 0.28, 0.20][k], 8, true, () => 0.22);
+    // Raised curved scorpion stinger tail over back
+    m.tube([[0, 0.46, -0.78], [0, 0.88, -0.95], [0, 1.24, -0.58], [0, 1.28, -0.18]], (k) => [0.14, 0.11, 0.08, 0.03][k], 6, true, (k) => k === 3 ? 0.92 : 0.28);
+    // Glowing compound eyes + forward pincers/mandibles
+    box(-0.12, 0.48, 0.68, 0.08, 0.08, 0.08, 0.92);
+    box(+0.12, 0.48, 0.68, 0.08, 0.08, 0.08, 0.92);
+    for (const s of [-1, 1]) {
+      m.tube([[s * 0.20, 0.40, 0.52], [s * 0.48, 0.38, 0.82], [s * 0.28, 0.36, 1.06]], (k) => [0.09, 0.11, 0.05][k], 6, true, () => 0.28);
+      // 3 articulated chitin legs per side
+      for (const lz of [-0.42, 0.0, 0.38]) {
+        m.tube([[s * 0.26, 0.42, lz], [s * 0.66, 0.56, lz + 0.08], [s * 0.82, 0.0, lz + 0.14]], (k) => [0.075, 0.060, 0.035][k], 5, true, () => 0.20);
+      }
+    }
+  } else if (kind === 'dragon') {
+    // Winged Wyvern / Elder Dragon: muscular scaly body, arched horned neck/head, spiked tail & huge outstretched bat-wings
+    m.tube([
+      [0, 0.72, -1.85], [0, 0.78, -1.10], [0, 0.92, -0.35], [0, 1.02, 0.35],
+      [0, 1.32, 0.82], [0, 1.56, 1.18], [0, 1.50, 1.58],
+    ], (k) => [0.06, 0.18, 0.34, 0.40, 0.24, 0.26, 0.13][k], 8, true, (k) => k >= 5 ? 0.30 : 0.22);
+    // Glowing eyes + twin swept dragon horns
+    box(-0.14, 1.64, 1.32, 0.09, 0.09, 0.09, 0.92);
+    box(+0.14, 1.64, 1.32, 0.09, 0.09, 0.09, 0.92);
+    for (const s of [-1, 1]) {
+      m.tube([[s * 0.14, 1.72, 1.12], [s * 0.34, 1.98, 0.82], [s * 0.42, 2.12, 0.58]], (k) => [0.07, 0.05, 0.02][k], 5, true, () => 0.38);
+      // Hind clawed legs
+      m.tube([[s * 0.30, 0.88, -0.25], [s * 0.38, 0.42, -0.35], [s * 0.34, 0.0, -0.18]], (k) => [0.15, 0.11, 0.09][k], 6, true, () => 0.20);
+      // Wide bat-like dragon wings (|x| > 0.65 so GPU wingbeat shader flaps them!)
+      m.tube([[s * 0.32, 1.12, 0.28], [s * 1.15, 1.48, 0.12], [s * 2.15, 1.28, -0.28]], (k) => [0.11, 0.08, 0.04][k], 6, true, () => 0.28);
+      const w0 = m.v(s * 0.32, 1.08, 0.22, 0.24), w1 = m.v(s * 1.15, 1.44, 0.10, 0.26);
+      const w2 = m.v(s * 2.15, 1.24, -0.26, 0.32), w3 = m.v(s * 1.45, 0.92, -0.82, 0.28);
+      const w4 = m.v(s * 0.34, 0.88, -0.68, 0.22);
+      m.quad(w0, w1, w3, w4); m.quad(w0, w4, w3, w1);
+      m.tri(w1, w2, w3); m.tri(w1, w3, w2);
+    }
+  } else if (kind === 'mythic') {
+    // Winged Griffin / War Chimera: lion body, swept feathered wings, horned/beaked head & barbed tail
+    m.tube([[0, 0.86, -0.72], [0, 0.96, 0.0], [0, 1.08, 0.58], [0, 1.32, 0.92], [0, 1.24, 1.20]], (k) => [0.32, 0.38, 0.38, 0.26, 0.13][k], 8, true, () => 0.26);
+    box(-0.12, 1.36, 1.02, 0.08, 0.08, 0.08, 0.92);
+    box(+0.12, 1.36, 1.02, 0.08, 0.08, 0.08, 0.92);
+    // Barbed manticore/chimera tail
+    m.tube([[0, 0.92, -0.74], [0, 1.25, -1.12], [0, 1.48, -0.92]], (k) => [0.08, 0.06, 0.04][k], 6, true, (k) => k === 2 ? 0.90 : 0.28);
+    for (const s of [-1, 1]) {
+      m.tube([[s * 0.28, 0.92, 0.44], [s * 0.32, 0.46, 0.48], [s * 0.30, 0.0, 0.46]], (k) => [0.13, 0.10, 0.08][k], 6, true, () => 0.22);
+      m.tube([[s * 0.26, 0.84, -0.48], [s * 0.30, 0.42, -0.54], [s * 0.28, 0.0, -0.46]], (k) => [0.13, 0.10, 0.08][k], 6, true, () => 0.22);
+      // Swept back wings (|x| > 0.65 flaps cleanly in GPU shader!)
+      const g0 = m.v(s * 0.30, 1.15, 0.28, 0.30), g1 = m.v(s * 1.45, 1.52, -0.10, 0.34);
+      const g2 = m.v(s * 1.25, 1.05, -0.82, 0.28), g3 = m.v(s * 0.28, 0.98, -0.45, 0.24);
+      m.quad(g0, g1, g2, g3); m.quad(g0, g3, g2, g1);
+    }
   } else {
     // 'walker': Armored twin-legged industrial Scrap-Jack / Siege-Walker mech
     box(0, 1.65, 0, 1.15, 0.92, 1.25, 0.22); // armored chassis

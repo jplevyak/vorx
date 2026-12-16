@@ -436,22 +436,28 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
     let billow = sin(clamp(drop / 1.75, 0., 1.) * 3.14159) * sail;
     lp_.z -= billow * (.18 + .07 * sin(g.cam.w * 4.2 + lp_.x * 2.5));
   }
-  if (i.c.w < -1.5) { // dynamic mob limb, arm, weapon & head animation (-2 idle, -3 moving, -4 attacking)
+  if (i.c.w < -1.5) { // dynamic mob limb, arm, weapon, wingbeat, slither & head animation (-2 idle, -3 moving, -4 attacking)
     let moveA = clamp(-i.c.w - 2., 0., 1.);
     let atkA = clamp(-i.c.w - 3., 0., 1.);
     let ph = g.cam.w * 9.5 + i.c.y * 63. + i.a.x * .37;
     let side = select(-1., 1., lp_.x >= 0.);
-    // Striding legs (lower body left/right of centerline)
-    let legW = ss(1.05, .35, lp_.y) * ss(.08, .18, abs(lp_.x));
-    let legS = sin(ph) * side * (.24 * moveA + .04);
+    // Wide wings (dragons, wyverns, griffins: |x| > 0.65 & y > 0.80) flap dramatically!
+    let wingW = ss(.58, .92, abs(lp_.x)) * ss(.72, 1.05, lp_.y);
+    lp_.y += sin(g.cam.w * 5.8 + i.c.y * 41.) * (abs(lp_.x) - .45) * .62 * wingW;
+    // Striding / scuttling legs (lower body left/right of centerline)
+    let legW = ss(1.05, .35, lp_.y) * ss(.08, .18, abs(lp_.x)) * (1. - wingW);
+    let legS = sin(ph + lp_.z * 3.5) * side * (.24 * moveA + .04);
     lp_.z += legS * legW;
-    lp_.y += max(0., cos(ph) * side) * .09 * moveA * legW;
+    lp_.y += max(0., cos(ph + lp_.z * 3.5) * side) * .09 * moveA * legW;
+    // Serpent S-wave slither along long low bodies (|z| > 0.45 & y < 0.55)
+    let slithW = ss(.58, .22, lp_.y) * ss(.40, .85, abs(lp_.z)) * ss(.38, .15, abs(lp_.x));
+    lp_.x += sin(ph * .95 - lp_.z * 3.2) * (.18 * moveA + .06) * slithW;
     // Swinging arms / weapons / cannons (counter-phase to legs + forward cleave on attack)
-    let armW = ss(.45, .85, lp_.y) * ss(.20, .34, abs(lp_.x));
+    let armW = ss(.45, .85, lp_.y) * ss(.20, .34, abs(lp_.x)) * (1. - wingW);
     lp_.z += (-sin(ph) * side * .20 * moveA + sin(g.cam.w * 20.) * .26 * atkA) * armW;
     lp_.y += (sin(ph) * side * .06 * moveA - .12 * atkA) * armW;
     // Head & upper torso breathing, stride bob & alert head turn
-    let headW = ss(.95, 1.35, lp_.y);
+    let headW = ss(.95, 1.35, lp_.y) * (1. - wingW);
     lp_.y += (sin(g.cam.w * 2.8 + i.c.y * 40.) * .03 + abs(sin(ph)) * .06 * moveA) * headW;
     lp_.x += sin(g.cam.w * 2.1 + i.c.y * 27.) * .055 * headW;
     lp_.z += .16 * atkA * headW;
@@ -617,15 +623,34 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     alb *= mix(1., .5, wet); gloss = mix(.08, .55, wet * ss(-1., .3, y)); bump = 1.3;
     alb = mix(alb, vec3f(.05, .15, .07) * (.6 + .6 * B.h), ss(.0, -1.2, y) * .7);
   } else if (mat == 12) {
-    // pine / conifer: weathered silver-grey deadwood (ao < -.78), rough dark-brown bark (ao < 0), deep evergreen boughs (ao >= 0)
+    // pine / conifer with ecological ring variants (sd band 0..1/3 = R1, 1/3..2/3 = R2, 2/3..1 = R3) x cardinal direction
+    let tRing = i32(clamp(sd * 3., 0., 2.99));
+    let cDirT = i.wp.xz / max(length(i.wp.xz), 1.);
+    let wNT = max(0., -cDirT.y); let wST = max(0., cDirT.y); let wET = max(0., cDirT.x); let wWT = max(0., -cDirT.x);
     if (i.ao < -.78) {
-      alb = mix(vec3f(.34, .32, .29), vec3f(.17, .16, .15), B.c) * (.68 + .52 * B.h);
+      var dw = mix(vec3f(.34, .32, .29), vec3f(.17, .16, .15), B.c);
+      if (tRing >= 1) { dw = mix(dw, vec3f(.10, .09, .11), wWT * .65 + wNT * .4); }
+      alb = dw * (.68 + .52 * B.h);
       bump = 1.25; gloss = .04;
     } else if (i.ao < 0.) {
-      alb = mix(vec3f(.20, .13, .08), vec3f(.10, .07, .05), B.c) * (.65 + .55 * B.h);
+      var bk = mix(vec3f(.20, .13, .08), vec3f(.10, .07, .05), B.c);
+      if (tRing == 1) { bk = mix(bk, mix(vec3f(.14, .15, .17), vec3f(.34, .28, .20), wST), .65); }
+      else if (tRing >= 2) { bk = mix(bk, mix(vec3f(.08, .08, .10), vec3f(.48, .44, .36), wST + wET * .7), .75); }
+      alb = bk * (.65 + .55 * B.h);
       bump = 1.1; gloss = .04;
     } else {
-      alb = mix(vec3f(.04, .14, .05), vec3f(.11, .24, .09), ss(.2, .95, i.ao)) * (.8 + .35 * fract(sd * 11.7)) * (.82 + .35 * C.h);
+      var nA = vec3f(.04, .14, .05); var nB = vec3f(.11, .24, .09);
+      if (tRing == 1) {
+        // Ring 2 Heartland conifers: frosty blue-silver N, golden desert cedar S, ember-crimson W, deep teal-jade E
+        nA = nA * (1. - .7) + (vec3f(.07, .14, .19) * wNT + vec3f(.22, .20, .09) * wST + vec3f(.18, .07, .07) * wWT + vec3f(.03, .17, .14) * wET) * .85;
+        nB = nB * (1. - .7) + (vec3f(.18, .32, .40) * wNT + vec3f(.46, .38, .17) * wST + vec3f(.42, .15, .10) * wWT + vec3f(.09, .36, .28) * wET) * .85;
+      } else if (tRing >= 2) {
+        // Ring 3 Capital conifers: pale frosted-lime N, white-gold photonic S, violet-obsidian W, astral-cyan E
+        nA = vec3f(.10, .20, .14) * wNT + vec3f(.42, .38, .22) * wST + vec3f(.16, .06, .22) * wWT + vec3f(.04, .22, .22) * wET;
+        nB = vec3f(.28, .46, .26) * wNT + vec3f(.76, .68, .42) * wST + vec3f(.44, .14, .54) * wWT + vec3f(.14, .54, .46) * wET;
+        emi += nB * ss(.65, .98, i.ao) * .22;
+      }
+      alb = mix(nA, nB, ss(.2, .95, i.ao)) * (.8 + .35 * fract(sd * 11.7)) * (.82 + .35 * C.h);
       gloss = .18; bump = .25; flu = .35;
     }
   } else if (mat == 13) {
@@ -639,16 +664,32 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     emi = mix(colA, colB, tipG) * (.35 + 1.45 * tipG) * pulse;
     gloss = .95; bump = .06;
   } else if (mat == 14) {
-    // oak: furrowed grey-brown bark (ao < 0), billowing sunlit foliage canopy (ao >= 0)
+    // oak / broad-canopy trees with ecological ring variants (sd band 0..1/3 = R1, 1/3..2/3 = R2, 2/3..1 = R3) x cardinal
+    let tRing = i32(clamp(sd * 3., 0., 2.99));
+    let cDirT = i.wp.xz / max(length(i.wp.xz), 1.);
+    let wNT = max(0., -cDirT.y); let wST = max(0., cDirT.y); let wET = max(0., cDirT.x); let wWT = max(0., -cDirT.x);
     if (i.ao < 0.) {
-      alb = mix(vec3f(.16, .13, .10), vec3f(.28, .22, .16), B.c) * (.6 + .55 * B.h);
+      var bk = mix(vec3f(.16, .13, .10), vec3f(.28, .22, .16), B.c);
+      if (tRing == 1) { bk = mix(bk, mix(vec3f(.14, .12, .16), vec3f(.46, .44, .40), wET + wST * .6), .65); }
+      else if (tRing >= 2) { bk = mix(bk, mix(vec3f(.10, .08, .14), vec3f(.62, .60, .54), wET + wST), .78); }
+      alb = bk * (.6 + .55 * B.h);
       bump = 1.25; gloss = .04;
     } else {
       let leafTex = B.h * .55 + C.c * .45;
       let hue = fract(sd * 7.13);
       var darkL = vec3f(.05, .16, .04);
       var litL = mix(vec3f(.17, .36, .08), vec3f(.34, .38, .09), ss(.55, .95, hue));
-      if (hue > .88) { darkL = vec3f(.24, .11, .03); litL = vec3f(.62, .34, .08); } // occasional warm golden-russet oak
+      if (tRing == 0 && hue > .86) { darkL = vec3f(.24, .11, .03); litL = vec3f(.62, .34, .08); }
+      if (tRing == 1) {
+        // Ring 2 Heartland oaks: rusty bronze N, golden sun-acacia S, crimson-plum ash-oak W, teal-jade Heartwood E
+        darkL = vec3f(.18, .14, .07) * wNT + vec3f(.28, .22, .07) * wST + vec3f(.24, .06, .10) * wWT + vec3f(.04, .20, .16) * wET;
+        litL  = vec3f(.42, .30, .14) * wNT + vec3f(.64, .50, .18) * wST + vec3f(.56, .16, .20) * wWT + vec3f(.12, .48, .36) * wET;
+      } else if (tRing >= 2) {
+        // Ring 3 Capital elders: silver-iron N, radiant white-gold S, abyssal violet W, glowing cyan-emerald World-Root E
+        darkL = vec3f(.14, .18, .16) * wNT + vec3f(.44, .38, .20) * wST + vec3f(.16, .05, .24) * wWT + vec3f(.04, .24, .24) * wET;
+        litL  = vec3f(.38, .48, .42) * wNT + vec3f(.82, .74, .44) * wST + vec3f(.46, .14, .58) * wWT + vec3f(.16, .64, .54) * wET;
+        emi += litL * ss(.62, .98, i.ao) * .25;
+      }
       alb = mix(darkL, litL, ss(.15, .9, i.ao)) * (.72 + .52 * leafTex);
       vao = .55 + .45 * i.ao;
       gloss = .16; bump = .65; flu = .45;
@@ -1605,6 +1646,40 @@ fn landShade(i: VS, alb: vec3f, gloss: f32) -> vec4f {
   alb = mix(alb, vec3f(.72, .76, .46), ss(.1, -.25, normalize(i.n).y) * .65);
   return landShade(i, alb, .38);
 }
+@vertex fn vsTurkey(i: VI) -> VS {
+  var o: VS;
+  let t = g.cam.w; let R = i.a.w; let sz = i.b.z;
+  let cyc = t * .16 + i.b.w * 17.; let fl = floor(cyc); let fr = cyc - fl;
+  let walkT = fl * .65 + min(fr, .65);
+  let ta = walkT * i.b.y * 3.8 + i.b.x;
+  let px = i.a.x + R * cos(ta); let pz = i.a.z + R * .78 * sin(ta);
+  let gy = landY(vec2f(px, pz));
+  let T0 = normalize(vec3f(-R * sin(ta), 0., R * .78 * cos(ta))) * sign(i.b.y);
+  let S0 = normalize(cross(T0, vec3f(0., 1., 0.)));
+  let moving = select(0., 1., fr < .65);
+  var l = i.p;
+  // Strutting leg swing & pecking head bob when paused
+  let legW = ss(.36, .12, l.y);
+  l.x += sin(t * 10. + i.b.w * 25.) * .08 * moving * sign(l.z) * legW;
+  let peck = (1. - moving) * max(0., sin(t * 4.5 + i.b.w * 13.)) * ss(.24, .38, l.x);
+  l.y -= peck * .22;
+  let P = vec3f(px, gy, pz);
+  let w = P + (T0 * l.x + vec3f(0., 1., 0.) * l.y + S0 * l.z) * sz;
+  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T0 * i.n.x + vec3f(0., 1., 0.) * i.n.y + S0 * i.n.z; o.op = i.p; o.sd = i.b.w; o.tip = i.n.w;
+  return o;
+}
+@fragment fn fsTurkey(i: VS) -> @location(0) vec4f {
+  let fe = textureSample(tD, sR, i.op.xy * 7. + i.sd).a;
+  var alb = mix(vec3f(.16, .10, .06), vec3f(.34, .21, .11), fe); // iridescent bronze-brown body
+  // Banned pale-tipped tail fan (tip > .80)
+  let isTail = ss(.78, .88, i.tip);
+  let band = ss(.88, .96, i.tip);
+  alb = mix(alb, mix(vec3f(.24, .14, .07), vec3f(.84, .74, .56), band), isTail);
+  // Red wattle & bluish-red turkey head (tip in .55..75)
+  let isHead = ss(.52, .60, i.tip) * ss(.76, .70, i.tip);
+  alb = mix(alb, mix(vec3f(.72, .12, .10), vec3f(.48, .22, .38), ss(.78, .86, i.op.y)), isHead);
+  return landShade(i, alb, .32);
+}
 @fragment fn fsShoreCrab(i: VS) -> @location(0) vec4f {
   let mot = textureSample(tD, sR, i.op.xz * 4.5 + i.sd).a;
   var alb = mix(vec3f(.72, .22, .10), vec3f(.95, .48, .18), mot);
@@ -1789,17 +1864,24 @@ export const W_BIRD = /*wgsl*/`
   var o: VS;
   let t = g.cam.w; let R = i.a.w; let sz = i.b.z; let sd = i.b.w;
   let gull = SP < .5; let pel = abs(SP - 1.) < .5;
+  let soar = SP > 4.5 && SP < 7.5; // condor (5), hawk (6), eagle (7) soar on wide thermals
+  let corv = SP > 2.5 && SP < 4.5; // crow (3), raven (4)
+  let ibis = SP > 7.5;
   let ta = t * i.b.y + i.b.x;
-  let k = select(1., .8, gull); let bob = select(.3, 2.2, gull);
+  let k = select(1., .8, gull || soar); let bob = select(.3, select(1.4, 2.2, gull), gull || soar || corv);
   let P = i.a.xyz + vec3f(R * cos(ta), bob * sin(2. * ta + sd * 6.), R * k * sin(ta));
   let T = normalize(vec3f(-R * sin(ta), 2. * bob * cos(2. * ta + sd * 6.), R * k * cos(ta))) * sign(i.b.y);
   var S = normalize(cross(vec3f(0., 1., 0.), T)); var Up = cross(T, S);
-  let bank = -select(.18, .38, gull) * sign(i.b.y);
+  let bank = -select(.18, .36, gull || soar || corv) * sign(i.b.y);
   let S2 = S * cos(bank) + Up * sin(bank); Up = Up * cos(bank) - S * sin(bank); S = S2;
-  let f = select(select(4.4, 1.5, pel), 2.6, gull);
-  let gate = select(select(1., ss(.35, .75, sin(t * .3 + sd * 20.)), pel), ss(-.3, .4, sin(t * .45 + sd * 20.)), gull);
-  let amp = select(select(.7, .55, pel), .75, gull) * gate;
-  let glide = select(select(.04, .03, pel), .16, gull) * (1. - gate);
+  let f = select(select(select(4.4, 1.5, pel), 2.6, gull), select(select(3.4, 1.35, soar), 2.8, ibis), SP > 2.5);
+  let gate = select(
+    select(select(1., ss(.35, .75, sin(t * .3 + sd * 20.)), pel), ss(-.3, .4, sin(t * .45 + sd * 20.)), gull),
+    select(select(ss(-.1, .5, sin(t * .55 + sd * 20.)), ss(.55, .90, sin(t * .22 + sd * 20.)), soar), ss(-.4, .3, sin(t * .5 + sd * 20.)), ibis),
+    SP > 2.5
+  );
+  let amp = select(select(.7, .55, pel), select(.75, .48, soar), gull || soar) * gate;
+  let glide = select(select(.04, .03, pel), select(.16, .10, soar), gull || soar) * (1. - gate);
   let u = i.n.w; let au = abs(u); let s = sign(u);
   let fp = TAU * f * t + sd * 30. - au * .9;
   var l = i.p; var n = i.n.xyz;
@@ -1834,11 +1916,41 @@ export const W_BIRD = /*wgsl*/`
     alb = mix(alb, vec3f(.12, .11, .1), ss(.5, .75, au) + ss(-.05, -.18, p.z - (.12 - .36 * au)) * f32(au > .03) * .6);
     alb = mix(alb, vec3f(.92, .88, .74), ss(.17, .24, p.z) * body);
     alb = mix(alb, vec3f(.62, .47, .34), ss(.36, .39, p.z) * body);
-  } else {
-    // cormorant: glossy black, a yellow-orange patch at the base of the bill
+  } else if (SP < 2.5) {
+    // 2: cormorant: glossy black, yellow-orange patch at bill base
     alb = vec3f(.03, .035, .035) * (.8 + .4 * fe);
     alb = mix(alb, vec3f(.85, .55, .14), ss(.53, .55, p.z) * ss(.6, .58, p.z) * body);
     sp = .35;
+  } else if (SP < 3.5) {
+    // 3: crow: sleek charcoal-black corvid
+    alb = vec3f(.045, .048, .055) * (.82 + .36 * fe);
+    sp = .22;
+  } else if (SP < 4.5) {
+    // 4: raven: larger glossy blue-violet iridescent black
+    alb = mix(vec3f(.03, .032, .048), vec3f(.07, .055, .11), top * fe);
+    sp = .42;
+  } else if (SP < 5.5) {
+    // 5: condor: huge black scavenger with bright white underwing patch & bald pinkish-red head
+    alb = vec3f(.045, .042, .040) * (.85 + .3 * fe);
+    alb = mix(alb, vec3f(.90, .88, .84), ss(.18, .32, au) * ss(.72, .55, au) * (1. - top * .5));
+    alb = mix(alb, vec3f(.76, .42, .38), ss(.34, .42, p.z) * body);
+  } else if (SP < 6.5) {
+    // 6: red-tailed hawk: warm brown back, cream mottled underside, brick-red tail
+    alb = mix(vec3f(.82, .76, .64) * (.78 + .4 * fe), vec3f(.32, .20, .11) * (.82 + .35 * fe), top);
+    alb = mix(alb, vec3f(.62, .20, .10), ss(-.38, -.48, p.z) * body);
+    alb = mix(alb, vec3f(.85, .68, .18), ss(.41, .45, p.z) * body);
+  } else if (SP < 7.5) {
+    // 7: bald eagle: dark chocolate wings/body, snow-white head & tail, bright yellow hooked beak
+    alb = vec3f(.16, .11, .07) * (.8 + .38 * fe);
+    alb = mix(alb, vec3f(.95, .95, .93), max(ss(.24, .32, p.z), ss(-.42, -.52, p.z)) * body);
+    alb = mix(alb, vec3f(.96, .76, .14), ss(.47, .51, p.z) * body);
+  } else {
+    // 8: ibis (scarlet or white morph based on seed), black wingtips, long crimson curved bill
+    let isScarlet = i.sd > .45;
+    let baseC = select(vec3f(.94, .92, .88), vec3f(.88, .20, .14), isScarlet);
+    alb = baseC * (.86 + .25 * fe);
+    alb = mix(alb, vec3f(.04), ss(.78, .88, au));
+    alb = mix(alb, vec3f(.72, .14, .10), ss(.58, .64, p.z) * body);
   }
   let E = sunE(i.wp.y, z) * shadow4(i.wp + n * .3);
   var c = alb * (E * sat(dot(n, L)) + amb(i.wp, n, vv.g, z) * 1.1);
