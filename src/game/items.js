@@ -2,11 +2,13 @@
 // item definitions & hand-crafting recipes
 // ============================================================================
 export const MOB_RESIST = {
-  shoreCrab: { blunt: 1.6,  slash: 0.55, pierce: 0.65, arcane: 1.0,  weak: 'Blunt',          resist: 'Slash / Pierce' },
-  wolf:      { blunt: 0.75, slash: 1.4,  pierce: 1.25, arcane: 1.1,  weak: 'Slash / Pierce', resist: 'Blunt' },
-  leopard:   { blunt: 0.7,  slash: 1.0,  pierce: 1.45, arcane: 1.3,  weak: 'Pierce / Arcane',resist: 'Blunt' },
-  deer:      { blunt: 0.75, slash: 1.0,  pierce: 1.5,  arcane: 1.0,  weak: 'Pierce',         resist: 'Blunt' },
-  rabbit:    { blunt: 1.0,  slash: 1.0,  pierce: 1.5,  arcane: 1.0,  weak: 'Pierce',         resist: 'None' },
+  shoreCrab:   { blunt: 1.6,  slash: 0.55, pierce: 0.65, arcane: 1.0,  weak: 'Blunt',          resist: 'Slash / Pierce' },
+  coconutCrab: { blunt: 1.6,  slash: 0.60, pierce: 0.70, arcane: 1.1,  weak: 'Blunt',          resist: 'Slash / Pierce' },
+  lizard:      { blunt: 1.0,  slash: 1.1,  pierce: 1.4,  arcane: 1.0,  weak: 'Pierce',         resist: 'None' },
+  wolf:        { blunt: 0.75, slash: 1.4,  pierce: 1.25, arcane: 1.1,  weak: 'Slash / Pierce', resist: 'Blunt' },
+  leopard:     { blunt: 0.7,  slash: 1.0,  pierce: 1.45, arcane: 1.3,  weak: 'Pierce / Arcane',resist: 'Blunt' },
+  deer:        { blunt: 0.75, slash: 1.0,  pierce: 1.5,  arcane: 1.0,  weak: 'Pierce',         resist: 'Blunt' },
+  rabbit:      { blunt: 1.0,  slash: 1.0,  pierce: 1.5,  arcane: 1.0,  weak: 'Pierce',         resist: 'None' },
 };
 
 export const DMG_TYPE_META = {
@@ -25,12 +27,13 @@ export const UNIQUE_WEAPONS_BY_CIV = {
 };
 
 export const ITEMS = {
-  hands:          { id: 'hands',          name: 'Hands',                 icon: '✊', kind: 'tool',  wclass: 'fist',     dmgType: 'blunt',  atkSpeed: 0.25, staCost: 5,  axis: 'neutral', load: 0, maxStack: 1, treeDmg: 14, rockDmg: 10, crystalDmg: 12, huntDmg: 14, desc: 'Bare hands for basic gathering & blunt jabs.' },
-  axe:            { id: 'axe',            name: 'Stone Axe',             icon: '🪓', kind: 'tool',  wclass: 'axe',      dmgType: 'slash',  atkSpeed: 0.34, staCost: 7,  axis: 'neutral', load: 0, maxStack: 1, twoHanded: true, treeDmg: 38, rockDmg: 12, crystalDmg: 16, huntDmg: 28, desc: 'Two-handed axe. Fells trees efficiently (Slash).' },
-  pickaxe:        { id: 'pickaxe',        name: 'Stone Pickaxe',         icon: '⛏', kind: 'tool',  wclass: 'pick',     dmgType: 'pierce', atkSpeed: 0.34, staCost: 7,  axis: 'neutral', load: 0, maxStack: 1, twoHanded: true, treeDmg: 14, rockDmg: 38, crystalDmg: 36, huntDmg: 22, desc: 'Two-handed pickaxe. Mines boulders, ore veins & crystals (Pierce).' },
-  copper_axe:     { id: 'copper_axe',     name: 'Copper Axe',            icon: '🪓', kind: 'tool',  wclass: 'axe',      dmgType: 'slash',  atkSpeed: 0.32, staCost: 7,  axis: 'tech',    load: 2, maxStack: 1, twoHanded: true, treeDmg: 70, rockDmg: 18, crystalDmg: 24, huntDmg: 45, desc: 'Two-handed Tier-2 axe with 2× chopping power (Slash).' },
-  copper_pickaxe: { id: 'copper_pickaxe', name: 'Copper Pickaxe',        icon: '⛏', kind: 'tool',  wclass: 'pick',     dmgType: 'pierce', atkSpeed: 0.32, staCost: 7,  axis: 'tech',    load: 2, maxStack: 1, twoHanded: true, treeDmg: 20, rockDmg: 72, crystalDmg: 70, huntDmg: 34, desc: 'Two-handed Tier-2 pick with 2× mining power (Pierce).' },
-  antler_pickaxe: { id: 'antler_pickaxe', name: 'Antler Pickaxe',        icon: '⛏', kind: 'tool',  wclass: 'pick',     dmgType: 'pierce', atkSpeed: 0.32, staCost: 7,  axis: 'neutral', load: 0, maxStack: 1, twoHanded: true, treeDmg: 18, rockDmg: 55, crystalDmg: 52, huntDmg: 32, desc: 'Two-handed reinforced antler pick for hard highland stone.' },
+  hands:          { id: 'hands',          name: 'Hands',                 icon: '✊', kind: 'tool',  wclass: 'fist',     dmgType: 'blunt',  atkSpeed: 0.25, staCost: 5,  tier: 0, axis: 'neutral', load: 0, maxStack: 1, treeDmg: 8,  rockDmg: 8,  crystalDmg: 10, huntDmg: 12, desc: 'Bare hands. Gather fallen fronds, stones & plants to craft your first tools.' },
+  crude_axe:      { id: 'crude_axe',      name: 'Crude Frond Axe',       icon: '<svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21L8.5 16.5L11.8 13.4L15.6 8.2L19 4.2" fill="none" stroke="#3f6a22" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.4 20.6L8.8 16.2L12.1 13.1L15.8 8L18.8 4.4" fill="none" stroke="#6ea83b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.2 5.2L8.4 4.1L5.2 6.8L6.1 10.6L9.8 12.1L13.8 10.2L14.5 6.8Z" fill="#7c8289" stroke="#3d4248" stroke-width="1.1" stroke-linejoin="round"/><path d="M8.4 4.4L5.6 6.8L7.2 8.9L11.6 7.4Z" fill="#a8aeb5"/><path d="M12.6 7.1L16.4 9.5M11.6 9.1L15.2 11.4" stroke="#84cc16" stroke-width="1.8" stroke-linecap="round"/></svg>', kind: 'tool',  wclass: 'axe',      dmgType: 'slash',  atkSpeed: 0.36, staCost: 7,  tier: 0, axis: 'neutral', load: 0, maxStack: 1, twoHanded: true, treeDmg: 21, rockDmg: 10, crystalDmg: 12, huntDmg: 24, desc: 'Lashed grey stone & green palm-stick axe. Chops palms at half the speed of a Stone Axe.' },
+  axe:            { id: 'axe',            name: 'Stone Axe',             icon: '<svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20.5L18.5 5.5" fill="none" stroke="#6b4423" stroke-width="3.0" stroke-linecap="round"/><path d="M5.4 20.1L18.2 5.9" fill="none" stroke="#9c6a3c" stroke-width="1.2" stroke-linecap="round"/><path d="M13.5 7.2L8.8 3.8C6.6 5.4 5.2 7.8 5.2 10.6L10.8 11.4L14.8 9.2Z" fill="#8b9198" stroke="#3f454c" stroke-width="1.1" stroke-linejoin="round"/><path d="M8.8 4.2C7.0 5.6 5.9 7.6 5.8 9.8L9.6 8.2L12.6 7.4Z" fill="#bcc2c9"/><path d="M12.8 6.8L16.2 9.4M11.7 8.4L15.1 10.9" stroke="#c89d66" stroke-width="1.6" stroke-linecap="round"/></svg>', kind: 'tool',  wclass: 'axe',      dmgType: 'slash',  atkSpeed: 0.34, staCost: 7,  tier: 1, axis: 'neutral', load: 0, maxStack: 1, twoHanded: true, treeDmg: 42, rockDmg: 12, crystalDmg: 16, huntDmg: 28, desc: 'Two-handed Tier-1 axe. Fells Fringe timber efficiently (Slash).' },
+  pickaxe:        { id: 'pickaxe',        name: 'Stone Pickaxe',         icon: '⛏', kind: 'tool',  wclass: 'pick',     dmgType: 'pierce', atkSpeed: 0.34, staCost: 7,  tier: 1, axis: 'neutral', load: 0, maxStack: 1, twoHanded: true, treeDmg: 14, rockDmg: 38, crystalDmg: 36, huntDmg: 22, desc: 'Two-handed Tier-1 pickaxe. Mines boulders, Fringe ore veins & crystals (Pierce).' },
+  copper_axe:     { id: 'copper_axe',     name: 'Copper Axe',            icon: '🪓', kind: 'tool',  wclass: 'axe',      dmgType: 'slash',  atkSpeed: 0.32, staCost: 7,  tier: 2, axis: 'tech',    load: 2, maxStack: 1, twoHanded: true, treeDmg: 70, rockDmg: 18, crystalDmg: 24, huntDmg: 45, desc: 'Two-handed Tier-2 axe for Heartland timber & 2× chopping power (Slash).' },
+  copper_pickaxe: { id: 'copper_pickaxe', name: 'Copper Pickaxe',        icon: '⛏', kind: 'tool',  wclass: 'pick',     dmgType: 'pierce', atkSpeed: 0.32, staCost: 7,  tier: 2, axis: 'tech',    load: 2, maxStack: 1, twoHanded: true, treeDmg: 20, rockDmg: 72, crystalDmg: 70, huntDmg: 34, desc: 'Two-handed Tier-2 pick for Heartland ore veins & 2× mining power (Pierce).' },
+  antler_pickaxe: { id: 'antler_pickaxe', name: 'Antler Pickaxe',        icon: '⛏', kind: 'tool',  wclass: 'pick',     dmgType: 'pierce', atkSpeed: 0.32, staCost: 7,  tier: 2, axis: 'neutral', load: 0, maxStack: 1, twoHanded: true, treeDmg: 18, rockDmg: 55, crystalDmg: 52, huntDmg: 32, desc: 'Two-handed Tier-2 reinforced antler pick for hard highland & Heartland stone.' },
 
   // 1-Handed Swords (Slash — fast, pairs with Off-Hand Shields & Daggers)
   copper_sword:   { id: 'copper_sword',   name: 'Copper Shortsword',     icon: '🗡️', kind: 'tool',  wclass: 'sword1h',  dmgType: 'slash',  atkSpeed: 0.27, staCost: 6,  tier: 2, axis: 'neutral', load: 0, maxStack: 1, treeDmg: 18, rockDmg: 10, crystalDmg: 14, huntDmg: 48, desc: '1H agile blade (48 Slash · 0.27s). Pairs with Off-Hand Shields & Daggers.' },
@@ -76,7 +79,13 @@ export const ITEMS = {
   arcane_conduit: { id: 'arcane_conduit', name: 'Arcane Conduit',        icon: '🔮', kind: 'mana',  wclass: 'staff',    dmgType: 'arcane', atkSpeed: 0.30, staCost: 0,  axis: 'magic',   load: 5, maxStack: 1, treeDmg: 16, rockDmg: 28, crystalDmg: 95, huntDmg: 48, lightR: 22, desc: 'Tier-2 staff: boosted spells, 22 m light & fast crystal harvest.' },
   torch:          { id: 'torch',          name: 'Torch',                 icon: '🔥', kind: 'tool',  wclass: 'torch',    dmgType: 'blunt',  atkSpeed: 0.30, staCost: 5,  axis: 'neutral', load: 0, maxStack: 1, treeDmg: 10, rockDmg: 8, crystalDmg: 10, huntDmg: 16, desc: 'Emits warm flickering firelight above water.' },
 
-  wood: { id: 'wood', name: 'Wood', icon: '🪵', kind: 'mat', axis: 'neutral', load: 0, maxStack: 99, desc: 'Timber harvested from pines, oaks & palms.' },
+  frond:          { id: 'frond',          name: 'Palm Frond',            icon: '🌴', kind: 'mat',  axis: 'neutral', load: 0, maxStack: 99, desc: 'Fallen palm frond. Combine with Stone for a Crude Axe, or weave into a Crude Bag.' },
+  wood:           { id: 'wood',           name: 'Logs',                  icon: '🪵', kind: 'mat',  axis: 'neutral', load: 0, maxStack: 99, desc: 'Palm & timber logs felled with an axe. Used for Log Rafts, walls, doors & tools.' },
+  resin:          { id: 'resin',          name: 'Pine Resin',            icon: '🍯', kind: 'mat',  axis: 'neutral', load: 0, maxStack: 99, desc: 'Flammable amber sap harvested from Pine trees on outer continents. Used for torches.' },
+  bag_crude:      { id: 'bag_crude',      name: 'Crude Frond Bag',       icon: '🎒', kind: 'bag',  bagTier: 1, axis: 'neutral', load: 0, maxStack: 1, desc: 'Woven palm-frond pouch: expands your hotbar from 2 to all 10 hotkey slots (1–0)!' },
+  bag_woven:      { id: 'bag_woven',      name: 'Woven Hide Pack',       icon: '🎒', kind: 'bag',  bagTier: 2, axis: 'neutral', load: 0, maxStack: 1, desc: 'Stitched hide pack: unlocks 2 full hotbar sets (20 quick slots).' },
+  bag_satchel:    { id: 'bag_satchel',    name: "Explorer's Satchel",    icon: '🎒', kind: 'bag',  bagTier: 3, axis: 'neutral', load: 0, maxStack: 1, desc: 'Reinforced expedition satchel: unlocks 4 full hotbar sets (40 quick slots).' },
+  bag_grand:      { id: 'bag_grand',      name: 'Grandmaster Pack',      icon: '🎒', kind: 'bag',  bagTier: 4, axis: 'neutral', load: 0, maxStack: 1, desc: 'Masterwork multi-pouch harness: unlocks all 8 hotbar sets (80 quick slots).' },
   fiber: { id: 'fiber', name: 'Plant Fiber', icon: '🌿', kind: 'mat', axis: 'neutral', load: 0, maxStack: 99, desc: 'Tough foliage fibers for rope, torches & sails.' },
   stone: { id: 'stone', name: 'Stone', icon: '🪨', kind: 'mat', axis: 'neutral', load: 0, maxStack: 99, desc: 'Quarried rock for foundations, tools & bricks.' },
   ore_copper: { id: 'ore_copper', name: 'Copper Ore', icon: '🟠', kind: 'mat', axis: 'tech', load: 0, maxStack: 99, desc: 'Raw metallic ore from highlands & Auto-Miners.' },
@@ -129,10 +138,15 @@ export const ITEMS = {
 };
 
 export const RECIPES = [
+  { id: 'r_crude_axe', out: 'crude_axe', count: 1, cost: { frond: 2, stone: 2 }, desc: 'First tool: chop palm trees for timber & fiber' },
+  { id: 'r_bag_crude', out: 'bag_crude', count: 1, cost: { frond: 4, fiber: 4, wood: 2 }, desc: 'Unlocks all 10 hotkey boxes (1–0)' },
+  { id: 'r_bag_woven', out: 'bag_woven', count: 1, cost: { hide: 4, fiber: 6, wood: 4 }, desc: 'Unlocks 2 hotkey bars (↑/↓ switch)' },
+  { id: 'r_bag_satchel', out: 'bag_satchel', count: 1, cost: { hide: 6, sinew: 4, copper_ingot: 3 }, desc: 'Unlocks 4 hotkey bars' },
+  { id: 'r_bag_grand', out: 'bag_grand', count: 1, cost: { steel_plate: 4, mana_core: 1, hide: 6, copper_wire: 4 }, desc: 'Unlocks all 8 hotkey bars' },
   { id: 'r_axe', out: 'axe', count: 1, cost: { wood: 3, stone: 2 }, desc: 'Chops trees quickly' },
   { id: 'r_pickaxe', out: 'pickaxe', count: 1, cost: { wood: 3, stone: 3 }, desc: 'Mines boulders, ore & crystals' },
   { id: 'r_hammer', out: 'hammer', count: 1, cost: { wood: 4, stone: 3 }, desc: 'Base building tool' },
-  { id: 'r_torch', out: 'torch', count: 1, cost: { wood: 2, fiber: 1 }, desc: 'Light source for night' },
+  { id: 'r_torch', out: 'torch', count: 1, cost: { wood: 2, fiber: 1, resin: 2 }, desc: 'Pine-resin torch for night light' },
   { id: 'r_cook_meat', out: 'cooked_meat', count: 1, cost: { raw_meat: 1, wood: 1 }, desc: '+45 HP, +50 STA' },
   { id: 'r_spear', out: 'bone_spear', count: 1, cost: { wood: 2, bone: 2, sinew: 1 }, desc: '1H Pierce spear (58 dmg, 8.5 m)' },
   { id: 'r_club', out: 'stone_club', count: 1, cost: { wood: 2, stone: 3 }, desc: '1H Blunt club (36 dmg, crushes crabs)' },

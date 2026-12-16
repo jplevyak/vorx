@@ -6,12 +6,14 @@
 import { keep } from '../engine/quality.js';
 import { clamp, floor, hypot, max, min, mix, pow, sstep } from '../engine/math.js';
 
-let seed = 20261207;
-try {
-  const s = parseInt(localStorage.vorxSeed, 10);
-  if (Number.isFinite(s) && s > 0) seed = s >>> 0;
-  else keep('vorxSeed', seed);
-} catch {}
+let seed = (typeof self !== 'undefined' && self.__VORX_SEED) ? (self.__VORX_SEED >>> 0) : 20261207;
+if (!(typeof self !== 'undefined' && self.__VORX_SEED)) {
+  try {
+    const s = parseInt(localStorage.vorxSeed, 10);
+    if (Number.isFinite(s) && s > 0) seed = s >>> 0;
+    else keep('vorxSeed', seed);
+  } catch {}
+}
 
 export const WORLD_SEED = seed >>> 0;
 
@@ -49,6 +51,9 @@ export function fbm2(x, z, oct = 4, s = 0) {
 //  2) Archipelago / island noise (~240 m wavelength) -> scattered islands in the ocean
 //  3) Rolling hills + ridged highland mountains on inland continents
 //  4) A gentle coastal starter landmass near (0, 0) so spawn is always scenic dry shore facing ocean + nearby islands
+export const ARCHIPELAGO_R = 620;
+export const isStarterZone = (x, z) => hypot(x, z) < ARCHIPELAGO_R;
+
 export function landH(x, z) {
   // Subtle domain warp for organic coastlines
   const wx = (fbm2(x * 0.0022, z * 0.0022, 3, 11) - 0.5) * 140;
@@ -57,18 +62,20 @@ export function landH(x, z) {
 
   // Continentalness (0..1): > 0.50 becomes large landmass
   let cont = fbm2(qx * 0.00115, qz * 0.00115, 4, 101);
-  // Guarantee a welcoming starter peninsula/island near (-30, 0) with open ocean to the east (+x)
-  const dHome = hypot(x + 28, z);
-  const dBay = hypot(x - 115, z - 10);
-  cont = max(cont, 0.60 * sstep(165, 55, dHome));
-  cont -= 0.24 * sstep(130, 35, dBay);
+  // Castaway Archipelago (r < 620 m): open sea ringed with tropical islands around a central starter island
+  const d0 = hypot(x, z);
+  const archFade = sstep(700, 560, d0);
+  cont = mix(cont, 0.28, archFade);
+  cont = max(cont, 0.62 * sstep(115, 45, d0));
 
-  // Island chains in open ocean (~240m cells)
+  // Outer ocean island chains + denser inner archipelago islands (~120-580 m)
   const islN = fbm2(qx * 0.0044, qz * 0.0044, 3, 211);
   const islMask = sstep(0.64, 0.78, islN) * sstep(0.56, 0.44, cont);
+  const archN = fbm2(qx * 0.0068, qz * 0.0068, 3, 211);
+  const archIsl = sstep(0.54, 0.68, archN) * sstep(590, 480, d0) * sstep(95, 155, d0);
 
   // Combined land factor (0 = deep ocean, 0.5 = coastline, 1 = deep inland)
-  const land = clamp(mix(cont, max(cont, 0.66), islMask), 0, 1);
+  const land = clamp(mix(cont, max(cont, 0.65), max(islMask, archIsl)), 0, 1);
 
   // Ocean bathymetry vs coastal shelf vs inland relief
   if (land < 0.49) {
@@ -117,10 +124,10 @@ export function findSpawn() {
 // Diagonals (NE/NW/SE/SW) beyond 450 m: War-Zone Margins (overlapping culture & sparse large ruins)
 export function cardinalAt(x, z) {
   const dist = hypot(x, z);
-  const ring = dist < 400 ? 0 : dist < 1400 ? 1 : dist < 3000 ? 2 : 3;
-  const ringF = sstep(320, 620, dist);
+  const ring = dist < ARCHIPELAGO_R ? 0 : dist < 1500 ? 1 : dist < 3000 ? 2 : 3;
+  const ringF = sstep(560, 820, dist);
   if (dist < 1e-3 || ringF <= 0.001) {
-    return { dist, ring: 0, wN: 0, wS: 0, wE: 0, wW: 0, warZone: 0, dominant: 'neutral', civName: 'Neutral Origin', marginName: '' };
+    return { dist, ring: 0, wN: 0, wS: 0, wE: 0, wW: 0, warZone: 0, dominant: 'neutral', civName: 'Castaway Archipelago', marginName: '' };
   }
   const nx = x / dist, nz = z / dist; // North = (0, -1), South = (0, 1), East = (1, 0), West = (-1, 0)
   const rawN = max(0, -nz), rawS = max(0, nz), rawE = max(0, nx), rawW = max(0, -nx);
@@ -161,6 +168,9 @@ export function cardinalAt(x, z) {
 export function biomeAt(x, z) {
   const h = landH(x, z);
   const card = cardinalAt(x, z);
+  if (card.dist < ARCHIPELAGO_R) {
+    return { h, moist: 0.72, temp: 0.92, mystic: 0, card };
+  }
   let moist = fbm2(x * 0.0018, z * 0.0018, 3, 709);
   let temp = fbm2(x * 0.0014, z * 0.0014, 3, 811);
   let mystic = sstep(0.60, 0.76, fbm2(x * 0.0028, z * 0.0028, 3, 919));
@@ -171,15 +181,63 @@ export function biomeAt(x, z) {
   return { h, moist, temp, mystic, card };
 }
 
+// Sub-biome lookup tables per (cardinal × ring × subBiome)
+const SUB_BIOME_NAMES = {
+  north: {
+    1: { coast: 'Slag Shore', plains: 'Soot Steppe', forest: 'Ironpine Woods', mountains: 'Cinder Crags' },
+    2: { coast: 'Rust Shoals', plains: 'Foundry Wastes', forest: 'Scorched Timberland', mountains: 'Ironclad Peaks' },
+    3: { coast: 'Ash Quay', plains: 'Fission Flats', forest: 'Deadwood Basin', mountains: 'Citadel Spires' },
+  },
+  south: {
+    1: { coast: 'Silica Beach', plains: 'Sunbleached Desert', forest: 'Mirror Oasis', mountains: 'Quartz Ridges' },
+    2: { coast: 'Glass Flats', plains: 'Solaris Dunes', forest: 'Prismatic Basin', mountains: 'Ceramic Crags' },
+    3: { coast: 'White-Gold Shore', plains: 'Photonic Expanse', forest: 'Lattice Gardens', mountains: 'Spire Highlands' },
+  },
+  west: {
+    1: { coast: 'Ashen Coast', plains: 'Brimstone Flats', forest: 'Charred Grove', mountains: 'Basalt Ridges' },
+    2: { coast: 'Obsidian Strand', plains: 'Cinder Craters', forest: 'Runic Mire', mountains: 'Volcanic Peaks' },
+    3: { coast: 'Rift Shoals', plains: 'Necropolis Wastes', forest: 'Abyssal Hollow', mountains: 'Obsidian Spires' },
+  },
+  east: {
+    1: { coast: 'Tidal Marsh', plains: 'Savanna Glade', forest: 'Mossy Canopy', mountains: 'Spirit Crags' },
+    2: { coast: 'Root Estuary', plains: 'Amber Steppe', forest: 'Heartwood Canopy', mountains: 'Moonstone Peaks' },
+    3: { coast: 'Lotus Shallows', plains: 'Astral Meadow', forest: 'World-Root Sanctum', mountains: 'Planar Heights' },
+  },
+  warzone: {
+    1: { coast: 'Wreckage Shore', plains: 'Cratered Flats', forest: 'Blighted Thicket', mountains: 'Shell-Scarred Ridge' },
+    2: { coast: 'No-Man\'s Strand', plains: 'Scorched Trenches', forest: 'Tangled Ironwood', mountains: 'Shattered Crags' },
+    3: { coast: 'Ruined Quay', plains: 'Glassed Battlefield', forest: 'Ashen Barrens', mountains: 'Broken Bastion' },
+  },
+};
+
+export function biomeSpec(x, z) {
+  const b = biomeAt(x, z);
+  const { h, moist, mystic, card } = b;
+  const tier = card.ring;
+  let subBiome = 'plains';
+  if (h < 0.2) subBiome = 'ocean';
+  else if (h < 5.0) subBiome = 'coast';
+  else if (h >= 16.0) subBiome = 'mountains';
+  else subBiome = moist >= 0.45 ? 'forest' : 'plains';
+
+  let subName = 'Tropical Isle';
+  if (card.dist < ARCHIPELAGO_R) {
+    if (h < -14) subName = 'Deep Channel';
+    else if (h < 0.2) subName = 'Coral Lagoon';
+    else if (h < 3.0) subName = 'Palm Beach';
+    else subName = 'Tropical Isle';
+  } else if (subBiome === 'ocean') {
+    subName = h < -14 ? (mystic > 0.5 ? 'Abyssal Crystal Trench' : 'Deep Ocean') : (mystic > 0.5 ? 'Mystic Reef' : 'Coral Shallows');
+  } else {
+    const tbl = SUB_BIOME_NAMES[card.dominant] || SUB_BIOME_NAMES.east;
+    const rTbl = tbl[clamp(tier, 1, 3)] || tbl[1];
+    subName = rTbl[subBiome] || 'Wilds';
+  }
+  return { ...b, tier, subBiome, subName };
+}
+
 export function regionName(x, z) {
-  const { h, moist, mystic, card } = biomeAt(x, z);
-  let base;
-  if (h < -14) base = mystic > 0.5 ? 'Abyssal Crystal Trench' : 'Deep Ocean';
-  else if (h < 0.2) base = mystic > 0.5 ? 'Mystic Reef' : 'Coral Shallows';
-  else if (h < 3.0) base = 'Coastal Beach';
-  else if (mystic > 0.55) base = 'Mystic Crystal Grove';
-  else if (h > 25) base = 'Alpine Peaks';
-  else if (h > 15) base = 'Rocky Highlands';
-  else base = moist > 0.48 ? 'Temperate Forest' : 'Sunlit Meadows';
-  return card.ring > 0 ? `${card.civName} · ${base}` : base;
+  const sp = biomeSpec(x, z);
+  if (sp.card.dist < ARCHIPELAGO_R) return `Castaway Archipelago · ${sp.subName}`;
+  return sp.card.ring > 0 ? `${sp.card.civName} · ${sp.subName}` : sp.subName;
 }

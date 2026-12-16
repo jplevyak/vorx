@@ -9,33 +9,23 @@ import { SKILL_DEFS, SKILL_MAP, MAX_SKILL_LVL, xpForLevel, createSkillsState, co
 import { BUILD_MATERIALS } from './buildings.js';
 
 export const HOTBAR_PAGES = 8;
-export const SLOT_COUNT = HOTBAR_PAGES * 9; // 8 x 9 = 72 hotbar bindings backed by unlimited bag
+export const SLOTS_PER_BAR = 10;
+export const SLOT_COUNT = HOTBAR_PAGES * SLOTS_PER_BAR; // 8 x 10 = 80 hotbar bindings backed by unlimited bag
 export const BUILD_HOTBAR_PAGES = 8;
 export const DEFAULT_BUILD_HOTBARS = [
-  'foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar', 'bed',
-  'workbench', 'campfire', 'hearth', 'culinary_forge', 'lantern', 'generator', 'pole', 'miner', 'smelter',
-  'assembler', 'storage', 'conveyor', 'splitter', 'hub', 'faraday_wall', 'raft', 'fission', 'turret',
-  'tank', 'booster', 'solar', 'drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate', 'sanctuary',
-  'planar_altar', null, null, null, null, null, null, null, null,
+  'foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar', 'crude_bed',
+  'bed', 'workbench', 'campfire', 'hearth', 'culinary_forge', 'lantern', 'generator', 'pole', 'miner',
+  'smelter', 'assembler', 'storage', 'conveyor', 'splitter', 'hub', 'faraday_wall', 'raft', 'fission',
+  'turret', 'tank', 'booster', 'solar', 'drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate',
+  'sanctuary', 'planar_altar', null, null, null, null, null, null, null,
   ...new Array(3 * 9).fill(null),
 ];
 
 export function createPlayer() {
-  const bag = {
-    hands: 1,
-    axe: 1,
-    pickaxe: 1,
-    hammer: 1,
-    staff: 1,
-    torch: 1,
-    berries: 5,
-    wood: 12,
-    stone: 9,
-  };
+  // Marooned with nothing at all — only bare hands!
+  const bag = { hands: 1 };
   const hotbars = new Array(SLOT_COUNT).fill(null);
-  ['hands', 'axe', 'pickaxe', 'hammer', 'staff', 'torch', 'berries', 'wood', 'stone'].forEach((id, i) => {
-    hotbars[i] = id;
-  });
+  hotbars[0] = 'hands';
 
   const state = {
     health: 100,
@@ -64,7 +54,9 @@ export function createPlayer() {
     augments: { head: null, body: null, legs: null, feet: null, socket: null, offhand: null, implant: null, relic: null, rings: [], piercings: [], tattoos: [] },
     discoveredAugs: { piercing: false, tattoo: false, implant: false, relic: false },
     discoveredEndgame: { starship: false, planar: false },
-    unlockedBuildMats: ['wood', 'stone'],
+    unlockedBuildMats: ['wood'],
+    seenItems: ['hands'],
+    bagTier: 0, // 0 = 2 slots, 1 = 10 slots (1 bar), 2 = 2 bars, 3 = 4 bars, 4 = 8 bars
     foodBuffs: { meal: null, drink: null },
     spawnPos: null,
     ownedAugs: [],
@@ -107,8 +99,19 @@ export function createPlayer() {
     return ITEMS[id];
   }
 
+  function getHotbarSlots() {
+    return (state.creative || state.bagTier >= 1) ? SLOTS_PER_BAR : 2;
+  }
+
+  function getHotbarPages() {
+    if (state.creative || state.bagTier >= 4) return HOTBAR_PAGES;
+    if (state.bagTier === 3) return 4;
+    if (state.bagTier === 2) return 2;
+    return 1;
+  }
+
   function activeSlotIndex() {
-    return state.hotbarPage * 9 + state.selected;
+    return state.hotbarPage * SLOTS_PER_BAR + state.selected;
   }
 
   function getSelectedDef() {
@@ -116,20 +119,25 @@ export function createPlayer() {
   }
 
   function selectSlot(idx) {
-    state.selected = ((idx % 9) + 9) % 9;
+    const cap = getHotbarSlots();
+    if (idx < 0 || idx >= cap) return;
+    state.selected = idx;
     applyUpgrades();
     const def = getSlotDef(activeSlotIndex());
     if (def) setStatus(def.name, 1.2);
   }
 
   function setHotbarPage(p) {
-    state.hotbarPage = ((p % HOTBAR_PAGES) + HOTBAR_PAGES) % HOTBAR_PAGES;
+    const pages = getHotbarPages();
+    state.hotbarPage = ((p % pages) + pages) % pages;
+    if (state.selected >= getHotbarSlots()) state.selected = 0;
     applyUpgrades();
     const def = getSlotDef(activeSlotIndex());
-    setStatus(`Hotbar ${state.hotbarPage + 1}/${HOTBAR_PAGES}${def ? ` · ${def.name}` : ''}`, 1.2);
+    setStatus(`Hotbar ${state.hotbarPage + 1}/${pages}${def ? ` · ${def.name}` : ''}`, 1.2);
   }
 
   function cycleHotbarPage(delta) {
+    if (getHotbarPages() <= 1) return;
     setHotbarPage(state.hotbarPage + (delta > 0 ? 1 : -1));
   }
 
@@ -220,8 +228,17 @@ export function createPlayer() {
   }
 
   function isBuildMatUnlocked(matId) {
-    if (state.creative || matId === 'wood' || matId === 'stone') return true;
+    if (state.creative || matId === 'wood') return true;
     return state.unlockedBuildMats.includes(matId);
+  }
+
+  function hasSeenAll(cost) {
+    if (state.creative) return true;
+    if (!cost) return true;
+    for (const id of Object.keys(cost)) {
+      if (!state.seenItems.includes(id)) return false;
+    }
+    return true;
   }
 
   function unlockBuildMatForItem(id, silent = false) {
@@ -239,17 +256,29 @@ export function createPlayer() {
     if (!def || count <= 0) return count;
     const prev = state.bag[id] || 0;
     state.bag[id] = prev + count;
+    if (!state.seenItems.includes(id)) state.seenItems.push(id);
     // Discover hidden augment slots & building materials when acquiring related resources
     if (id === 'photonic_paste') discoverAugSlot('piercing');
     if (id === 'moth_wing' || id === 'slag_lens') discoverAugSlot('tattoo');
     if (id === 'spirit_dew' || id === 'root_heart' || id === 'mech_frame') discoverAugSlot('implant');
     if (id === 'void_salt' || id === 'static_quartz' || id === 'relay_pin') discoverAugSlot('relic');
     unlockBuildMatForItem(id, false);
+    // Incremental Bag Tier achievement unlocks (2 slots -> 10 slots -> 2 bars -> 4 bars -> 8 bars)
+    if (def.bagTier && def.bagTier > state.bagTier) {
+      state.bagTier = def.bagTier;
+      const msg =
+        def.bagTier === 1 ? '🎒 Crude Frond Bag Crafted — All 10 Hotkey Slots (1–0) Unlocked!' :
+        def.bagTier === 2 ? '🎒 Woven Hide Pack Crafted — 2 Hotkey Bars Unlocked!' :
+        def.bagTier === 3 ? "🎒 Explorer's Satchel Crafted — 4 Hotkey Bars Unlocked!" :
+        '🎒 Grandmaster Pack Crafted — All 8 Hotkey Bars Unlocked!';
+      showLoot(msg, 3.4);
+    }
     // Auto-pin newly acquired usable gear/consumables onto an empty slot on the active hotbar if not pinned anywhere
     if (prev === 0 && (def.kind === 'tool' || def.kind === 'mana' || def.kind === 'build' || def.kind === 'food')) {
       if (!state.hotbars.includes(id)) {
-        const base = state.hotbarPage * 9;
-        for (let i = 0; i < 9; i++) {
+        const base = state.hotbarPage * SLOTS_PER_BAR;
+        const cap = getHotbarSlots();
+        for (let i = 0; i < cap; i++) {
           if (!state.hotbars[base + i]) { state.hotbars[base + i] = id; break; }
         }
       }
@@ -848,6 +877,8 @@ export function createPlayer() {
       hotbars: [...state.hotbars],
       buildHotbars: [...state.buildHotbars],
       unlockedBuildMats: [...state.unlockedBuildMats],
+      seenItems: [...state.seenItems],
+      bagTier: state.bagTier,
       foodBuffs: {
         meal: state.foodBuffs.meal ? { ...state.foodBuffs.meal } : null,
         drink: state.foodBuffs.drink ? { ...state.foodBuffs.drink } : null,
@@ -937,8 +968,9 @@ export function createPlayer() {
     if (typeof data.health === 'number') state.health = clamp(data.health, 1, state.maxHealth);
     if (typeof data.stamina === 'number') state.stamina = clamp(data.stamina, 0, state.maxStamina);
     if (typeof data.mana === 'number') state.mana = clamp(data.mana, 0, state.maxMana);
-    if (typeof data.selected === 'number') state.selected = ((data.selected % 9) + 9) % 9;
+    if (typeof data.selected === 'number') state.selected = ((data.selected % SLOTS_PER_BAR) + SLOTS_PER_BAR) % SLOTS_PER_BAR;
     if (typeof data.hotbarPage === 'number') state.hotbarPage = ((data.hotbarPage % HOTBAR_PAGES) + HOTBAR_PAGES) % HOTBAR_PAGES;
+    if (typeof data.bagTier === 'number') state.bagTier = clamp(data.bagTier | 0, 0, 4);
     if (Array.isArray(data.buildHotbars)) {
       for (let i = 0; i < BUILD_HOTBAR_PAGES * 9; i++) state.buildHotbars[i] = data.buildHotbars[i] || null;
     }
@@ -968,19 +1000,33 @@ export function createPlayer() {
         }
       }
     }
-    state.unlockedBuildMats = ['wood', 'stone'];
+    state.unlockedBuildMats = ['wood'];
     if (Array.isArray(data.unlockedBuildMats)) {
       for (const id of data.unlockedBuildMats) {
         if (!state.unlockedBuildMats.includes(id)) state.unlockedBuildMats.push(id);
       }
     }
-    for (const id of Object.keys(state.bag)) {
-      if ((state.bag[id] || 0) > 0) unlockBuildMatForItem(id, true);
+    state.seenItems = ['hands'];
+    if (Array.isArray(data.seenItems)) {
+      for (const id of data.seenItems) {
+        if (ITEMS[id] && !state.seenItems.includes(id)) state.seenItems.push(id);
+      }
     }
+    for (const id of Object.keys(state.bag)) {
+      if ((state.bag[id] || 0) > 0) {
+        if (!state.seenItems.includes(id)) state.seenItems.push(id);
+        unlockBuildMatForItem(id, true);
+        if (ITEMS[id]?.bagTier && ITEMS[id].bagTier > state.bagTier) state.bagTier = ITEMS[id].bagTier;
+      }
+    }
+    if (state.selected >= getHotbarSlots()) state.selected = 0;
+    if (state.hotbarPage >= getHotbarPages()) state.hotbarPage = 0;
   }
 
   return {
     state,
+    getHotbarSlots,
+    getHotbarPages,
     activeSlotIndex,
     getSlotItem,
     getSlotDef,
@@ -1010,6 +1056,7 @@ export function createPlayer() {
     equipAugment,
     isAugSlotDiscovered,
     isBuildMatUnlocked,
+    hasSeenAll,
     gainSkillXp,
     setSkillLevel,
     completeResearch,

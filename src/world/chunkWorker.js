@@ -1,0 +1,60 @@
+// ============================================================================
+// Web Worker for off-thread procedural chunk meshing, props, fauna & collision
+// ============================================================================
+import { GN, NY } from '../engine/math.js';
+import { setHarvestedList } from '../engine/save.js';
+import { buildCollide, buildTerrain, makeChunk } from './world.js';
+
+function drain(gen) {
+  let r;
+  do { r = gen.next(); } while (!r.done);
+  return r.value;
+}
+
+function cleanDensity(D) {
+  const S = GN * NY, R = new Uint8Array(D.length), O = [1, -1, GN, -GN, S, -S], b = new Uint8Array(GN), L = [];
+  for (let i = 0, z = 0; i < D.length; z++) {
+    b.fill(1);
+    for (let y = 0; y < NY; y++) {
+      for (let x = 0; x < GN; x++, i++) {
+        if (D[i] <= 0) b[x] = 0;
+        else if (b[x] || x === 0 || x === GN - 1 || z === 0 || z === GN - 1) R[i] = 1;
+        else L.push(i);
+      }
+    }
+  }
+  for (let k = 1; k; L.reverse()) {
+    k = 0;
+    for (const i of L) if (!R[i] && O.some((o) => R[i + o])) R[i] = k = 1;
+  }
+  for (const i of L) if (!R[i]) D[i] = -D[i];
+}
+
+function collectBuffers(val, out) {
+  if (!val || typeof val !== 'object') return;
+  if (val instanceof ArrayBuffer) { out.add(val); return; }
+  if (ArrayBuffer.isView(val)) { out.add(val.buffer); return; }
+  if (Array.isArray(val)) {
+    for (let i = 0; i < val.length; i++) collectBuffers(val[i], out);
+    return;
+  }
+  for (const k of Object.keys(val)) collectBuffers(val[k], out);
+}
+
+self.onmessage = (e) => {
+  const { id, ci, cj, D, harvested } = e.data;
+  try {
+    if (harvested) setHarvestedList(harvested);
+    cleanDensity(D);
+    const col = drain(buildCollide(D));
+    const T = drain(buildTerrain(D, ci, cj));
+    const Wd = drain(makeChunk(D, T, ci, cj));
+    const xfer = new Set();
+    collectBuffers(col, xfer);
+    collectBuffers(T, xfer);
+    collectBuffers(Wd, xfer);
+    self.postMessage({ id, col, T, Wd }, Array.from(xfer));
+  } catch (err) {
+    self.postMessage({ id, error: err?.message || String(err) });
+  }
+};

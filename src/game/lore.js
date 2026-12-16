@@ -8,7 +8,23 @@ export const CIV_META = {
   east:  { id: 'east',  name: 'Verdant Communion', dir: 'E', icon: '🌿', axis: 'Magic (Harmony)', color: '#4ade80' },
 };
 
+export const CASTAWAY_JOURNALS = [
+  { id: 'cast1', civ: 'castaway', ring: 0, title: 'Salt-Stained Journal — Day 14', drops: { frond: 2, stone: 2 },
+    text: 'Woke on this palm shore with nothing at all. Fallen fronds lashed to beach stones made a crude axe. Do NOT linger on the sand after dark—giant coconut crabs crawl out of the brush when the sun sets.' },
+  { id: 'cast2', civ: 'castaway', ring: 0, title: 'Weathered Log — Day 31', drops: { frond: 2, fiber: 2 },
+    text: 'Lashed a raft from palm timber and sailed three islands out. Still endless lagoons... yet on clear nights I swear I saw rust-red towers far to the North and cold white glints due South.' },
+  { id: 'cast3', civ: 'castaway', ring: 0, title: 'Torn Diary Page — Day 47', drops: { stone: 2, fiber: 2 },
+    text: 'Found another castaway’s bones on the eastern reef with a shard of violet glass wedged in the ribs. Whoever built this world before us wielded wonders—and tore each other apart.' },
+  { id: 'cast4', civ: 'castaway', ring: 0, title: 'Charred Note — Day 62', drops: { wood: 2, frond: 2 },
+    text: 'The horizon isn’t empty. Four dead civilizations lie past these islands—North, South, East, West. One tried to climb into the stars on iron fire; another tried to step through the sky itself.' },
+  { id: 'cast5', civ: 'castaway', ring: 0, title: 'Faded Ledger — Day 79', drops: { fiber: 3, stone: 2 },
+    text: 'If you find my bones, weave a proper pack before sailing past the outer islands. The beasts on the distant continents do not wait for nightfall the way the coconut crabs do.' },
+  { id: 'cast6', civ: 'castaway', ring: 0, title: 'Final Entry — Day 94', drops: { wood: 3, fiber: 3 },
+    text: 'There IS a way off this planet. Neither the northern muscle nor the southern light could escape alone—and the western arches fell silent without the eastern spirits. Sail far, traveler.' },
+];
+
 export const LORE_ENTRIES = [
+  ...CASTAWAY_JOURNALS,
   // North — Iron Dominion
   { id: 'n1', civ: 'north', ring: 1, title: 'Stamped Slag Ledger', drops: { ore_copper: 4, slag_lens: 1 },
     text: 'Foundry Shift 412: Coal seams run deep beneath the northern ridge. Forge thick, forge heavy—anything lighter than six-inch plate cracks under artillery.' },

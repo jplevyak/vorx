@@ -9,8 +9,8 @@ export const STRUCT_MAT_IDS = new Set(['foundation', 'floor', 'wall', 'doorway',
 export const isMaterialPiece = (id) => STRUCT_MAT_IDS.has(id);
 
 export const BUILD_MATERIALS = [
-  { id: 'wood',      name: 'Timber',          icon: '🪵', axis: 'neutral', mat: 15, seed: 0.42, hp: 100, resist: 0.00, unlockItem: null,          desc: 'Fast, lightweight starter timber (100 HP).' },
-  { id: 'stone',     name: 'Stone Masonry',   icon: '🧱', axis: 'neutral', mat: 16, seed: 0.42, hp: 260, resist: 0.25, unlockItem: null,          desc: 'Fortified dressed stone blocks (260 HP · 25% dmg resist).' },
+  { id: 'wood',      name: 'Logs',            icon: '🪵', axis: 'neutral', mat: 15, seed: 0.42, hp: 100, resist: 0.00, unlockItem: null,          desc: 'Hewn palm/timber logs (Thatch for roofs · 100 HP).' },
+  { id: 'stone',     name: 'Stone Masonry',   icon: '🧱', axis: 'neutral', mat: 16, seed: 0.42, hp: 260, resist: 0.25, unlockItem: 'stone',       desc: 'Fortified dressed stone blocks (260 HP · 25% dmg resist).' },
   { id: 'steel',     name: 'Iron Steel',      icon: '🔩', axis: 'tech',    mat: 18, seed: 0.42, hp: 550, resist: 0.50, unlockItem: 'steel_plate', desc: 'North Iron Dominion heavy armor plate (550 HP · 50% resist).' },
   { id: 'solaris',   name: 'Solaris Alloy',   icon: '💠', axis: 'tech',    mat: 18, seed: 0.88, hp: 700, resist: 0.62, unlockItem: 'silicon',     desc: 'South Solaris white photonic composite (700 HP · 62% resist).' },
   { id: 'obsidian',  name: 'Obsidian Rune',   icon: '🟣', axis: 'magic',   mat: 17, seed: 0.42, hp: 520, resist: 0.48, unlockItem: 'void_salt',   desc: 'West Obsidian Conclave warded basalt (520 HP · 48% resist).' },
@@ -27,7 +27,7 @@ export function costForMaterial(piece, matId = 'wood') {
     case 'solaris':   return { steel_plate: Math.max(1, scale - 1), silicon: 1 };
     case 'obsidian':  return { stone_brick: Math.max(1, scale), void_salt: 1 };
     case 'heartwood': return { wood: scale + 1, spirit_dew: 1 };
-    default:          return { wood: scale };
+    default:          return piece.id === 'roof' ? { fiber: 4, wood: 1 } : { wood: scale };
   }
 }
 
@@ -35,11 +35,12 @@ export const BUILD_PIECES = [
   { id: 'foundation', name: 'Foundation', icon: '🧱', mat: 16, defaultMat: 'stone', cost: { stone: 3 }, snap: 'floor', cat: 'struct', desc: 'Level 3×3 m base anchoring cleanly into sloped terrain. Press [T] to change material.' },
   { id: 'floor', name: 'Floor', icon: '🪵', mat: 15, defaultMat: 'wood', cost: { wood: 2 }, snap: 'floor', cat: 'struct', desc: '3×3 m structural deck snapping to foundations, walls & ramps. Press [T] for material.' },
   { id: 'wall', name: 'Wall', icon: '🟫', mat: 15, defaultMat: 'wood', cost: { wood: 2 }, snap: 'wall', cat: 'struct', desc: 'Solid 3×3 m structural wall. Press [T] to switch Wood / Stone / Steel / Solaris / Obsidian / Heartwood.' },
-  { id: 'doorway', name: 'Doorway', icon: '⛩', mat: 15, defaultMat: 'wood', cost: { wood: 2 }, snap: 'wall', cat: 'struct', desc: 'Walk-through framed doorway. Snap a Door inside it; [T] changes material.' },
-  { id: 'door', name: 'Door', icon: '🚪', mat: 15, defaultMat: 'wood', cost: { wood: 2 }, snap: 'door', cat: 'struct', desc: 'Hinged door snapping into Doorways. Press [E] to open/close; [T] changes material.' },
+  { id: 'doorway', name: 'Arch / Doorway', icon: '⛩', mat: 15, defaultMat: 'wood', cost: { wood: 2 }, snap: 'wall', cat: 'struct', desc: 'Walk-through framed log arch/doorway. Snap a Door inside it; [T] changes material.' },
+  { id: 'door', name: 'Door', icon: '🚪', mat: 15, defaultMat: 'wood', cost: { wood: 2 }, snap: 'door', cat: 'struct', desc: 'Hinged door snapping into Arches/Doorways. Press [E] to open/close; [T] changes material.' },
+  { id: 'crude_bed', name: 'Crude Frond Bed', icon: '🌿', mat: 15, cost: { frond: 4, fiber: 6 }, snap: 'prop', cat: 'struct', desc: 'Woven palm-frond & fiber sleeping mat: press [E] to set your respawn point & sleep through the night.' },
   { id: 'bed', name: 'Timber Bed', icon: '🛏️', mat: 15, cost: { wood: 6, fiber: 6, hide: 2 }, snap: 'prop', cat: 'struct', desc: 'Press [E] to set your respawn point & sleep through the night until dawn.' },
   { id: 'ramp', name: 'Ramp', icon: '📐', mat: 15, defaultMat: 'wood', cost: { wood: 3 }, snap: 'floor', cat: 'struct', desc: 'Sloped 3 m ramp connecting floor levels. Press [T] to change material.' },
-  { id: 'roof', name: 'Sloped Roof', icon: '🏠', mat: 15, defaultMat: 'wood', cost: { wood: 2 }, snap: 'roof', cat: 'struct', desc: 'Angled roof slab with overhanging eaves. Press [T] to change material.' },
+  { id: 'roof', name: 'Thatch / Sloped Roof', icon: '🏠', mat: 15, defaultMat: 'wood', cost: { fiber: 4, wood: 1 }, snap: 'roof', cat: 'struct', desc: 'Fiber thatch roof (starter) or upgraded sloped roof. Press [T] to change material.' },
   { id: 'pillar', name: 'Pillar', icon: '🏛', mat: 15, defaultMat: 'wood', cost: { wood: 1 }, snap: 'corner', cat: 'struct', desc: 'Corner support column for upper stories. Press [T] to change material.' },
   { id: 'workbench', name: 'Workbench', icon: '🛠', mat: 15, cost: { wood: 4, stone: 2 }, snap: 'prop', cat: 'struct', desc: 'Press [E] to forge Tier-2 gear & permanent character upgrades.' },
   { id: 'campfire', name: 'Campfire (Cook T1)', icon: '🔥', mat: 16, cost: { wood: 4, stone: 4 }, snap: 'prop', cat: 'struct', cookTier: 1, desc: 'Tier-1 Cooking Apparatus: press [E] to roast skewers, bone broth & berry tea (+16 m night light).' },
@@ -58,7 +59,7 @@ export const BUILD_PIECES = [
   { id: 'hub', name: 'Research Hub', icon: '📡', mat: 18, cost: { stone: 4, wood: 4, mana_shard: 2 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Press [E] to unlock global Research Tiers (belt speed, wind, glider, vitals).' },
   { id: 'spire', name: 'Mana Spire (+35% Aura)', icon: '🔮', mat: 17, cost: { stone_brick: 3, mana_core: 1, mana_shard: 3 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Wireless 16 m aura: +35% machine overclock, +18 MP/s regen & 26 m light.' },
   { id: 'faraday_wall', name: 'Faraday Shield Wall', icon: '🛡', mat: 18, cost: { copper_ingot: 2, copper_wire: 2 }, snap: 'wall', cat: 'factory', desc: 'Blocks 65% of nearby Tech/Magic environmental interference within 10 m.' },
-  { id: 'raft', name: 'Sailing Raft', icon: '⛵', mat: 15, cost: { wood: 6, fiber: 2 }, snap: 'prop', cat: 'factory', desc: 'Place on water & press [E] to sail (4 sail levels, rowing & wind physics).' },
+  { id: 'raft', name: 'Log Raft', icon: '⛵', mat: 15, cost: { wood: 8, fiber: 4 }, snap: 'prop', cat: 'factory', desc: 'Lashed log raft — place on water & press [E] to sail out of the archipelago.' },
   // Milestone 11: North — Iron Dominion (Heavy Industry, Tanks, Fission & Orbital Boosters)
   { id: 'fission', name: 'Fission Reactor (+220W)', icon: '☢️', mat: 18, cost: { steel_plate: 6, copper_wire: 4, uranium_rod: 1 }, snap: 'prop', cat: 'north', machine: true, desc: 'Heavy Northern nuclear reactor generating +220 W across your power grid.' },
   { id: 'turret', name: 'Gun Emplacement (-20W)', icon: '🎯', mat: 18, cost: { steel_plate: 4, copper_wire: 2 }, snap: 'prop', cat: 'north', machine: true, desc: 'Automated bunker autocannon (-20 W) engaging predators within 28 m.' },
@@ -445,6 +446,8 @@ export function buildingPieceD(b, px, py, pz) {
       if (b.open) return -1e3; // walk cleanly through open door
       return boxD(lx, ly, lz, 0.61, 1.17, 0, 0.61, 1.17, 0.10);
     }
+    case 'crude_bed':
+      return boxD(lx, ly, lz, 0, 0.22, 0, 0.64, 0.22, 1.06);
     case 'bed':
       return boxD(lx, ly, lz, 0, 0.42, 0, 0.68, 0.42, 1.12);
     case 'ramp': {

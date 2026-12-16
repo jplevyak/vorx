@@ -2,8 +2,8 @@
 // quality level, chosen before anything is built
 // ============================================================================
 // LV: 0 High, 1 Medium, 2 Low.
-export const mob = matchMedia('(pointer:coarse)').matches;
-const mem = navigator.deviceMemory;
+export const mob = typeof matchMedia === 'function' ? matchMedia('(pointer:coarse)').matches : false;
+const mem = typeof navigator !== 'undefined' ? navigator.deviceMemory : undefined;
 
 export const keep = (k, v) => {
   try {
@@ -18,7 +18,9 @@ try {
   bad = localStorage.vorxLoad || '';
 } catch {}
 
-let lv = sv[0] ? +sv[0] : mob ? (mem > 7 ? 1 : 2) : mem <= 4 ? 2 : 0;
+let lv = (typeof self !== 'undefined' && typeof self.__VORX_LV === 'number')
+  ? self.__VORX_LV
+  : (sv[0] ? +sv[0] : mob ? (mem > 7 ? 1 : 2) : mem <= 4 ? 2 : 0);
 if (bad && lv < 2) {
   sv = [++lv];
   keep('vorx', lv);

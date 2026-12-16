@@ -63,13 +63,15 @@ fn landH(p: vec2f) -> f32 {
   let wz = (fbm2(p * .0022 + vec2f(5.2, 1.3), 3, 29u) - .5) * 140.;
   let q = p + vec2f(wx, wz);
   var cont = fbm2(q * .00115, 4, 101u);
-  let dHome = length(p + vec2f(28., 0.));
-  let dBay = length(p - vec2f(115., 10.));
-  cont = max(cont, .60 * ss(165., 55., dHome));
-  cont -= .24 * ss(130., 35., dBay);
+  let d0 = length(p);
+  let archFade = ss(700., 560., d0);
+  cont = mix(cont, .28, archFade);
+  cont = max(cont, .62 * ss(115., 45., d0));
   let islN = fbm2(q * .0044, 3, 211u);
   let islMask = ss(.64, .78, islN) * ss(.56, .44, cont);
-  let land = clamp(mix(cont, max(cont, .66), islMask), 0., 1.);
+  let archN = fbm2(q * .0068, 3, 211u);
+  let archIsl = ss(.54, .68, archN) * ss(590., 480., d0) * ss(95., 155., d0);
+  let land = clamp(mix(cont, max(cont, .65), max(islMask, archIsl)), 0., 1.);
   if (land < .49) {
     let t = ss(.49, .26, land);
     let floorN = (fbm2(p * .012, 3, 307u) - .5) * 7.5;
@@ -317,7 +319,7 @@ fn shadow9(p: vec3f) -> f32 {
   return a / 9.;
 }
 const HAZE = vec3f(.64, .79, 1.) * 1.25;
-const HAZEK = .0009;
+const HAZEK = .0018;
 const WUP = .55; // the light the water scatters back up, against the light it scatters sideways under water
 fn air() -> bool { return g.mis.w > .5; } // the camera is above the water
 fn wa(y: f32) -> f32 { return ss(-.3, .3, y); } // 0 under the water, 1 in the air
@@ -387,13 +389,25 @@ fn deepA(rd: vec3f, z: f32) -> vec3f { return fogIn(vec3f(0.), rd, 1e3, z, g.sun
 // From the air: a point under the water is seen through the water below the surface; past draw distance fades to sky/deep water; then haze.
 fn fogA(c: vec3f, wp: vec3f, z: f32) -> vec3f {
   let v = wp - g.cam.xyz; let d = length(v); let rd = v / d;
+  let dh = length(v.xz);
   var col = c;
+  var dHaze = d;
   if (wp.y < 0.) {
-    let dw = d * min(-wp.y / max(g.cam.y - wp.y, 1e-3), 1.);
+    // Use exact ray-to-water-surface distance so drawn seabed cells match fsB & fsA with zero seam or flicker
+    let dSurf = select(d, min(max(g.cam.y, 0.) / max(-rd.y, 1e-4), d), rd.y < -1e-4);
+    let dw = max(d - dSurf, 0.);
     col = c * exp(-sg(z) * dw) + fogIn(wp - rd * dw, rd, dw, z, g.sun.xyz) * WUP * (.2 + .8 * g.skyH.w);
-    col = mix(deepA(rd, z), col, ss(200., 160., d));
-  } else { col = mix(skyA(rd), col, ss(200., 160., d)); }
-  return mix(g.skyH.rgb, col, exp(-d * HAZEK));
+    col = mix(deepA(rd, z), col, ss(172., 108., dh));
+    dHaze = dSurf;
+  } else {
+    // Smoothly dissolve distant islands & trees into exact sky (above horizon) or Fresnel-reflected ocean (below horizon)
+    // using horizontal distance dh so they emerge gradually out of the sea mist well before the 200 m cell-cull boundary
+    let fr0 = .02 + .98 * pow(1. - sat(-rd.y), 5.);
+    let seaCol = mix(deepA(rd, z), skyA(vec3f(rd.x, abs(rd.y), rd.z)), fr0);
+    let bg = select(skyA(rd), seaCol, rd.y < 0.);
+    col = mix(bg, col, ss(188., 112., dh));
+  }
+  return mix(g.skyH.rgb, col, exp(-dHaze * HAZEK));
 }
 fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 `;
@@ -423,8 +437,8 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
     lp_.z -= billow * (.18 + .07 * sin(g.cam.w * 4.2 + lp_.x * 2.5));
   }
   var w = i.a.xyz + qrot(i.b, lp_ * sc);
-  if (abs(i.c.x - 15.) > .5) { w.y += sin(g.cam.w * .3 + i.c.y * 40.) * i.c.w; }
-  if (abs(i.c.x - 6.) < .5 || abs(i.c.x - 12.) < .5 || abs(i.c.x - 14.) < .5) { // palm, pine & oak wind sway
+  if (abs(i.c.x - 15.) > .5 && i.c.w > -.5) { w.y += sin(g.cam.w * .3 + i.c.y * 40.) * i.c.w; }
+  if (i.c.w > -.5 && (abs(i.c.x - 6.) < .5 || abs(i.c.x - 12.) < .5 || abs(i.c.x - 14.) < .5)) { // palm, pine & oak wind sway
     let t = g.cam.w; let ph = i.c.y * 40.; let h = max(i.p.y, 0.) * sc;
     let sw = select(.0018, .00075, i.c.x > 10.);
     w.x += (sin(t * .7 + ph) * .6 + sin(t * 1.9 + ph * 1.3) * .25) * sw * h * h;
@@ -496,12 +510,38 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       alb = mix(alb, sc, sand);
       bump = mix(bump, .22, sand); gloss = mix(gloss, .55 * wet * ss(-1., .2, y), sand);
 
-      // Temperate meadows & forests (emerald/olive grass modulated by moisture gm.a)
+      // Radial Cardinal & Sub-Biome Palette Modulation (North=Iron/Soot, South=Solaris/Desert, West=Obsidian/Ash, East=Verdant/Spirit)
+      let cDist = length(i.wp.xz);
+      let cRing = ss(560., 860., cDist);
+      let cDeep = ss(1450., 2800., cDist);
+      let cDir = i.wp.xz / max(cDist, 1.);
+      let wN = pow(max(0., -cDir.y), 2.2) * cRing;
+      let wS = pow(max(0.,  cDir.y), 2.2) * cRing;
+      let wE = pow(max(0.,  cDir.x), 2.2) * cRing;
+      let wW = pow(max(0., -cDir.x), 2.2) * cRing;
+      let wDiag = ss(.58, .88, clamp(min(abs(cDir.x), abs(cDir.y)) * 1.4142, 0., 1.)) * cRing;
+
+      // Temperate meadows, forests & cardinal sub-biomes (plains/desert vs forest/grove modulated by moisture gm.a)
       let grassSlope = ss(.56, .76, n0.y);
       let grassMask = ss(2.1, 3.8, y) * ss(23., 16., y) * grassSlope;
       let lush = gm.a;
+      let dryMask = ss(.52, .30, lush);
       var grass = mix(vec3f(.24, .34, .11), vec3f(.10, .27, .08), lush) * (.75 + .45 * B.h) * (.85 + .3 * C.c);
       grass = mix(grass, vec3f(.30, .24, .12) * (.75 + .4 * B.h), ss(.74, .56, n0.y) * .65);
+      // North (Iron Dominion): soot-grey slag steppes (dry) & dark ironpine moss (lush), rust tint deeper in Ring 2+
+      let nCol = mix(vec3f(.14, .20, .14), mix(vec3f(.24, .22, .20), vec3f(.32, .20, .14), cDeep), dryMask) * (.72 + .46 * B.h);
+      grass = mix(grass, nCol, wN * .82);
+      // South (Solaris Lattice): golden-ochre sunbleached desert dunes (dry) & pale ceramic-sage oases (lush)
+      let sCol = mix(vec3f(.38, .42, .22), mix(vec3f(.72, .58, .34), vec3f(.78, .72, .56), cDeep), dryMask) * (.82 + .32 * B.h);
+      grass = mix(grass, sCol, wS * .88);
+      // West (Obsidian Conclave): charred volcanic ash flats (dry) & deep obsidian-violet moss (lush)
+      let wCol = mix(vec3f(.14, .10, .18), vec3f(.16, .14, .15), dryMask) * (.70 + .48 * B.h);
+      grass = mix(grass, wCol, wW * .88);
+      // East (Verdant Communion): deep emerald heartwood canopy (lush) & warm golden-green savanna (dry)
+      let eCol = mix(vec3f(.06, .28, .12), vec3f(.32, .38, .14), dryMask) * (.76 + .44 * B.h);
+      grass = mix(grass, eCol, wE * .72);
+      // Diagonal War-Zone Margins: scorched cratered ochre-ash wasteland
+      grass = mix(grass, vec3f(.24, .20, .15) * (.68 + .52 * B.h), wDiag * .65);
       // Mystic Crystal Grove ground tint (indigo-teal moss with subtle glowing veins)
       let mystLand = gm.b * ss(1.2, 3.2, y);
       let mystGrass = mix(vec3f(.06, .19, .24), vec3f(.16, .09, .28), A.c) * (.7 + .5 * B.h);
@@ -509,15 +549,23 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       alb = mix(alb, grass, grassMask);
       bump = mix(bump, .45, grassMask);
       gloss = mix(gloss, .08, grassMask);
-      // Subtle bioluminescent ground veins in Mystic Groves
+      // Subtle bioluminescent / brimstone / spirit ground veins
       let mVein = mystLand * grassSlope * ss(.64, .78, C.c * .6 + B.h * .5);
       emi += mix(vec3f(.08, .65, .85), vec3f(.55, .18, .92), A.c) * mVein * .38;
+      let wEmber = wW * cDeep * grassMask * ss(.72, .86, C.c * .6 + B.h * .5);
+      emi += vec3f(.85, .28, .08) * wEmber * .42;
+      let eGlow = wE * cDeep * grassMask * ss(.74, .88, C.c * .5 + B.h * .6);
+      emi += vec3f(.08, .62, .45) * eGlow * .28;
 
-      // Rocky highlands & alpine snow-dusted peaks
+      // Rocky highlands & alpine snow-dusted peaks (tinted by cardinal biome: basalt West, sandstone South, iron crags North)
       let cliffMask = ss(1.5, 5., y) * ss(.64, .42, n0.y);
-      let highRock = mix(vec3f(.26, .27, .29), vec3f(.44, .42, .38), A.c) * (.65 + .6 * B.h) * (.85 + .3 * C.h);
+      var highRock = mix(vec3f(.26, .27, .29), vec3f(.44, .42, .38), A.c) * (.65 + .6 * B.h) * (.85 + .3 * C.h);
+      highRock = mix(highRock, vec3f(.16, .15, .16) * (.65 + .6 * B.h), wN * .65);
+      highRock = mix(highRock, vec3f(.62, .50, .34) * (.75 + .4 * B.h), wS * .72);
+      highRock = mix(highRock, vec3f(.10, .09, .12) * (.65 + .6 * B.h), wW * .80);
       alb = mix(alb, mix(highRock, vec3f(.12, .13, .18), mystLand * .7), max(cliffMask, ss(16., 23., y) * .75));
-      let snowMask = ss(23.5, 29.5, y) * ss(.52, .76, n0.y);
+      let snowStart = mix(23.5, 19.5, wN) + wS * 5.5;
+      let snowMask = ss(snowStart, snowStart + 6., y) * ss(.52, .76, n0.y) * (1. - wW * .7);
       alb = mix(alb, vec3f(.86, .91, .96) * (.88 + .18 * B.h), snowMask);
       bump = mix(bump, .28, snowMask);
       gloss = mix(gloss, .32, snowMask);
@@ -592,6 +640,12 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     } else if (i.ao > .45) {
       alb = vec3f(.16, .18, .20) * (.75 + .4 * B.h);
       gloss = .75; bump = .35;
+    } else if (i.ao > .28) {
+      // Woven golden-tan dried palm-frond thatch
+      let reed = fract((i.op.x * 5.2 + i.op.z * 1.4 + B.c * .35));
+      let strand = ss(.0, .18, min(reed, 1. - reed));
+      alb = mix(vec3f(.58, .48, .25), vec3f(.36, .28, .13), B.c) * (.76 + .38 * C.h) * (.84 + .16 * strand);
+      gloss = .04; bump = 1.15;
     } else {
       let plank = fract((i.op.y + i.op.z * .5) * 3.2);
       let groove = ss(.0, .06, min(plank, 1. - plank));
@@ -675,6 +729,18 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     } else {
       alb = vec3f(.14, .15, .17);
       gloss = .2; bump = .2;
+    }
+  } else if (mat == 22) {
+    // Castaway dirty forearm & clenched fist (ao < .35 = ragged dirty cloth cuff, ao >= .35 = weathered sun-tanned skin with grime)
+    if (i.ao < .35) {
+      alb = mix(vec3f(.22, .19, .15), vec3f(.13, .11, .09), B.c) * (.75 + .4 * C.h);
+      gloss = .04; bump = .85;
+    } else {
+      let skin = mix(vec3f(.46, .31, .21), vec3f(.58, .41, .29), ss(.45, .92, i.ao));
+      let grime = ss(.36, .76, B.c * .65 + C.h * .45);
+      alb = mix(skin, vec3f(.20, .15, .10), grime * .58) * (.82 + .28 * C.h);
+      vao = .68 + .32 * ss(.35, .95, i.ao);
+      gloss = .06; bump = .55;
     }
   } else if (mat >= 8 && mat <= 11) {
     // shells (8 scallop, 9 whelk, 10 cowrie, 11 moon snail); lp is the place on the mesh (m.z is 1 / scale)
@@ -1482,6 +1548,39 @@ fn landShade(i: VS, alb: vec3f, gloss: f32) -> vec4f {
   o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = bx * i.n.x + Up * i.n.y + bz * i.n.z; o.op = i.p; o.sd = i.b.w; o.tip = i.n.w;
   return o;
 }
+@vertex fn vsLizard(i: VI) -> VS {
+  var o: VS;
+  let t = g.cam.w; let R = i.a.w; let sz = i.b.z;
+  let cyc = t * .22 + i.b.w * 13.; let fl = floor(cyc); let fr = cyc - fl;
+  let runT = fl * .70 + min(fr, .70);
+  let ta = runT * i.b.y * 4.5 + i.b.x;
+  let px = i.a.x + R * cos(ta); let pz = i.a.z + R * .75 * sin(ta);
+  let gy = landY(vec2f(px, pz));
+  let T0 = normalize(vec3f(-R * sin(ta), 0., R * .75 * cos(ta))) * sign(i.b.y);
+  let S0 = normalize(cross(T0, vec3f(0., 1., 0.)));
+  let hF = landY(vec2f(px + T0.x * .45, pz + T0.z * .45));
+  let hB = landY(vec2f(px - T0.x * .45, pz - T0.z * .45));
+  let hR = landY(vec2f(px + S0.x * .35, pz + S0.z * .35));
+  let hL = landY(vec2f(px - S0.x * .35, pz - S0.z * .35));
+  let bx = normalize(vec3f(T0.x * .9, hF - hB, T0.z * .9));
+  let bz0 = normalize(vec3f(S0.x * .7, hR - hL, S0.z * .7));
+  let Up = normalize(cross(bz0, bx));
+  let bz = normalize(cross(bx, Up));
+  let moving = select(0., 1., fr < .70);
+  var l = i.p;
+  let und = sin(t * 14. + i.b.w * 20. - l.x * 6.5) * .045 * moving;
+  l.z += und * (1. - ss(.15, .45, l.x));
+  let P = vec3f(px, gy + .01 * sz, pz);
+  let w = P + (bx * l.x + Up * l.y + bz * l.z) * sz;
+  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = bx * i.n.x + Up * i.n.y + bz * i.n.z; o.op = i.p; o.sd = i.b.w; o.tip = i.n.w;
+  return o;
+}
+@fragment fn fsLizard(i: VS) -> @location(0) vec4f {
+  let mot = textureSample(tD, sR, i.op.xz * 6. + i.sd).a;
+  var alb = mix(vec3f(.16, .42, .14), vec3f(.38, .66, .20), mot);
+  alb = mix(alb, vec3f(.72, .76, .46), ss(.1, -.25, normalize(i.n).y) * .65);
+  return landShade(i, alb, .38);
+}
 @fragment fn fsShoreCrab(i: VS) -> @location(0) vec4f {
   let mot = textureSample(tD, sR, i.op.xz * 4.5 + i.sd).a;
   var alb = mix(vec3f(.72, .22, .10), vec3f(.95, .48, .18), mot);
@@ -1774,17 +1873,17 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) r
   let mu = sat(dot(R, g.sun.xyz));
   var c = skyA(R) * fr + g.sunC.rgb * (pow(mu, 900.) * 60. + pow(mu, 90.) * 1.2) * fl;
   var a = fr;
-  // foam: terrain height (ground map g) within a metre or so under the surface, broken up by the caustic pattern
+  // foam: terrain height (ground map g) within a metre or so under the surface, faded out before chunk wrap distance
   let gm = textureSample(tM, sM, i.wp.xz / ${KS * CHK}.);
   let dep = i.wp.y - (gm.g * 96. - 52.);
-  let f0 = select(0., ss(.75, .05, dep), gm.g > .004) * ss(-.5, .05, dep);
+  let f0 = select(0., ss(.75, .05, dep), gm.g > .004) * ss(-.5, .05, dep) * ss(145., 95., d);
   let pat = textureSample(tW, sR, i.wp.xz / 4.3 + vec2f(g.cam.w * .02, 0.)).r + textureSample(tW, sR, i.wp.zx / 9.1).r * .6;
   let fo = f0 * ss(.35, .75, pat * .8 + f0 * .45);
   c = mix(c, (g.sunC.rgb * .9 + vec3f(.25, .32, .45) * (.2 + .8 * g.skyH.w)) * .9, fo); a = mix(a, 1., fo * .9);
   let T = exp(-d * HAZEK);
   return vec4f(min(mix(g.skyH.rgb * a, c, T), vec3f(40.)), a);
 }
-// behind everything: where no terrain is drawn (it stops at ~240 m) the water looks as it does at that distance
+// behind everything: where no terrain is drawn, use exact ray-to-sea distance so background matches fsA & fogA identically
 @vertex fn vsB(@builtin(vertex_index) i: u32) -> VO {
   var o: VO;
   let p = vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.;
@@ -1793,12 +1892,14 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) r
   return o;
 }
 @fragment fn fsB(i: VO) -> @location(0) vec4f {
-  let rd = normalize(i.wp - g.cam.xyz); let p = g.cam.xyz + rd * 240.;
+  let rd = normalize(i.wp - g.cam.xyz);
   if (air()) {
     if (rd.y >= 0.) { return fin(skyA(rd)); }
-    // below the horizon the surface is drawn over this: the deep water under it, hazy towards the horizon
-    return fin(mix(g.skyH.rgb, deepA(rd, zone(p)), exp(-240. * HAZEK) * ss(0., -.04, rd.y)));
+    let dSea = min(max(g.cam.y, 0.) / max(-rd.y, 1e-4), 1200.);
+    let pSea = g.cam.xyz + rd * dSea;
+    return fin(mix(g.skyH.rgb, deepA(rd, zone(pSea)), exp(-dSea * HAZEK) * ss(0., -.02, rd.y)));
   }
+  let p = g.cam.xyz + rd * 240.;
   return fin(fog(vec3f(0.), p, zone(p)));
 }
 `;

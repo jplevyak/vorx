@@ -9,9 +9,10 @@ import {
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, NCHUNK,
   surfaceNets, sampler3,
 } from '../engine/math.js';
-import { landH, biomeAt, cardinalAt, findSpawn } from './terrain.js';
+import { landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone } from './terrain.js';
 import { isHarvested } from '../engine/save.js';
-import { pickLoreForLocation } from '../game/lore.js';
+import { pickLoreForLocation, CASTAWAY_JOURNALS } from '../game/lore.js';
+import { SPAWNER_DEFS, pickSpawnerKind } from '../game/encounters.js';
 
 // Mystic/crystal region intensity (both on land and underwater)
 export const zoneP = (x, z) => biomeAt(x, z).mystic;
@@ -477,7 +478,8 @@ export function* makeChunk(D, T, ci, cj) {
   }
 
   // --- coastal palms, temperate/highland pine forests, meadow/woodland oaks & mana crystal clusters
-  const palms = [], pines = [[], [], []], oaks = [[], []], crystals = [];
+  const palms = [], fanPalms = [], ferns = [], elephantEars = [], fronds = [], skeletons = [];
+  const pines = [[], [], []], oaks = [[], []], crystals = [];
   const topSurf = (x, z) => {
     const f = floorsAt(x, z);
     if (!f.length) return null;
@@ -496,9 +498,11 @@ export function* makeChunk(D, T, ci, cj) {
       const b = biomeAt(x, z), lh = b.h;
       if (lh > maxLandY) { maxLandY = lh; coastX = x; coastZ = z; }
       if (lh > -1 && lh < 3.5) hasCoast = true;
-      if (lh < 1.3 || lh > 5.8 || b.mystic > 0.65 || nearSpawn(x, z, 7)) continue;
+      const starter = isStarterZone(x, z);
+      const maxPalmH = starter ? 18.0 : 5.8;
+      if (lh < 1.3 || lh > maxPalmH || b.mystic > 0.65 || nearSpawn(x, z, 7)) continue;
       const grove = sstep(0.38, 0.62, fbm(x * 0.042, 13, z * 0.042, 2));
-      const beach = sstep(5.8, 2.0, lh);
+      const beach = starter ? 1.0 : sstep(5.8, 2.0, lh);
       if (u > (0.14 + 0.55 * grove) * (0.45 + 0.55 * beach)) continue;
       const lo = topSurf(x, z);
       if (lo === null || abs(lo - lh) > 1.2 || grad(x, lo, z)[1] < 0.78) continue;
@@ -509,15 +513,89 @@ export function* makeChunk(D, T, ci, cj) {
       const seaYaw = atan2(gzH, -gxH);
       const q = qMul(qAxis(0, 1, 0, seaYaw + turn), qAxis(0, 0, 1, -tilt));
       const py = lo - 0.2;
-      const instIdx = palms.length / 12;
-      palms.push(x, py, z, sc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
-      const p1 = qRot(q, 0.375 * sc, 4 * sc, 0);
-      const p2 = qRot(q, 1.5 * sc, 8 * sc, 0);
-      const capRefs = [
-        ...addCap(x, py, z, x + p1[0], py + p1[1], z + p1[2], 0.26 * sc),
-        ...addCap(x + p1[0], py + p1[1], z + p1[2], x + p2[0], py + p2[1], z + p2[2], 0.22 * sc),
-      ];
-      nodes.push({ id, name: 'Palm Tree', type: 'tree', x, y: py, z, r: 0.55 * sc, h: 6.5 * sc, hp: 70, maxHp: 70, drops: { wood: 4, fiber: 2 }, bufKind: 'palms', variant: 0, instIdx, sphRefs: [], capRefs, dead: false });
+      const isFan = rnd() < 0.45;
+      if (isFan) {
+        const instIdx = fanPalms.length / 12;
+        fanPalms.push(x, py, z, sc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
+        const capRefs = addCap(x, py, z, x, py + 5.2 * sc, z, 0.30 * sc);
+        nodes.push({ id, name: 'Fan Palm', type: 'tree', x, y: py, z, r: 0.55 * sc, h: 5.2 * sc, hp: 65, maxHp: 65, drops: { wood: 3, fiber: 3, frond: 1 }, bufKind: 'fanPalms', variant: 0, instIdx, sphRefs: [], capRefs, dead: false });
+      } else {
+        const instIdx = palms.length / 12;
+        palms.push(x, py, z, sc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
+        const p1 = qRot(q, 0.375 * sc, 4 * sc, 0);
+        const p2 = qRot(q, 1.5 * sc, 8 * sc, 0);
+        const capRefs = [
+          ...addCap(x, py, z, x + p1[0], py + p1[1], z + p1[2], 0.26 * sc),
+          ...addCap(x + p1[0], py + p1[1], z + p1[2], x + p2[0], py + p2[1], z + p2[2], 0.22 * sc),
+        ];
+        nodes.push({ id, name: 'Coconut Palm', type: 'tree', x, y: py, z, r: 0.55 * sc, h: 6.5 * sc, hp: 70, maxHp: 70, drops: { wood: 4, fiber: 2, frond: 1 }, bufKind: 'palms', variant: 0, instIdx, sphRefs: [], capRefs, dead: false });
+      }
+    }
+  }
+
+  // Tropical Island undergrowth (Ferns, Elephant Ear Plants & Fallen Fronds) in Castaway Archipelago & warm coasts
+  {
+    cs(25);
+    let seqFn = 0, seqEe = 0, seqFr = 0;
+    for (let gx = X0 + 2.5; gx < X1; gx += 5.5) {
+      for (let gz = Z0 + 2.5; gz < Z1; gz += 5.5) {
+        const x = gx + rr(-2.2, 2.2), z = gz + rr(-2.2, 2.2), u = rnd(), sd = rnd();
+        const b = biomeAt(x, z), lh = b.h;
+        const starter = isStarterZone(x, z);
+        if (!starter && (b.temp < 0.65 || lh > 5.5)) continue;
+        if (lh < 0.8 || lh > 18 || nearSpawn(x, z, 3.5)) continue;
+        const lo = topSurf(x, z);
+        if (lo === null || grad(x, lo, z)[1] < 0.68) continue;
+        const q = qAxis(0, 1, 0, rnd() * TAU);
+        if (u < (starter ? 0.26 : 0.08)) {
+          const id = `fr:${ci}:${cj}:${seqFr++}`;
+          if (isHarvested(id)) continue;
+          const sc = rr(0.75, 1.15);
+          const instIdx = fronds.length / 12;
+          fronds.push(x, lo + 0.02, z, sc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
+          nodes.push({ id, name: 'Fallen Palm Frond', type: 'frond', x, y: lo + 0.15, z, r: 0.95 * sc, h: 0, hp: 1, maxHp: 1, drops: { frond: 1, fiber: 1 }, bufKind: 'fronds', variant: 0, instIdx, sphRefs: [], capRefs: [], dead: false });
+        } else if (u < (starter ? 0.56 : 0.16) && lh > 1.6) {
+          const id = `fn:${ci}:${cj}:${seqFn++}`;
+          if (isHarvested(id)) continue;
+          const sc = rr(0.75, 1.35);
+          const instIdx = ferns.length / 12;
+          ferns.push(x, lo - 0.04, z, sc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
+          nodes.push({ id, name: 'Tropical Fern', type: 'plant', x, y: lo + 0.35 * sc, z, r: 0.75 * sc, h: 0, hp: 12, maxHp: 12, drops: { fiber: 2 }, bufKind: 'ferns', variant: 0, instIdx, sphRefs: [], capRefs: [], dead: false });
+        } else if (u < (starter ? 0.72 : 0.22) && lh > 2.2) {
+          const id = `ee:${ci}:${cj}:${seqEe++}`;
+          if (isHarvested(id)) continue;
+          const sc = rr(0.8, 1.35);
+          const instIdx = elephantEars.length / 12;
+          elephantEars.push(x, lo - 0.05, z, sc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
+          nodes.push({ id, name: 'Elephant Ear Plant', type: 'plant', x, y: lo + 0.65 * sc, z, r: 0.85 * sc, h: 0, hp: 18, maxHp: 18, drops: { fiber: 3, berries: 1 }, bufKind: 'elephantEars', variant: 0, instIdx, sphRefs: [], capRefs: [], dead: false });
+        }
+      }
+    }
+  }
+
+  // Castaway Skeletons with tattered journal pages in the Castaway Archipelago (rare: ~1 per 3 islands)
+  if (isStarterZone(X0 + CHK * 0.5, Z0 + CHK * 0.5) && maxLandY > 1.2) {
+    cs(29);
+    let seqSk = 0;
+    if (rnd() < 0.28) {
+      for (let t = 0; t < 12 && seqSk < 1; t++) {
+        const x = X0 + rr(12, CHK - 12), z = Z0 + rr(12, CHK - 12);
+        const lh = landH(x, z);
+        if (lh < 1.3 || lh > 7.5 || nearSpawn(x, z, 12)) continue;
+        const lo = topSurf(x, z);
+        if (lo === null || grad(x, lo, z)[1] < 0.78) continue;
+        const id = `sk:${ci}:${cj}:${seqSk++}`;
+        const q = qAxis(0, 1, 0, rnd() * TAU);
+        const instIdx = skeletons.length / 12;
+        skeletons.push(x, lo - 0.02, z, 1.0, q[0], q[1], q[2], q[3], 16, 0.85, 1, 0);
+        const jIdx = floor(ihash(ci * 31 + seqSk, cj * 17, 7) * CASTAWAY_JOURNALS.length) % CASTAWAY_JOURNALS.length;
+        const lore = CASTAWAY_JOURNALS[jIdx] || CASTAWAY_JOURNALS[0];
+        nodes.push({
+          id, name: 'Castaway Skeleton', type: 'skeleton', loreId: lore.id, scanned: isHarvested(id),
+          x, y: lo + 0.45, z, r: 1.15, h: 0, hp: 1, maxHp: 1, drops: lore.drops,
+          bufKind: 'skeletons', variant: 0, instIdx, sphRefs: [], capRefs: [], dead: false,
+        });
+      }
     }
   }
 
@@ -529,7 +607,7 @@ export function* makeChunk(D, T, ci, cj) {
       const x = gx + rr(-3.0, 3.0), z = gz + rr(-3.0, 3.0), u = rnd(), sd = rnd();
       const sc = rr(0.65, 1.55) * (rnd() < 0.14 ? rr(1.05, 1.25) : 1);
       const b = biomeAt(x, z), lh = b.h;
-      if (lh < 4.2 || lh > 24.5 || nearSpawn(x, z, 10)) continue;
+      if (isStarterZone(x, z) || lh < 4.2 || lh > 24.5 || nearSpawn(x, z, 10)) continue;
       const forest = sstep(0.34, 0.62, fbm(x * 0.028, 17, z * 0.028, 3)) * (0.45 + 0.55 * b.moist);
       const altFade = sstep(24.5, 17.5, lh);
       const highPref = 0.55 + 0.45 * sstep(6, 14, lh);
@@ -546,7 +624,7 @@ export function* makeChunk(D, T, ci, cj) {
       pines[v].push(x, py, z, sc, q[0], q[1], q[2], q[3], 12, sd, 1, 0);
       const capRefs = addCap(x, py, z, x, py + 7.5 * sc, z, 0.34 * sc);
       const hp = round((v === 2 ? 65 : 90) * sc);
-      nodes.push({ id, name: v === 2 ? 'Dead Pine' : 'Pine Tree', type: 'tree', x, y: py, z, r: 0.62 * sc, h: 7.5 * sc, hp, maxHp: hp, drops: v === 2 ? { wood: max(4, round(5 * sc)) } : { wood: max(4, round(6 * sc)), fiber: 1 }, bufKind: 'pines', variant: v, instIdx, sphRefs: [], capRefs, dead: false });
+      nodes.push({ id, name: v === 2 ? 'Dead Pine' : 'Pine Tree', type: 'tree', x, y: py, z, r: 0.62 * sc, h: 7.5 * sc, hp, maxHp: hp, drops: v === 2 ? { wood: max(4, round(5 * sc)) } : { wood: max(4, round(6 * sc)), fiber: 1, resin: max(1, round(2 * sc)) }, bufKind: 'pines', variant: v, instIdx, sphRefs: [], capRefs, dead: false });
     }
   }
 
@@ -558,7 +636,7 @@ export function* makeChunk(D, T, ci, cj) {
       const x = gx + rr(-4.5, 4.5), z = gz + rr(-4.5, 4.5), u = rnd(), sd = rnd();
       const sc = rr(0.72, 1.38);
       const b = biomeAt(x, z), lh = b.h;
-      if (lh < 3.2 || lh > 16.5 || b.mystic > 0.58 || nearSpawn(x, z, 11)) continue;
+      if (isStarterZone(x, z) || lh < 3.2 || lh > 16.5 || b.mystic > 0.58 || nearSpawn(x, z, 11)) continue;
       const grove = sstep(0.32, 0.60, fbm(x * 0.024, 41, z * 0.024, 3)) * (0.4 + 0.6 * b.moist);
       const elevFade = sstep(16.5, 11.5, lh) * sstep(3.0, 5.2, lh);
       if (u > (0.12 + 0.52 * grove) * elevFade) continue;
@@ -584,7 +662,7 @@ export function* makeChunk(D, T, ci, cj) {
     for (let gz = Z0 + 4; gz < Z1; gz += 8) {
       const x = gx + rr(-3.2, 3.2), z = gz + rr(-3.2, 3.2), u = rnd(), sc = rr(0.65, 1.45), sd = rnd();
       const b = biomeAt(x, z), lh = b.h;
-      if (lh < 0.8 || nearSpawn(x, z, 10)) continue;
+      if (isStarterZone(x, z) || lh < 0.8 || nearSpawn(x, z, 10)) continue;
       const chance = b.mystic > 0.42 ? 0.36 * sstep(0.42, 0.72, b.mystic) : (lh > 14 ? 0.035 : 0.008);
       if (u > chance) continue;
       const lo = topSurf(x, z);
@@ -613,13 +691,20 @@ export function* makeChunk(D, T, ci, cj) {
       const q = qRand();
       const sVal = (kind + rnd() * 0.999) / 4;
       const id = `rk:${ci}:${cj}:${seqRk++}`;
-      if (sc >= 0.35 && isHarvested(id)) return;
+      if (isHarvested(id)) return;
       const instIdx = (solids[meshId] ||= []).length / 12;
       solid(meshId, x, sy, z, sc, q, 7, sVal, 1, 0);
-      if (sc >= 0.35) {
+      if (sc < 0.42) {
+        nodes.push({
+          id, name: 'Small Stone', type: 'pebble',
+          x, y: sy + sc * 0.35, z, r: max(0.55, sc * 1.4), h: 0,
+          hp: 1, maxHp: 1, drops: { stone: 1 },
+          bufKind: 'solid', variant: meshId, instIdx, sphRefs: [], capRefs: [], dead: false,
+        });
+      } else {
         const sphRefs = addSph(x, sy, z, sc * 0.82);
-        const isCopper = kind === 3;
-        const hp = round(75 * sc);
+        const isCopper = kind === 3 && !isStarterZone(x, z);
+        const hp = round(260 * sc);
         nodes.push({
           id,
           name: isCopper ? 'Copper Ore Rock' : 'Stone Boulder',
@@ -627,7 +712,7 @@ export function* makeChunk(D, T, ci, cj) {
           x, y: sy + sc * 0.25, z,
           r: max(0.55, sc * 0.95), h: 0,
           hp, maxHp: hp,
-          drops: isCopper ? { stone: max(1, round(2 * sc)), ore_copper: max(2, round(3 * sc)) } : { stone: max(2, round(4 * sc)) },
+          drops: isCopper ? { stone: max(2, round(3 * sc)), ore_copper: max(2, round(3 * sc)) } : { stone: max(3, round(5 * sc)) },
           bufKind: 'solid', variant: meshId, instIdx, sphRefs, capRefs: [], dead: false,
         });
       }
@@ -835,7 +920,10 @@ export function* makeChunk(D, T, ci, cj) {
   const shoreCrabs = [];
   const wolves = [];
   const leopards = [];
+  const lizards = [];
+  const coconutCrabs = [];
   const fauna = []; // huntable & solid fauna metadata
+  const chunkStarter = isStarterZone(X0 + CHK * 0.5, Z0 + CHK * 0.5);
   const landLoopOk = (cx, cz, R, kz, minH, maxH, allowMystic = false) => {
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * TAU;
@@ -846,10 +934,46 @@ export function* makeChunk(D, T, ci, cj) {
   };
   cs(24);
   if (maxLandY > 0.5) {
-    let seqRb = 0, seqDr = 0, seqSc = 0, seqWf = 0, seqLp = 0;
+    let seqRb = 0, seqDr = 0, seqSc = 0, seqWf = 0, seqLp = 0, seqLz = 0, seqCc = 0;
 
-    // 1) Coastal Beach Shore Crabs (near waterline & palm trees, 0.3..3.4 m)
-    if (hasCoast) {
+    // Starter Castaway Archipelago Fauna: Harmless Tropical Lizards + Night-Only Aggressive Large Coconut Crabs
+    if (chunkStarter && maxLandY > 1.2) {
+      for (let t = 0; t < 28 && seqLz < 7; t++) {
+        const cx = X0 + rr(10, CHK - 10), cz = Z0 + rr(10, CHK - 10);
+        const R = rr(2.2, 5.5);
+        if (!landLoopOk(cx, cz, R + 0.8, 0.72, 1.1, 14.0, true)) continue;
+        const id = `lz:${ci}:${cj}:${seqLz++}`;
+        if (isHarvested(id)) continue;
+        const dir = rnd() < 0.5 ? 1 : -1;
+        const ph = rnd() * TAU, spd = dir * rr(0.24, 0.42) / R, sz = rr(0.75, 1.15), sd = rnd();
+        const instIdx = lizards.length / 8;
+        lizards.push(cx, 0, cz, R, ph, spd, sz, sd);
+        fauna.push({
+          id, name: 'Island Lizard', type: 'fauna', kind: 'lizard', variant: 0, instIdx,
+          ax: cx, az: cz, R, ph, spd, sz, sd,
+          hp: 18, maxHp: 18, drops: { raw_meat: 1, hide: 1 }, dead: false,
+        });
+      }
+      for (let t = 0; t < 24 && seqCc < 3; t++) {
+        const cx = X0 + rr(14, CHK - 14), cz = Z0 + rr(14, CHK - 14);
+        const R = rr(4.5, 9.5);
+        if (!landLoopOk(cx, cz, R + 1.2, 0.72, 1.2, 12.0, true)) continue;
+        const id = `cc:${ci}:${cj}:${seqCc++}`;
+        if (isHarvested(id)) continue;
+        const dir = rnd() < 0.5 ? 1 : -1;
+        const ph = rnd() * TAU, spd = dir * rr(0.14, 0.24) / R, sz = rr(2.1, 2.6), sd = rnd();
+        const instIdx = coconutCrabs.length / 8;
+        coconutCrabs.push(cx, 0, cz, R, ph, spd, sz, sd);
+        fauna.push({
+          id, name: 'Giant Coconut Crab', type: 'fauna', kind: 'coconutCrab', variant: 0, instIdx,
+          ax: cx, az: cz, R, ph, spd, sz, sd,
+          hp: 55, maxHp: 55, drops: { raw_meat: 2, bone: 2 }, dead: false,
+        });
+      }
+    }
+
+    // 1) Coastal Beach Shore Crabs (outer worlds)
+    if (!chunkStarter && hasCoast) {
       for (let t = 0; t < 36 && seqSc < 10; t++) {
         const cx = X0 + rr(8, CHK - 8), cz = Z0 + rr(8, CHK - 8);
         const R = rr(1.2, 3.2);
@@ -868,8 +992,8 @@ export function* makeChunk(D, T, ci, cj) {
       }
     }
 
-    // 2) Meadow & Forest Rabbits (2.8..15.5 m)
-    if (maxLandY > 3.2) {
+    // 2) Meadow & Forest Rabbits (2.8..15.5 m, outer worlds)
+    if (!chunkStarter && maxLandY > 3.2) {
       for (let g = 0, ng = 2 + (rnd() * 3 | 0); g < ng; g++) {
         const cx = X0 + rr(14, CHK - 14), cz = Z0 + rr(14, CHK - 14);
         const R = rr(3.5, 8.0);
@@ -922,8 +1046,8 @@ export function* makeChunk(D, T, ci, cj) {
       }
     }
 
-    // 4) Rocky Highlands & Alpine Peaks: Snow Hares (15..37 m)
-    if (maxLandY > 15.0) {
+    // 4) Rocky Highlands & Alpine Peaks: Snow Hares (15..37 m, outer worlds)
+    if (!chunkStarter && maxLandY > 15.0) {
       for (let g = 0; g < 3; g++) {
         const cx = X0 + rr(14, CHK - 14), cz = Z0 + rr(14, CHK - 14);
         const R = rr(3.5, 7.5);
@@ -945,8 +1069,8 @@ export function* makeChunk(D, T, ci, cj) {
       }
     }
 
-    // 5) Mountain & Pine-Ridge Timber Wolf Packs (10.5..26.5 m)
-    if (maxLandY > 10.5) {
+    // 5) Mountain & Pine-Ridge Timber Wolf Packs (10.5..26.5 m, outer worlds)
+    if (!chunkStarter && maxLandY > 10.5) {
       for (let p = 0; p < 2; p++) {
         const cx = X0 + rr(20, CHK - 20), cz = Z0 + rr(20, CHK - 20);
         const R = rr(9, 16);
@@ -970,8 +1094,8 @@ export function* makeChunk(D, T, ci, cj) {
       }
     }
 
-    // 6) Alpine Peaks & High Crags: Solitary Snow Leopards (18..38 m)
-    if (maxLandY > 18.0) {
+    // 6) Alpine Peaks & High Crags: Solitary Snow Leopards (18..38 m, outer worlds)
+    if (!chunkStarter && maxLandY > 18.0) {
       for (let t = 0; t < 4 && seqLp < 1; t++) {
         const cx = X0 + rr(22, CHK - 22), cz = Z0 + rr(22, CHK - 22);
         const R = rr(10, 18);
@@ -1066,10 +1190,61 @@ export function* makeChunk(D, T, ci, cj) {
     return { data, n, start, lo, hi };
   };
 
+  // Progressive resource hardness, minTier & Ring HP scaling for outer biomes (Ring 1..3)
+  for (let i = 0; i < nodes.length; i++) {
+    const nd = nodes[i];
+    if (nd.type !== 'tree' && nd.type !== 'rock' && nd.type !== 'crystal') continue;
+    const card = cardinalAt(nd.x, nd.z);
+    if (card.ring <= 0) continue;
+    nd.minTier = card.ring;
+    const hpMult = 1 + card.ring * 0.55;
+    nd.maxHp = round(nd.maxHp * hpMult);
+    nd.hp = nd.maxHp;
+    if (card.ring >= 2 && nd.drops) {
+      if (card.dominant === 'north' && nd.type === 'rock') nd.drops.coal = (nd.drops.coal || 0) + card.ring;
+      else if (card.dominant === 'south' && nd.type !== 'tree') nd.drops.silicon = (nd.drops.silicon || 0) + card.ring;
+      else if (card.dominant === 'west' && nd.type !== 'tree') nd.drops.void_salt = (nd.drops.void_salt || 0) + 1;
+      else if (card.dominant === 'east' && nd.type === 'tree') nd.drops.spirit_dew = (nd.drops.spirit_dew || 0) + 1;
+    }
+  }
+
+  // Destroyable Group-Mob Spawner Structures in Ring 1..3 chunks (0..2 per land chunk, persisted in harvested)
+  const spawners = [[], [], [], [], []];
+  if (!isStarterZone(X0 + CHK * 0.5, Z0 + CHK * 0.5)) {
+    let seqSp = 0;
+    const wantSp = rnd() < 0.72 ? (rnd() < 0.30 ? 2 : 1) : 0;
+    for (let t = 0; t < 24 && seqSp < wantSp; t++) {
+      const x = X0 + rr(12, CHK - 12), z = Z0 + rr(12, CHK - 12);
+      const sp = biomeSpec(x, z);
+      if (sp.h < 3.4 || sp.card.ring <= 0) continue;
+      // Avoid very steep cliffs
+      if (abs(landH(x + 2, z) - landH(x - 2, z)) > 2.2 || abs(landH(x, z + 2) - landH(x, z - 2)) > 2.2) continue;
+      const kind = pickSpawnerKind(sp.card, sp.subBiome, rnd());
+      if (kind < 0) continue;
+      const def = SPAWNER_DEFS[kind];
+      const id = `spw:${ci}:${cj}:${seqSp++}`;
+      if (isHarvested(id)) continue;
+      const yaw = rnd() * TAU;
+      const q = qAxis(0, 1, 0, yaw);
+      const sc = 1.0 + (sp.card.ring - 1) * 0.14;
+      const instIdx = spawners[kind].length / 12;
+      spawners[kind].push(x, sp.h - 0.15, z, sc, q[0], q[1], q[2], q[3], def.mat, def.seed, 1, 0);
+      const hp = round(def.hp * (1 + (sp.card.ring - 1) * 0.45));
+      nodes.push({
+        id, name: `${def.icon} ${def.name} [Spawner]`, type: 'spawner', kind: def.id, spawnerKind: kind,
+        ring: sp.card.ring, x, y: sp.h + 1.3 * sc, z, r: 1.5 * sc, h: 2.6 * sc,
+        hp, maxHp: hp, drops: { ...def.drops }, weakTo: def.weakTo,
+        bufKind: 'spawners', variant: kind, instIdx, sphRefs: [], capRefs: [], dead: false,
+        spawnTimer: rr(2, 6),
+      });
+    }
+  }
+
   return {
     glints: new Float32Array(glints),
     nodes,
     fauna,
+    spawners: spawners.map((s) => new Float32Array(s)),
     propCol: {
       sph: colSph.map((a) => new Float32Array(a)),
       cap: colCap.map((a) => new Float32Array(a)),
@@ -1082,6 +1257,11 @@ export function* makeChunk(D, T, ci, cj) {
     solids: { data: new Float32Array(sol.data), ranges: sol.ranges },
     bubbles: new Float32Array(bubbles),
     palms: new Float32Array(palms),
+    fanPalms: new Float32Array(fanPalms),
+    ferns: new Float32Array(ferns),
+    elephantEars: new Float32Array(elephantEars),
+    fronds: new Float32Array(fronds),
+    skeletons: new Float32Array(skeletons),
     pines: pines.map((p) => new Float32Array(p)),
     oaks: oaks.map((o) => new Float32Array(o)),
     crystals: new Float32Array(crystals),
@@ -1104,6 +1284,8 @@ export function* makeChunk(D, T, ci, cj) {
     shoreCrabs: new Float32Array(shoreCrabs),
     wolves: new Float32Array(wolves),
     leopards: new Float32Array(leopards),
+    lizards: new Float32Array(lizards),
+    coconutCrabs: new Float32Array(coconutCrabs),
     ruins: ruins.map((r) => new Float32Array(r)),
     ci,
     cj,

@@ -10,12 +10,12 @@ const CARDINALS = {
   NE: [0.7071, -0.7071], NW: [-0.7071, -0.7071],
   SE: [0.7071, 0.7071], SW: [-0.7071, 0.7071],
 };
-const RING_DIST = [0, 750, 1900, 3400];
+const RING_DIST = [0, 950, 1950, 3400];
 
 const COMMANDS = [
   'help', 'tp', 'fly', 'noclip', 'speed', 'creative', 'god', 'heal',
   'give', 'clearinv', 'time', 'wind', 'research', 'upgrade', 'augment', 'skill', 'reveal', 'capstones', 'resonance',
-  'debug', 'inspect', 'save', 'clearbuildings', 'resetworld', 'clear',
+  'debug', 'inspect', 'biome', 'spawn', 'save', 'clearbuildings', 'resetworld', 'clear',
 ];
 
 export function createDevConsole(api) {
@@ -69,8 +69,21 @@ export function createDevConsole(api) {
           print('Creative: creative | god | heal | give <item|mats|all> [qty] | clearinv [all]');
           print('World:    time <0..24> | wind <deg> [0..1] | wind auto | save | clearbuildings | resetworld [seed]');
           print('Progress: research <all|t1..t4|reset> | upgrade <all|tunic|satchel|amulet|glider|reset>');
-          print('Debug:    debug [on|off] | inspect | clear');
+          print('Debug:    debug [on|off] | inspect | biome | spawn <mob|spawner> [0..2] | clear');
           break;
+
+        case 'biome':
+          print(api.biomeInfo?.() || 'Biome info unavailable', 'info');
+          break;
+
+        case 'spawn': {
+          const id = args[0] || 'goblin_grunt';
+          const st = args[1] !== undefined ? parseInt(args[1], 10) : -1;
+          const res = api.spawnMob?.(id, Number.isFinite(st) ? st : -1);
+          if (res) print(res, 'ok');
+          else print(`Unknown mob/spawner "${id}". Try: goblin_grunt, goblin_slinger, goblin_brute, cinder_imp, brimstone_shaman, rootling, briar_brute, rivet_hound, scrap_jack, scout_skimmer, siege_walker, obsidian_golem, briar_warden, junk_totem`, 'err');
+          break;
+        }
 
         case 'clear':
           logEl.innerHTML = '';
@@ -139,7 +152,8 @@ export function createDevConsole(api) {
             print(`Added ${n} item stacks (×${qty}) to inventory.`, 'ok');
           } else if (ITEMS[id]) {
             const got = api.giveItem(id, qty);
-            print(`Added +${got} ${ITEMS[id].icon} ${ITEMS[id].name}`, 'ok');
+            const ico = ITEMS[id].icon.startsWith('<') ? '🪓' : ITEMS[id].icon;
+            print(`Added +${got} ${ico} ${ITEMS[id].name}`, 'ok');
           } else {
             const matches = Object.keys(ITEMS).filter((k) => k.includes(id));
             print(`Unknown item "${id}".${matches.length ? ` Did you mean: ${matches.join(', ')}?` : ''}`, 'err');
@@ -309,6 +323,22 @@ export function createDevConsole(api) {
         input.value = '';
       }
     }
+  });
+
+  // Always allow Esc / ~ to close console even if input lost focus, and clicking console refocuses input
+  window.addEventListener('keydown', (e) => {
+    if (!open) return;
+    if (e.code === 'Escape' || (e.code === 'Backquote' && e.shiftKey) || e.key === '~') {
+      e.preventDefault();
+      e.stopPropagation();
+      api.onClose();
+    } else if (document.activeElement !== input && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      input.focus();
+    }
+  }, true);
+  root.addEventListener('mousedown', (e) => {
+    e.stopPropagation();
+    setTimeout(() => { if (open) input.focus(); }, 0);
   });
 
   print('Vorx Developer Console ready. Type "help" for commands.', 'info');

@@ -1072,7 +1072,106 @@ function addBox(m, cx, cy, cz, w, h, d, aux = 0) {
 
 export function meshBuilding(type) {
   const m = new Mesh();
-  if (type === 'foundation') {
+  const logSeg = (a, b, r, aux = 0, segs = 8) => m.tube([a, b], () => r, segs, true, () => aux);
+  if (type === 'log_wall') {
+    // 9 stacked horizontal round logs with slight notched corner overhang + vertical corner log posts
+    const N = 9, r = 0.172;
+    for (let i = 0; i < N; i++) {
+      const y = 0.165 + i * 0.334;
+      const ov = (i & 1) ? 1.56 : 1.50;
+      logSeg([-ov, y, 0], [ov, y, 0], r, (i & 1) ? 0.0 : 0.18, 8);
+    }
+    logSeg([-1.42, 0.02, 0], [-1.42, 2.98, 0], 0.145, 0.22, 8);
+    logSeg([+1.42, 0.02, 0], [+1.42, 2.98, 0], 0.145, 0.22, 8);
+  } else if (type === 'log_doorway') {
+    // Stacked round logs flanking a 1.24 m x 2.35 m arched log opening + full-width header logs + round jamb posts
+    for (let i = 0; i < 7; i++) {
+      const y = 0.165 + i * 0.334;
+      const ov = (i & 1) ? 1.56 : 1.50;
+      logSeg([-ov, y, 0], [-0.64, y, 0], 0.170, (i & 1) ? 0.0 : 0.18, 8);
+      logSeg([+0.64, y, 0], [+ov, y, 0], 0.170, (i & 1) ? 0.0 : 0.18, 8);
+    }
+    logSeg([-1.54, 2.50, 0], [1.54, 2.50, 0], 0.175, 0.0, 8);
+    logSeg([-1.50, 2.83, 0], [1.50, 2.83, 0], 0.172, 0.18, 8);
+    logSeg([-0.64, 0.02, 0], [-0.64, 2.46, 0], 0.135, 0.22, 8);
+    logSeg([+0.64, 0.02, 0], [+0.64, 2.46, 0], 0.135, 0.22, 8);
+    logSeg([-1.42, 0.02, 0], [-1.42, 2.98, 0], 0.142, 0.22, 8);
+    logSeg([+1.42, 0.02, 0], [+1.42, 2.98, 0], 0.142, 0.22, 8);
+  } else if (type === 'log_door') {
+    // 5 vertical lashed round split-logs pivoting from x = 0 across x = 0..1.22 m + round cross-braces
+    for (let i = 0; i < 5; i++) {
+      const x = 0.125 + i * 0.242;
+      logSeg([x, 0.02, 0], [x, 2.32, 0], 0.118, (i & 1) ? 0.0 : 0.18, 8);
+    }
+    logSeg([0.04, 0.42, 0.08], [1.18, 0.42, 0.08], 0.062, 0.22, 7);
+    logSeg([0.04, 1.92, 0.08], [1.18, 1.92, 0.08], 0.062, 0.22, 7);
+    logSeg([0.10, 0.46, 0.08], [1.12, 1.88, 0.08], 0.052, 0.22, 7);
+    logSeg([0.04, 0.42, -0.08], [1.18, 0.42, -0.08], 0.062, 0.22, 7);
+    logSeg([0.04, 1.92, -0.08], [1.18, 1.92, -0.08], 0.062, 0.22, 7);
+    addBox(m, 1.04, 1.12, 0, 0.08, 0.22, 0.26, 0.22); // rustic wooden latch handle
+  } else if (type === 'log_floor') {
+    // 10 parallel round deck logs resting on two transverse round joist logs
+    for (let i = 0; i < 10; i++) {
+      const z = -1.35 + i * 0.30;
+      logSeg([-1.50, -0.11, z], [1.50, -0.11, z], 0.148, (i & 1) ? 0.0 : 0.18, 8);
+    }
+    logSeg([-1.25, -0.26, -1.48], [-1.25, -0.26, 1.48], 0.125, 0.22, 8);
+    logSeg([+1.25, -0.26, -1.48], [+1.25, -0.26, 1.48], 0.125, 0.22, 8);
+  } else if (type === 'log_foundation') {
+    // Log-crib piling foundation: 4 thick corner pilings + stacked horizontal log crib + round log deck
+    for (const sx of [-1.36, 1.36]) for (const sz of [-1.36, 1.36]) logSeg([sx, -1.78, sz], [sx, -0.04, sz], 0.20, 0.22, 8);
+    for (let r = 0; r < 5; r++) {
+      const y = -1.58 + r * 0.34;
+      const aux = (r & 1) ? 0.0 : 0.18;
+      logSeg([-1.52, y, -1.36], [1.52, y, -1.36], 0.165, aux, 8);
+      logSeg([-1.52, y, +1.36], [1.52, y, +1.36], 0.165, aux, 8);
+      logSeg([-1.36, y + 0.14, -1.52], [-1.36, y + 0.14, 1.52], 0.165, aux, 8);
+      logSeg([+1.36, y + 0.14, -1.52], [+1.36, y + 0.14, 1.52], 0.165, aux, 8);
+    }
+    for (let i = 0; i < 9; i++) {
+      const z = -1.28 + i * 0.32;
+      logSeg([-1.48, -0.10, z], [1.48, -0.10, z], 0.155, (i & 1) ? 0.0 : 0.18, 8);
+    }
+  } else if (type === 'log_pillar') {
+    // Thick vertical round timber log column with subtle flared base & top capital collar
+    m.tube([[0, 0.0, 0], [0, 0.22, 0], [0, 1.5, 0], [0, 2.78, 0], [0, 3.0, 0]], (k) => [0.22, 0.185, 0.172, 0.180, 0.21][k], 10, true, () => 0.08);
+  } else if (type === 'log_ramp') {
+    // 10 round horizontal log steps rising from (z=+1.48, y=0.14) to (z=-1.48, y=2.86) on two sloped log stringers
+    const steps = 10;
+    for (let i = 0; i < steps; i++) {
+      const f = (i + 0.5) / steps;
+      const y = f * 2.92;
+      const z = 1.48 - f * 2.96;
+      logSeg([-1.48, y, z], [1.48, y, z], 0.155, (i & 1) ? 0.0 : 0.18, 8);
+    }
+    logSeg([-1.36, 0.08, 1.48], [-1.36, 2.84, -1.48], 0.145, 0.22, 8);
+    logSeg([+1.36, 0.08, 1.48], [+1.36, 2.84, -1.48], 0.145, 0.22, 8);
+  } else if (type === 'log_roof') {
+    // Fiber Thatch Roof: 4 round log rafters + ridge & eave poles underneath overlapping golden thatch tiers (aux = 0.35)
+    for (const sx of [-1.40, -0.47, 0.47, 1.40]) {
+      logSeg([sx, -0.08, 1.56], [sx, 1.42, -1.50], 0.105, 0.18, 8);
+    }
+    logSeg([-1.54, 1.42, -1.50], [1.54, 1.42, -1.50], 0.115, 0.22, 8); // ridge pole
+    logSeg([-1.54, -0.06, 1.54], [1.54, -0.06, 1.54], 0.115, 0.22, 8); // eave pole
+    // 4 overlapping layered palm-thatch tiers sloping down the roof
+    const tiers = 4;
+    for (let t = 0; t < tiers; t++) {
+      const f0 = t / tiers, f1 = (t + 1) / tiers;
+      const zHi = -1.54 + f0 * 3.12;
+      const zLo = -1.54 + f1 * 3.12 + 0.10; // slight shingle overhang
+      const yHi = 1.56 - f0 * 1.52;
+      const yLo = 1.56 - f1 * 1.52 - 0.04;
+      const th = 0.16;
+      const x0 = -1.55, x1 = 1.55;
+      const face = (a, b, c, e) => m.quad(m.v(...a, 0.35), m.v(...b, 0.35), m.v(...c, 0.35), m.v(...e, 0.35));
+      face([x0, yLo, zLo], [x1, yLo, zLo], [x1, yHi, zHi], [x0, yHi, zHi]); // top thatch slope
+      face([x0, yHi - th, zHi], [x1, yHi - th, zHi], [x1, yLo - th, zLo], [x0, yLo - th, zLo]); // underside
+      face([x0, yLo - th, zLo], [x1, yLo - th, zLo], [x1, yLo, zLo], [x0, yLo, zLo]); // thick thatch lip
+      face([x0, yHi - th, zHi], [x1, yHi - th, zHi], [x1, yHi, zHi], [x0, yHi, zHi]);
+      face([x1, yLo - th, zLo], [x1, yHi - th, zHi], [x1, yHi, zHi], [x1, yLo, zLo]);
+      face([x0, yLo, zLo], [x0, yHi, zHi], [x0, yHi - th, zHi], [x0, yLo - th, zLo]);
+    }
+  } else if (type === 'foundation') {
     // Sturdy dressed stone foundation with deep skirt (-1.8..0.0) and subtle top trim
     addBox(m, 0, -0.95, 0, 3.0, 1.7, 3.0, 0);
     addBox(m, 0, -0.05, 0, 3.04, 0.10, 3.04, 0.3);
@@ -1105,6 +1204,17 @@ export function meshBuilding(type) {
     addBox(m, 0.12, 0.34, 0, 0.24, 0.09, 0.16, 0.55);       // lower iron hinge strap
     addBox(m, 0.12, 1.98, 0, 0.24, 0.09, 0.16, 0.55);       // upper iron hinge strap
     addBox(m, 1.05, 1.08, 0, 0.08, 0.22, 0.22, 0.55);       // iron latch handle (both sides)
+  } else if (type === 'crude_bed') {
+    // Castaway woven palm-frond & fiber sleeping mat bordered by lashed twigs + rolled fiber bolster pillow
+    addBox(m, 0, 0.08, 0, 1.24, 0.14, 2.06, 0.35);           // thick woven golden-tan frond pallet
+    addBox(m, 0, 0.17, 0.06, 1.14, 0.08, 1.88, 0.35);        // layered fiber mat top
+    // Lashed side & end twig rails
+    logSeg([-0.62, 0.07, -1.02], [-0.62, 0.07, 1.02], 0.055, 0.18, 7);
+    logSeg([+0.62, 0.07, -1.02], [+0.62, 0.07, 1.02], 0.055, 0.18, 7);
+    logSeg([-0.64, 0.07, -1.02], [+0.64, 0.07, -1.02], 0.055, 0.22, 7);
+    logSeg([-0.64, 0.07, +1.02], [+0.64, 0.07, +1.02], 0.055, 0.22, 7);
+    // Rolled woven fiber bolster pillow at head (-Z)
+    logSeg([-0.46, 0.24, -0.78], [+0.46, 0.24, -0.78], 0.115, 0.35, 9);
   } else if (type === 'bed') {
     // Sturdy timber bed: 4 corner posts, headboard, footboard, frame & woven bedding + pillow
     for (const sx of [-0.62, 0.62]) {
@@ -1613,6 +1723,14 @@ export function meshDeer(buck = 0) {
     rings.push(row);
   }
   for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
+  // Rounded chest & rump end-caps so the deer torso is completely sealed
+  const cFront = m.v(KX[0] + 0.06, KY[0], 0, 0);
+  const cBack = m.v(KX[KX.length - 1] - 0.07, KY[KY.length - 1], 0, 0);
+  for (let k = 0; k < NK; k++) {
+    const k2 = (k + 1) % NK;
+    m.tri(cFront, rings[0][k], rings[0][k2]);
+    m.tri(rings[NR - 1][k], cBack, rings[NR - 1][k2]);
+  }
 
   // slender arched neck (aux = 0.08..0.18 so neck/head can dip smoothly while grazing)
   m.tube([
@@ -1721,6 +1839,14 @@ export function meshWolf() {
     rings.push(row);
   }
   for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
+  // Rounded chest & rump end-caps so the wolf torso is completely sealed
+  const cFront = m.v(KX[0] + 0.05, KY[0], 0, 0);
+  const cBack = m.v(KX[KX.length - 1] - 0.06, KY[KY.length - 1], 0, 0);
+  for (let k = 0; k < NK; k++) {
+    const k2 = (k + 1) % NK;
+    m.tri(cFront, rings[0][k], rings[0][k2]);
+    m.tri(rings[NR - 1][k], cBack, rings[NR - 1][k2]);
+  }
 
   // thick furry neck + wolf head + pointed snout
   m.tube([[0.38, 0.66, 0], [0.54, 0.78, 0], [0.66, 0.85, 0]], (k) => [0.145, 0.125, 0.105][k], 10, true, (k) => 0.05 + 0.05 * k);
@@ -1786,6 +1912,14 @@ export function meshLeopard() {
     rings.push(row);
   }
   for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
+  // Rounded chest & rump end-caps so the leopard torso is completely sealed
+  const cFront = m.v(KX[0] + 0.05, KY[0], 0, 0);
+  const cBack = m.v(KX[KX.length - 1] - 0.06, KY[KY.length - 1], 0, 0);
+  for (let k = 0; k < NK; k++) {
+    const k2 = (k + 1) % NK;
+    m.tri(cFront, rings[0][k], rings[0][k2]);
+    m.tri(rings[NR - 1][k], cBack, rings[NR - 1][k2]);
+  }
 
   // muscular feline neck + broad rounded skull + short blunt muzzle
   m.tube([[0.46, 0.59, 0], [0.60, 0.66, 0], [0.72, 0.70, 0]], (k) => [0.14, 0.13, 0.115][k], 10, true, (k) => 0.05 + 0.05 * k);
@@ -1816,7 +1950,7 @@ export function meshLeopard() {
 
 // First-person held tool / weapon viewmodel parts (grip at origin, +Y up shaft, -Z forward toward crosshair)
 export const VM_PARTS = [
-  'hand', 'haft', 'axe_head', 'pick_head', 'hammer_head',
+  'hand', 'haft', 'crude_haft', 'axe_head', 'crude_axe_head', 'pick_head', 'hammer_head',
   'sword_hilt', 'sword_blade', 'shortsword_blade', 'mace_head', 'spear_head',
   'staff_head', 'torch_head', 'gun_body', 'bow_body', 'crossbow_body',
 ];
@@ -1836,22 +1970,94 @@ export function meshViewmodel(kind) {
     m.quad(v[1], v[2], v[6], v[5]); // +X
   };
   if (kind === 'hand') {
-    // Forearm + clenched fist extending forward (-Z)
-    m.tube([[0.01, -0.14, 0.16], [0.00, -0.05, 0.05], [0.00, 0.01, -0.04]], (k) => [0.046, 0.040, 0.038][k], 8, true, () => 0.82);
-    box(-0.042, -0.025, -0.115, 0.042, 0.052, -0.025, 0.90);
-    // Thumb wrap on left side of fist
-    box(-0.052, 0.005, -0.095, -0.034, 0.044, -0.035, 0.86);
+    // Seamless single-tube castaway forearm -> wrist -> palm -> knuckles (no disconnected wrist seam)
+    m.tube([
+      [0.038, -0.185, 0.27],  // upper forearm inside cuff
+      [0.026, -0.125, 0.185], // mid forearm
+      [0.014, -0.070, 0.105], // lower forearm
+      [0.005, -0.028, 0.035], // wrist narrowing
+      [0.001, -0.006, -0.010], // palm heel
+      [-0.001, 0.008, -0.052], // wide palm / metacarpals
+      [-0.002, 0.012, -0.088], // knuckle ridge
+    ], (k) => [0.056, 0.050, 0.043, 0.035, 0.040, 0.044, 0.036][k], 12, true,
+      (k) => [0.18, 0.56, 0.64, 0.68, 0.74, 0.80, 0.86][k]);
+    // Tattered sleeve cuff wrap overlapping the upper forearm
+    m.tube([[0.042, -0.20, 0.295], [0.031, -0.145, 0.215]], (k) => [0.062, 0.057][k], 12, true, () => 0.16);
+    // Four distinct curled fingers + knuckles (index on left/-X to pinky on right/+X)
+    const fingers = [
+      { x: -0.030, w: 0.019, yTop: 0.044, zF: -0.106, len: 0.056 }, // index
+      { x: -0.010, w: 0.020, yTop: 0.048, zF: -0.112, len: 0.060 }, // middle
+      { x: +0.011, w: 0.019, yTop: 0.044, zF: -0.106, len: 0.056 }, // ring
+      { x: +0.030, w: 0.017, yTop: 0.038, zF: -0.098, len: 0.048 }, // pinky
+    ];
+    for (const f of fingers) {
+      const hw = f.w * 0.46;
+      box(f.x - hw, f.yTop - 0.022, f.zF, f.x + hw, f.yTop, f.zF + 0.038, 0.86);
+      box(f.x - hw * 0.94, f.yTop - f.len, f.zF + 0.004, f.x + hw * 0.94, f.yTop - 0.018, f.zF + 0.034, 0.62);
+    }
+    // Thumb rooted deep inside the palm (thenar eminence) so no flat cylinder cap protrudes, curving smoothly across fingers
+    m.tube([
+      [-0.012, -0.010, -0.012], // buried inside palm heel
+      [-0.032, -0.008, -0.040], // fleshy thumb base emerging smoothly
+      [-0.045,  0.004, -0.072], // outer thumb joint
+      [-0.034,  0.016, -0.102], // wrapping over index finger
+      [-0.006,  0.011, -0.110], // rounded thumb tip tucked in front
+    ], (k) => [0.024, 0.021, 0.016, 0.014, 0.010][k], 10, true, (k) => 0.66 + 0.06 * k);
   } else if (kind === 'haft') {
-    // Tapered wooden handle
-    m.tube([[0, -0.16, 0], [0, 0.04, 0], [0, 0.24, 0], [0, 0.34, 0]], (k) => [0.022, 0.018, 0.020, 0.022][k], 8, true, () => 0.85);
+    // Tapered wooden handle (ao = 0.08 for natural timber grain on mat 15)
+    m.tube([[0, -0.16, 0], [0, 0.04, 0], [0, 0.24, 0], [0, 0.34, 0]], (k) => [0.022, 0.018, 0.020, 0.022][k], 8, true, () => 0.08);
+  } else if (kind === 'crude_haft') {
+    // Crooked fresh-cut green palm-branch stick + lashed frond twine at top (mat 6, aux > 0 = green)
+    m.tube([
+      [0.006, -0.16, 0.008], [-0.008, -0.02, -0.004], [0.010, 0.13, 0.006],
+      [-0.006, 0.26, -0.004], [0.002, 0.36, 0.002],
+    ], (k) => [0.024, 0.020, 0.022, 0.026, 0.018][k], 7, true, (k) => 0.28 + 0.08 * k);
+    // Frond fiber lashing bands around the stone head socket
+    box(-0.036, 0.255, -0.038, 0.036, 0.278, 0.038, 0.72);
+    box(-0.034, 0.295, -0.036, 0.034, 0.315, 0.036, 0.78);
+  } else if (kind === 'crude_axe_head') {
+    // Rough knapped grey stone rock wedged into the green stick: multi-faceted cobble tapering to a chipped edge (-Z)
+    const cx = 0, cy = 0.292, cz = -0.048;
+    const rings = [
+      // [zOff, rx, ry, yShift, jitterAmp]
+      [+0.072, 0.024, 0.036, +0.004, 0.22], // rounded cobble butt (+Z)
+      [+0.038, 0.044, 0.060, +0.002, 0.26], // thick rear belly
+      [-0.012, 0.046, 0.070, -0.002, 0.24], // widest body lashed to stick
+      [-0.068, 0.028, 0.076, -0.005, 0.20], // knapped bevel taper
+      [-0.118, 0.008, 0.068, -0.008, 0.16], // rough chipped cutting edge (-Z)
+    ];
+    const NS = 8;
+    const verts = rings.map(([zo, rx, ry, ys, jit], ri) => {
+      const ring = [];
+      for (let s = 0; s < NS; s++) {
+        const a = (s / NS) * TAU + ri * 0.22;
+        const bump = 1 + jit * sin(s * 2.7 + ri * 1.9) * cos(s * 1.3 - ri * 0.8);
+        const x = cx + cos(a) * rx * bump;
+        const y = cy + ys + sin(a) * ry * bump;
+        const z = cz + zo + 0.007 * sin(s * 3.1 + ri * 2.3);
+        ring.push(m.v(x, y, z, 0.72 + 0.06 * ri));
+      }
+      return ring;
+    });
+    // Back cobble tip (+Z) and front chipped tip (-Z)
+    const backTip = m.v(cx + 0.003, cy + 0.004, cz + 0.088, 0.70);
+    const frontTip = m.v(cx - 0.002, cy - 0.010, cz - 0.132, 0.98);
+    for (let s = 0; s < NS; s++) {
+      const s2 = (s + 1) % NS;
+      m.tri(backTip, verts[0][s2], verts[0][s]);
+      for (let ri = 0; ri < verts.length - 1; ri++) {
+        m.quad(verts[ri][s], verts[ri][s2], verts[ri + 1][s2], verts[ri + 1][s]);
+      }
+      m.tri(frontTip, verts[verts.length - 1][s], verts[verts.length - 1][s2]);
+    }
   } else if (kind === 'axe_head') {
     // Socket collar + flared curved cutting blade facing -Z
-    box(-0.028, 0.25, -0.030, 0.028, 0.33, 0.034, 0.78);
+    box(-0.028, 0.25, -0.030, 0.028, 0.33, 0.034, 0.18);
     // Tapered wedge blade extending forward (-Z) and flaring vertically
-    const b0 = m.v(-0.020, 0.255, -0.028, 0.88), b1 = m.v(0.020, 0.255, -0.028, 0.88);
-    const b2 = m.v(0.020, 0.325, -0.028, 0.88), b3 = m.v(-0.020, 0.325, -0.028, 0.88);
-    const e0 = m.v(-0.004, 0.205, -0.155, 1.00), e1 = m.v(0.004, 0.205, -0.155, 1.00);
-    const e2 = m.v(0.004, 0.360, -0.145, 1.00), e3 = m.v(-0.004, 0.360, -0.145, 1.00);
+    const b0 = m.v(-0.020, 0.255, -0.028, 0.22), b1 = m.v(0.020, 0.255, -0.028, 0.22);
+    const b2 = m.v(0.020, 0.325, -0.028, 0.22), b3 = m.v(-0.020, 0.325, -0.028, 0.22);
+    const e0 = m.v(-0.004, 0.205, -0.155, 0.30), e1 = m.v(0.004, 0.205, -0.155, 0.30);
+    const e2 = m.v(0.004, 0.360, -0.145, 0.30), e3 = m.v(-0.004, 0.360, -0.145, 0.30);
     m.quad(b0, e0, e3, b3);
     m.quad(b1, b2, e2, e1);
     m.quad(b3, e3, e2, b2);
@@ -1859,23 +2065,23 @@ export function meshViewmodel(kind) {
     m.quad(e0, e1, e2, e3);
   } else if (kind === 'pick_head') {
     // Twin curved mining pick arms (-Z front beak, +Z rear spike)
-    box(-0.026, 0.27, -0.030, 0.026, 0.33, 0.030, 0.80);
-    m.tube([[0, 0.30, -0.02], [0, 0.295, -0.10], [0, 0.26, -0.18], [0, 0.21, -0.24]], (k) => [0.022, 0.017, 0.011, 0.003][k], 6, true, () => 0.94);
-    m.tube([[0, 0.30, 0.02], [0, 0.295, 0.09], [0, 0.27, 0.15]], (k) => [0.022, 0.015, 0.006][k], 6, true, () => 0.86);
+    box(-0.026, 0.27, -0.030, 0.026, 0.33, 0.030, 0.18);
+    m.tube([[0, 0.30, -0.02], [0, 0.295, -0.10], [0, 0.26, -0.18], [0, 0.21, -0.24]], (k) => [0.022, 0.017, 0.011, 0.003][k], 6, true, () => 0.26);
+    m.tube([[0, 0.30, 0.02], [0, 0.295, 0.09], [0, 0.27, 0.15]], (k) => [0.022, 0.015, 0.006][k], 6, true, () => 0.22);
   } else if (kind === 'hammer_head') {
-    // Builder's heavy mallet head
-    box(-0.052, 0.255, -0.095, 0.052, 0.350, 0.085, 0.88);
-    box(-0.056, 0.265, -0.102, 0.056, 0.340, -0.086, 0.96);
+    // Builder's heavy forged steel mallet head
+    box(-0.052, 0.255, -0.095, 0.052, 0.350, 0.085, 0.18);
+    box(-0.056, 0.265, -0.102, 0.056, 0.340, -0.086, 0.32);
   } else if (kind === 'sword_hilt') {
-    // Pommel + grip + wide crossguard
-    box(-0.026, -0.16, -0.026, 0.026, -0.12, 0.026, 0.85);
-    m.tube([[0, -0.13, 0], [0, 0.04, 0]], () => 0.019, 8, true, () => 0.80);
-    box(-0.095, 0.035, -0.028, 0.095, 0.068, 0.028, 0.90);
+    // Pommel + wooden grip + forged iron crossguard
+    box(-0.026, -0.16, -0.026, 0.026, -0.12, 0.026, 0.55);
+    m.tube([[0, -0.13, 0], [0, 0.04, 0]], () => 0.019, 8, true, () => 0.12);
+    box(-0.095, 0.035, -0.028, 0.095, 0.068, 0.028, 0.55);
   } else if (kind === 'sword_blade') {
     // Broad tapered double-edged blade from crossguard up to tip
-    const r0 = [m.v(-0.036, 0.068, 0, 0.94), m.v(0, 0.068, -0.016, 1.0), m.v(0.036, 0.068, 0, 0.94), m.v(0, 0.068, 0.016, 0.90)];
-    const r1 = [m.v(-0.028, 0.42, 0, 0.96), m.v(0, 0.42, -0.012, 1.0), m.v(0.028, 0.42, 0, 0.96), m.v(0, 0.42, 0.012, 0.92)];
-    const tip = m.v(0, 0.56, 0, 1.0);
+    const r0 = [m.v(-0.036, 0.068, 0, 0.22), m.v(0, 0.068, -0.016, 0.30), m.v(0.036, 0.068, 0, 0.22), m.v(0, 0.068, 0.016, 0.18)];
+    const r1 = [m.v(-0.028, 0.42, 0, 0.24), m.v(0, 0.42, -0.012, 0.32), m.v(0.028, 0.42, 0, 0.24), m.v(0, 0.42, 0.012, 0.20)];
+    const tip = m.v(0, 0.56, 0, 0.34);
     for (let k = 0; k < 4; k++) {
       const k2 = (k + 1) % 4;
       m.quad(r0[k], r0[k2], r1[k2], r1[k]);
@@ -1883,9 +2089,9 @@ export function meshViewmodel(kind) {
     }
   } else if (kind === 'shortsword_blade') {
     // Nimble 1H blade from crossguard up to tip
-    const r0 = [m.v(-0.026, 0.068, 0, 0.94), m.v(0, 0.068, -0.012, 1.0), m.v(0.026, 0.068, 0, 0.94), m.v(0, 0.068, 0.012, 0.90)];
-    const r1 = [m.v(-0.020, 0.30, 0, 0.96), m.v(0, 0.30, -0.009, 1.0), m.v(0.020, 0.30, 0, 0.96), m.v(0, 0.30, 0.009, 0.92)];
-    const tip = m.v(0, 0.40, 0, 1.0);
+    const r0 = [m.v(-0.026, 0.068, 0, 0.22), m.v(0, 0.068, -0.012, 0.30), m.v(0.026, 0.068, 0, 0.22), m.v(0, 0.068, 0.012, 0.18)];
+    const r1 = [m.v(-0.020, 0.30, 0, 0.24), m.v(0, 0.30, -0.009, 0.32), m.v(0.020, 0.30, 0, 0.24), m.v(0, 0.30, 0.009, 0.20)];
+    const tip = m.v(0, 0.40, 0, 0.34);
     for (let k = 0; k < 4; k++) {
       const k2 = (k + 1) % 4;
       m.quad(r0[k], r0[k2], r1[k2], r1[k]);
@@ -1893,27 +2099,27 @@ export function meshViewmodel(kind) {
     }
   } else if (kind === 'mace_head') {
     // Heavy flanged mace / warhammer head with 4 radial flanges
-    box(-0.044, 0.25, -0.044, 0.044, 0.365, 0.044, 0.88);
-    box(-0.070, 0.265, -0.014, 0.070, 0.350, 0.014, 0.96);
-    box(-0.014, 0.265, -0.070, 0.014, 0.350, 0.070, 0.96);
-    box(-0.024, 0.365, -0.024, 0.024, 0.405, 0.024, 0.98);
+    box(-0.044, 0.25, -0.044, 0.044, 0.365, 0.044, 0.18);
+    box(-0.070, 0.265, -0.014, 0.070, 0.350, 0.014, 0.26);
+    box(-0.014, 0.265, -0.070, 0.014, 0.350, 0.070, 0.26);
+    box(-0.024, 0.365, -0.024, 0.024, 0.405, 0.024, 0.30);
   } else if (kind === 'spear_head') {
     // Extended spear shaft + long diamond piercing spearpoint along +Y
-    m.tube([[0, 0.30, 0], [0, 0.50, 0]], () => 0.017, 7, true, () => 0.82);
-    const r0 = [m.v(-0.028, 0.50, 0, 0.94), m.v(0, 0.50, -0.016, 1.0), m.v(0.028, 0.50, 0, 0.94), m.v(0, 0.50, 0.016, 0.92)];
-    const tip = m.v(0, 0.72, 0, 1.0);
+    m.tube([[0, 0.30, 0], [0, 0.50, 0]], () => 0.017, 7, true, () => 0.18);
+    const r0 = [m.v(-0.028, 0.50, 0, 0.24), m.v(0, 0.50, -0.016, 0.32), m.v(0.028, 0.50, 0, 0.24), m.v(0, 0.50, 0.016, 0.20)];
+    const tip = m.v(0, 0.72, 0, 0.34);
     for (let k = 0; k < 4; k++) {
       const k2 = (k + 1) % 4;
       m.tri(r0[k], r0[k2], tip);
     }
   } else if (kind === 'crossbow_body') {
     // Stock + bolt rail along -Z + horizontal prod bow limbs along +/-X
-    box(-0.024, -0.025, -0.26, 0.024, 0.026, 0.14, 0.84);
+    box(-0.024, -0.025, -0.26, 0.024, 0.026, 0.14, 0.18);
     m.tube([
       [-0.24, 0.018, -0.14], [-0.12, 0.020, -0.22], [0, 0.022, -0.24], [0.12, 0.020, -0.22], [0.24, 0.018, -0.14],
-    ], (k) => [0.010, 0.016, 0.020, 0.016, 0.010][k], 6, true, () => 0.94);
+    ], (k) => [0.010, 0.016, 0.020, 0.016, 0.010][k], 6, true, () => 0.26);
     // Loaded bolt shaft resting in rail
-    m.tube([[0, 0.036, -0.02], [0, 0.036, -0.32]], () => 0.008, 6, true, () => 1.0);
+    m.tube([[0, 0.036, -0.02], [0, 0.036, -0.32]], () => 0.008, 6, true, () => 0.32);
   } else if (kind === 'staff_head') {
     // Faceted glowing arcane crystal perched atop the staff
     const bot = m.v(0, 0.32, 0, 0.88), top = m.v(0, 0.47, 0, 1.0);
@@ -1933,16 +2139,294 @@ export function meshViewmodel(kind) {
     m.tube([[0, 0.33, 0], [0, 0.38, 0], [0, 0.44, 0]], (k) => [0.036, 0.026, 0.006][k], 7, true, () => 1.0);
   } else if (kind === 'gun_body') {
     // Stock + receiver + long forward barrel (-Z)
-    box(-0.026, -0.04, 0.02, 0.026, 0.035, 0.16, 0.78);
-    box(-0.032, -0.01, -0.14, 0.032, 0.058, 0.05, 0.88);
-    m.tube([[0, 0.032, -0.12], [0, 0.032, -0.36]], () => 0.018, 8, true, () => 0.95);
+    box(-0.026, -0.04, 0.02, 0.026, 0.035, 0.16, 0.16);
+    box(-0.032, -0.01, -0.14, 0.032, 0.058, 0.05, 0.22);
+    m.tube([[0, 0.032, -0.12], [0, 0.032, -0.36]], () => 0.018, 8, true, () => 0.28);
     // Top sight rail
-    box(-0.012, 0.058, -0.11, 0.012, 0.076, 0.02, 0.92);
+    box(-0.012, 0.058, -0.11, 0.012, 0.076, 0.02, 0.45);
   } else if (kind === 'bow_body') {
     // Curved hunting bow limbs + grip
     m.tube([
       [0, -0.34, 0.08], [0, -0.18, -0.02], [0, 0, -0.04], [0, 0.18, -0.02], [0, 0.34, 0.08],
-    ], (k) => [0.010, 0.016, 0.020, 0.016, 0.010][k], 7, true, () => 0.86);
+    ], (k) => [0.010, 0.016, 0.020, 0.016, 0.010][k], 7, true, () => 0.10);
+  }
+  return m;
+}
+
+// 2nd Palm type: shorter stout Fan Palm with broad starburst palmate fronds (mat 10: aux < 0 bark, aux > 0 foliage)
+export function meshFanPalm() {
+  const m = new Mesh(), H = 5.4, N = 10, pts = [];
+  for (let k = 0; k <= N; k++) { const t = k / N; pts.push([-0.65 * sin(t * PI * 0.85), H * t, 0.35 * t]); }
+  m.tube(pts, (k) => 0.28 * (1 - 0.22 * k / N) + 0.16 * max(0, 1 - k / 2), 9, true, (k) => -0.25 - 0.55 * k / N);
+  const top = pts[N];
+  rseed(131);
+  for (let f = 0, NF = 13; f < NF; f++) {
+    const a = (f / NF) * TAU + rr(-0.14, 0.14), elev = rr(0.18, 0.72), L = rr(2.1, 2.9);
+    const dx = cos(a), dz = sin(a);
+    // Petiole stalk
+    const p1 = [top[0] + dx * L * 0.45, top[1] + L * elev * 0.48, top[2] + dz * L * 0.45];
+    m.tube([top, p1], (k) => k ? 0.035 : 0.055, 5, true, () => -0.35);
+    // Broad circular fan blade (5 pleated segments radiating from p1)
+    const hub = m.v(p1[0], p1[1], p1[2], 0.22);
+    const rim = [];
+    for (let s = -3; s <= 3; s++) {
+      const ang = a + s * 0.28;
+      const rad = L * (0.58 - abs(s) * 0.055);
+      const drop = (s & 1 ? -0.10 : 0.06) - 0.28 * rad;
+      rim.push(m.v(p1[0] + cos(ang) * rad, p1[1] + elev * rad * 0.35 + drop, p1[2] + sin(ang) * rad, 0.78));
+    }
+    for (let s = 0; s < rim.length - 1; s++) m.tri(hub, rim[s], rim[s + 1]);
+  }
+  return m;
+}
+
+// Tropical Fern rosette (mat 10: aux > 0 vibrant fronds)
+export function meshFern() {
+  const m = new Mesh();
+  rseed(191);
+  for (let f = 0, NF = 9; f < NF; f++) {
+    const a = (f / NF) * TAU + rr(-0.18, 0.18), L = rr(0.95, 1.45), dx = cos(a), dz = sin(a);
+    let prev = null;
+    for (let s = 0; s <= 7; s++) {
+      const u = s / 7, r = 0.05 + L * u, y = 0.06 + L * (0.55 * u - 0.52 * u * u);
+      const w = 0.34 * sin(PI * min(1, u * 1.05 + 0.05)) * (s & 1 ? 0.55 : 1);
+      const cx = dx * r, cz = dz * r, aux = 0.2 + 0.75 * u;
+      const ring = [m.v(cx - dz * w, y - 0.06 * w, cz + dx * w, aux), m.v(cx, y, cz, aux), m.v(cx + dz * w, y - 0.06 * w, cz - dx * w, aux)];
+      if (prev) { m.quad(prev[0], prev[1], ring[1], ring[0]); m.quad(prev[1], prev[2], ring[2], ring[1]); }
+      prev = ring;
+    }
+  }
+  return m;
+}
+
+// Tropical Elephant Ear plant: thick stalks topped with giant heart-shaped upright leaves (mat 10)
+export function meshElephantEar() {
+  const m = new Mesh();
+  rseed(241);
+  for (let f = 0, NF = 6; f < NF; f++) {
+    const a = (f / NF) * TAU + rr(-0.22, 0.22), H = rr(1.15, 1.85), R = rr(0.45, 0.75);
+    const dx = cos(a), dz = sin(a);
+    const base = [dx * 0.06, 0, dz * 0.06];
+    const top = [dx * R, H, dz * R];
+    m.tube([base, [dx * R * 0.45, H * 0.58, dz * R * 0.45], top], (k) => [0.055, 0.042, 0.032][k], 6, true, () => 0.18);
+    // Broad heart-shaped leaf blade angling outward from top
+    const L = rr(0.85, 1.25), W = L * 0.68;
+    const c0 = m.v(top[0], top[1], top[2], 0.35);
+    const lobeL = m.v(top[0] - dz * W * 0.65 - dx * L * 0.22, top[1] + 0.18, top[2] + dx * W * 0.65 - dz * L * 0.22, 0.55);
+    const lobeR = m.v(top[0] + dz * W * 0.65 - dx * L * 0.22, top[1] + 0.18, top[2] - dx * W * 0.65 - dz * L * 0.22, 0.55);
+    const midL = m.v(top[0] - dz * W * 0.72 + dx * L * 0.42, top[1] + 0.06, top[2] + dx * W * 0.72 + dz * L * 0.42, 0.72);
+    const midR = m.v(top[0] + dz * W * 0.72 + dx * L * 0.42, top[1] + 0.06, top[2] - dx * W * 0.72 + dz * L * 0.42, 0.72);
+    const tip = m.v(top[0] + dx * L * 1.05, top[1] - 0.26, top[2] + dz * L * 1.05, 0.92);
+    m.tri(c0, lobeL, midL); m.tri(c0, midL, tip);
+    m.tri(c0, tip, midR); m.tri(c0, midR, lobeR);
+  }
+  return m;
+}
+
+// Fallen Palm Frond lying on the ground (pickable by hand to craft Crude Axe & Crude Bag)
+export function meshFallenFrond() {
+  const m = new Mesh();
+  let prev = null;
+  for (let s = 0; s <= 10; s++) {
+    const u = s / 10, x = -0.9 + 1.85 * u, y = 0.08 + 0.10 * sin(u * PI);
+    const w = 0.42 * pow(sin(PI * min(1, u * 1.05 + 0.04)), 0.75) * (s & 1 ? 0.45 : 1);
+    const aux = 0.12 + 0.75 * u;
+    const ring = [m.v(x, y - 0.04 * w, -w, aux), m.v(x, y + 0.03, 0, aux), m.v(x, y - 0.04 * w, w, aux)];
+    if (prev) { m.quad(prev[0], prev[1], ring[1], ring[0]); m.quad(prev[1], prev[2], ring[2], ring[1]); }
+    prev = ring;
+  }
+  return m;
+}
+
+// Tropical Island Lizard (feet at y = 0, nose at +x): slender torso, raised head, splayed legs, long curling tail
+export function meshLizard() {
+  const m = new Mesh();
+  m.tube([
+    [-0.78, 0.06, 0.10], [-0.50, 0.08, -0.04], [-0.24, 0.11, 0],
+    [0.02, 0.14, 0], [0.24, 0.16, 0], [0.38, 0.20, 0], [0.50, 0.19, 0],
+  ], (k) => [0.012, 0.024, 0.042, 0.068, 0.055, 0.056, 0.024][k], 7, true, (k) => k >= 5 ? 0.22 : 0.08);
+  for (const s of [-1, 1]) {
+    m.tube([[0.18, 0.13, s * 0.05], [0.22, 0.08, s * 0.14], [0.26, 0.00, s * 0.18]], (k) => [0.024, 0.018, 0.014][k], 5, true, () => 0.55);
+    m.tube([[-0.14, 0.11, s * 0.05], [-0.18, 0.07, s * 0.15], [-0.14, 0.00, s * 0.19]], (k) => [0.026, 0.018, 0.014][k], 5, true, () => 0.55);
+  }
+  return m;
+}
+
+// Abandoned Castaway Skeleton sitting slumped on the beach beside a weathered journal page
+export function meshSkeleton() {
+  const m = new Mesh();
+  const box = (cx, cy, cz, sx, sy, sz, ao = 0.92) => {
+    const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+    const v = [
+      m.v(cx - hx, cy - hy, cz - hz, ao), m.v(cx + hx, cy - hy, cz - hz, ao), m.v(cx + hx, cy + hy, cz - hz, ao), m.v(cx - hx, cy + hy, cz - hz, ao),
+      m.v(cx - hx, cy - hy, cz + hz, ao), m.v(cx + hx, cy - hy, cz + hz, ao), m.v(cx + hx, cy + hy, cz + hz, ao), m.v(cx - hx, cy + hy, cz + hz, ao),
+    ];
+    m.quad(v[0], v[3], v[2], v[1]); m.quad(v[4], v[5], v[6], v[7]);
+    m.quad(v[0], v[1], v[5], v[4]); m.quad(v[3], v[7], v[6], v[2]);
+    m.quad(v[0], v[4], v[7], v[3]); m.quad(v[1], v[2], v[6], v[5]);
+  };
+  const ellip = (cx, cy, cz, rx, ry, rz, ao = 0.95, rings = 6, segs = 10) => {
+    const top = m.v(cx, cy + ry, cz, ao);
+    const bot = m.v(cx, cy - ry, cz, ao * 0.92);
+    const rows = [];
+    for (let r = 1; r < rings; r++) {
+      const phi = (r / rings) * PI;
+      const sp = sin(phi), cp = cos(phi);
+      const row = [];
+      for (let s = 0; s < segs; s++) {
+        const th = (s / segs) * TAU;
+        row.push(m.v(cx + cos(th) * sp * rx, cy + cp * ry, cz + sin(th) * sp * rz, ao * (0.94 + 0.06 * cp)));
+      }
+      rows.push(row);
+    }
+    for (let s = 0; s < segs; s++) {
+      const s2 = (s + 1) % segs;
+      m.tri(top, rows[0][s2], rows[0][s]);
+      for (let r = 0; r < rows.length - 1; r++) {
+        m.quad(rows[r][s], rows[r][s2], rows[r + 1][s2], rows[r + 1][s]);
+      }
+      m.tri(bot, rows[rows.length - 1][s], rows[rows.length - 1][s2]);
+    }
+  };
+  // Curved vertebral spine
+  m.tube([[0, 0.14, -0.05], [0, 0.34, -0.10], [0, 0.56, -0.07], [0, 0.72, 0.00]], (k) => [0.052, 0.044, 0.042, 0.032][k], 8, true, () => 0.92);
+  // Sternum (front breastbone) + 5 pairs of curved tubular ribs arching around the torso
+  m.tube([[0, 0.62, 0.08], [0, 0.48, 0.11], [0, 0.36, 0.10]], (k) => [0.026, 0.024, 0.018][k], 6, true, () => 0.94);
+  for (let i = 0; i < 5; i++) {
+    const y = 0.35 + i * 0.068;
+    const w = 0.14 + sin((i / 4) * PI * 0.85 + 0.25) * 0.055;
+    const zBack = -0.095 + i * 0.006;
+    const zFront = 0.088 + (i >= 1 && i <= 3 ? 0.020 : -0.005);
+    for (const s of [-1, 1]) {
+      m.tube([
+        [s * 0.02, y + 0.012, zBack],
+        [s * w * 0.78, y + 0.006, zBack + 0.045],
+        [s * w, y - 0.004, (zBack + zFront) * 0.5 + 0.02],
+        [s * w * 0.62, y - 0.014, zFront - 0.01],
+        [s * 0.018, y - 0.016, zFront],
+      ], () => 0.014, 6, true, () => 0.95);
+    }
+  }
+  // Curved collarbones (clavicles)
+  for (const s of [-1, 1]) {
+    m.tube([[s * 0.02, 0.64, 0.07], [s * 0.11, 0.65, 0.04], [s * 0.20, 0.62, -0.02]], () => 0.016, 6, true, () => 0.94);
+  }
+  // Rounded bleached cranium + tapered rounded jaw + subtle dark eye sockets
+  ellip(0, 0.86, 0.05, 0.112, 0.124, 0.126, 0.98, 7, 12);
+  ellip(0, 0.76, 0.115, 0.068, 0.052, 0.064, 0.95, 5, 10);
+  ellip(-0.042, 0.84, 0.155, 0.026, 0.024, 0.018, 0.22, 4, 8);
+  ellip(+0.042, 0.84, 0.155, 0.026, 0.024, 0.018, 0.22, 4, 8);
+  // Rounded curved pelvis (left & right iliac wings)
+  for (const s of [-1, 1]) {
+    m.tube([
+      [s * 0.02, 0.15, -0.05], [s * 0.13, 0.18, -0.02], [s * 0.16, 0.12, 0.06], [s * 0.07, 0.08, 0.08],
+    ], (k) => [0.040, 0.048, 0.042, 0.032][k], 8, true, () => 0.91);
+  }
+  // Sprawled femurs & shins with rounded knee joints
+  m.tube([[-0.12, 0.12, 0.08], [-0.26, 0.10, 0.48], [-0.22, 0.06, 0.88]], (k) => [0.040, 0.046, 0.034][k], 8, true, () => 0.92);
+  m.tube([[0.12, 0.12, 0.08], [0.28, 0.11, 0.46], [0.36, 0.06, 0.84]], (k) => [0.040, 0.046, 0.034][k], 8, true, () => 0.92);
+  // Arms resting on sand
+  m.tube([[-0.19, 0.61, -0.02], [-0.34, 0.34, 0.10], [-0.42, 0.08, 0.28]], (k) => [0.034, 0.036, 0.028][k], 8, true, () => 0.92);
+  m.tube([[0.19, 0.61, -0.02], [0.36, 0.32, 0.12], [0.44, 0.08, 0.34]], (k) => [0.034, 0.036, 0.028][k], 8, true, () => 0.92);
+  // Tattered journal book resting beside the right hand
+  box(0.56, 0.05, 0.42, 0.26, 0.06, 0.34, 0.65);
+  return m;
+}
+
+// Destroyable Group-Mob Spawner Structures (0=Junk Totem, 1=Summoning Brazier, 2=Thorn Mound, 3=Automaton Hatch, 4=Drone Relay Pod)
+export function meshSpawner(kind = 0) {
+  const m = new Mesh();
+  const box = (cx, cy, cz, sx, sy, sz, ao = 0.2) => {
+    const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+    const v = [
+      m.v(cx - hx, cy - hy, cz - hz, ao), m.v(cx + hx, cy - hy, cz - hz, ao), m.v(cx + hx, cy + hy, cz - hz, ao), m.v(cx - hx, cy + hy, cz - hz, ao),
+      m.v(cx - hx, cy - hy, cz + hz, ao), m.v(cx + hx, cy - hy, cz + hz, ao), m.v(cx + hx, cy + hy, cz + hz, ao), m.v(cx - hx, cy + hy, cz + hz, ao),
+    ];
+    m.quad(v[0], v[3], v[2], v[1]); m.quad(v[4], v[5], v[6], v[7]);
+    m.quad(v[0], v[1], v[5], v[4]); m.quad(v[3], v[7], v[6], v[2]);
+    m.quad(v[0], v[4], v[7], v[3]); m.quad(v[1], v[2], v[6], v[5]);
+  };
+  if (kind === 0) {
+    // Junk Totem (Scrap-Goblin burrow totem): crooked timber post, lashed crossbars, glowing amber skull lantern
+    m.tube([[0, 0, 0], [0.06, 1.1, -0.05], [-0.04, 2.3, 0.04], [0.02, 3.2, 0]], (k) => [0.22, 0.17, 0.14, 0.10][k], 8, true, () => 0.18);
+    m.tube([[-1.05, 2.15, 0], [1.05, 2.25, 0]], () => 0.09, 7, true, () => 0.22);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU;
+      m.tube([[cos(a) * 0.95, 0, sin(a) * 0.95], [cos(a) * 0.45, 0.85, sin(a) * 0.45]], () => 0.08, 6, true, () => 0.12);
+    }
+    box(0, 2.55, 0, 0.48, 0.48, 0.48, 0.88); // glowing ember totem core
+  } else if (kind === 1) {
+    // Summoning Brazier (West Cinder-Imp nest): obsidian tripod bowl + pulsing rift crystal
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * TAU;
+      m.tube([[cos(a) * 1.1, 0, sin(a) * 1.1], [cos(a) * 0.55, 1.4, sin(a) * 0.55]], () => 0.14, 6, true, () => 0.15);
+    }
+    m.tube([[0, 1.15, 0], [0, 1.55, 0]], (k) => k ? 0.95 : 0.55, 9, true, () => 0.22);
+    box(0, 2.05, 0, 0.62, 0.78, 0.62, 0.92); // glowing rift core
+  } else if (kind === 2) {
+    // Thorn Mound (East Briar-Kin nest): gnarled root dome + glowing spore pod
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * TAU;
+      m.tube([[cos(a) * 1.35, 0, sin(a) * 1.35], [cos(a) * 0.75, 1.25, sin(a) * 0.75], [cos(a) * 0.18, 2.1, sin(a) * 0.18]], (k) => [0.22, 0.16, 0.08][k], 6, true, () => 0.18);
+    }
+    box(0, 1.35, 0, 0.82, 0.82, 0.82, 0.88); // pulsing bioluminescent spore core
+  } else if (kind === 3) {
+    // Automaton Hatch (North Scrap-Jack bay): armored bunker frame + twin exhaust stacks + amber beacon
+    box(0, 0.65, 0, 2.2, 1.3, 2.2, 0.18);
+    box(0, 1.42, 0, 1.6, 0.28, 1.6, 0.30);
+    m.tube([[-0.75, 1.3, -0.75], [-0.75, 2.6, -0.75]], () => 0.14, 7, true, () => 0.22);
+    m.tube([[+0.75, 1.3, -0.75], [+0.75, 2.6, -0.75]], () => 0.14, 7, true, () => 0.22);
+    box(0, 1.85, 0, 0.55, 0.55, 0.55, 0.90); // active assembly beacon
+  } else {
+    // Drone Relay Pod (South Solaris pod): sleek hexagonal spire + floating optic emitter
+    m.tube([[0, 0, 0], [0, 0.5, 0], [0, 2.2, 0], [0, 2.6, 0]], (k) => [0.95, 0.65, 0.32, 0.48][k], 6, true, () => 0.22);
+    box(0, 3.05, 0, 0.52, 0.52, 0.52, 0.92); // photonic emitter
+  }
+  return m;
+}
+
+// Dynamic Encounter Mob Meshes ('goblin', 'golem', 'walker') — +Z forward, feet at y = 0
+export function meshMob(kind = 'goblin') {
+  const m = new Mesh();
+  const box = (cx, cy, cz, sx, sy, sz, ao = 0.25) => {
+    const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+    const v = [
+      m.v(cx - hx, cy - hy, cz - hz, ao), m.v(cx + hx, cy - hy, cz - hz, ao), m.v(cx + hx, cy + hy, cz - hz, ao), m.v(cx - hx, cy + hy, cz - hz, ao),
+      m.v(cx - hx, cy - hy, cz + hz, ao), m.v(cx + hx, cy - hy, cz + hz, ao), m.v(cx + hx, cy + hy, cz + hz, ao), m.v(cx - hx, cy + hy, cz + hz, ao),
+    ];
+    m.quad(v[0], v[3], v[2], v[1]); m.quad(v[4], v[5], v[6], v[7]);
+    m.quad(v[0], v[1], v[5], v[4]); m.quad(v[3], v[7], v[6], v[2]);
+    m.quad(v[0], v[4], v[7], v[3]); m.quad(v[1], v[2], v[6], v[5]);
+  };
+  if (kind === 'goblin') {
+    // Hunched agile scavenger / rootling / ash-stalker with pointy ears & club arm
+    m.tube([[0, 0.55, -0.05], [0, 0.92, 0.08], [0, 1.18, 0.16]], (k) => [0.22, 0.25, 0.18][k], 8, true, () => 0.35);
+    box(0, 1.32, 0.20, 0.34, 0.30, 0.34, 0.42); // head
+    m.tube([[-0.16, 1.36, 0.18], [-0.42, 1.48, 0.10]], (k) => k ? 0.02 : 0.07, 5, true, () => 0.45); // left ear
+    m.tube([[+0.16, 1.36, 0.18], [+0.42, 1.48, 0.10]], (k) => k ? 0.02 : 0.07, 5, true, () => 0.45); // right ear
+    for (const s of [-1, 1]) {
+      m.tube([[s * 0.16, 0.55, 0], [s * 0.20, 0.28, 0.06], [s * 0.18, 0.0, 0.02]], () => 0.075, 6, true, () => 0.28);
+      m.tube([[s * 0.26, 0.98, 0.08], [s * 0.34, 0.68, 0.28], [s * 0.28, 0.52, 0.48]], () => 0.062, 6, true, () => 0.30);
+    }
+    m.tube([[0.28, 0.52, 0.48], [0.34, 0.85, 0.88]], (k) => k ? 0.09 : 0.04, 6, true, () => 0.18); // crude club
+  } else if (kind === 'golem') {
+    // Hulking broad-shouldered brute / Ward-Golem / Briar-Warden with massive fists & glowing chest rune
+    m.tube([[0, 0.95, 0], [0, 1.65, 0.04], [0, 2.25, 0.06]], (k) => [0.46, 0.64, 0.42][k], 8, true, () => 0.20);
+    box(0, 2.48, 0.12, 0.48, 0.46, 0.46, 0.28); // heavy head
+    box(0, 1.68, 0.55, 0.32, 0.32, 0.14, 0.90); // glowing chest core
+    for (const s of [-1, 1]) {
+      m.tube([[s * 0.36, 0.95, 0], [s * 0.42, 0.46, 0.06], [s * 0.40, 0.0, 0.04]], (k) => [0.22, 0.20, 0.24][k], 7, true, () => 0.18);
+      m.tube([[s * 0.68, 1.98, 0.04], [s * 0.84, 1.32, 0.24], [s * 0.72, 0.72, 0.42]], (k) => [0.22, 0.20, 0.26][k], 7, true, () => 0.22);
+    }
+  } else {
+    // 'walker': Armored twin-legged industrial Scrap-Jack / Siege-Walker mech
+    box(0, 1.65, 0, 1.15, 0.92, 1.25, 0.22); // armored chassis
+    box(0, 1.72, 0.66, 0.52, 0.24, 0.14, 0.90); // glowing visor slit
+    m.tube([[-0.65, 1.65, 0.20], [-0.65, 1.65, 1.15]], () => 0.10, 7, true, () => 0.30); // left cannon
+    m.tube([[+0.65, 1.65, 0.20], [+0.65, 1.65, 1.15]], () => 0.10, 7, true, () => 0.30); // right cannon
+    for (const s of [-1, 1]) {
+      m.tube([[s * 0.44, 1.22, 0], [s * 0.56, 0.64, -0.18], [s * 0.48, 0.0, 0.08]], (k) => [0.16, 0.14, 0.18][k], 7, true, () => 0.18);
+    }
   }
   return m;
 }

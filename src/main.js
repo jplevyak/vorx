@@ -8,7 +8,7 @@ import {
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, RAD, KS, NCHUNK,
   SURF_R, SURF_S, swellY,
 } from './engine/math.js';
-import { biomeAt, cardinalAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
+import { biomeAt, biomeSpec, cardinalAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
 import {
   W_DENS, W_DETAIL, W_BLIT, W_WATER, W_SOLID, W_LEAF, W_ANIM, W_BIRD,
   W_SURF, W_SPR, W_RAYS, W_RBLUR, W_POST, W_GHOST,
@@ -19,20 +19,23 @@ import {
 import {
   meshChunk, meshLathe, meshCoral, meshTubes, meshFluke, meshShip,
   meshManta, meshFish, meshBarracuda, meshDolphin, meshTuna, meshShark,
-  meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshRuin, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
+  meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshFanPalm, meshFern, meshElephantEar, meshFallenFrond, meshLizard, meshSkeleton, meshSpawner, meshMob, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshRuin, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
 } from './world/meshes.js';
 import { initAudio, sound, mute, playSfx } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
 import { ITEMS, MOB_RESIST, DMG_TYPE_META, UNIQUE_WEAPONS_BY_CIV } from './game/items.js';
+import { SPAWNER_DEFS, MOB_DEFS, rollStars, starStats } from './game/encounters.js';
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, POWER_MAST_Y, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
 import { POWER_GEN, POWER_USE, isMachineType, ensureMachineState, tickFactory } from './game/factory.js';
 import { createHud } from './ui/hud.js';
 import { createDevConsole } from './ui/devconsole.js';
-import { loadSave, writeSave, clearSave, markHarvested } from './engine/save.js';
+import { loadSave, writeSave, clearSave, markHarvested, getHarvestedList } from './engine/save.js';
 
 const $ = (id) => document.getElementById(id);
 
 async function boot() {
+  // Clean up any stale Service Workers left on localhost:8080 by other dev apps
+  navigator.serviceWorker?.getRegistrations?.().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {});
   const canvas = $('c');
   const info = $('i');
   const body = document.body;
@@ -224,6 +227,7 @@ async function boot() {
   const pTurtle = [0, 1, 2].map((sp) => scenePipe(mAnim, 'vsTurtle', 'fsTurtle', [vbSolid, ibAnim], { fc: { SP: sp } }));
   const pBird = [0, 1, 2].map((sp) => scenePipe(mAnim, 'vsBird', 'fsBird', [vbSolid, ibAnim], { constants: { SP: sp }, fc: { SP: sp } }));
   const pRabbit = scenePipe(mAnim, 'vsRabbit', 'fsRabbit', [vbSolid, ibAnim]);
+  const pLizard = scenePipe(mAnim, 'vsLizard', 'fsLizard', [vbSolid, ibAnim]);
   const pDeer = scenePipe(mAnim, 'vsDeer', 'fsDeer', [vbSolid, ibAnim]);
   const pShoreCrab = scenePipe(mAnim, 'vsShoreCrab', 'fsShoreCrab', [vbSolid, ibAnim]);
   const pWolf = scenePipe(mAnim, 'vsPredator', 'fsWolf', [vbSolid, ibAnim]);
@@ -428,6 +432,68 @@ async function boot() {
   let buildPreview = null; // { x, y, z, rot, snapped, ok, piece }
   let beltStart = null; // { x, y, z, dx, dz, buildingId, label }
   const bBufs = BUILD_PIECES.map(() => ({ n: 0, buf: null }));
+  const LOG_TYPES = ['foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar'];
+  const logBufs = Object.fromEntries(LOG_TYPES.map((t) => [t, { n: 0, buf: null }]));
+  const DYN_MOB_KEYS = ['goblin', 'golem', 'walker', 'imp', 'drone'];
+  const MAX_DYN_MOBS = 24;
+  const dynMobs = [];
+  let dynMobSeq = 1;
+  const dynMobBufs = Object.fromEntries(DYN_MOB_KEYS.map((k) => [
+    k,
+    { n: 0, buf: device.createBuffer({ size: MAX_DYN_MOBS * 48, usage: BU.VERTEX | BU.COPY_DST }), data: new Float32Array(MAX_DYN_MOBS * 12) },
+  ]));
+  const enemyBolts = [];
+
+  function spawnDynMob(mobId, x, z, ring = 1, spawnerId = null, forceStars = -1) {
+    const def = MOB_DEFS[mobId];
+    if (!def || dynMobs.length >= 28) return null;
+    const stars = forceStars >= 0 ? forceStars : rollStars(Math.random(), ring);
+    const st = starStats(def, stars, ring);
+    const gy = landH(x, z);
+    const drops = {};
+    for (const [k, v] of Object.entries(def.drops)) drops[k] = v * st.dropMult;
+    const m = {
+      id: `dm:${dynMobSeq++}`,
+      type: 'dynMob',
+      mobId,
+      kind: mobId,
+      name: st.name,
+      role: def.role,
+      mesh: def.mesh,
+      mat: def.mat,
+      seed: stars === 2 ? 0.92 : stars === 1 ? 0.68 : def.seed,
+      scale: st.scale,
+      x, y: gy + (def.hoverY || 0), z,
+      yaw: Math.random() * TAU,
+      hp: st.maxHp, maxHp: st.maxHp,
+      dmg: st.dmg,
+      speed: def.speed,
+      atkRange: def.atkRange,
+      aggroR: def.aggroR,
+      cd: def.cd,
+      atkT: 0.6 + Math.random() * 0.6,
+      weakTo: def.weakTo,
+      hoverY: def.hoverY || 0,
+      r: (def.mesh === 'golem' || def.mesh === 'walker' ? 1.15 : 0.72) * st.scale,
+      h: (def.mesh === 'golem' || def.mesh === 'walker' ? 2.4 : 1.5) * st.scale,
+      drops,
+      stars,
+      spawnerId,
+      aggro: false,
+      dead: false,
+    };
+    dynMobs.push(m);
+    return m;
+  }
+
+  function spawnDevSpawner(kind = 0) {
+    const def = SPAWNER_DEFS[clamp(kind | 0, 0, SPAWNER_DEFS.length - 1)];
+    const x = F[CX] + F[FX] * 10, z = F[CZ] + F[FZ] * 10;
+    const ring = max(1, cardinalAt(x, z).ring);
+    spawnDynMob(def.subtypes[0], x + 2.5, z + 1.5, ring, null, 0);
+    spawnDynMob(def.subtypes[def.subtypes.length - 1], x - 2.5, z - 1.5, ring, null, 1);
+    return `${def.name} pack spawned near (${round(x)}, ${round(z)})`;
+  }
   const beltSegBuf = { n: 0, buf: null };
   const cableBuf = { n: 0, buf: null };
   const MAX_GHOST = 32;
@@ -448,6 +514,8 @@ async function boot() {
   let windStr = 0.82;
   let windLocked = false;
   let sailPowerPct = 0;
+  const PRED_INST = new Float32Array(8);
+  const nearPreds = [];
   let predAtkCd = 0;
   const dev = { creative: false, fly: false, noclip: false, god: false, speed: 1, debug: false };
   let devOpen = false;
@@ -488,8 +556,9 @@ async function boot() {
     const isSol = id.includes('solaris') || id === 'uniq_sunsplitter' || id === 'laser_rifle';
     const isObs = id.includes('obsidian') || id === 'uniq_ashreaver';
     const isHrt = id.includes('heartwood') || id.includes('verdant') || id === 'uniq_thornpiercer';
-    const headMat = isObs || isHrt ? 17 : (id === 'axe' || id === 'pickaxe' || id === 'stone_club' || id === 'bone_spear') ? 16 : 18;
+    const headMat = isObs || isHrt ? 17 : (id === 'axe' || id === 'crude_axe' || id === 'pickaxe' || id === 'stone_club' || id === 'bone_spear') ? 16 : 18;
     const headSeed = isSol || isHrt ? 0.88 : 0.42;
+    if (id === 'crude_axe') return { parts: [{ part: 'crude_haft', mat: 6, seed: 0.42 }, { part: 'crude_axe_head', mat: 7, seed: 0.05 }], style: 'chop', scale: 0.58, off: [0.22, -0.21, -0.36], rot: [-0.14, 0.46, 0.10] };
     if (wc === 'axe') return { parts: [{ part: 'haft', mat: 15, seed: 0.42 }, { part: 'axe_head', mat: headMat, seed: headSeed }], style: 'chop', scale: def?.tier >= 4 || def?.unique ? 0.64 : 0.56, off: [0.22, -0.21, -0.36], rot: [-0.14, 0.24, 0.10] };
     if (wc === 'pick') return { parts: [{ part: 'haft', mat: 15, seed: 0.42 }, { part: 'pick_head', mat: headMat, seed: headSeed }], style: 'mine', scale: 0.56, off: [0.22, -0.21, -0.36], rot: [-0.12, 0.22, 0.08] };
     if (wc === 'hammer') return { parts: [{ part: 'haft', mat: 15, seed: 0.42 }, { part: 'hammer_head', mat: 18, seed: 0.42 }], style: 'mine', scale: 0.54, off: [0.23, -0.22, -0.36], rot: [-0.16, 0.20, 0.08] };
@@ -502,7 +571,7 @@ async function boot() {
     if (wc === 'bow') return { parts: [{ part: 'bow_body', mat: isHrt ? 17 : 15, seed: isHrt ? 0.88 : 0.42 }], style: 'recoil', scale: 0.58, off: [0.21, -0.15, -0.38], rot: [-0.08, 0.18, 0.22] };
     if (wc === 'crossbow') return { parts: [{ part: 'crossbow_body', mat: headMat, seed: headSeed }], style: 'recoil', scale: 0.64, off: [0.21, -0.16, -0.35], rot: [-0.02, 0.06, 0.02] };
     if (wc === 'gun') return { parts: [{ part: 'gun_body', mat: 18, seed: isSol ? 0.88 : 0.42 }], style: 'recoil', scale: 0.62, off: [0.21, -0.17, -0.35], rot: [-0.02, 0.06, 0.02] };
-    return { parts: [{ part: 'hand', mat: 15, seed: 0.42 }], style: 'punch', scale: 0.66, off: [0.21, -0.19, -0.33], rot: [-0.06, 0.18, 0.08] };
+    return { parts: [{ part: 'hand', mat: 22, seed: 0.42 }], style: 'punch', scale: 0.68, off: [0.21, -0.17, -0.34], rot: [-0.06, 0.24, 0.12] };
   }
 
   function triggerVmSwing(def, hit = false) {
@@ -542,6 +611,7 @@ async function boot() {
 
   function rebuildBuildingBuffers() {
     const groups = BUILD_PIECES.map(() => []);
+    const logGroups = Object.fromEntries(LOG_TYPES.map((t) => [t, []]));
     const beltSegs = [];
     for (const b of buildings) {
       const def = PIECE_MAP[b.type];
@@ -556,14 +626,22 @@ async function boot() {
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
       const q = qAxis(0, 1, 0, rot);
       const auxW = b.type === 'raft' ? (b.sailVis ?? ((b.sail || 0) / 3)) : 0;
-      const mt = b.matTier ? BUILD_MAT_MAP[b.matTier] : null;
-      groups[def.idx].push(b.x, b.y, b.z, 1, q[0], q[1], q[2], q[3], mt ? mt.mat : def.mat, mt ? mt.seed : 0.42, 1, auxW);
+      const matTierId = b.matTier || def.defaultMat || null;
+      const mt = matTierId ? BUILD_MAT_MAP[matTierId] : null;
+      const targetGroup = (matTierId === 'wood' && logGroups[b.type]) ? logGroups[b.type] : groups[def.idx];
+      targetGroup.push(b.x, b.y, b.z, 1, q[0], q[1], q[2], q[3], mt ? mt.mat : def.mat, mt ? mt.seed : 0.42, 1, auxW);
     }
     for (let i = 0; i < BUILD_PIECES.length; i++) {
       if (bBufs[i].buf) { bBufs[i].buf.destroy(); bBufs[i].buf = null; }
       const g = groups[i];
       bBufs[i].n = g.length / 12;
       if (bBufs[i].n > 0) bBufs[i].buf = buf(new Float32Array(g), BU.VERTEX);
+    }
+    for (const t of LOG_TYPES) {
+      if (logBufs[t].buf) { logBufs[t].buf.destroy(); logBufs[t].buf = null; }
+      const g = logGroups[t];
+      logBufs[t].n = g.length / 12;
+      if (logBufs[t].n > 0) logBufs[t].buf = buf(new Float32Array(g), BU.VERTEX);
     }
     if (beltSegBuf.buf) { beltSegBuf.buf.destroy(); beltSegBuf.buf = null; }
     beltSegBuf.n = beltSegs.length / 12;
@@ -685,6 +763,17 @@ async function boot() {
   };
   const devCon = createDevConsole({
     onClose: () => toggleDev(false, false),
+    spawnMob: (id, stars) => {
+      if (id === 'pack') return spawnDevSpawner(0);
+      const spIdx = SPAWNER_DEFS.findIndex((s) => s.id === id);
+      if (spIdx >= 0) return spawnDevSpawner(spIdx);
+      const m = spawnDynMob(id, F[CX] + F[FX] * 9, F[CZ] + F[FZ] * 9, max(1, cardinalAt(F[CX], F[CZ]).ring), null, stars);
+      return m ? `Spawned ${m.name} (${m.maxHp} HP · ${m.role} · Weak: ${m.weakTo})` : null;
+    },
+    biomeInfo: () => {
+      const sp = biomeSpec(F[CX], F[CZ]);
+      return `${regionName(F[CX], F[CZ])} | ring=${sp.tier} dom=${sp.card.dominant} sub=${sp.subBiome} h=${sp.h.toFixed(1)}m moist=${sp.moist.toFixed(2)} dynMobs=${dynMobs.length}`;
+    },
     getFlags: () => ({ ...dev }),
     toggleFlag: (key, force) => {
       dev[key] = force !== undefined ? Boolean(force) : !dev[key];
@@ -695,14 +784,29 @@ async function boot() {
     },
     setSpeed: (v) => { dev.speed = v; },
     teleport: (tx, tz, ty) => {
-      sailingRaft = null; raftSpeed = 0;
-      const gy = landH(tx, tz);
+      sailingRaft = null; drivingTank = null; raftSpeed = 0; tankSpeed = 0;
+      let bx = tx, bz = tz, gy = landH(tx, tz);
+      if (ty === null && gy < 2.2) {
+        // Spiral search nearby for solid dry inland ground (well above surf/waves)
+        let bestH = gy;
+        outer: for (let r = 14; r <= 260; r += 14) {
+          const steps = max(8, floor((TAU * r) / 16));
+          for (let k = 0; k < steps; k++) {
+            const a = (k / steps) * TAU;
+            const cx = tx + cos(a) * r, cz = tz + sin(a) * r;
+            const h = landH(cx, cz);
+            if (h > bestH) { bestH = h; bx = cx; bz = cz; }
+            if (h >= 2.6) { gy = h; break outer; }
+          }
+        }
+        gy = bestH;
+      }
       const y = ty !== null ? ty : max(gy, 0.5) + EYE;
-      F[CX] = tx; F[CY] = y; F[CZ] = tz;
+      F[CX] = bx; F[CY] = y; F[CZ] = bz;
       F[VX] = F[VY] = F[VZ] = 0;
       F[WALK] = y > 0.2 ? 1 : 0;
       F[GND] = max(gy, 0);
-      return [tx, y, tz];
+      return [bx, y, bz];
     },
     heal: () => {
       player.state.health = player.state.maxHealth;
@@ -817,6 +921,7 @@ async function boot() {
       return n;
     },
     resetWorld: async (seed) => {
+      dead = true;
       await clearSave();
       keep('vorxSeed', (seed || (Math.random() * 0x7fffffff)) | 1);
       location.reload();
@@ -835,6 +940,7 @@ async function boot() {
     onMachineChanged: () => { rebuildBuildingBuffers(); scheduleSave(); },
     getBuildings: () => buildings,
     onNewWorld: async () => {
+      dead = true;
       await clearSave();
       keep('vorxSeed', (Math.random() * 0x7fffffff) | 1);
       location.reload();
@@ -925,6 +1031,26 @@ async function boot() {
     VM_MESH[part] = m;
     meshes.push(m);
   }
+  const FAN_PALM = meshFanPalm().build(); meshes.push(FAN_PALM);
+  const FERN_M = meshFern().build(); meshes.push(FERN_M);
+  const ELEPHANT_M = meshElephantEar().build(); meshes.push(ELEPHANT_M);
+  const FROND_M = meshFallenFrond().build(); meshes.push(FROND_M);
+  const LIZARD_M = meshLizard().build(); meshes.push(LIZARD_M);
+  const SKELETON_M = meshSkeleton().build(); meshes.push(SKELETON_M);
+  const LOG_MESH = {};
+  for (const t of LOG_TYPES) {
+    const lm = meshBuilding('log_' + t).build();
+    LOG_MESH[t] = lm;
+    meshes.push(lm);
+  }
+  const SPAWNER_M = [0, 1, 2, 3, 4].map((k) => { const sm = meshSpawner(k).build(); meshes.push(sm); return sm; });
+  const DYN_MOB_M = {
+    goblin: (() => { const mm = meshMob('goblin').build(); meshes.push(mm); return mm; })(),
+    golem:  (() => { const mm = meshMob('golem').build(); meshes.push(mm); return mm; })(),
+    walker: (() => { const mm = meshMob('walker').build(); meshes.push(mm); return mm; })(),
+    imp: IMP,
+    drone: DRONE,
+  };
   let nV = 0, nI = 0;
   for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
   const allV = new Uint8Array(nV * 16), allI = new Uint32Array(nI);
@@ -957,8 +1083,51 @@ async function boot() {
   const slot = (i) => ((i % KS) + KS) % KS;
   let building = false, chunkVer = 0;
 
+  // Off-thread Web Worker for procedural chunk meshing, flora, fauna & collision
+  let chunkWorker = null;
+  let workerSeq = 0;
+  const workerJobs = new Map();
+  try {
+    if (typeof Worker !== 'undefined' && typeof __CHUNK_WORKER_SRC__ === 'string') {
+      const wBlob = new Blob([`self.__VORX_SEED=${WORLD_SEED};self.__VORX_LV=${LV};${__CHUNK_WORKER_SRC__}`], { type: 'application/javascript' });
+      const wUrl = URL.createObjectURL(wBlob);
+      chunkWorker = new Worker(wUrl);
+      URL.revokeObjectURL(wUrl);
+      chunkWorker.onmessage = (ev) => {
+        const { id, col, T, Wd, error } = ev.data;
+        const job = workerJobs.get(id);
+        if (!job) return;
+        workerJobs.delete(id);
+        if (error) job.reject(new Error(error));
+        else job.resolve({ col, T, Wd });
+      };
+      chunkWorker.onerror = (err) => {
+        console.warn('[vorx] chunkWorker fallback:', err?.message || err);
+        chunkWorker = null;
+        for (const [, job] of workerJobs) job.reject(err);
+        workerJobs.clear();
+      };
+    }
+  } catch (e) {
+    console.warn('[vorx] chunkWorker unavailable, using main thread:', e);
+    chunkWorker = null;
+  }
+
   async function buildChunk(ci, cj) {
-    const D = await density(GN, NY, GN, ci * CHK - MG * VS, OY, cj * CHK - MG * VS, chunkPrims(ci, cj), 36);
+    let D = await density(GN, NY, GN, ci * CHK - MG * VS, OY, cj * CHK - MG * VS, chunkPrims(ci, cj), 36);
+    if (chunkWorker) {
+      try {
+        const { col, T, Wd } = await new Promise((resolve, reject) => {
+          const id = ++workerSeq;
+          workerJobs.set(id, { resolve, reject });
+          chunkWorker.postMessage({ id, ci, cj, D, harvested: getHarvestedList() }, [D.buffer]);
+        });
+        return uploadChunk(ci, cj, col, T, Wd);
+      } catch (err) {
+        console.warn('[vorx] worker build failed, retrying on main thread:', err);
+        D = await density(GN, NY, GN, ci * CHK - MG * VS, OY, cj * CHK - MG * VS, chunkPrims(ci, cj), 36);
+      }
+    }
     await drive(clean(D));
     const col = await drive(buildCollide(D));
     const T = await drive(buildTerrain(D, ci, cj));
@@ -989,6 +1158,9 @@ async function boot() {
     c.crawl = Wd.crawl.map((b) => list(b, 8)); c.barras = Wd.barras.map((b) => list(b, 8));
     c.turtles = Wd.turtles.map((t) => list(t, 8)); c.reef = Wd.reef.map((t) => list(t, 8));
     c.bubbles = list(Wd.bubbles, 8); c.palms = list(Wd.palms, 12);
+    c.fanPalms = list(Wd.fanPalms || [], 12); c.ferns = list(Wd.ferns || [], 12);
+    c.elephantEars = list(Wd.elephantEars || [], 12); c.fronds = list(Wd.fronds || [], 12);
+    c.skeletons = list(Wd.skeletons || [], 12);
     c.pines = Wd.pines.map((p) => list(p, 12)); c.oaks = Wd.oaks.map((o) => list(o, 12)); c.crystals = list(Wd.crystals, 12);
     c.birds = Wd.birds.map((b) => list(b, 8)); c.glints = list(Wd.glints, 8);
     c.jellies = list(Wd.jellies, 8);
@@ -997,7 +1169,10 @@ async function boot() {
     c.shoreCrabs = list(Wd.shoreCrabs, 8);
     c.wolves = list(Wd.wolves, 8);
     c.leopards = list(Wd.leopards, 8);
+    c.lizards = list(Wd.lizards || [], 8);
+    c.coconutCrabs = list(Wd.coconutCrabs || [], 8);
     c.ruins = Wd.ruins.map((r) => list(r, 12));
+    c.spawners = (Wd.spawners || [[], [], [], [], []]).map((s) => list(s, 12));
     Q.writeTexture({ texture: tVol, origin: [slot(ci) * CVX / 2, 0, slot(cj) * CVX / 2] }, Wd.volD, { bytesPerRow: CVX, rowsPerImage: NY / 2 }, [CVX / 2, NY / 2, CVX / 2]);
     Q.writeTexture({ texture: tMap, origin: [slot(ci) * 128, slot(cj) * 128] }, Wd.gm, { bytesPerRow: 512 }, [128, 128]);
     return c;
@@ -1281,11 +1456,19 @@ async function boot() {
     r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
     for (const c of vis) { r.setVertexBuffer(1, c.ibS); for (let i = 0; i < 12; i++) { const g = c.solids[i]; if (g[1]) r.drawIndexed(meshes[i].ib.length, g[1], meshes[i].i0, meshes[i].v0, g[0]); } }
     for (const c of vis) if (c.palms.n) { r.setVertexBuffer(1, c.palms.buf); r.drawIndexed(PALM.ib.length, c.palms.n, PALM.i0, PALM.v0, 0); }
+    for (const c of vis) if (c.fanPalms.n) { r.setVertexBuffer(1, c.fanPalms.buf); r.drawIndexed(FAN_PALM.ib.length, c.fanPalms.n, FAN_PALM.i0, FAN_PALM.v0, 0); }
+    for (const c of vis) if (c.ferns.n) { r.setVertexBuffer(1, c.ferns.buf); r.drawIndexed(FERN_M.ib.length, c.ferns.n, FERN_M.i0, FERN_M.v0, 0); }
+    for (const c of vis) if (c.elephantEars.n) { r.setVertexBuffer(1, c.elephantEars.buf); r.drawIndexed(ELEPHANT_M.ib.length, c.elephantEars.n, ELEPHANT_M.i0, ELEPHANT_M.v0, 0); }
+    for (const c of vis) if (c.fronds.n) { r.setVertexBuffer(1, c.fronds.buf); r.drawIndexed(FROND_M.ib.length, c.fronds.n, FROND_M.i0, FROND_M.v0, 0); }
+    for (const c of vis) if (c.skeletons.n) { r.setVertexBuffer(1, c.skeletons.buf); r.drawIndexed(SKELETON_M.ib.length, c.skeletons.n, SKELETON_M.i0, SKELETON_M.v0, 0); }
     for (let k = 0; k < 3; k++) for (const c of vis) if (c.pines[k].n) { r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(PINE[k].ib.length, c.pines[k].n, PINE[k].i0, PINE[k].v0, 0); }
     for (let k = 0; k < 2; k++) for (const c of vis) if (c.oaks[k].n) { r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(OAK[k].ib.length, c.oaks[k].n, OAK[k].i0, OAK[k].v0, 0); }
     for (const c of vis) if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
     for (let k = 0; k < 5; k++) for (const c of vis) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
+    for (let k = 0; k < 5; k++) for (const c of vis) if (c.spawners?.[k]?.n) { r.setVertexBuffer(1, c.spawners[k].buf); r.drawIndexed(SPAWNER_M[k].ib.length, c.spawners[k].n, SPAWNER_M[k].i0, SPAWNER_M[k].v0, 0); }
+    for (const k of DYN_MOB_KEYS) if (dynMobBufs[k].n > 0) { const dm = DYN_MOB_M[k]; r.setVertexBuffer(1, dynMobBufs[k].buf); r.drawIndexed(dm.ib.length, dynMobBufs[k].n, dm.i0, dm.v0, 0); }
     for (let k = 0; k < NB_PIECES; k++) if (bBufs[k].n) { r.setVertexBuffer(1, bBufs[k].buf); r.drawIndexed(BMESH[k].ib.length, bBufs[k].n, BMESH[k].i0, BMESH[k].v0, 0); }
+    for (const t of LOG_TYPES) if (logBufs[t].n) { const lm = LOG_MESH[t]; r.setVertexBuffer(1, logBufs[t].buf); r.drawIndexed(lm.ib.length, logBufs[t].n, lm.i0, lm.v0, 0); }
     if (beltSegBuf.n > 0 && beltSegBuf.buf) { r.setVertexBuffer(1, beltSegBuf.buf); r.drawIndexed(BELT_SEG.ib.length, beltSegBuf.n, BELT_SEG.i0, BELT_SEG.v0, 0); }
     if (cableBuf.n > 0 && cableBuf.buf) { r.setVertexBuffer(1, cableBuf.buf); r.drawIndexed(CABLE_SEG.ib.length, cableBuf.n, CABLE_SEG.i0, CABLE_SEG.v0, 0); }
     if (orbCount > 0) { r.setVertexBuffer(1, orbBuf); r.drawIndexed(SPELL_ORB.ib.length, orbCount, SPELL_ORB.i0, SPELL_ORB.v0, 0); }
@@ -1329,9 +1512,13 @@ async function boot() {
     if (air) {
       for (let k = 0; k < 3; k++) { r.setPipeline(pBird[k]); for (const c of vis) if (c.birds[k].n) { r.setVertexBuffer(1, c.birds[k].buf); r.drawIndexed(BIRD[k].ib.length, c.birds[k].n, BIRD[k].i0, BIRD[k].v0, 0); } }
       r.setPipeline(pRabbit); for (const c of vis) if (c.rabbits.n) { r.setVertexBuffer(1, c.rabbits.buf); r.drawIndexed(RABBIT.ib.length, c.rabbits.n, RABBIT.i0, RABBIT.v0, 0); }
+      r.setPipeline(pLizard); for (const c of vis) if (c.lizards.n) { r.setVertexBuffer(1, c.lizards.buf); r.drawIndexed(LIZARD_M.ib.length, c.lizards.n, LIZARD_M.i0, LIZARD_M.v0, 0); }
       r.setPipeline(pDeer); for (let k = 0; k < 2; k++) for (const c of vis) if (c.deer[k].n) { r.setVertexBuffer(1, c.deer[k].buf); r.drawIndexed(DEER[k].ib.length, c.deer[k].n, DEER[k].i0, DEER[k].v0, 0); }
       r.setPipeline(pShoreCrab); for (const c of vis) if (c.shoreCrabs.n) { r.setVertexBuffer(1, c.shoreCrabs.buf); r.drawIndexed(CRAWL[0].ib.length, c.shoreCrabs.n, CRAWL[0].i0, CRAWL[0].v0, 0); }
       r.setPipeline(pWolf); for (const c of vis) if (c.wolves.n) { r.setVertexBuffer(1, c.wolves.buf); r.drawIndexed(WOLF.ib.length, c.wolves.n, WOLF.i0, WOLF.v0, 0); }
+      if (dayTime < 0.25 || dayTime > 0.73) {
+        for (const c of vis) if (c.coconutCrabs.n) { r.setVertexBuffer(1, c.coconutCrabs.buf); r.drawIndexed(CRAWL[0].ib.length, c.coconutCrabs.n, CRAWL[0].i0, CRAWL[0].v0, 0); }
+      }
       r.setPipeline(pLeopard); for (const c of vis) if (c.leopards.n) { r.setVertexBuffer(1, c.leopards.buf); r.drawIndexed(LEOPARD.ib.length, c.leopards.n, LEOPARD.i0, LEOPARD.v0, 0); }
     }
     r.setPipeline(pFish); for (const c of vis) if (c.fish.n) { r.setVertexBuffer(1, c.fish.buf); r.drawIndexed(FISH.ib.length, c.fish.n, FISH.i0, FISH.v0, 0); }
@@ -1345,7 +1532,8 @@ async function boot() {
       r.setPipeline(pJelly); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
       for (const c of vis) if (c.jellies.n) { r.setVertexBuffer(1, c.jellies.buf); r.drawIndexed(JELLY.ib.length, c.jellies.n, JELLY.i0, JELLY.v0, 0); }
       if (buildPreview && ghostCount > 0) {
-        const bm = ghostIsBeltSeg ? BELT_SEG : BMESH[buildPreview.piece.idx];
+        const useLog = !ghostIsBeltSeg && isMaterialPiece(buildPreview.piece.id) && (BUILD_MATERIALS[buildMatIdx]?.id === 'wood');
+        const bm = ghostIsBeltSeg ? BELT_SEG : (useLog ? LOG_MESH[buildPreview.piece.id] : BMESH[buildPreview.piece.idx]);
         r.setPipeline(pGhost); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ghostBuf); r.setIndexBuffer(ibMesh, 'uint32');
         r.drawIndexed(bm.ib.length, ghostCount, bm.i0, bm.v0, 0);
       }
@@ -1360,7 +1548,8 @@ async function boot() {
       r.setPipeline(pJelly); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
       for (const c of vis) if (c.jellies.n) { r.setVertexBuffer(1, c.jellies.buf); r.drawIndexed(JELLY.ib.length, c.jellies.n, JELLY.i0, JELLY.v0, 0); }
       if (buildPreview && ghostCount > 0) {
-        const bm = ghostIsBeltSeg ? BELT_SEG : BMESH[buildPreview.piece.idx];
+        const useLog = !ghostIsBeltSeg && isMaterialPiece(buildPreview.piece.id) && (BUILD_MATERIALS[buildMatIdx]?.id === 'wood');
+        const bm = ghostIsBeltSeg ? BELT_SEG : (useLog ? LOG_MESH[buildPreview.piece.id] : BMESH[buildPreview.piece.idx]);
         r.setPipeline(pGhost); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ghostBuf); r.setIndexBuffer(ibMesh, 'uint32');
         r.drawIndexed(bm.ib.length, ghostCount, bm.i0, bm.v0, 0);
       }
@@ -1431,7 +1620,7 @@ async function boot() {
   // Live world position of a roaming land creature (matches vsRabbit & vsDeer in wgsl.js)
   const FPOS = [0, 0, 0];
   function faunaPos(f, t) {
-    if (f.kind === 'rabbit') {
+    if (f.kind === 'rabbit' || f.kind === 'lizard') {
       const cyc = t * 0.22 + f.sd * 13;
       const fl = floor(cyc), fr = cyc - fl;
       const runT = fl * 0.70 + min(fr, 0.70);
@@ -1442,9 +1631,10 @@ async function boot() {
       const ta = t * f.spd + f.ph;
       const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.7 * sin(ta);
       FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.14 * f.sz; FPOS[2] = pz;
-    } else if (f.kind === 'wolf' || f.kind === 'leopard') {
+    } else if (f.kind === 'wolf' || f.kind === 'leopard' || f.kind === 'coconutCrab') {
       if (f.ai) {
-        FPOS[0] = f.ai.x; FPOS[1] = landH(f.ai.x, f.ai.z) + 0.62 * f.sz; FPOS[2] = f.ai.z;
+        if (f.ai.y === undefined) f.ai.y = landH(f.ai.x, f.ai.z);
+        FPOS[0] = f.ai.x; FPOS[1] = f.ai.y + 0.62 * f.sz; FPOS[2] = f.ai.z;
       } else {
         const cyc = t * 0.09 + f.sd * 11;
         const fl = floor(cyc), fr = cyc - fl;
@@ -1957,12 +2147,17 @@ async function boot() {
             }
           }
         }
-        // Also raycast live land fauna (extended up to 24 m when holding Hunter's Bow)
+        // Also raycast live land fauna (pre-cull by anchor distance BEFORE calling faunaPos/landH)
+        const isNightRay = dayTime < 0.25 || dayTime > 0.73;
         if (ch.fauna) for (const f of ch.fauna) {
           if (f.dead) continue;
+          if (f.kind === 'coconutCrab' && !isNightRay) continue;
+          const rad = f.kind === 'deer' ? 0.95 * f.sz : (f.kind === 'wolf' || f.kind === 'leopard' || f.kind === 'coconutCrab') ? 0.78 * f.sz : 0.42 * f.sz;
+          const ax = (f.ai ? f.ai.x : f.ax) - ox, az = (f.ai ? f.ai.z : f.az) - oz;
+          const maxR = faunaDist + rad + (f.ai ? 1.5 : (f.R || 0) + 1.5);
+          if (ax * ax + az * az > maxR * maxR) continue;
           const p = faunaPos(f, t);
           const bx = p[0] - ox, by = p[1] - oy, bz = p[2] - oz;
-          const rad = f.kind === 'deer' ? 0.95 * f.sz : (f.kind === 'wolf' || f.kind === 'leopard') ? 0.78 * f.sz : 0.42 * f.sz;
           if (bx * bx + bz * bz > (faunaDist + rad + 1) * (faunaDist + rad + 1)) continue;
           const proj = bx * dx + by * dy + bz * dz;
           if (proj < 0.2 || proj > bestT) continue;
@@ -1974,10 +2169,24 @@ async function boot() {
         }
       }
     }
+    for (let i = 0; i < dynMobs.length; i++) {
+      const m = dynMobs[i];
+      if (m.dead) continue;
+      const bx = m.x - ox, by = (m.y + m.h * 0.5) - oy, bz = m.z - oz;
+      const maxR = faunaDist + m.r + 1;
+      if (bx * bx + bz * bz > maxR * maxR) continue;
+      const proj = bx * dx + by * dy + bz * dz;
+      if (proj < 0.2 || proj > bestT) continue;
+      const d2 = (bx * bx + by * by + bz * bz) - proj * proj;
+      if (d2 <= m.r * m.r) {
+        const tHit = max(0.15, proj - sqrt(m.r * m.r - d2));
+        if (tHit < bestT) { bestT = tHit; best = { chunk: null, node: m, dist: tHit }; }
+      }
+    }
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if ((sailingRaft && b === sailingRaft) || (drivingTank && b === drivingTank)) continue;
-      if (!isMachineType(b.type) && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && b.type !== 'raft' && b.type !== 'tank' && b.type !== 'door' && b.type !== 'bed') continue;
+      if (!isMachineType(b.type) && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && b.type !== 'raft' && b.type !== 'tank' && b.type !== 'door' && b.type !== 'bed' && b.type !== 'crude_bed') continue;
       const bx = b.x - ox, bz = b.z - oz;
       const reach = maxDist + 3 + (b.length || 0) * 0.6;
       if (bx * bx + bz * bz > reach * reach) continue;
@@ -1995,7 +2204,7 @@ async function boot() {
             b.type === 'raft' ? 'raft' :
             b.type === 'tank' ? 'tank' :
             b.type === 'door' ? 'door' :
-            b.type === 'bed' ? 'bed' :
+            (b.type === 'bed' || b.type === 'crude_bed') ? 'bed' :
             b.type === 'booster' ? 'booster' :
             b.type === 'stardrive' ? 'stardrive' :
             b.type === 'alembic' ? 'alembic' :
@@ -2034,11 +2243,14 @@ async function boot() {
 
   function removeNodeFromChunk(ch, nd) {
     nd.dead = true;
+    if (nd.type === 'dynMob') return;
     markHarvested(nd.id);
     if (nd.type === 'fauna') {
       const gpuBuf =
         nd.kind === 'rabbit' ? ch.rabbits?.buf :
+        nd.kind === 'lizard' ? ch.lizards?.buf :
         nd.kind === 'shoreCrab' ? ch.shoreCrabs?.buf :
+        nd.kind === 'coconutCrab' ? ch.coconutCrabs?.buf :
         nd.kind === 'wolf' ? ch.wolves?.buf :
         nd.kind === 'leopard' ? ch.leopards?.buf :
         ch.deer?.[nd.variant]?.buf;
@@ -2047,11 +2259,16 @@ async function boot() {
     }
     let gpuBuf = null;
     if (nd.bufKind === 'palms') gpuBuf = ch.palms.buf;
+    else if (nd.bufKind === 'fanPalms') gpuBuf = ch.fanPalms.buf;
+    else if (nd.bufKind === 'ferns') gpuBuf = ch.ferns.buf;
+    else if (nd.bufKind === 'elephantEars') gpuBuf = ch.elephantEars.buf;
+    else if (nd.bufKind === 'fronds') gpuBuf = ch.fronds.buf;
     else if (nd.bufKind === 'pines') gpuBuf = ch.pines[nd.variant]?.buf;
     else if (nd.bufKind === 'oaks') gpuBuf = ch.oaks[nd.variant]?.buf;
     else if (nd.bufKind === 'crystals') gpuBuf = ch.crystals.buf;
+    else if (nd.bufKind === 'spawners') gpuBuf = ch.spawners?.[nd.variant]?.buf;
     else if (nd.bufKind === 'solid') gpuBuf = ch.ibS;
-    if (gpuBuf) Q.writeBuffer(gpuBuf, nd.finalIdx * 48, ZERO_INST);
+    if (gpuBuf) Q.writeBuffer(gpuBuf, (nd.finalIdx ?? nd.instIdx) * 48, ZERO_INST);
     if (ch.propCol) {
       for (const [cell, off] of nd.sphRefs) ch.propCol.sph[cell][off + 3] = 0;
       for (const [cell, off] of nd.capRefs) ch.propCol.cap[cell][off + 6] = 0;
@@ -2401,10 +2618,26 @@ async function boot() {
       hudUI.sync();
       return;
     }
-    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'campfire' && aimTarget.node.type !== 'hearth' && aimTarget.node.type !== 'culinary_forge' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'raft' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'door' && aimTarget.node.type !== 'bed' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin') {
+    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'campfire' && aimTarget.node.type !== 'hearth' && aimTarget.node.type !== 'culinary_forge' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'raft' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'door' && aimTarget.node.type !== 'bed' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin' && aimTarget.node.type !== 'skeleton') {
       const { chunk, node } = aimTarget;
+      if (node.type === 'tree' && def.id === 'hands') {
+        player.setStatus('🪓 Need an Axe — combine Fallen Fronds + Small Stones to craft a Crude Frond Axe', 2.2);
+        triggerVmSwing(def, false);
+        hudUI.sync();
+        return;
+      }
+      if (node.type === 'rock' && def.id === 'hands') {
+        player.setStatus('🪓 Need a Crude Frond Axe or Pickaxe to break boulders (pick up Small Stones by hand)', 2.2);
+        triggerVmSwing(def, false);
+        hudUI.sync();
+        return;
+      }
+      const isPickup = node.type === 'pebble' || node.type === 'frond';
       const isManaHarvest = def.kind === 'mana' && node.type === 'crystal';
-      if (isManaHarvest) {
+      if (isPickup) {
+        player.state.actionCooldown = 0.16;
+        player.state.hitPulse = 1.0;
+      } else if (isManaHarvest) {
         if (player.state.mana < 8) { player.setStatus('Not enough Mana', 1.1); hudUI.sync(); return; }
         player.state.mana = max(0, player.state.mana - 8);
         player.state.manaDelay = 0.8;
@@ -2416,19 +2649,36 @@ async function boot() {
       triggerVmSwing(def, true);
       const res = player.state.resonance;
       const skb = player.state.skillBonuses;
-      const skDmgMult = node.type === 'tree' ? (skb.treeMult || 1) : node.type === 'fauna' ? (skb.combatMult || 1) : (skb.mineMult || 1);
+      const skDmgMult = node.type === 'tree' ? (skb.treeMult || 1) : (node.type === 'fauna' || node.type === 'dynMob') ? (skb.combatMult || 1) : (skb.mineMult || 1);
       const axMult = (def.axis === 'tech' ? res.techEff : def.axis === 'magic' ? res.magicEff : 1) * (player.state.augBonuses.toolMult || 1) * skDmgMult;
       const rawDmg = node.type === 'tree'
         ? (def.treeDmg || 12)
         : node.type === 'crystal'
           ? (def.crystalDmg || 12)
-          : node.type === 'fauna'
+          : (node.type === 'fauna' || node.type === 'dynMob' || node.type === 'spawner')
             ? (def.huntDmg || 14)
             : (def.rockDmg || 10);
       const dType = def.dmgType || 'blunt';
-      const resMult = node.type === 'fauna' ? (MOB_RESIST[node.kind]?.[dType] ?? 1.0) : 1.0;
+      const resMult = node.type === 'fauna'
+        ? (MOB_RESIST[node.kind]?.[dType] ?? 1.0)
+        : (node.type === 'dynMob' || node.type === 'spawner')
+          ? (node.weakTo === dType ? 1.5 : 1.0)
+          : 1.0;
       let dmg = max(1, round(rawDmg * axMult * resMult));
       let specNote = '';
+      if (node.type === 'spawner') {
+        for (const dm of dynMobs) if (!dm.dead && dm.spawnerId === node.id) dm.aggro = true;
+      } else if (node.type === 'dynMob') {
+        node.aggro = true;
+      }
+      // Resource hardness / tool-tier gating (Ring 1 = T1, Ring 2 = T2, Ring 3 = T3)
+      const minT = node.minTier || 0;
+      const toolT = def.tier ?? 0;
+      if (minT > 0 && !player.state.creative && node.type !== 'fauna' && node.type !== 'spawner' && toolT < minT) {
+        dmg = max(1, round(dmg * 0.15));
+        const reqLbl = minT === 1 ? 'Tier-1 Stone tool' : minT === 2 ? 'Tier-2 Copper/Antler tool' : 'Tier-3+ Capital tool';
+        specNote = ` · ⚠ Hard (Needs ${reqLbl})`;
+      }
       if (node.type === 'fauna') {
         if (def.special === 'silent_crit' && Math.random() < 0.35) {
           dmg *= 2;
@@ -2648,6 +2898,7 @@ async function boot() {
     if (!f) return;
     try {
       const data = JSON.parse(await f.text());
+      dead = true;
       if (data.seed) keep('vorxSeed', data.seed >>> 0);
       await writeSave(data);
       location.reload();
@@ -2656,6 +2907,7 @@ async function boot() {
     }
   };
   $('btn-reset').onclick = async () => {
+    dead = true;
     await clearSave();
     keep('vorxSeed', (Math.random() * 0x7fffffff) | 1);
     location.reload();
@@ -2730,7 +2982,7 @@ async function boot() {
             player.setStatus('Boarded Sailing Raft · W/S Sail · A/D Steer · E Disembark', 2.2);
             break;
           }
-          if (!invOpen && aimTarget?.node?.type === 'ruin') {
+          if (!invOpen && (aimTarget?.node?.type === 'ruin' || aimTarget?.node?.type === 'skeleton')) {
             const nd = aimTarget.node;
             const { isNew, entry } = player.discoverLore(nd.loreId);
             if (!nd.scanned) {
@@ -2743,16 +2995,18 @@ async function boot() {
               }
               playSfx('crystal');
               let relicMsg = '';
-              const cAt = cardinalAt(nd.x, nd.z);
-              if (cAt.ring >= 2) {
-                const civKey = cAt.warZone > 0.35 ? 'war' : (cAt.dom || 'north');
-                const uid = UNIQUE_WEAPONS_BY_CIV[civKey];
-                if (uid && ITEMS[uid] && player.countItem(uid) === 0) {
-                  player.addItem(uid, 1);
-                  relicMsg = ` · ✨ UNIQUE RELIC: ${ITEMS[uid].name}!`;
+              if (nd.type === 'ruin') {
+                const cAt = cardinalAt(nd.x, nd.z);
+                if (cAt.ring >= 2) {
+                  const civKey = cAt.warZone > 0.35 ? 'war' : (cAt.dom || 'north');
+                  const uid = UNIQUE_WEAPONS_BY_CIV[civKey];
+                  if (uid && ITEMS[uid] && player.countItem(uid) === 0) {
+                    player.addItem(uid, 1);
+                    relicMsg = ` · ✨ UNIQUE RELIC: ${ITEMS[uid].name}!`;
+                  }
                 }
               }
-              player.showLoot(`📜 ${isNew ? 'Archive Unlocked: ' : ''}${entry?.title || nd.name}${parts.length ? ` (${parts.join(' ')})` : ''}${relicMsg}`, 3.2);
+              player.showLoot(`📜 ${isNew ? 'Journal Found: ' : ''}${entry?.title || nd.name}${parts.length ? ` (${parts.join(' ')})` : ''}${relicMsg}`, 3.2);
               scheduleSave();
             }
             toggleMach({ id: 'codex', type: 'codex' });
@@ -2810,9 +3064,9 @@ async function boot() {
             else if (beltStart) { beltStart = null; player.setStatus('Belt cancelled', 1.1); }
             else { doSave(false); ui(true); }
           }
-          else if (e.code >= 'Digit1' && e.code <= 'Digit9') {
-            const idx = e.code.charCodeAt(5) - 49;
-            if (e.shiftKey && hudUI.selectModeSlot(idx)) {
+          else if ((e.code >= 'Digit1' && e.code <= 'Digit9') || e.code === 'Digit0') {
+            const idx = e.code === 'Digit0' ? 9 : (e.code.charCodeAt(5) - 49);
+            if (e.shiftKey && idx < 9 && hudUI.selectModeSlot(idx)) {
               // Mode Hotbar (Shift+1..9) handled build piece or spell selection
             } else {
               beltStart = null;
@@ -2900,7 +3154,8 @@ async function boot() {
   addEventListener('keyup', (e) => key(e, 0));
   // Wheel / two-finger trackpad scroll intentionally unbound (no-op in gameplay)
   canvas.addEventListener('mousedown', (e) => {
-    if (menu || invOpen || machOpen || devOpen) return;
+    if (devOpen) { toggleDev(false, true); return; }
+    if (menu || invOpen || machOpen) return;
     if (document.pointerLockElement !== canvas) { capture(); return; }
     if (e.button === 0) primaryAction();
     else if (e.button === 2 && beltStart) { beltStart = null; player.setStatus('Belt cancelled', 1.1); hudUI.sync(); }
@@ -3355,26 +3610,142 @@ async function boot() {
         }
         if (predAtkCd > 0) predAtkCd = max(0, predAtkCd - dt);
         const canAggro = !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.god && landH(F[CX], F[CZ]) > -0.35;
-        const PRED_INST = new Float32Array(8);
         const ciP = floor(F[CX] / CHK), cjP = floor(F[CZ] / CHK);
-        const nearPreds = [];
+        const isNightPred = dayTime < 0.25 || dayTime > 0.73;
+        // Dynamic Spawners & Mob Subtype AI (melee, ranged, healer, brute/solitary + starred elites)
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+          const ch = chunks.get(ckey(ciP + di, cjP + dj));
+          if (!ch || !ch.nodes) continue;
+          for (const nd of ch.nodes) {
+            if (nd.dead || nd.type !== 'spawner') continue;
+            const dSp = hypot(nd.x - F[CX], nd.z - F[CZ]);
+            if (dSp > 48) continue;
+            nd.spawnTimer = (nd.spawnTimer ?? 4) - dt;
+            if (nd.spawnTimer <= 0) {
+              const sdef = SPAWNER_DEFS[nd.spawnerKind] || SPAWNER_DEFS[0];
+              let aliveCnt = 0;
+              for (const m of dynMobs) if (!m.dead && m.spawnerId === nd.id) aliveCnt++;
+              if (aliveCnt < sdef.maxActive && dynMobs.length < 28) {
+                const subId = sdef.subtypes[floor(Math.random() * sdef.subtypes.length)];
+                const ang = Math.random() * TAU, rad = 3.2 + Math.random() * 3.0;
+                const sx = nd.x + cos(ang) * rad, sz = nd.z + sin(ang) * rad;
+                if (landH(sx, sz) > 0.4) {
+                  const spawned = spawnDynMob(subId, sx, sz, nd.ring || 1, nd.id);
+                  if (spawned && dSp < 28) spawned.aggro = true;
+                }
+              }
+              nd.spawnTimer = sdef.interval * (0.85 + Math.random() * 0.3);
+            }
+          }
+        }
+        for (const k of DYN_MOB_KEYS) dynMobBufs[k].n = 0;
+        for (let i = dynMobs.length - 1; i >= 0; i--) {
+          const m = dynMobs[i];
+          if (m.dead) { dynMobs.splice(i, 1); continue; }
+          const dxP = F[CX] - m.x, dzP = F[CZ] - m.z;
+          const dP = hypot(dxP, dzP);
+          if (dP > 125) { dynMobs.splice(i, 1); continue; }
+          if (canAggro && dP < m.aggroR) m.aggro = true;
+          if (!canAggro) m.aggro = false;
+          if (m.atkT > 0) m.atkT = max(0, m.atkT - dt);
+          if (m.aggro && dP > 0.1) {
+            const nx = dxP / dP, nz = dzP / dP;
+            m.yaw = atan2(nx, nz);
+            if (m.role === 'healer') {
+              let hurt = null, lowPct = 0.85;
+              for (const ally of dynMobs) {
+                if (ally.dead || ally === m) continue;
+                if (ally.hp / ally.maxHp < lowPct && hypot(ally.x - m.x, ally.z - m.z) < 18) {
+                  lowPct = ally.hp / ally.maxHp; hurt = ally;
+                }
+              }
+              if (hurt && m.atkT <= 0) {
+                hurt.hp = min(hurt.maxHp, hurt.hp + round(hurt.maxHp * 0.22));
+                m.atkT = m.cd;
+              } else if (dP > 14) {
+                m.x += nx * m.speed * dt; m.z += nz * m.speed * dt;
+              } else if (dP < 8) {
+                m.x -= nx * m.speed * 0.65 * dt; m.z -= nz * m.speed * 0.65 * dt;
+              } else if (m.atkT <= 0) {
+                enemyBolts.push({ x: m.x, y: m.y + 1.2, z: m.z, vx: nx * 18, vy: (F[CY] - (m.y + 1.2)) / max(0.25, dP / 18), vz: nz * 18, dmg: m.dmg, life: 2.2 });
+                m.atkT = m.cd;
+              }
+            } else if (m.role === 'ranged') {
+              if (dP > m.atkRange * 0.88) { m.x += nx * m.speed * dt; m.z += nz * m.speed * dt; }
+              else if (dP < 6.5) { m.x -= nx * m.speed * 0.65 * dt; m.z -= nz * m.speed * 0.65 * dt; }
+              if (dP <= m.atkRange && m.atkT <= 0) {
+                enemyBolts.push({ x: m.x, y: m.y + 1.1, z: m.z, vx: nx * 20, vy: (F[CY] - (m.y + 1.1)) / max(0.2, dP / 20), vz: nz * 20, dmg: m.dmg, life: 2.2 });
+                m.atkT = m.cd;
+              }
+            } else {
+              if (dP > m.atkRange * 0.82) {
+                const nxP = m.x + nx * m.speed * dt, nzP = m.z + nz * m.speed * dt;
+                if (landH(nxP, nzP) > 0.2) { m.x = nxP; m.z = nzP; }
+              } else if (m.atkT <= 0) {
+                const arm = player.state.augBonuses?.armor || 0;
+                const taken = max(2, round(m.dmg * (1 - min(0.65, arm * 0.025))));
+                player.damage(taken);
+                dmgFlash = 1.0;
+                playSfx('hit');
+                m.atkT = m.cd;
+              }
+            }
+          }
+          m.y = landH(m.x, m.z) + m.hoverY + (m.hoverY > 0 ? sin(tNow * 2.6 + i) * 0.18 : 0);
+          const bSlot = dynMobBufs[m.mesh];
+          if (bSlot && bSlot.n < MAX_DYN_MOBS) {
+            const o = bSlot.n * 12;
+            const q = qAxis(0, 1, 0, m.yaw);
+            bSlot.data[o] = m.x; bSlot.data[o + 1] = m.y; bSlot.data[o + 2] = m.z; bSlot.data[o + 3] = m.scale;
+            bSlot.data[o + 4] = q[0]; bSlot.data[o + 5] = q[1]; bSlot.data[o + 6] = q[2]; bSlot.data[o + 7] = q[3];
+            bSlot.data[o + 8] = m.mat; bSlot.data[o + 9] = m.seed; bSlot.data[o + 10] = 1; bSlot.data[o + 11] = -1;
+            bSlot.n++;
+          }
+        }
+        for (const k of DYN_MOB_KEYS) if (dynMobBufs[k].n > 0) Q.writeBuffer(dynMobBufs[k].buf, 0, dynMobBufs[k].data.subarray(0, dynMobBufs[k].n * 12));
+        for (let i = enemyBolts.length - 1; i >= 0; i--) {
+          const eb = enemyBolts[i];
+          eb.x += eb.vx * dt; eb.y += eb.vy * dt; eb.z += eb.vz * dt; eb.life -= dt;
+          if (hypot(eb.x - F[CX], eb.z - F[CZ]) < 1.15 && abs(eb.y - F[CY]) < 1.35) {
+            if (canAggro) {
+              const arm = player.state.augBonuses?.armor || 0;
+              player.damage(max(2, round(eb.dmg * (1 - min(0.65, arm * 0.025)))));
+              dmgFlash = 0.85;
+              playSfx('hit');
+            }
+            enemyBolts.splice(i, 1);
+          } else if (eb.life <= 0 || eb.y < landH(eb.x, eb.z)) {
+            enemyBolts.splice(i, 1);
+          }
+        }
+        nearPreds.length = 0;
         for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
           const ch = chunks.get(ckey(ciP + di, cjP + dj));
           if (!ch || !ch.fauna) continue;
           for (const f of ch.fauna) {
-            if (!f.dead && (f.kind === 'wolf' || f.kind === 'leopard')) nearPreds.push([ch, f]);
+            if (f.dead) continue;
+            if (f.kind === 'wolf' || f.kind === 'leopard' || (f.kind === 'coconutCrab' && isNightPred)) nearPreds.push([ch, f]);
           }
         }
         const startAggro = (f) => {
           if (f.ai) { f.ai.state = 'chase'; return; }
           const p = faunaPos(f, tNow);
           const ang = atan2(F[CZ] - p[2], F[CX] - p[0]);
-          f.ai = { state: 'chase', x: p[0], z: p[2], yaw: ang, timer: 0, lungeT: 0, didHit: false, gait: 2.2 };
+          f.ai = { state: 'chase', x: p[0], y: p[1] - 0.62 * f.sz, z: p[2], yaw: ang, timer: 0, lungeT: 0, didHit: false, gait: 2.2 };
           if (predAtkCd <= 0) { playSfx('growl'); predAtkCd = 0.65; }
         };
         for (const [ch, f] of nearPreds) {
-          const p = faunaPos(f, tNow);
-          const dPlayer = hypot(F[CX] - p[0], F[CZ] - p[2]);
+          let px, pz;
+          if (f.ai) {
+            px = f.ai.x; pz = f.ai.z;
+          } else {
+            const ax = f.ax - F[CX], az = f.az - F[CZ];
+            const maxA = (f.hp < f.maxHp ? 42 : 22) + (f.R || 0) + 2;
+            if (ax * ax + az * az > maxA * maxA) continue;
+            const p = faunaPos(f, tNow);
+            px = p[0]; pz = p[2];
+          }
+          const dPlayer = hypot(F[CX] - px, F[CZ] - pz);
           const aggroR = f.hp < f.maxHp ? 42 : 22;
           if (!f.ai) {
             if (canAggro && dPlayer < aggroR) {
@@ -3383,7 +3754,7 @@ async function boot() {
               for (const [, ally] of nearPreds) {
                 if (ally !== f && !ally.ai && ally.kind === f.kind) {
                   const ap = faunaPos(ally, tNow);
-                  if (hypot(ap[0] - p[0], ap[2] - p[2]) < 18) startAggro(ally);
+                  if (hypot(ap[0] - px, ap[2] - pz) < 18) startAggro(ally);
                 }
               }
             }
@@ -3391,14 +3762,15 @@ async function boot() {
           }
           const ai = f.ai;
           const dHome = hypot(ai.x - f.ax, ai.z - f.az);
-          const runSpd = f.kind === 'leopard' ? 8.2 : 6.8;
+          const runSpd = f.kind === 'leopard' ? 8.2 : f.kind === 'coconutCrab' ? 5.4 : 6.8;
           const steerToward = (tx, tz, sp, turnRate = 6.5) => {
             const want = atan2(tz - ai.z, tx - ai.x);
             let diff = ((want - ai.yaw + PI * 3) % TAU) - PI;
             ai.yaw += clamp(diff, -turnRate * dt, turnRate * dt);
             const nx = ai.x + cos(ai.yaw) * sp * dt;
             const nz = ai.z + sin(ai.yaw) * sp * dt;
-            if (landH(nx, nz) > -0.35) { ai.x = nx; ai.z = nz; }
+            const nh = landH(nx, nz);
+            if (nh > -0.35) { ai.x = nx; ai.y = nh; ai.z = nz; }
           };
 
           if (ai.state === 'chase') {
@@ -3457,7 +3829,7 @@ async function boot() {
             } else if (dHome < 4.5) {
               // Seamlessly restore GPU patrol loop
               f.ai = null;
-              const gpuBuf = f.kind === 'wolf' ? ch.wolves?.buf : ch.leopards?.buf;
+              const gpuBuf = f.kind === 'wolf' ? ch.wolves?.buf : f.kind === 'coconutCrab' ? ch.coconutCrabs?.buf : ch.leopards?.buf;
               if (gpuBuf) {
                 PRED_INST[0] = f.ax; PRED_INST[1] = 0; PRED_INST[2] = f.az; PRED_INST[3] = f.R;
                 PRED_INST[4] = f.ph; PRED_INST[5] = f.spd; PRED_INST[6] = f.sz; PRED_INST[7] = f.sd;
@@ -3470,7 +3842,7 @@ async function boot() {
           }
 
           // Upload live AI pose into GPU instance buffer (R < 0 signals AI mode in vsPredator)
-          const gpuBuf = f.kind === 'wolf' ? ch.wolves?.buf : ch.leopards?.buf;
+          const gpuBuf = f.kind === 'wolf' ? ch.wolves?.buf : f.kind === 'coconutCrab' ? ch.coconutCrabs?.buf : ch.leopards?.buf;
           if (gpuBuf && f.ai) {
             PRED_INST[0] = ai.x;
             PRED_INST[1] = 0;
@@ -3688,7 +4060,7 @@ async function boot() {
           const o = vmDraw.length * 12;
           vmData[o] = wx; vmData[o + 1] = wy; vmData[o + 2] = wz; vmData[o + 3] = cfg.scale;
           vmData[o + 4] = qW[0]; vmData[o + 5] = qW[1]; vmData[o + 6] = qW[2]; vmData[o + 7] = qW[3];
-          vmData[o + 8] = pt.mat; vmData[o + 9] = pt.seed; vmData[o + 10] = 1; vmData[o + 11] = 0;
+          vmData[o + 8] = pt.mat; vmData[o + 9] = pt.seed; vmData[o + 10] = 1; vmData[o + 11] = -1;
           vmDraw.push(msh);
         }
         if (vmDraw.length > 0) Q.writeBuffer(vmBuf, 0, vmData.subarray(0, vmDraw.length * 12));

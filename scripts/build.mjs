@@ -23,6 +23,17 @@ async function buildOnce() {
   const t0 = performance.now();
   mkdirSync(distDir, { recursive: true });
 
+  const workerRes = await esbuild.build({
+    entryPoints: [path.join(srcDir, 'world', 'chunkWorker.js')],
+    bundle: true,
+    write: false,
+    format: 'iife',
+    target: 'es2022',
+    minify: !dev,
+    legalComments: 'none',
+  });
+  const workerJs = workerRes.outputFiles[0].text;
+
   const result = await esbuild.build({
     entryPoints: [path.join(srcDir, 'main.js')],
     bundle: true,
@@ -32,6 +43,7 @@ async function buildOnce() {
     minify: !dev,
     sourcemap: dev ? 'inline' : false,
     legalComments: 'none',
+    define: { __CHUNK_WORKER_SRC__: JSON.stringify(workerJs) },
   });
 
   let js = result.outputFiles[0].text;
@@ -78,6 +90,11 @@ if (serve) {
     if (urlPath === '/' || urlPath === '/index.html') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(readFileSync(path.join(distDir, 'index.html')));
+      return;
+    }
+    if (urlPath === '/favicon.ico') {
+      res.writeHead(204);
+      res.end();
       return;
     }
     res.writeHead(404);
