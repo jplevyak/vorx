@@ -89,6 +89,13 @@ export function createDevConsole(api) {
           logEl.innerHTML = '';
           break;
 
+        case 'tpforge': {
+          const dir = (parts[1] || 'W').toUpperCase();
+          const ring = Math.max(1, Math.min(3, parseInt(parts[2] || '1', 10) || 1));
+          const res = api.tpForge?.(dir, ring);
+          print(res || 'No Sanctum Forge found for that direction/ring', res ? 'ok' : 'err');
+          break;
+        }
         case 'tp': {
           if (!args.length) { print('Usage: tp <x> <z> [y]  or  tp <N|S|E|W|NE|NW|SE|SW> [ring 0..3]', 'err'); break; }
           const dir = args[0].toUpperCase();

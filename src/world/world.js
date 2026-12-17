@@ -13,6 +13,7 @@ import { landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone } from 
 import { isHarvested } from '../engine/save.js';
 import { pickLoreForLocation, CASTAWAY_JOURNALS } from '../game/lore.js';
 import { SPAWNER_DEFS, pickSpawnerKind, pickSolitaryMob } from '../game/encounters.js';
+import { buildDungeonInChunk, isInsideDungeon } from './dungeons.js';
 
 // Mystic/crystal region intensity (both on land and underwater)
 export const zoneP = (x, z) => biomeAt(x, z).mystic;
@@ -489,51 +490,93 @@ export function* makeChunk(D, T, ci, cj) {
   };
   let hasCoast = false, coastX = X0 + CHK * 0.5, coastZ = Z0 + CHK * 0.5, maxLandY = -99;
 
-  // Coastal palms (beaches & lower coastal dunes)
+  // Shared per-chunk trunk clearance tracker so clustered groves never overlap trunks
+  const placedTrees = [];
+  const treeFits = (x, z, clearR) => {
+    for (let i = 0; i < placedTrees.length; i += 3) {
+      const dx = x - placedTrees[i], dz = z - placedTrees[i + 1], mr = clearR + placedTrees[i + 2];
+      if (dx * dx + dz * dz < mr * mr) return false;
+    }
+    return true;
+  };
+  const recordTree = (x, z, clearR) => { placedTrees.push(x, z, clearR); };
+
+  // Multi-scale forest/grove density field: large stands/clearings (~90m) + medium copses (~30m) + tight thickets (~13m)
+  const groveDensity = (x, z, off) => {
+    const macro = fbm(x * 0.011, 71 + off, z * 0.011, 3);
+    const meso = fbm(x * 0.032, 83 + off, z * 0.032, 2);
+    const micro = fbm(x * 0.075, 97 + off, z * 0.075, 2);
+    return sstep(0.32, 0.72, macro * 0.48 + meso * 0.34 + micro * 0.18);
+  };
+
+  // Coastal palms (beaches & lower coastal dunes) — grouped into same-species Fan Palm / Coconut Palm groves of mixed ages
   cs(16);
   let seqPl = 0;
-  for (let gx = X0 + 3; gx < X1; gx += 6) {
-    for (let gz = Z0 + 3; gz < Z1; gz += 6) {
-      const x = gx + rr(-2.6, 2.6), z = gz + rr(-2.6, 2.6), u = rnd(), sc = rr(0.75, 1.2), sd = rnd(), turn = rr(-0.9, 0.9), tilt = rr(-0.08, 0.16);
+  const placePalm = (x, z, isFan, pSc, pTag, starter) => {
+    const maxPalmH = starter ? 18.0 : 5.8;
+    const b = biomeAt(x, z), lh = b.h;
+    if (lh < 1.3 || lh > maxPalmH || b.mystic > 0.65 || nearSpawn(x, z, 7) || isInsideDungeon(x, z)) return false;
+    const clearR = max(0.85, 1.15 * pSc);
+    if (!treeFits(x, z, clearR)) return false;
+    const lo = topSurf(x, z);
+    if (lo === null || abs(lo - lh) > 1.2 || grad(x, lo, z)[1] < 0.78) return false;
+    const id = `pl:${ci}:${cj}:${seqPl++}`;
+    if (isHarvested(id)) return false;
+    recordTree(x, z, clearR);
+    const sd = rnd(), turn = rr(-0.9, 0.9), tilt = rr(-0.08, 0.16);
+    const gxH = landH(x + 3, z) - landH(x - 3, z), gzH = landH(x, z + 3) - landH(x, z - 3);
+    const seaYaw = atan2(gzH, -gxH);
+    const q = qMul(qAxis(0, 1, 0, seaYaw + turn), qAxis(0, 0, 1, -tilt));
+    const py = lo - 0.2;
+    if (isFan) {
+      const instIdx = fanPalms.length / 12;
+      fanPalms.push(x, py, z, pSc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
+      const capRefs = addCap(x, py, z, x, py + 5.2 * pSc, z, 0.30 * pSc);
+      const hp = max(24, round(65 * pSc));
+      nodes.push({ id, name: `${pTag}Fan Palm`, type: 'tree', x, y: py, z, r: 0.55 * pSc, h: 5.2 * pSc, hp, maxHp: hp, drops: { wood: max(1, round(3 * pSc)), fiber: max(1, round(3 * pSc)), frond: 1 }, bufKind: 'fanPalms', variant: 0, instIdx, sphRefs: [], capRefs, dead: false });
+    } else {
+      const instIdx = palms.length / 12;
+      palms.push(x, py, z, pSc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
+      const p1 = qRot(q, 0.375 * pSc, 4 * pSc, 0);
+      const p2 = qRot(q, 1.5 * pSc, 8 * pSc, 0);
+      const capRefs = [
+        ...addCap(x, py, z, x + p1[0], py + p1[1], z + p1[2], 0.26 * pSc),
+        ...addCap(x + p1[0], py + p1[1], z + p1[2], x + p2[0], py + p2[1], z + p2[2], 0.22 * pSc),
+      ];
+      const hp = max(26, round(70 * pSc));
+      nodes.push({ id, name: `${pTag}Coconut Palm`, type: 'tree', x, y: py, z, r: 0.55 * pSc, h: 6.5 * pSc, hp, maxHp: hp, drops: { wood: max(1, round(4 * pSc)), fiber: max(1, round(2 * pSc)), frond: 1 }, bufKind: 'palms', variant: 0, instIdx, sphRefs: [], capRefs, dead: false });
+    }
+    return true;
+  };
+  for (let gx = X0 + 3.5; gx < X1; gx += 7.5) {
+    for (let gz = Z0 + 3.5; gz < Z1; gz += 7.5) {
+      const x = gx + rr(-3.1, 3.1), z = gz + rr(-3.1, 3.1), u = rnd();
       const b = biomeAt(x, z), lh = b.h;
       if (lh > maxLandY) { maxLandY = lh; coastX = x; coastZ = z; }
       if (lh > -1 && lh < 3.5) hasCoast = true;
       const starter = isStarterZone(x, z);
       const maxPalmH = starter ? 18.0 : 5.8;
       if (lh < 1.3 || lh > maxPalmH || b.mystic > 0.65 || nearSpawn(x, z, 7)) continue;
-      const grove = sstep(0.38, 0.62, fbm(x * 0.042, 13, z * 0.042, 2));
+      const pDens = groveDensity(x, z, 0);
       const beach = starter ? 1.0 : sstep(5.8, 2.0, lh);
-      if (u > (0.14 + 0.55 * grove) * (0.45 + 0.55 * beach)) continue;
-      const lo = topSurf(x, z);
-      if (lo === null || abs(lo - lh) > 1.2 || grad(x, lo, z)[1] < 0.78) continue;
-      const id = `pl:${ci}:${cj}:${seqPl++}`;
-      if (isHarvested(id)) continue;
-      // lean slightly toward lower ground (the sea)
-      const gxH = landH(x + 3, z) - landH(x - 3, z), gzH = landH(x, z + 3) - landH(x, z - 3);
-      const seaYaw = atan2(gzH, -gxH);
-      const q = qMul(qAxis(0, 1, 0, seaYaw + turn), qAxis(0, 0, 1, -tilt));
-      const py = lo - 0.2;
-      const isFan = rnd() < 0.45;
+      if (u > (0.04 + 0.58 * pDens) * (0.45 + 0.55 * beach)) continue;
+      // Coherent species stand: groves of Fan Palms vs. groves of Coconut Palms
+      const speciesN = fbm(x * 0.038, 53, z * 0.038, 2);
+      const isFan = rnd() < sstep(0.40, 0.60, speciesN);
       const pAge = rnd();
-      const pSc = pAge < 0.24 ? rr(0.32, 0.54) : pAge < 0.82 ? sc : rr(1.45, 1.88);
-      const pTag = pAge < 0.24 ? 'Young ' : pAge >= 0.82 ? 'Ancient ' : '';
-      if (isFan) {
-        const instIdx = fanPalms.length / 12;
-        fanPalms.push(x, py, z, pSc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
-        const capRefs = addCap(x, py, z, x, py + 5.2 * pSc, z, 0.30 * pSc);
-        const hp = max(24, round(65 * pSc));
-        nodes.push({ id, name: `${pTag}Fan Palm`, type: 'tree', x, y: py, z, r: 0.55 * pSc, h: 5.2 * pSc, hp, maxHp: hp, drops: { wood: max(1, round(3 * pSc)), fiber: max(1, round(3 * pSc)), frond: 1 }, bufKind: 'fanPalms', variant: 0, instIdx, sphRefs: [], capRefs, dead: false });
-      } else {
-        const instIdx = palms.length / 12;
-        palms.push(x, py, z, pSc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
-        const p1 = qRot(q, 0.375 * pSc, 4 * pSc, 0);
-        const p2 = qRot(q, 1.5 * pSc, 8 * pSc, 0);
-        const capRefs = [
-          ...addCap(x, py, z, x + p1[0], py + p1[1], z + p1[2], 0.26 * pSc),
-          ...addCap(x + p1[0], py + p1[1], z + p1[2], x + p2[0], py + p2[1], z + p2[2], 0.22 * pSc),
-        ];
-        const hp = max(26, round(70 * pSc));
-        nodes.push({ id, name: `${pTag}Coconut Palm`, type: 'tree', x, y: py, z, r: 0.55 * pSc, h: 6.5 * pSc, hp, maxHp: hp, drops: { wood: max(1, round(4 * pSc)), fiber: max(1, round(2 * pSc)), frond: 1 }, bufKind: 'palms', variant: 0, instIdx, sphRefs: [], capRefs, dead: false });
+      const pSc = pAge < 0.20 ? rr(0.32, 0.54) : pAge < (pDens > 0.58 ? 0.72 : 0.84) ? rr(0.78, 1.24) : rr(1.45, 1.92);
+      const pTag = pSc < 0.58 ? 'Young ' : pSc >= 1.42 ? 'Ancient ' : '';
+      if (!placePalm(x, z, isFan, pSc, pTag, starter)) continue;
+      // Spawn same-species grove cluster of mixed ages (young saplings + juveniles + occasional co-dominant adult)
+      const nSat = pDens > 0.64 ? (1 + floor(rnd() * 3)) : pDens > 0.34 ? (rnd() < 0.70 ? 1 + floor(rnd() * 2) : 0) : (rnd() < 0.25 ? 1 : 0);
+      for (let s = 0; s < nSat; s++) {
+        const ang = rnd() * TAU, rad = rr(2.2, 5.4);
+        const sx = x + cos(ang) * rad, sz = z + sin(ang) * rad;
+        if (sx < X0 + 1 || sx > X1 - 1 || sz < Z0 + 1 || sz > Z1 - 1) continue;
+        const sAge = rnd();
+        const sSc = sAge < 0.54 ? rr(0.28, 0.54) : sAge < 0.90 ? rr(0.68, 1.16) : rr(1.36, 1.74);
+        const sTag = sSc < 0.58 ? 'Young ' : sSc >= 1.36 ? 'Ancient ' : '';
+        placePalm(sx, sz, isFan, sSc, sTag, starter);
       }
     }
   }
@@ -558,7 +601,8 @@ export function* makeChunk(D, T, ci, cj) {
           const sc = rr(0.75, 1.15);
           const instIdx = fronds.length / 12;
           fronds.push(x, lo + 0.02, z, sc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
-          nodes.push({ id, name: 'Fallen Palm Frond', type: 'frond', x, y: lo + 0.15, z, r: 0.95 * sc, h: 0, hp: 1, maxHp: 1, drops: { frond: 1, fiber: 1 }, bufKind: 'fronds', variant: 0, instIdx, sphRefs: [], capRefs: [], dead: false });
+          const frondDrops = rnd() < 0.35 ? { frond: 1, fiber: 1, feather: 1 } : { frond: 1, fiber: 1 };
+          nodes.push({ id, name: 'Fallen Palm Frond', type: 'frond', x, y: lo + 0.15, z, r: 0.95 * sc, h: 0, hp: 1, maxHp: 1, drops: frondDrops, bufKind: 'fronds', variant: 0, instIdx, sphRefs: [], capRefs: [], dead: false });
         } else if (u < (starter ? 0.56 : 0.16) && lh > 1.6) {
           const id = `fn:${ci}:${cj}:${seqFn++}`;
           if (isHarvested(id)) continue;
@@ -604,88 +648,137 @@ export function* makeChunk(D, T, ci, cj) {
     }
   }
 
-  // Temperate & highland pine forests (2 variants with wide height/size variation)
+  // Naturalistic outer-world woodlands: coherent same-species Pine & Oak groves of varying density & size,
+  // smooth 30%-overlap ring-to-ring species stands, and multi-age mother-tree + sapling/juvenile clusters.
   cs(21);
-  let seqPn = 0;
-  // Smooth ring-to-ring tree type transition (30% overlap across ring borders) & young-to-ancient age distribution
-  const rollTreeRing = (dist) => {
+  let seqPn = 0, seqOk = 0;
+  // Smooth ring-to-ring tree type transition (30% overlap across ring borders) with stand clustering
+  const rollTreeRing = (dist, x, z) => {
     const t12 = sstep(1235, 1950, dist);
     const t23 = sstep(2550, 3450, dist);
-    const r = rnd();
+    const standN = fbm(x * 0.022, 109, z * 0.022, 2);
+    const r = clamp(standN * 0.65 + rnd() * 0.35, 0, 1);
     if (r < t23) return 3;
     if (r < t12) return 2;
     return 1;
   };
-  const rollTreeAge = () => {
+  const rollPrimaryAge = (dens) => {
     const a = rnd();
-    if (a < 0.24) return { sc: rr(0.28, 0.52), tag: 'Young ' };
-    if (a < 0.82) return { sc: rr(0.76, 1.32), tag: '' };
-    return { sc: rr(1.68, 2.35), tag: 'Ancient ' };
+    const youngP = dens > 0.58 ? 0.18 : dens > 0.30 ? 0.24 : 0.36;
+    const ancientCut = dens > 0.58 ? 0.70 : dens > 0.30 ? 0.82 : 0.88;
+    if (a < youngP) return { sc: rr(0.28, 0.54), tag: 'Young ' };
+    if (a < ancientCut) return { sc: rr(0.80, 1.36), tag: '' };
+    return { sc: rr(1.68, 2.38), tag: 'Ancient ' };
+  };
+  const rollSatelliteAge = () => {
+    const a = rnd();
+    if (a < 0.54) return { sc: rr(0.26, 0.54), tag: 'Young ' };
+    if (a < 0.90) return { sc: rr(0.68, 1.22), tag: '' };
+    return { sc: rr(1.45, 1.98), tag: 'Ancient ' };
   };
 
-  for (let gx = X0 + 3.5; gx < X1; gx += 7) {
-    for (let gz = Z0 + 3.5; gz < Z1; gz += 7) {
-      const x = gx + rr(-3.0, 3.0), z = gz + rr(-3.0, 3.0), u = rnd();
-      const age = rollTreeAge();
-      const sc = age.sc;
-      const b = biomeAt(x, z), lh = b.h;
-      if (isStarterZone(x, z) || lh < 4.2 || lh > 24.5 || nearSpawn(x, z, 10)) continue;
-      if (b.card.dominant === 'south' && b.moist < 0.45) continue; // open Sunbleached Desert
-      const forest = sstep(0.34, 0.62, fbm(x * 0.028, 17, z * 0.028, 3)) * (0.45 + 0.55 * b.moist);
-      const altFade = sstep(24.5, 17.5, lh);
-      const highPref = 0.55 + 0.45 * sstep(6, 14, lh);
-      const northBoost = b.card.dominant === 'north' ? 1.25 : (b.card.dominant === 'warzone' ? 0.55 : 1.0);
-      if (u > (0.08 + 0.62 * forest) * altFade * highPref * (1 - b.mystic * 0.55) * northBoost) continue;
-      const lo = topSurf(x, z);
-      if (lo === null || grad(x, lo, z)[1] < 0.72) continue;
-      const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(0, 0, 1, rr(-0.06, 0.06)));
-      const deadChance = (b.card.dominant === 'west' || b.card.dominant === 'warzone') ? 0.70 : (b.card.dominant === 'north' && b.card.ring >= 2 ? 0.48 : (lh > 14 ? 0.18 : 0.11));
-      const v = rnd() < deadChance ? 2 : rnd() < 0.52 ? 0 : 1;
-      const id = `pn:${ci}:${cj}:${seqPn++}`;
-      if (isHarvested(id)) continue;
-      const tRing = rollTreeRing(b.card.dist);
-      const sd = (tRing - 1) / 3 + rnd() * 0.30; // encodes ecological ring variant in W_SOLID
-      const py = lo - 0.28;
-      const instIdx = pines[v].length / 12;
-      pines[v].push(x, py, z, sc, q[0], q[1], q[2], q[3], 12, sd, 1, 0);
-      const capRefs = addCap(x, py, z, x, py + 7.5 * sc, z, 0.34 * sc);
-      const hp = max(24, round((v === 2 ? 65 : 90) * sc));
-      const basePine = v === 2 ? 'Deadwood Pine' : (tRing === 3 ? 'Monolith Conifer' : tRing === 2 ? 'Ironwood Spruce' : 'Pine Tree');
-      nodes.push({ id, name: `${age.tag}${basePine}`, type: 'tree', treeRing: tRing, x, y: py, z, r: 0.62 * sc, h: 7.5 * sc, hp, maxHp: hp, drops: v === 2 ? { wood: max(2, round(5 * sc)) } : { wood: max(2, round(6 * sc)), fiber: 1, resin: max(1, round(2 * sc)) }, bufKind: 'pines', variant: v, instIdx, sphRefs: [], capRefs, dead: false });
-    }
-  }
+  const placePine = (x, z, v, tRing, age) => {
+    const b = biomeAt(x, z), lh = b.h;
+    if (isStarterZone(x, z) || lh < 4.0 || lh > 24.5 || nearSpawn(x, z, 10) || isInsideDungeon(x, z)) return false;
+    if (b.card.dominant === 'south' && b.moist < 0.45) return false;
+    const sc = age.sc;
+    const clearR = max(0.95, 1.35 * sc);
+    if (!treeFits(x, z, clearR)) return false;
+    const lo = topSurf(x, z);
+    if (lo === null || grad(x, lo, z)[1] < 0.72) return false;
+    const id = `pn:${ci}:${cj}:${seqPn++}`;
+    if (isHarvested(id)) return false;
+    recordTree(x, z, clearR);
+    const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(0, 0, 1, rr(-0.06, 0.06)));
+    const sd = (tRing - 1) / 3 + rnd() * 0.30; // encodes ecological ring variant in W_SOLID
+    const py = lo - 0.28;
+    const instIdx = pines[v].length / 12;
+    pines[v].push(x, py, z, sc, q[0], q[1], q[2], q[3], 12, sd, 1, 0);
+    const capRefs = addCap(x, py, z, x, py + 7.5 * sc, z, 0.34 * sc);
+    const hp = max(24, round((v === 2 ? 65 : 90) * sc));
+    const basePine = v === 2 ? 'Deadwood Pine' : (tRing === 3 ? 'Monolith Conifer' : tRing === 2 ? 'Ironwood Spruce' : 'Pine Tree');
+    nodes.push({ id, name: `${age.tag}${basePine}`, type: 'tree', treeRing: tRing, x, y: py, z, r: 0.62 * sc, h: 7.5 * sc, hp, maxHp: hp, drops: v === 2 ? { wood: max(2, round(5 * sc)) } : { wood: max(2, round(6 * sc)), fiber: 1, resin: max(1, round(2 * sc)) }, bufKind: 'pines', variant: v, instIdx, sphRefs: [], capRefs, dead: false });
+    return true;
+  };
 
-  // Meadow & temperate woodland oak trees (2 variants) with smooth ring transitions & age distribution
-  cs(23);
-  let seqOk = 0;
-  for (let gx = X0 + 5.5; gx < X1; gx += 11) {
-    for (let gz = Z0 + 5.5; gz < Z1; gz += 11) {
-      const x = gx + rr(-4.5, 4.5), z = gz + rr(-4.5, 4.5), u = rnd();
-      const age = rollTreeAge();
-      const sc = age.sc;
+  const placeOak = (x, z, v, tRing, age) => {
+    const b = biomeAt(x, z), lh = b.h;
+    if (isStarterZone(x, z) || lh < 3.2 || lh > 16.8 || b.mystic > 0.58 || nearSpawn(x, z, 11) || isInsideDungeon(x, z)) return false;
+    if ((b.card.dominant === 'south' || b.card.dominant === 'north' || b.card.dominant === 'west') && b.moist < 0.45) return false;
+    const oakSc = (b.card.dominant === 'east' && tRing >= 2) ? age.sc * 1.18 : age.sc;
+    const clearR = max(1.35, 1.95 * oakSc);
+    if (!treeFits(x, z, clearR)) return false;
+    const lo = topSurf(x, z);
+    if (lo === null || grad(x, lo, z)[1] < 0.78) return false;
+    const id = `ok:${ci}:${cj}:${seqOk++}`;
+    if (isHarvested(id)) return false;
+    recordTree(x, z, clearR);
+    const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(0, 0, 1, rr(-0.04, 0.04)));
+    const sd = (tRing - 1) / 3 + rnd() * 0.30;
+    const oy = lo - 0.3;
+    const instIdx = oaks[v].length / 12;
+    oaks[v].push(x, oy, z, oakSc, q[0], q[1], q[2], q[3], 14, sd, 1, 0);
+    const capRefs = addCap(x, oy, z, x, oy + 3.8 * oakSc, z, 0.48 * oakSc);
+    const hp = max(32, round(120 * oakSc));
+    const baseOak = tRing === 3 ? 'World-Root Oak' : tRing === 2 ? (b.card.dominant === 'west' ? 'Crimson Ash-Oak' : b.card.dominant === 'south' ? 'Sun-Acacia' : 'Heartwood Oak') : 'Oak Tree';
+    nodes.push({ id, name: `${age.tag}${baseOak}`, type: 'tree', treeRing: tRing, x, y: oy, z, r: 0.75 * oakSc, h: 4.2 * oakSc, hp, maxHp: hp, drops: { wood: max(2, round(8 * oakSc)), berries: 1 }, bufKind: 'oaks', variant: v, instIdx, sphRefs: [], capRefs, dead: false });
+    return true;
+  };
+
+  for (let gx = X0 + 4.5; gx < X1; gx += 9) {
+    for (let gz = Z0 + 4.5; gz < Z1; gz += 9) {
+      const x = gx + rr(-3.8, 3.8), z = gz + rr(-3.8, 3.8), u = rnd();
       const b = biomeAt(x, z), lh = b.h;
-      if (isStarterZone(x, z) || lh < 3.2 || lh > 16.5 || b.mystic > 0.58 || nearSpawn(x, z, 11)) continue;
-      if ((b.card.dominant === 'south' || b.card.dominant === 'north' || b.card.dominant === 'west') && b.moist < 0.45) continue;
-      const grove = sstep(0.32, 0.60, fbm(x * 0.024, 41, z * 0.024, 3)) * (0.4 + 0.6 * b.moist);
-      const elevFade = sstep(16.5, 11.5, lh) * sstep(3.0, 5.2, lh);
-      const eastBoost = b.card.dominant === 'east' ? 1.35 : 1.0;
-      if (u > (0.12 + 0.52 * grove) * elevFade * eastBoost) continue;
-      const lo = topSurf(x, z);
-      if (lo === null || grad(x, lo, z)[1] < 0.78) continue;
-      const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(0, 0, 1, rr(-0.04, 0.04)));
-      const v = rnd() < 0.55 ? 0 : 1;
-      const tRing = rollTreeRing(b.card.dist);
-      const sd = (tRing - 1) / 3 + rnd() * 0.30;
-      const oakSc = (b.card.dominant === 'east' && tRing >= 2) ? sc * 1.18 : sc;
-      const id = `ok:${ci}:${cj}:${seqOk++}`;
-      if (isHarvested(id)) continue;
-      const oy = lo - 0.3;
-      const instIdx = oaks[v].length / 12;
-      oaks[v].push(x, oy, z, oakSc, q[0], q[1], q[2], q[3], 14, sd, 1, 0);
-      const capRefs = addCap(x, oy, z, x, oy + 3.8 * oakSc, z, 0.48 * oakSc);
-      const hp = max(32, round(120 * oakSc));
-      const baseOak = tRing === 3 ? 'World-Root Oak' : tRing === 2 ? (b.card.dominant === 'west' ? 'Crimson Ash-Oak' : b.card.dominant === 'south' ? 'Sun-Acacia' : 'Heartwood Oak') : 'Oak Tree';
-      nodes.push({ id, name: `${age.tag}${baseOak}`, type: 'tree', treeRing: tRing, x, y: oy, z, r: 0.75 * oakSc, h: 4.2 * oakSc, hp, maxHp: hp, drops: { wood: max(2, round(8 * oakSc)), berries: 1 }, bufKind: 'oaks', variant: v, instIdx, sphRefs: [], capRefs, dead: false });
+      if (isStarterZone(x, z) || lh < 3.2 || lh > 24.5 || nearSpawn(x, z, 10)) continue;
+      // Multi-scale grove density (wide clearings, loose parkland, medium stands, dense thickets)
+      const wDens = groveDensity(x, z, 19) * (0.42 + 0.58 * b.moist);
+      // Coherent species stand field: distinct Pine stands vs. Oak groves, biased by altitude & cardinal biome
+      const spNoise = fbm(x * 0.019, 61, z * 0.019, 3);
+      const cardBias = b.card.dominant === 'east' ? 0.16 : b.card.dominant === 'north' ? -0.16 : 0;
+      const elevBias = (0.5 - sstep(4.8, 15.5, lh)) * 0.24;
+      const oakScore = spNoise + cardBias + elevBias;
+      const canOak = lh <= 16.5 && b.mystic <= 0.58 && (b.card.dominant === 'east' || b.moist >= 0.45);
+      const canPine = lh >= 4.2 && !(b.card.dominant === 'south' && b.moist < 0.45);
+      let isOak = false;
+      if (canOak && canPine) isOak = rnd() < sstep(0.45, 0.59, oakScore);
+      else if (canOak) isOak = true;
+      else if (!canPine) continue;
+
+      const altFade = isOak ? (sstep(16.5, 11.5, lh) * sstep(3.0, 5.2, lh)) : (sstep(24.5, 17.5, lh) * (0.55 + 0.45 * sstep(6, 14, lh)));
+      const regBoost = isOak
+        ? (b.card.dominant === 'east' ? 1.32 : 1.0)
+        : ((b.card.dominant === 'north' ? 1.25 : b.card.dominant === 'warzone' ? 0.55 : 1.0) * (1 - b.mystic * 0.55));
+      // Low baseline (0.03) gives genuine open clearings with occasional solitary landmark trees; high wDens builds lush groves
+      const spawnP = (0.03 + 0.64 * wDens) * altFade * regBoost;
+      if (u > spawnP) continue;
+
+      const tRing = rollTreeRing(b.card.dist, x, z);
+      const primaryAge = rollPrimaryAge(wDens);
+      let v = 0;
+      if (isOak) {
+        const varN = fbm(x * 0.042, 79, z * 0.042, 2);
+        v = rnd() < sstep(0.38, 0.62, varN) ? 1 : 0;
+        if (!placeOak(x, z, v, tRing, primaryAge)) continue;
+      } else {
+        const deadBase = (b.card.dominant === 'west' || b.card.dominant === 'warzone') ? 0.70 : (b.card.dominant === 'north' && b.card.ring >= 2 ? 0.48 : (lh > 14 ? 0.18 : 0.11));
+        const deadPatch = fbm(x * 0.036, 73, z * 0.036, 2);
+        const deadChance = clamp(deadBase + (deadPatch - 0.5) * 0.55, 0.02, 0.92);
+        const varN = fbm(x * 0.044, 67, z * 0.044, 2);
+        v = rnd() < deadChance ? 2 : (rnd() < sstep(0.38, 0.62, varN) ? 1 : 0);
+        if (!placePine(x, z, v, tRing, primaryAge)) continue;
+      }
+
+      // Same-species satellite cluster of mixed ages (young saplings, juveniles, co-dominant adults)
+      const nSat = wDens > 0.66 ? (2 + floor(rnd() * 3)) : wDens > 0.36 ? (1 + floor(rnd() * 2)) : (rnd() < 0.32 ? 1 : 0);
+      for (let s = 0; s < nSat; s++) {
+        const ang = rnd() * TAU;
+        const rad = isOak ? rr(3.4, 8.2) : rr(2.4, 6.6);
+        const sx = x + cos(ang) * rad, sz = z + sin(ang) * rad;
+        if (sx < X0 + 1 || sx > X1 - 1 || sz < Z0 + 1 || sz > Z1 - 1) continue;
+        const sAge = rollSatelliteAge();
+        if (isOak) placeOak(sx, sz, v, tRing, sAge);
+        else placePine(sx, sz, v, tRing, sAge);
+      }
     }
   }
 
@@ -1160,7 +1253,7 @@ export function* makeChunk(D, T, ci, cj) {
           fauna.push({
             id, name: 'Wild Turkey', type: 'fauna', kind: 'turkey', variant: 0, instIdx,
             ax: cx, az: cz, R, ph, spd, sz, sd,
-            hp: 24, maxHp: 24, drops: { raw_meat: 2, bone: 1 }, dead: false,
+            hp: 24, maxHp: 24, drops: { raw_meat: 2, feather: 4, bone: 1 }, dead: false,
           });
         }
       }
@@ -1302,7 +1395,20 @@ export function* makeChunk(D, T, ci, cj) {
     nd.maxHp = round(nd.maxHp * hpMult);
     nd.hp = nd.maxHp;
     if (nd.drops) {
-      if (card.dominant === 'north' && nd.type === 'rock') {
+      if (nd.type === 'tree') {
+        if (card.dominant === 'west') {
+          if (effRing === 1) nd.drops.ash_timber = (nd.drops.ash_timber || 0) + 2;
+          else if (effRing === 2) { nd.drops.crimson_timber = (nd.drops.crimson_timber || 0) + 2; nd.drops.ash_timber = (nd.drops.ash_timber || 0) + 1; }
+          else if (effRing >= 3) { nd.drops.petrified_wood = (nd.drops.petrified_wood || 0) + 2; nd.drops.crimson_timber = (nd.drops.crimson_timber || 0) + 1; }
+        } else {
+          if (effRing === 2 && nd.bufKind === 'pines') nd.drops.ironwood_log = (nd.drops.ironwood_log || 0) + 2;
+          if (effRing >= 3) nd.drops.worldroot_bough = (nd.drops.worldroot_bough || 0) + 2;
+        }
+        if (card.dominant === 'east') {
+          nd.drops.resin = (nd.drops.resin || 0) + effRing;
+          if (effRing >= 2 || rnd() < 0.35) nd.drops.spirit_dew = (nd.drops.spirit_dew || 0) + (effRing >= 3 ? 3 : effRing === 2 ? 2 : 1);
+        }
+      } else if (card.dominant === 'north' && nd.type === 'rock') {
         nd.name = card.ring >= 3 ? 'Tungsten Fission Bulkhead' : card.ring === 2 ? 'Heavy Iron-Slag Vein' : 'Coal-Slag Boulder';
         nd.drops.coal = (nd.drops.coal || 0) + card.ring;
         nd.drops.copper_ore = (nd.drops.copper_ore || 0) + 1;
@@ -1311,18 +1417,26 @@ export function* makeChunk(D, T, ci, cj) {
       } else if (card.dominant === 'south' && nd.type !== 'tree') {
         nd.name = card.ring >= 3 ? 'Quantum Lattice Node' : card.ring === 2 ? 'Prismatic Silicon Monolith' : 'Quartz-Silicon Outcrop';
         nd.drops.silicon = (nd.drops.silicon || 0) + card.ring;
-        if (card.ring >= 2 && nd.type === 'crystal') nd.drops.optic_chip = (nd.drops.optic_chip || 0) + (card.ring - 1);
+        if (card.ring >= 2 && nd.type === 'crystal') {
+          nd.drops.optic_chip = (nd.drops.optic_chip || 0) + (card.ring - 1);
+          nd.drops.astral_prism = (nd.drops.astral_prism || 0) + 1;
+        }
       } else if (card.dominant === 'west' && nd.type !== 'tree') {
         nd.name = card.ring >= 3 ? 'Abyssal Runestone Monolith' : card.ring === 2 ? 'Runic Obsidian Pillar' : 'Brimstone Basalt';
         nd.drops.void_salt = (nd.drops.void_salt || 0) + card.ring;
-        if (card.ring >= 2) nd.drops.mana_shard = (nd.drops.mana_shard || 0) + card.ring;
-        if (card.ring >= 3 && nd.type === 'crystal' && rnd() < 0.35) nd.drops.mana_core = (nd.drops.mana_core || 0) + 1;
-      } else if (card.dominant === 'east' && nd.type === 'tree') {
-        nd.drops.resin = (nd.drops.resin || 0) + effRing;
-        if (effRing >= 2 || rnd() < 0.35) nd.drops.spirit_dew = (nd.drops.spirit_dew || 0) + (effRing >= 3 ? 3 : effRing === 2 ? 2 : 1);
+        if (card.ring === 1 && (nd.type === 'crystal' || rnd() < 0.55)) nd.drops.brimstone_crystal = (nd.drops.brimstone_crystal || 0) + 1;
+        if (card.ring >= 2) {
+          nd.drops.mana_shard = (nd.drops.mana_shard || 0) + card.ring;
+          if (nd.type === 'crystal' || rnd() < 0.50) nd.drops.blood_quartz = (nd.drops.blood_quartz || 0) + 1;
+        }
+        if (card.ring >= 3 && (nd.type === 'crystal' || rnd() < 0.40)) {
+          nd.drops.mana_core = (nd.drops.mana_core || 0) + 1;
+          nd.drops.void_heart = (nd.drops.void_heart || 0) + 1;
+        }
       } else if (card.dominant === 'east' && nd.type === 'crystal') {
         nd.name = card.ring >= 3 ? 'Astral Echo-Crystal' : card.ring === 2 ? 'Mind-Crystal Spire' : 'Spirit Crystal';
         nd.drops.spirit_dew = (nd.drops.spirit_dew || 0) + card.ring;
+        if (card.ring >= 2) nd.drops.astral_prism = (nd.drops.astral_prism || 0) + 1;
       }
     }
   }
@@ -1371,11 +1485,35 @@ export function* makeChunk(D, T, ci, cj) {
     }
   }
 
+  // Rare Procedural Civilization Dungeons, Building Complexes & Mazes with Fixed Sanctum Forges
+  const dungeonWalls = [];
+  const dungeonPillars = [];
+  const sanctumForges = [[], [], [], []];
+  const addBoxCol = (x0, y0, z0, x1, y1, z1) => {
+    const dx = x1 - x0, dz = z1 - z0;
+    const mx = (x0 + x1) * 0.5, mz = (z0 + z1) * 0.5;
+    if (dx >= dz) {
+      const r = max(0.32, dz * 0.5);
+      addCap(x0 + r, y0 + 1.0, mz, x1 - r, y0 + 1.0, mz, r);
+      addCap(x0 + r, y0 + 2.3, mz, x1 - r, y0 + 2.3, mz, r);
+    } else {
+      const r = max(0.32, dx * 0.5);
+      addCap(mx, y0 + 1.0, z0 + r, mx, y0 + 1.0, z1 - r, r);
+      addCap(mx, y0 + 2.3, z0 + r, mx, y0 + 2.3, z1 - r, r);
+    }
+  };
+  buildDungeonInChunk({
+    X0, Z0, X1, Z1, dungeonWalls, dungeonPillars, sanctumForges, nodes, solitarySpawns, addBox: addBoxCol,
+  });
+
   return {
     glints: new Float32Array(glints),
     nodes,
     fauna,
     spawners: spawners.map((s) => new Float32Array(s)),
+    dungeonWalls: new Float32Array(dungeonWalls),
+    dungeonPillars: new Float32Array(dungeonPillars),
+    sanctumForges: sanctumForges.map((s) => new Float32Array(s)),
     solitarySpawns,
     propCol: {
       sph: colSph.map((a) => new Float32Array(a)),

@@ -3,6 +3,7 @@
 // ============================================================================
 import { clamp } from '../engine/math.js';
 import { ITEMS, RECIPES, WORKBENCH_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS, makeStack } from './items.js';
+import { SANCTUM_RECIPES } from './sanctums.js';
 import { LORE_MAP } from './lore.js';
 import { AUGMENTS, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS, augmentFitsSlot, computeAugmentBonuses } from './augments.js';
 import { SKILL_DEFS, SKILL_MAP, MAX_SKILL_LVL, xpForLevel, createSkillsState, computeSkillBonuses } from './skills.js';
@@ -54,6 +55,7 @@ export function createPlayer() {
     augments: { head: null, body: null, legs: null, feet: null, socket: null, offhand: null, implant: null, relic: null, rings: [], piercings: [], tattoos: [] },
     discoveredAugs: { piercing: false, tattoo: false, implant: false, relic: false },
     discoveredEndgame: { starship: false, planar: false },
+    discoveredForges: [],
     unlockedBuildMats: ['wood'],
     seenItems: ['hands'],
     bagTier: 0, // 0 = 2 slots, 1 = 10 slots (1 bar), 2 = 2 bars, 3 = 4 bars, 4 = 8 bars
@@ -289,6 +291,31 @@ export function createPlayer() {
   function countItem(id) {
     if (id === 'hands') return 1;
     return state.bag[id] || 0;
+  }
+
+  function findBestAmmo(ammoType) {
+    let best = null;
+    for (const [id, qty] of Object.entries(state.bag)) {
+      if (!qty || qty <= 0) continue;
+      const def = ITEMS[id];
+      if (!def || def.kind !== 'ammo' || def.ammoType !== ammoType) continue;
+      if (!best || (def.ammoDmg || 0) > (best.ammoDmg || 0)) best = def;
+    }
+    if (!best && (state.creative || state.god)) {
+      const fallback = ammoType === 'arrow' ? 'flint_arrow' : ammoType === 'bolt' ? 'copper_bolt' : ammoType === 'slug' ? 'iron_slug' : 'energy_cell';
+      return ITEMS[fallback] || null;
+    }
+    return best;
+  }
+
+  function countAmmoType(ammoType) {
+    let total = 0;
+    for (const [id, qty] of Object.entries(state.bag)) {
+      if (!qty || qty <= 0) continue;
+      const def = ITEMS[id];
+      if (def && def.kind === 'ammo' && def.ammoType === ammoType) total += qty;
+    }
+    return total;
   }
 
   function hasIngredients(cost, mult = 1) {
@@ -693,6 +720,29 @@ export function createPlayer() {
     return true;
   }
 
+  function craftAtSanctum(recipeId, civ, ring) {
+    const r = SANCTUM_RECIPES.find((x) => x.id === recipeId && x.civ === civ && x.ring <= ring);
+    if (!r) return false;
+    if (!hasIngredients(r.cost)) { setStatus('Missing ingredients', 1.4); return false; }
+    consumeIngredients(r.cost);
+    addItem(r.out, r.count);
+    gainSkillXp(ITEMS[r.out]?.axis === 'magic' ? 'arcane' : 'industry', 18);
+    showLoot(`🏛 Forged ${r.count > 1 ? `${r.count}× ` : ''}${ITEMS[r.out].icon} ${ITEMS[r.out].name}`);
+    computeResonance();
+    return true;
+  }
+
+  function discoverForge(site) {
+    if (!site || !site.siteId) return false;
+    if (state.discoveredForges.some((f) => f.siteId === site.siteId)) return false;
+    state.discoveredForges.push({
+      siteId: site.siteId, sanctumId: site.sanctumId, civ: site.civ, ring: site.ring,
+      name: site.name, icon: site.icon, x: site.x, z: site.z,
+    });
+    showLoot(`🏛 Discovered ${site.icon} ${site.name} (${site.civ.toUpperCase()} Ring ${site.ring}) — pinned on [M] Map!`, 3.6);
+    return true;
+  }
+
   function craftWorkbench(recipeId) {
     const rec = WORKBENCH_RECIPES.find((r) => r.id === recipeId);
     if (!rec) return false;
@@ -869,6 +919,7 @@ export function createPlayer() {
       },
       discoveredAugs: { ...state.discoveredAugs },
       discoveredEndgame: { ...state.discoveredEndgame },
+      discoveredForges: state.discoveredForges.map((f) => ({ ...f })),
       spawnPos: state.spawnPos ? [...state.spawnPos] : null,
       ownedAugs: [...state.ownedAugs],
       skills: Object.fromEntries(SKILL_DEFS.map((d) => [d.id, { lvl: state.skills[d.id].lvl, xp: Math.round(state.skills[d.id].xp * 10) / 10 }])),
@@ -914,6 +965,9 @@ export function createPlayer() {
     if (data.discoveredEndgame && typeof data.discoveredEndgame === 'object') {
       state.discoveredEndgame.starship = !!data.discoveredEndgame.starship;
       state.discoveredEndgame.planar = !!data.discoveredEndgame.planar;
+    }
+    if (Array.isArray(data.discoveredForges)) {
+      state.discoveredForges = data.discoveredForges.filter((f) => f && f.siteId);
     }
     if (Array.isArray(data.spawnPos) && data.spawnPos.length === 3) {
       state.spawnPos = [Number(data.spawnPos[0]) || 0, Number(data.spawnPos[1]) || 0, Number(data.spawnPos[2]) || 0];
@@ -1047,11 +1101,15 @@ export function createPlayer() {
     consumeSwing,
     addItem,
     countItem,
+    findBestAmmo,
+    countAmmoType,
     hasIngredients,
     consumeIngredients,
     craft,
     cookMeal,
     craftWorkbench,
+    craftAtSanctum,
+    discoverForge,
     craftAugment,
     equipAugment,
     isAugSlotDiscovered,

@@ -4,9 +4,9 @@
 import { abs, ceil, clamp, cos, floor, hypot, mix, PI, round, sin, sstep, TAU } from '../engine/math.js';
 import { biomeAt, regionName, WORLD_SEED } from '../world/terrain.js';
 
-const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+export const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const num = (v) => (v < 0 ? '−' : '') + abs(round(v));
-const fmtClock = (t) => {
+export const fmtClock = (t) => {
   const mins = floor(((t % 1) + 1) % 1 * 24 * 60);
   return `${String(floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
 };
@@ -269,6 +269,21 @@ export function createMapHud({ getState, fogVis, onMoveReveal }) {
         bg.fillStyle = '#031520b8'; bg.fillRect(sx - 74 * dp, sy - 9 * dp, 148 * dp, 18 * dp);
         bg.fillStyle = col; bg.fillText(txt, sx, sy);
       }
+    }
+    // Permanent pins for discovered Fixed Sanctum Forges
+    const forges = st.discoveredForges || [];
+    const civCol = { west: '#c084fc', east: '#4ade80', north: '#fbbf24', south: '#38bdf8' };
+    for (const f of forges) {
+      const sx = c + (f.x - px) * s, sy = c + (f.z - pz) * s;
+      if (sx < 14 || sx > S - 14 || sy < 14 || sy > S - 14) continue;
+      const col = civCol[f.civ] || '#fff';
+      bg.fillStyle = col;
+      bg.beginPath();
+      bg.moveTo(sx, sy - 6 * dp); bg.lineTo(sx + 6 * dp, sy); bg.lineTo(sx, sy + 6 * dp); bg.lineTo(sx - 6 * dp, sy);
+      bg.closePath(); bg.fill();
+      bg.strokeStyle = '#031520'; bg.lineWidth = 1.5 * dp; bg.stroke();
+      bg.fillStyle = '#031520cc'; bg.fillRect(sx - 56 * dp, sy + 8 * dp, 112 * dp, 14 * dp);
+      bg.fillStyle = col; bg.fillText(`${f.name} (R${f.ring})`, sx, sy + 15 * dp);
     }
     bg.restore();
     bg.font = bmF[2]; bg.textAlign = 'center'; bg.textBaseline = 'middle';

@@ -2,6 +2,7 @@
 // first-person HUD, target prompt, inventory & crafting modal
 // ============================================================================
 import { ITEMS, RECIPES, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS, MOB_RESIST, DMG_TYPE_META } from '../game/items.js';
+import { SANCTUM_FORGES, recipesForSanctum } from '../game/sanctums.js';
 import { CIV_META, LORE_ENTRIES } from '../game/lore.js';
 import { AUGMENTS, AUG_LIST, AUG_SLOT_META, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS } from '../game/augments.js';
 import { SKILL_DEFS, MAX_SKILL_LVL, xpForLevel } from '../game/skills.js';
@@ -1394,6 +1395,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
           const mr = MOB_RESIST[node.kind];
           return mr ? `[LMB] Hunt · Weak: ${mr.weak} · Resist: ${mr.resist}` : '[LMB] Hunt';
         })() :
+        node.type === 'sanctum_forge' ? `[E] Open ${node.name}` :
         node.type === 'workbench' ? '[E] Open Workbench' :
         node.type === 'campfire' ? '[E] Cook (Tier 1 Campfire)' :
         node.type === 'hearth' ? '[E] Cook (Tier 2 Iron Hearth)' :
@@ -1626,6 +1628,15 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     if (!btn) return;
     e.preventDefault();
     const b = openMachine;
+    if (btn.dataset.sfCraft) {
+      if (player.craftAtSanctum(btn.dataset.sfCraft, b.civ, b.ring)) {
+        onCraft?.();
+        lastMachHtml = '';
+        sync();
+        syncMachine(lastMachGrid);
+      }
+      return;
+    }
     if (btn.dataset.wbCraft) {
       if (player.craftWorkbench(btn.dataset.wbCraft)) {
         onCraft?.();
@@ -1930,6 +1941,27 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         return `<div class="craft-row" style="grid-template-columns:32px 1fr"><div class="cr-ico">${c.icon}</div><div><div class="cr-name">${e.title} <span style="color:${c.color};font-size:11px">(${tag})</span></div><div class="cr-desc" style="color:#d7f3fa;margin-top:3px;line-height:1.4">${e.text}</div></div></div>`;
       }).join('');
       const html = `<div class="m-sec"><h4>Cultural Mastery</h4><div class="m-row">${civCards}</div></div><div class="m-sec"><h4>Discovered Archives</h4><div style="display:flex;flex-direction:column;gap:7px;max-height:46vh;overflow-y:auto;padding-right:4px">${entries}</div></div>`;
+      if (html !== lastMachHtml) {
+        lastMachHtml = html;
+        machBody.innerHTML = html;
+      }
+      return;
+    }
+    if (b.type === 'sanctum_forge') {
+      const sf = SANCTUM_FORGES[b.sanctumId] || { icon: '🏛', name: b.name || 'Sanctum Forge', desc: '' };
+      machTitle.textContent = `${sf.icon} ${sf.name}`;
+      machSub.textContent = `${b.civ.toUpperCase()} · Ring ${b.ring} Fixed Sanctum Forge · E / Esc to close`;
+      const list = recipesForSanctum(b.civ, b.ring);
+      const rows = list.map((r) => {
+        const can = player.hasIngredients(r.cost);
+        const it = ITEMS[r.out];
+        const costs = Object.entries(r.cost).map(([id, need]) => {
+          const have = player.countItem(id);
+          return `<span class="${have >= need ? 'ok' : 'no'}" title="${ITEMS[id]?.name || id}">${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id} ${have}/${need}</span>`;
+        }).join('');
+        return `<div class="craft-row" data-sf-id="${r.id}"><div class="cr-ico">${it.icon}</div><div><div class="cr-name">${r.count > 1 ? `${r.count}× ` : ''}${it.name} <span style="opacity:.65;font-size:11px">R${r.ring}</span></div><div class="cr-desc">${r.desc}</div><div class="cr-cost">${costs}</div></div><button class="m-btn primary" data-sf-craft="${r.id}" ${can ? '' : 'disabled'}>Forge</button></div>`;
+      }).join('');
+      const html = `<div style="font-size:12px;color:#bde9f5;margin-bottom:8px;opacity:.9">${sf.desc}</div><div style="display:flex;flex-direction:column;gap:7px;max-height:54vh;overflow-y:auto;padding-right:4px">${rows}</div>`;
       if (html !== lastMachHtml) {
         lastMachHtml = html;
         machBody.innerHTML = html;

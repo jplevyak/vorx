@@ -1588,6 +1588,50 @@ export function meshRuin(kind = 0) {
   return m;
 }
 
+export function meshSanctumForge(archetype = 0) {
+  // Rare uncraftable Fixed World Creation Stations (0=Pond/Pool, 1=Altar/Table, 2=Reliquary/Quantum Box, 3=Tech Lathe/Rail-Forge)
+  const m = new Mesh();
+  if (archetype === 0) {
+    // 0: Runic Scrying Pond / Dew-Spring Pool / World-Root Crown Well
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU;
+      addBox(m, cos(a) * 1.15, 0.34, sin(a) * 1.15, 0.92, 0.68, 0.42, 0.12);
+    }
+    addBox(m, 0, 0.18, 0, 2.0, 0.36, 2.0, 0.18); // basin floor
+    addBox(m, 0, 0.48, 0, 1.85, 0.14, 1.85, 0.98); // glowing scrying/spring liquid surface
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + 0.4;
+      addBox(m, cos(a) * 1.25, 1.05, sin(a) * 1.25, 0.24, 0.95, 0.24, 0.85); // glowing rune pillars
+    }
+  } else if (archetype === 1) {
+    // 1: Bloodstone Infusion Altar / Heartwood Seed-Table / Quartz & Photonic Calibration Table
+    addBox(m, 0, 0.16, 0, 2.4, 0.32, 1.6, 0.12); // stepped dais
+    addBox(m, -0.78, 0.65, 0, 0.38, 0.85, 0.95, 0.20); // left pedestal
+    addBox(m, 0.78, 0.65, 0, 0.38, 0.85, 0.95, 0.20); // right pedestal
+    addBox(m, 0, 1.12, 0, 2.15, 0.24, 1.25, 0.32); // carved altar/table slab
+    addBox(m, 0, 1.38, 0, 1.35, 0.12, 0.72, 0.96); // glowing rune inlay / optic emitter
+    addBox(m, 0, 1.88, 0, 0.42, 0.56, 0.42, 1.0); // floating arcane/photonic focus crystal
+  } else if (archetype === 2) {
+    // 2: Abyssal Reliquary Box / Quantum Lattice Chamber (levitating puzzle-cube on arcane dais)
+    addBox(m, 0, 0.20, 0, 2.2, 0.40, 2.2, 0.10); // base plinth
+    for (const sx of [-0.88, 0.88]) for (const sz of [-0.88, 0.88]) {
+      addBox(m, sx, 1.05, sz, 0.22, 1.55, 0.22, 0.22); // 4 containment pylons
+    }
+    addBox(m, 0, 1.48, 0, 0.96, 0.96, 0.96, 0.25); // levitating reliquary/quantum box
+    addBox(m, 0, 1.48, 0, 1.06, 0.22, 1.06, 0.98); // glowing equatorial rune/lattice band
+    addBox(m, 0, 1.48, 0, 0.22, 1.06, 1.06, 0.98); // glowing meridian band
+  } else {
+    // 3: Field Munitions Press / Foundry Ordnance Lathe / Fission Rail-Forge (heavy industrial gantry)
+    addBox(m, 0, 0.22, 0, 2.5, 0.44, 1.7, 0.14); // steel bedplate
+    addBox(m, -0.95, 1.25, -0.45, 0.36, 1.85, 0.36, 0.25); // left hydraulic column
+    addBox(m, 0.95, 1.25, -0.45, 0.36, 1.85, 0.36, 0.25); // right hydraulic column
+    addBox(m, 0, 2.15, -0.45, 2.35, 0.34, 0.52, 0.30); // overhead gantry beam
+    addBox(m, 0, 0.92, 0.12, 1.65, 0.45, 0.95, 0.35); // precision lathe / ordnance anvil
+    addBox(m, 0, 1.52, -0.25, 0.72, 0.46, 0.46, 0.95); // glowing induction/fission press core
+  }
+  return m;
+}
+
 export function meshImp() {
   // Bound Western Ash-Imp: compact winged ember spirit (mat 18, aux 0.85 molten glow + dark horns)
   const m = new Mesh();
@@ -1975,7 +2019,7 @@ export function meshLeopard() {
 export const VM_PARTS = [
   'hand', 'haft', 'crude_haft', 'axe_head', 'crude_axe_head', 'pick_head', 'hammer_head',
   'sword_hilt', 'sword_blade', 'shortsword_blade', 'mace_head', 'spear_head',
-  'staff_head', 'torch_head', 'gun_body', 'bow_body', 'crossbow_body',
+  'staff_head', 'wand_shaft', 'wand_gem', 'torch_head', 'gun_body', 'bow_body', 'crossbow_body',
 ];
 
 export function meshViewmodel(kind) {
@@ -2150,6 +2194,26 @@ export function meshViewmodel(kind) {
     for (let k = 0; k < 6; k++) {
       const a = (k / 6) * TAU;
       ring.push(m.v(cos(a) * 0.056, 0.39, sin(a) * 0.056, 0.98));
+    }
+    for (let k = 0; k < 6; k++) {
+      const k2 = (k + 1) % 6;
+      m.tri(bot, ring[k2], ring[k]);
+      m.tri(ring[k], ring[k2], top);
+    }
+  } else if (kind === 'wand_shaft') {
+    // Sleek tapered 1H carved wooden wand pointing forward/upward with ornate collar
+    m.tube([
+      [0, -0.04, 0.04], [0, 0.00, 0.00], [0, 0.04, -0.06], [0, 0.09, -0.14], [0, 0.14, -0.22], [0, 0.19, -0.30],
+    ], (k) => [0.020, 0.018, 0.015, 0.012, 0.010, 0.008][k], 8, true, () => 0.24);
+    // Ornamental ring collar near crystal tip
+    m.tube([[0, 0.165, -0.26], [0, 0.185, -0.29]], (k) => [0.017, 0.015][k], 8, true, () => 0.36);
+  } else if (kind === 'wand_gem') {
+    // Glowing faceted crystal focal point at tip of the wand
+    const bot = m.v(0, 0.18, -0.29, 0.88), top = m.v(0, 0.24, -0.38, 1.0);
+    const ring = [];
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * TAU;
+      ring.push(m.v(cos(a) * 0.026, 0.21 + sin(a) * 0.018, -0.335 + sin(a) * 0.010, 0.98));
     }
     for (let k = 0; k < 6; k++) {
       const k2 = (k + 1) % 6;

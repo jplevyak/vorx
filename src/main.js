@@ -19,18 +19,19 @@ import {
 import {
   meshChunk, meshLathe, meshCoral, meshTubes, meshFluke, meshShip,
   meshManta, meshFish, meshBarracuda, meshDolphin, meshTuna, meshShark,
-  meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshFanPalm, meshFern, meshElephantEar, meshFallenFrond, meshLizard, meshTurkey, meshSkeleton, meshSpawner, meshMob, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshRuin, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
+  meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshFanPalm, meshFern, meshElephantEar, meshFallenFrond, meshLizard, meshTurkey, meshSkeleton, meshSpawner, meshMob, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshRuin, meshSanctumForge, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
 } from './world/meshes.js';
 import { initAudio, sound, mute, playSfx } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
 import { ITEMS, MOB_RESIST, DMG_TYPE_META, UNIQUE_WEAPONS_BY_CIV } from './game/items.js';
 import { SPAWNER_DEFS } from './game/encounters.js';
+import { getDungeonSites, findNearestDungeon } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, POWER_MAST_Y, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
 import { POWER_GEN, POWER_USE, isMachineType, ensureMachineState, tickFactory } from './game/factory.js';
 import { createHud } from './ui/hud.js';
 import { createDevConsole } from './ui/devconsole.js';
-import { createMapHud } from './ui/minimap.js';
+import { COMPASS, fmtClock, createMapHud } from './ui/minimap.js';
 import { loadSave, writeSave, clearSave, markHarvested, getHarvestedList } from './engine/save.js';
 
 const $ = (id) => document.getElementById(id);
@@ -439,7 +440,7 @@ async function boot() {
   const logBufs = Object.fromEntries(LOG_TYPES.map((t) => [t, { n: 0, buf: null }]));
   const combatAI = createCombatAI({
     device, queue: Q, BU, player, playSfx,
-    onDamageFlash: (v) => { dmgFlash = max(dmgFlash, v); },
+    onDamageFlash: (v) => { player.state.damagePulse = max(player.state.damagePulse || 0, v); },
   });
   const { dynMobs, enemyBolts, dynMobBufs, spawnDynMob, spawnDevSpawner } = combatAI;
   const beltSegBuf = { n: 0, buf: null };
@@ -501,9 +502,9 @@ async function boot() {
   function vmConfig(def) {
     const id = def?.id || 'hands';
     const wc = def?.wclass || '';
-    const isSol = id.includes('solaris') || id === 'uniq_sunsplitter' || id === 'laser_rifle';
-    const isObs = id.includes('obsidian') || id === 'uniq_ashreaver';
-    const isHrt = id.includes('heartwood') || id.includes('verdant') || id === 'uniq_thornpiercer';
+    const isSol = id.includes('solaris') || id === 'uniq_sunsplitter' || id === 'laser_rifle' || id === 'arc_carbine' || id === 'plasma_lance';
+    const isObs = id.includes('obsidian') || id === 'uniq_ashreaver' || id === 'ashwood_recurve' || id === 'runic_crossbow';
+    const isHrt = id.includes('heartwood') || id.includes('verdant') || id === 'uniq_thornpiercer' || id === 'worldroot_warbow';
     const headMat = isObs || isHrt ? 17 : (id === 'axe' || id === 'crude_axe' || id === 'pickaxe' || id === 'stone_club' || id === 'bone_spear') ? 16 : 18;
     const headSeed = isSol || isHrt ? 0.88 : 0.42;
     if (id === 'crude_axe') return { parts: [{ part: 'crude_haft', mat: 6, seed: 0.42 }, { part: 'crude_axe_head', mat: 7, seed: 0.05 }], style: 'chop', scale: 0.58, off: [0.22, -0.21, -0.36], rot: [-0.14, 0.46, 0.10] };
@@ -514,11 +515,20 @@ async function boot() {
     if (wc === 'spear') return { parts: [{ part: 'haft', mat: isHrt ? 17 : 15, seed: isHrt ? 0.88 : 0.42 }, { part: 'spear_head', mat: headMat, seed: headSeed }], style: 'thrust', scale: 0.56, off: [0.22, -0.22, -0.34], rot: [-0.72, 0.14, 0.06] };
     if (wc === 'sword1h') return { parts: [{ part: 'sword_hilt', mat: 15, seed: 0.42 }, { part: 'shortsword_blade', mat: headMat, seed: headSeed }], style: 'slash', scale: 0.56, off: [0.23, -0.22, -0.36], rot: [-0.20, 0.24, 0.12] };
     if (wc === 'sword2h') return { parts: [{ part: 'sword_hilt', mat: isObs ? 17 : 15, seed: 0.42 }, { part: 'sword_blade', mat: headMat, seed: headSeed }], style: 'slash', scale: 0.60, off: [0.24, -0.24, -0.38], rot: [-0.22, 0.26, 0.14] };
-    if (wc === 'staff') return { parts: [{ part: 'haft', mat: id === 'arcane_conduit' ? 17 : 15, seed: 0.42 }, { part: 'staff_head', mat: 17, seed: id === 'arcane_conduit' ? 0.88 : 0.42 }], style: 'recoil', scale: 0.54, off: [0.23, -0.22, -0.37], rot: [-0.18, 0.16, 0.06] };
+    if (wc === 'wand') {
+      const gemMat = def?.boltMat || 17;
+      const shaftMat = id.includes('petrified') ? 16 : id.includes('verdant') ? 6 : 15;
+      return { parts: [{ part: 'wand_shaft', mat: shaftMat, seed: 0.42 }, { part: 'wand_gem', mat: gemMat, seed: isHrt ? 0.88 : 0.42 }], style: 'recoil', scale: 0.64, off: [0.22, -0.17, -0.34], rot: [-0.06, 0.14, 0.06] };
+    }
+    if (wc === 'staff') {
+      const gemMat = def?.boltMat || 17;
+      const shaftMat = id.includes('abyssal') || id.includes('obsidian') ? 16 : id === 'arcane_conduit' || id.includes('worldroot') ? 17 : 15;
+      return { parts: [{ part: 'haft', mat: shaftMat, seed: 0.42 }, { part: 'staff_head', mat: gemMat, seed: id === 'arcane_conduit' || isHrt ? 0.88 : 0.42 }], style: 'recoil', scale: def?.tier >= 3 ? 0.60 : 0.54, off: [0.23, -0.22, -0.37], rot: [-0.18, 0.16, 0.06] };
+    }
     if (wc === 'torch') return { parts: [{ part: 'haft', mat: 15, seed: 0.42 }, { part: 'torch_head', mat: 20, seed: 0.50 }], style: 'chop', scale: 0.52, off: [0.24, -0.22, -0.36], rot: [-0.20, 0.12, 0.08] };
-    if (wc === 'bow') return { parts: [{ part: 'bow_body', mat: isHrt ? 17 : 15, seed: isHrt ? 0.88 : 0.42 }], style: 'recoil', scale: 0.58, off: [0.21, -0.15, -0.38], rot: [-0.08, 0.18, 0.22] };
-    if (wc === 'crossbow') return { parts: [{ part: 'crossbow_body', mat: headMat, seed: headSeed }], style: 'recoil', scale: 0.64, off: [0.21, -0.16, -0.35], rot: [-0.02, 0.06, 0.02] };
-    if (wc === 'gun') return { parts: [{ part: 'gun_body', mat: 18, seed: isSol ? 0.88 : 0.42 }], style: 'recoil', scale: 0.62, off: [0.21, -0.17, -0.35], rot: [-0.02, 0.06, 0.02] };
+    if (wc === 'bow') return { parts: [{ part: 'bow_body', mat: isHrt ? 17 : isObs ? 20 : 15, seed: isHrt ? 0.88 : 0.42 }], style: 'recoil', scale: id === 'crude_bow' ? 0.52 : 0.58, off: [0.21, -0.15, -0.38], rot: [-0.08, 0.18, 0.22] };
+    if (wc === 'crossbow') return { parts: [{ part: 'crossbow_body', mat: headMat, seed: headSeed }], style: 'recoil', scale: id === 'light_crossbow' ? 0.56 : 0.64, off: [0.21, -0.16, -0.35], rot: [-0.02, 0.06, 0.02] };
+    if (wc === 'gun') return { parts: [{ part: 'gun_body', mat: isSol ? 17 : 18, seed: isSol ? 0.88 : 0.42 }], style: 'recoil', scale: id === 'rivet_revolver' ? 0.48 : (id === 'rail_rifle' || id === 'plasma_lance' ? 0.70 : 0.62), off: [0.21, -0.17, -0.35], rot: [-0.02, 0.06, 0.02] };
     return { parts: [{ part: 'hand', mat: 22, seed: 0.42 }], style: 'punch', scale: 0.68, off: [0.21, -0.17, -0.34], rot: [-0.06, 0.24, 0.12] };
   }
 
@@ -717,6 +727,21 @@ async function boot() {
       if (spIdx >= 0) return spawnDevSpawner(spIdx, F[CX], F[CZ], F[FX], F[FZ]);
       const m = spawnDynMob(id, F[CX] + F[FX] * 9, F[CZ] + F[FZ] * 9, max(1, cardinalAt(F[CX], F[CZ]).ring), null, stars);
       return m ? `Spawned ${m.name} (${m.maxHp} HP · ${m.role} · Weak: ${m.weakTo})` : null;
+    },
+    tpForge: (dir, ring) => {
+      const cmap = { N: 'north', S: 'south', E: 'east', W: 'west', NORTH: 'north', SOUTH: 'south', EAST: 'east', WEST: 'west' };
+      const civ = cmap[dir] || 'west';
+      const site = findNearestDungeon(civ, ring, F[CX], F[CZ]);
+      if (!site) return null;
+      const enterZ = site.z - (site.gridN * site.cellSize) * 0.5 - 3.5;
+      const gy = landH(site.x, enterZ);
+      F[CX] = site.x; F[CZ] = enterZ; F[CY] = max(gy, 0) + 1.85;
+      F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1;
+      F[YAW] = 0; F[PIT] = -0.05;
+      revealFogAt(F[CX], F[CZ]);
+      player.discoverForge(site);
+      mapHud?.markDirty?.();
+      return `Teleported to ${site.icon} ${site.dungeonName} (${site.name} · ${civ.toUpperCase()} R${ring}) → (${site.x}, ${round(enterZ)})`;
     },
     biomeInfo: () => {
       const sp = biomeSpec(F[CX], F[CZ]);
@@ -992,6 +1017,9 @@ async function boot() {
     meshes.push(lm);
   }
   const SPAWNER_M = [0, 1, 2, 3, 4, 5].map((k) => { const sm = meshSpawner(k).build(); meshes.push(sm); return sm; });
+  const DUNGEON_WALL_M = meshBuilding('wall').build(); meshes.push(DUNGEON_WALL_M);
+  const DUNGEON_PILLAR_M = meshBuilding('pillar').build(); meshes.push(DUNGEON_PILLAR_M);
+  const SANCTUM_M = [0, 1, 2, 3].map((k) => { const sm = meshSanctumForge(k).build(); meshes.push(sm); return sm; });
   const DYN_MOB_M = {
     goblin:  (() => { const mm = meshMob('goblin').build(); meshes.push(mm); return mm; })(),
     golem:   (() => { const mm = meshMob('golem').build(); meshes.push(mm); return mm; })(),
@@ -1120,6 +1148,7 @@ async function boot() {
     c.skeletons = list(Wd.skeletons || [], 12);
     c.pines = Wd.pines.map((p) => list(p, 12)); c.oaks = Wd.oaks.map((o) => list(o, 12)); c.crystals = list(Wd.crystals, 12);
     c.birds = Wd.birds.map((b) => list(b, 8)); c.glints = list(Wd.glints, 8);
+    c.birdData = Wd.birds.map((b) => new Float32Array(b));
     c.jellies = list(Wd.jellies, 8);
     c.rabbits = list(Wd.rabbits, 8);
     c.deer = Wd.deer.map((d) => list(d, 8));
@@ -1131,6 +1160,9 @@ async function boot() {
     c.turkeys = list(Wd.turkeys || [], 8);
     c.ruins = Wd.ruins.map((r) => list(r, 12));
     c.spawners = (Wd.spawners || [[], [], [], [], [], []]).map((s) => list(s, 12));
+    c.dungeonWalls = list(Wd.dungeonWalls || [], 12);
+    c.dungeonPillars = list(Wd.dungeonPillars || [], 12);
+    c.sanctumForges = (Wd.sanctumForges || [[], [], [], []]).map((s) => list(s, 12));
     c.solitarySpawns = Wd.solitarySpawns || [];
     Q.writeTexture({ texture: tVol, origin: [slot(ci) * CVX / 2, 0, slot(cj) * CVX / 2] }, Wd.volD, { bytesPerRow: CVX, rowsPerImage: NY / 2 }, [CVX / 2, NY / 2, CVX / 2]);
     Q.writeTexture({ texture: tMap, origin: [slot(ci) * 128, slot(cj) * 128] }, Wd.gm, { bytesPerRow: 512 }, [128, 128]);
@@ -1425,6 +1457,9 @@ async function boot() {
     for (const c of vis) if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
     for (let k = 0; k < 5; k++) for (const c of vis) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
     for (let k = 0; k < 6; k++) for (const c of vis) if (c.spawners?.[k]?.n) { r.setVertexBuffer(1, c.spawners[k].buf); r.drawIndexed(SPAWNER_M[k].ib.length, c.spawners[k].n, SPAWNER_M[k].i0, SPAWNER_M[k].v0, 0); }
+    for (const c of vis) if (c.dungeonWalls?.n) { r.setVertexBuffer(1, c.dungeonWalls.buf); r.drawIndexed(DUNGEON_WALL_M.ib.length, c.dungeonWalls.n, DUNGEON_WALL_M.i0, DUNGEON_WALL_M.v0, 0); }
+    for (const c of vis) if (c.dungeonPillars?.n) { r.setVertexBuffer(1, c.dungeonPillars.buf); r.drawIndexed(DUNGEON_PILLAR_M.ib.length, c.dungeonPillars.n, DUNGEON_PILLAR_M.i0, DUNGEON_PILLAR_M.v0, 0); }
+    for (let k = 0; k < 4; k++) for (const c of vis) if (c.sanctumForges?.[k]?.n) { r.setVertexBuffer(1, c.sanctumForges[k].buf); r.drawIndexed(SANCTUM_M[k].ib.length, c.sanctumForges[k].n, SANCTUM_M[k].i0, SANCTUM_M[k].v0, 0); }
     for (const k of DYN_MOB_KEYS) if (dynMobBufs[k].n > 0) { const dm = DYN_MOB_M[k]; r.setVertexBuffer(1, dynMobBufs[k].buf); r.drawIndexed(dm.ib.length, dynMobBufs[k].n, dm.i0, dm.v0, 0); }
     for (let k = 0; k < NB_PIECES; k++) if (bBufs[k].n) { r.setVertexBuffer(1, bBufs[k].buf); r.drawIndexed(BMESH[k].ib.length, bBufs[k].n, BMESH[k].i0, BMESH[k].v0, 0); }
     for (const t of LOG_TYPES) if (logBufs[t].n) { const lm = LOG_MESH[t]; r.setVertexBuffer(1, logBufs[t].buf); r.drawIndexed(lm.ib.length, logBufs[t].n, lm.i0, lm.v0, 0); }
@@ -1783,9 +1818,18 @@ async function boot() {
 
   // ---------------------------------------------------------------- biome minimap, world map & wind gauge (src/ui/minimap.js)
   mapHud = createMapHud({
-    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct }),
+    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, discoveredForges: player.state.discoveredForges }),
     fogVis,
-    onMoveReveal: (px, pz) => { if (hypot(px - lastFogX, pz - lastFogZ) > 16) revealFogAt(px, pz); },
+    onMoveReveal: (px, pz) => {
+      if (hypot(px - lastFogX, pz - lastFogZ) > 16) {
+        revealFogAt(px, pz);
+        for (const site of getDungeonSites()) {
+          if (hypot(px - site.x, pz - site.z) < 48) {
+            if (player.discoverForge(site)) { mapHud?.markDirty?.(); scheduleSave(); }
+          }
+        }
+      }
+    },
   });
   const { mmBox, wgBox, bmBox, minimap, windGauge, bigMap } = mapHud;
 
@@ -2279,28 +2323,78 @@ async function boot() {
       if (player.useSelected()) { playSfx('craft'); scheduleSave(); hudUI.sync(); }
       return;
     }
-    if (def.kind === 'gun' || def.kind === 'laser') {
+    if (def.ammoType || def.kind === 'gun' || def.kind === 'laser') {
       if (player.state.actionCooldown > 0) return;
+      const isGun = def.kind === 'gun' || def.kind === 'laser';
       const isLaser = def.kind === 'laser';
+      const isBow = def.wclass === 'bow';
+      const staNeed = def.staCost || 0;
+      if (staNeed > 0 && !dev.god && player.state.stamina < staNeed) {
+        player.setStatus('Out of Stamina', 0.9);
+        hudUI.sync();
+        return;
+      }
+      const ammoType = def.ammoType || (isLaser ? 'cell' : 'slug');
+      const ammo = player.findBestAmmo(ammoType);
+      if (!ammo) {
+        const msg = ammoType === 'arrow'
+          ? '🏹 Out of Arrows — craft Flint Arrows (Logs + Stone + Feathers from birds)'
+          : ammoType === 'bolt'
+            ? '🎯 Out of Bolts — craft Crossbow Bolts (Feathers + Ingots/Plates)'
+            : ammoType === 'slug'
+              ? '🔫 Out of Slugs — craft Dominion Slugs at a Workbench'
+              : '⚡ Out of Energy Cells — craft Solaris Photonic Cells at a Workbench';
+        player.setStatus(msg, 2.2);
+        hudUI.sync();
+        return;
+      }
+      if (!dev.god && !dev.creative) player.consumeIngredients({ [ammo.id]: 1 });
+      if (staNeed > 0 && !dev.god) {
+        player.state.stamina = max(0, player.state.stamina - staNeed);
+        player.state.staminaDelay = 0.7;
+      }
       const skb = player.state.skillBonuses;
-      const tEff = (player.state.resonance.techEff || 1) * (player.state.augBonuses.toolMult || 1) * (skb.techDmgMult || 1) * (skb.combatMult || 1);
-      player.gainSkillXp('industry', 3);
+      const axisEff = def.axis === 'tech' ? (player.state.resonance.techEff || 1) : def.axis === 'magic' ? (player.state.resonance.magicEff || 1) : 1;
+      const mult = axisEff * (player.state.augBonuses.toolMult || 1) * (skb.combatMult || 1) * (isGun ? (skb.techDmgMult || 1) : 1);
+      if (isGun) player.gainSkillXp('industry', 3);
       player.gainSkillXp('combat', 3);
-      player.state.actionCooldown = isLaser ? 0.18 : 0.24;
+      player.state.actionCooldown = def.atkSpeed || (isLaser ? 0.18 : 0.28);
       player.state.hitPulse = 1.0;
       triggerVmSwing(def, true);
-      const spd = isLaser ? 85 : 52;
-      bolts.push({
-        x: F[CX] + F[FX] * 1.0, y: F[CY] + F[FY] * 1.0 - 0.1, z: F[CZ] + F[FZ] * 1.0,
-        vx: F[FX] * spd, vy: F[FY] * spd, vz: F[FZ] * spd,
-        life: isLaser ? 0.9 : 1.6, dmg: round((def.huntDmg || 85) * tEff), mat: isLaser ? 17 : 18,
-      });
-      playSfx(isLaser ? 'laser' : 'cannon');
-      if (player.state.resonance.interference > 0.2) player.setStatus(`⚠ Tech/Magic Interference (${round(player.state.resonance.techEff * 100)}% power)`, 1.4);
+      const spd = def.projSpd || (isLaser ? 85 : isBow ? 44 : 58);
+      const pellets = def.pellets || 1;
+      const spread = def.spread || 0;
+      const baseDmg = (def.huntDmg || 50) + (ammo.ammoDmg || 0) / (pellets > 1 ? 2.5 : 1);
+      const crit = def.special === 'silent_crit' && Math.random() < 0.35 ? 2.0 : 1.0;
+      const shotDmg = max(1, round(baseDmg * mult * crit));
+      const shotLife = clamp((def.range || 45) / spd + 0.35, 0.75, 2.6);
+      const rx = -F[FZ], rz = F[FX];
+      const rLen = max(0.001, hypot(rx, rz));
+      const ux = rx / rLen, uz = rz / rLen;
+      for (let p = 0; p < pellets; p++) {
+        const sx = spread ? (Math.random() - 0.5) * 2 * spread : 0;
+        const sy = spread ? (Math.random() - 0.5) * 1.5 * spread : 0;
+        const dx = F[FX] + ux * sx, dy = F[FY] + sy, dz = F[FZ] + uz * sx;
+        const dLen = max(0.001, hypot(dx, dy, dz));
+        bolts.push({
+          x: F[CX] + F[FX] * 0.9, y: F[CY] + F[FY] * 0.9 - 0.08, z: F[CZ] + F[FZ] * 0.9,
+          vx: (dx / dLen) * spd, vy: (dy / dLen) * spd, vz: (dz / dLen) * spd,
+          grav: def.grav || 0,
+          life: shotLife,
+          dmg: shotDmg,
+          dmgType: ammo.dmgType || def.dmgType || 'pierce',
+          splash: def.splash || 0,
+          sz: def.splash ? 0.92 : isBow ? 0.34 : (def.wclass === 'crossbow' ? 0.42 : 0.52),
+          mat: ammo.mat || (isLaser ? 17 : 18),
+        });
+      }
+      playSfx(isLaser ? 'laser' : isGun ? 'cannon' : 'hit');
+      if (crit > 1) player.setStatus(`🌙 Whisperwind Crit! (${shotDmg} dmg)`, 1.0);
+      else if (def.axis !== 'neutral' && player.state.resonance.interference > 0.2) player.setStatus(`⚠ Tech/Magic Interference (${round(axisEff * 100)}% power)`, 1.4);
       hudUI.sync();
       return;
     }
-    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'campfire' && aimTarget.node.type !== 'hearth' && aimTarget.node.type !== 'culinary_forge' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'raft' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'door' && aimTarget.node.type !== 'bed' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin' && aimTarget.node.type !== 'skeleton') {
+    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'sanctum_forge' && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'campfire' && aimTarget.node.type !== 'hearth' && aimTarget.node.type !== 'culinary_forge' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'raft' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'door' && aimTarget.node.type !== 'bed' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin' && aimTarget.node.type !== 'skeleton') {
       const { chunk, node } = aimTarget;
       if (node.type === 'tree' && def.id === 'hands') {
         player.setStatus('🪓 Need an Axe — combine Fallen Fronds + Small Stones to craft a Crude Frond Axe', 2.2);
@@ -2431,28 +2525,75 @@ async function boot() {
       hudUI.sync();
       return;
     }
+    if (def.kind === 'wand') {
+      if (player.state.actionCooldown > 0) return;
+      const res = player.state.resonance;
+      const skb = player.state.skillBonuses;
+      const mEff = (res.magicEff || 1) * (player.state.augBonuses.spellMult || 1) * (skb.spellMult || 1);
+      const cost = dev.god ? 0 : max(1, round((def.mpCost || 7) * (player.state.research.t3 ? 0.75 : 1) * (skb.spellCostMult || 1) / (res.magicEff || 1)));
+      if (cost > 0 && player.state.mana < cost) { player.setStatus(`Need ${cost} Mana`, 1.0); hudUI.sync(); return; }
+      player.state.mana = max(0, player.state.mana - cost);
+      player.state.manaDelay = 0.75;
+      player.state.actionCooldown = def.atkSpeed || 0.24;
+      player.state.hitPulse = 1.0;
+      triggerVmSwing(def, true);
+      player.gainSkillXp('arcane', 5);
+      const spd = def.projSpd || 58;
+      bolts.push({
+        x: F[CX] + F[FX] * 0.85, y: F[CY] + F[FY] * 0.85 - 0.08, z: F[CZ] + F[FZ] * 0.85,
+        vx: F[FX] * spd, vy: F[FY] * spd, vz: F[FZ] * spd,
+        life: clamp((def.range || 42) / spd + 0.25, 0.7, 1.8),
+        dmg: max(1, round((def.spellDmg || 42) * mEff)),
+        dmgType: 'arcane',
+        siphonHp: def.siphonHp || 0,
+        sz: 0.48,
+        mat: def.boltMat || 20,
+      });
+      playSfx('bolt');
+      if (res.interference > 0.2) player.setStatus(`⚠ Tech/Magic Interference (${round(mEff * 100)}% power)`, 1.4);
+      hudUI.sync();
+      return;
+    }
     if (def.kind === 'mana') {
       const sp = player.getActiveSpell();
       const res = player.state.resonance;
       const skb = player.state.skillBonuses;
       const mEff = (res.magicEff || 1) * (player.state.augBonuses.spellMult || 1) * (skb.spellMult || 1);
-      const cost = max(1, round(sp.cost * (player.state.research.t3 ? 0.75 : 1) * (skb.spellCostMult || 1) / (res.magicEff || 1)));
+      const baseCost = sp.id === 'bolt' ? (def.mpCost || sp.cost) : sp.cost;
+      const cost = dev.god ? 0 : max(1, round(baseCost * (player.state.research.t3 ? 0.75 : 1) * (skb.spellCostMult || 1) / (res.magicEff || 1)));
       if (player.state.actionCooldown > 0) return;
-      if (player.state.mana < cost) { player.setStatus(`Need ${cost} Mana`, 1.1); hudUI.sync(); return; }
+      if (cost > 0 && player.state.mana < cost) { player.setStatus(`Need ${cost} Mana`, 1.1); hudUI.sync(); return; }
       player.state.mana = max(0, player.state.mana - cost);
       player.state.manaDelay = 0.85;
-      player.state.actionCooldown = 0.35;
+      player.state.actionCooldown = def.atkSpeed || 0.35;
       player.state.hitPulse = 1.0;
       triggerVmSwing(def, true);
       player.gainSkillXp('arcane', 8);
       if (res.interference > 0.2) player.setStatus(`⚠ Tech/Magic Interference (${round(mEff * 100)}% power)`, 1.5);
-      const isT2 = def.id === 'arcane_conduit';
       if (sp.id === 'bolt') {
-        bolts.push({
-          x: F[CX] + F[FX] * 0.9, y: F[CY] + F[FY] * 0.9 - 0.1, z: F[CZ] + F[FZ] * 0.9,
-          vx: F[FX] * 32, vy: F[FY] * 32, vz: F[FZ] * 32,
-          life: 2.2, dmg: round((isT2 ? 82 : 55) * mEff),
-        });
+        const spd = def.projSpd || 44;
+        const pellets = def.pellets || 1;
+        const spread = def.spread || 0;
+        const shotDmg = max(1, round((def.spellDmg || 55) * mEff));
+        const rx = -F[FZ], rz = F[FX];
+        const rLen = max(0.001, hypot(rx, rz));
+        const ux = rx / rLen, uz = rz / rLen;
+        for (let p = 0; p < pellets; p++) {
+          const frac = pellets > 1 ? (p - (pellets - 1) * 0.5) * spread : 0;
+          const dx = F[FX] + ux * frac, dy = F[FY], dz = F[FZ] + uz * frac;
+          const dLen = max(0.001, hypot(dx, dy, dz));
+          bolts.push({
+            x: F[CX] + F[FX] * 0.9, y: F[CY] + F[FY] * 0.9 - 0.1, z: F[CZ] + F[FZ] * 0.9,
+            vx: (dx / dLen) * spd, vy: (dy / dLen) * spd, vz: (dz / dLen) * spd,
+            life: clamp((def.range || 52) / spd + 0.35, 1.0, 2.4),
+            dmg: shotDmg,
+            dmgType: 'arcane',
+            splash: def.splash || 0,
+            siphonHp: def.siphonHp || 0,
+            sz: def.splash ? 0.96 : 0.72,
+            mat: def.boltMat || 17,
+          });
+        }
         playSfx('bolt');
       } else if (sp.id === 'orb') {
         if (lightOrbs.length >= 6) lightOrbs.shift();
@@ -2692,6 +2833,11 @@ async function boot() {
               scheduleSave();
             }
             toggleMach({ id: 'codex', type: 'codex' });
+            break;
+          }
+          if (!invOpen && aimTarget?.node?.type === 'sanctum_forge') {
+            if (player.discoverForge(aimTarget.node)) { mapHud?.markDirty?.(); scheduleSave(); }
+            toggleMach(aimTarget.node);
             break;
           }
           if (!invOpen && (aimTarget?.node?.type === 'machine' || aimTarget?.node?.type === 'workbench' || aimTarget?.node?.type === 'campfire' || aimTarget?.node?.type === 'hearth' || aimTarget?.node?.type === 'culinary_forge' || aimTarget?.node?.type === 'hub' || aimTarget?.node?.type === 'booster' || aimTarget?.node?.type === 'stardrive' || aimTarget?.node?.type === 'alembic' || aimTarget?.node?.type === 'plan_gate' || aimTarget?.node?.type === 'sanctuary' || aimTarget?.node?.type === 'planar_altar')) { toggleMach(aimTarget.node.building); break; }
@@ -3105,38 +3251,149 @@ async function boot() {
         hudUI.syncPower(lastGrid);
         if (machOpen) hudUI.syncMachine(lastGrid);
 
-        // Update flying Arcane Bolts & hovering Light Orbs
+        // Update flying Projectiles (Arrows, Crossbow Bolts, Slugs, Laser/Plasma & Arcane Bolts) & Light Orbs
         const tNow = F[TIME];
+        const BIRD_LOOT = [
+          { name: 'Seagull', f: 2, m: 1 }, { name: 'Pelican', f: 3, m: 1 }, { name: 'Frigatebird', f: 3, m: 1 },
+          { name: 'Crow', f: 2, m: 1 }, { name: 'Raven', f: 3, m: 1 }, { name: 'Giant Condor', f: 5, m: 2 },
+          { name: 'Red-Tailed Hawk', f: 3, m: 1 }, { name: 'Bald Eagle', f: 5, m: 2 }, { name: 'Scarlet Ibis', f: 3, m: 1 },
+        ];
+        const ZERO8 = new Float32Array(8);
         for (let i = bolts.length - 1; i >= 0; i--) {
           const b = bolts[i];
+          if (b.grav) b.vy -= b.grav * dt;
           b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
           b.life -= dt;
           let hit = b.life <= 0 || rockD(b.x, b.y, b.z) > 0;
+          const bType = b.dmgType || 'pierce';
+          // 1) Dynamic Mobs (Ring 1–3 raiders, giants, serpents, dragons, bosses)
+          if (!hit) {
+            for (const dm of dynMobs) {
+              if (dm.dead) continue;
+              if (hypot(b.x - dm.x, b.z - dm.z) < max(1.1, dm.r * 1.15) && b.y >= dm.y - 0.5 && b.y <= dm.y + dm.h + 0.8) {
+                hit = true;
+                const resM = dm.weakTo === bType ? 1.5 : 1.0;
+                const dealt = max(1, round(b.dmg * resM));
+                dm.hp = max(0, dm.hp - dealt);
+                dm.aggro = true;
+                if (b.siphonHp > 0) player.state.health = min(player.state.maxHealth, player.state.health + b.siphonHp);
+                playSfx('crystal');
+                if (dm.hp <= 0) {
+                  dm.dead = true;
+                  const parts = [];
+                  for (const [id, qty] of Object.entries(dm.drops || {})) {
+                    const got = qty - player.addItem(id, qty);
+                    if (got > 0 && ITEMS[id]) parts.push(`+${got} ${ITEMS[id].icon} ${ITEMS[id].name}`);
+                  }
+                  player.gainSkillXp('combat', 14);
+                  playSfx('break');
+                  player.showLoot(parts.length ? `${dm.name}: ${parts.join(' · ')}` : `${dm.name} defeated!`);
+                  scheduleSave();
+                } else if (resM > 1.2) {
+                  player.setStatus(`💥 WEAK! ${dealt} ${bType} (${dm.hp}/${dm.maxHp} HP)`, 1.0);
+                }
+                break;
+              }
+            }
+          }
+          // 2) Fauna (Wild Turkeys, Deer, Rabbits, Wolves, Leopards, Lizards, Crabs), Spawners & Flying Sky Birds
           if (!hit) {
             const ci = floor(b.x / CHK), cj = floor(b.z / CHK);
             for (let dj = -1; dj <= 1 && !hit; dj++) for (let di = -1; di <= 1 && !hit; di++) {
               const ch = chunks.get(ckey(ci + di, cj + dj));
-              if (!ch || !ch.fauna) continue;
-              for (const f of ch.fauna) {
-                if (f.dead) continue;
-                const p = faunaPos(f, tNow);
-                if (hypot(b.x - p[0], b.y - p[1], b.z - p[2]) < 1.35 * f.sz) {
-                  hit = true;
-                  f.hp = max(0, f.hp - b.dmg);
-                  playSfx('crystal');
-                  if (f.hp <= 0) {
-                    removeNodeFromChunk(ch, f);
-                    const parts = [];
-                    for (const [id, qty] of Object.entries(f.drops)) {
-                      const got = qty - player.addItem(id, qty);
-                      if (got > 0) parts.push(`+${got} ${ITEMS[id].icon} ${ITEMS[id].name}`);
+              if (!ch) continue;
+              if (ch.fauna) {
+                for (const f of ch.fauna) {
+                  if (f.dead) continue;
+                  const p = faunaPos(f, tNow);
+                  if (hypot(b.x - p[0], b.y - p[1], b.z - p[2]) < 1.35 * f.sz) {
+                    hit = true;
+                    const resM = MOB_RESIST[f.kind]?.[bType] ?? 1.0;
+                    f.hp = max(0, f.hp - max(1, round(b.dmg * resM)));
+                    if (b.siphonHp > 0) player.state.health = min(player.state.maxHealth, player.state.health + b.siphonHp);
+                    playSfx('crystal');
+                    if (f.hp <= 0) {
+                      removeNodeFromChunk(ch, f);
+                      const parts = [];
+                      for (const [id, qty] of Object.entries(f.drops)) {
+                        const got = qty - player.addItem(id, qty);
+                        if (got > 0 && ITEMS[id]) parts.push(`+${got} ${ITEMS[id].icon} ${ITEMS[id].name}`);
+                      }
+                      playSfx('break');
+                      player.showLoot(parts.length ? parts.join(' · ') : 'Inventory full!');
+                      scheduleSave();
                     }
-                    playSfx('break');
-                    player.showLoot(parts.length ? parts.join(' · ') : 'Inventory full!');
-                    scheduleSave();
+                    break;
                   }
-                  break;
                 }
+              }
+              if (!hit && ch.nodes) {
+                for (const nd of ch.nodes) {
+                  if (nd.dead || nd.type !== 'spawner') continue;
+                  if (hypot(b.x - nd.x, b.z - nd.z) < (nd.r || 2.0) + 0.5 && b.y >= nd.y - 0.5 && b.y <= nd.y + (nd.h || 3.5) + 0.8) {
+                    hit = true;
+                    combatAI.alertSpawnerPack(nd.id);
+                    nd.hp = max(0, nd.hp - b.dmg);
+                    playSfx('crystal');
+                    if (nd.hp <= 0) {
+                      removeNodeFromChunk(ch, nd);
+                      const parts = [];
+                      for (const [id, qty] of Object.entries(nd.drops || {})) {
+                        const got = qty - player.addItem(id, qty);
+                        if (got > 0 && ITEMS[id]) parts.push(`+${got} ${ITEMS[id].icon} ${ITEMS[id].name}`);
+                      }
+                      playSfx('break');
+                      player.showLoot(parts.length ? `${nd.name} destroyed: ${parts.join(' · ')}` : `${nd.name} destroyed!`);
+                      scheduleSave();
+                    }
+                    break;
+                  }
+                }
+              }
+              // 3) Flying Sky Birds (Gulls, Pelicans, Crows, Ravens, Condors, Hawks, Eagles, Ibis -> Feathers!)
+              if (!hit && ch.birdData) {
+                for (let sp = 0; sp < ch.birdData.length && !hit; sp++) {
+                  const arr = ch.birdData[sp];
+                  if (!arr || !arr.length || !ch.birds[sp]?.buf) continue;
+                  const kOval = (sp === 0 || (sp >= 5 && sp <= 7)) ? 0.8 : 1.0;
+                  const bob = sp === 0 ? 2.2 : ((sp >= 3 && sp <= 7) ? 1.4 : 0.3);
+                  for (let bi = 0; bi < arr.length; bi += 8) {
+                    const sz = arr[bi + 6];
+                    if (sz <= 0) continue;
+                    const ta = tNow * arr[bi + 5] + arr[bi + 4];
+                    const R = arr[bi + 3];
+                    const bx = arr[bi] + R * cos(ta);
+                    const by = arr[bi + 1] + bob * sin(2 * ta + arr[bi + 7] * 6);
+                    const bz = arr[bi + 2] + R * kOval * sin(ta);
+                    if (hypot(b.x - bx, b.y - by, b.z - bz) < max(2.2, 2.7 * sz)) {
+                      hit = true;
+                      arr[bi + 6] = 0;
+                      Q.writeBuffer(ch.birds[sp].buf, (bi / 8) * 32, ZERO8);
+                      const bl = BIRD_LOOT[sp] || BIRD_LOOT[0];
+                      const parts = [];
+                      const gf = bl.f - player.addItem('feather', bl.f);
+                      if (gf > 0) parts.push(`+${gf} ${ITEMS.feather.icon} ${ITEMS.feather.name}`);
+                      const gm = bl.m - player.addItem('raw_meat', bl.m);
+                      if (gm > 0) parts.push(`+${gm} ${ITEMS.raw_meat.icon} ${ITEMS.raw_meat.name}`);
+                      player.gainSkillXp('combat', 6);
+                      playSfx('break');
+                      player.showLoot(`🪶 Hunted ${bl.name}: ${parts.join(' · ')}`);
+                      scheduleSave();
+                      break;
+                    }
+                  }
+                }
+              }
+            }
+          }
+          // Plasma Cannon AoE Splash on impact
+          if (hit && b.splash > 0) {
+            for (const dm of dynMobs) {
+              if (dm.dead) continue;
+              if (hypot(b.x - dm.x, b.z - dm.z) < b.splash) {
+                dm.hp = max(0, dm.hp - round(b.dmg * 0.55));
+                dm.aggro = true;
+                if (dm.hp <= 0) dm.dead = true;
               }
             }
           }
@@ -3151,7 +3408,7 @@ async function boot() {
           let k = 0;
           for (let i = 0; i < bolts.length && k < MAX_ORBS; i++, k++) {
             const b = bolts[i], o = k * 12;
-            orbData[o] = b.x; orbData[o + 1] = b.y; orbData[o + 2] = b.z; orbData[o + 3] = b.mat === 18 ? 0.65 : 0.85;
+            orbData[o] = b.x; orbData[o + 1] = b.y; orbData[o + 2] = b.z; orbData[o + 3] = b.sz || (b.mat === 18 ? 0.65 : 0.85);
             orbData[o + 4] = 0; orbData[o + 5] = 0; orbData[o + 6] = 0; orbData[o + 7] = 1;
             orbData[o + 8] = b.mat || 17; orbData[o + 9] = 0.5; orbData[o + 10] = 1; orbData[o + 11] = 0;
           }
@@ -3531,6 +3788,14 @@ async function boot() {
           hudUI.syncActionHint(`⛵ ${sName} · ${abs(raftSpeed).toFixed(1)} m/s · 🌬 Wind ${wDir} (${sailWindLbl}) · ${ctrl} · [E] Disembark`);
         } else if (gliding) {
           hudUI.syncActionHint('🪂 Mana Gliding · Release [SPACE] to drop');
+        } else if (selDef?.ammoType) {
+          const bestA = player.findBestAmmo(selDef.ammoType);
+          const cntA = player.countAmmoType(selDef.ammoType);
+          const aLbl = bestA ? `${bestA.icon} ${bestA.name} (${dev.god || dev.creative ? '∞' : `×${cntA}`})` : '⚠ No Ammo';
+          hudUI.syncActionHint(`${selDef.icon} ${selDef.name} · ${aLbl} · [LMB] Shoot`);
+        } else if (selDef?.kind === 'wand') {
+          const c = Math.round((selDef.mpCost || 7) * (player.state.research.t3 ? 0.75 : 1));
+          hudUI.syncActionHint(`${selDef.icon} ${selDef.name} (${c} MP${selDef.siphonHp ? ` · +${selDef.siphonHp} HP/hit` : ''}) · [LMB] Cast`);
         } else if (selDef?.kind === 'mana') {
           const sp = player.getActiveSpell();
           const c = Math.round(sp.cost * (player.state.research.t3 ? 0.75 : 1));
