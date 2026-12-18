@@ -14,6 +14,7 @@ import { isHarvested } from '../engine/save.js';
 import { pickLoreForLocation, CASTAWAY_JOURNALS } from '../game/lore.js';
 import { SPAWNER_DEFS, pickSpawnerKind, pickSolitaryMob } from '../game/encounters.js';
 import { buildDungeonInChunk, isInsideDungeon } from './dungeons.js';
+import { packGrass } from './grass.js';
 
 // Mystic/crystal region intensity (both on land and underwater)
 export const zoneP = (x, z) => biomeAt(x, z).mystic;
@@ -1509,7 +1510,14 @@ export function* makeChunk(D, T, ci, cj) {
     X0, Z0, X1, Z1, dungeonWalls, dungeonPillars, sanctumForges, nodes, solitarySpawns, addBox: addBoxCol,
   });
 
+  // grass on open ground: not in caves (well below the land surface) nor on dungeon floors
+  const grass = packGrass(T, ci, cj, (x, y, z) => {
+    const i = clamp(floor((x - X0) / CHK * 128), 0, 127), j = clamp(floor((z - Z0) / CHK * 128), 0, 127);
+    return y < gm[(i + 128 * j) * 4 + 1] / 255 * 96 - 52 - 2.5 || isInsideDungeon(x, z, 0.5);
+  });
+
   return {
+    grass,
     glints: new Float32Array(glints),
     nodes,
     fauna,

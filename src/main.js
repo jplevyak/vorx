@@ -1,6 +1,7 @@
 // ============================================================================
 // Vorx — Pure WebGPU First-Person Renderer, World Streamer & Game Loop
 // ============================================================================
+import { GCELLS, GCELLW, GRASS, GRASS_STRIDE, clearGrass, grassBlades, grassIndices } from './world/grass.js';
 import { LV, SV, SHADOW, AA, WATER, mob, keep } from './engine/quality.js';
 import {
   sin, cos, sqrt, min, max, abs, floor, ceil, PI, atan2, hypot, exp, round,
@@ -221,6 +222,8 @@ async function boot() {
   const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back' });
   const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
   const pFol = scenePipe(mSolid, 'vsFol', 'fsFol', [vbFol, ibSolid], { layout: plFol, a2c: true });
+  const pGrass = scenePipe(mSolid, 'vsGrass', 'fsGrass', [{ arrayStride: GRASS_STRIDE, stepMode: 'instance', attributes: [A(0, 0, 'float32x3'), A(1, 12, 'snorm8x4')] }]);
+  const grassIdx = grassIndices(), ibGrass = buf(grassIdx.ib, BU.INDEX);
   const pLeaf = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 9 } });
   const pLeaf5 = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 5 } });
   const pLeafS = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3, FAR: 70 } });
@@ -588,6 +591,7 @@ async function boot() {
   }
 
   function rebuildBuildingBuffers() {
+    for (const c of chunks.values()) if (c.grass.n && clearGrass(c.grass, c.ci, c.cj, buildings)) Q.writeBuffer(c.grass.buf, 0, c.grass.data);
     const groups = BUILD_PIECES.map(() => []);
     const logGroups = Object.fromEntries(LOG_TYPES.map((t) => [t, []]));
     const beltSegs = [];
@@ -1177,6 +1181,9 @@ async function boot() {
     const solidData = new Float32Array((nSolid + 1) * 12);
     solidData.set(Wd.solids.data);
     solidData.set([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0], nSolid * 12);
+    const gr = Wd.grass;
+    clearGrass(gr, ci, cj, buildings);
+    c.grass = { n: gr.n, data: gr.data, start: gr.start, lo: gr.lo, hi: gr.hi, buf: gr.n ? mk(gr.data, BU.VERTEX | BU.COPY_DST) : null };
     c.ibS = mk(solidData, BU.VERTEX); c.nSolid = nSolid; c.solids = Wd.solids.ranges;
     const inst = (o, data) => ({ n: o.n, start: o.start, lo: o.lo, hi: o.hi, buf: o.n ? mk(data, BU.VERTEX) : null });
     c.shells = Wd.shells.map((o) => inst(o, o.data));
@@ -1423,6 +1430,28 @@ async function boot() {
     }
   }
 
+  // grass: each visible cell draws only as many blades per clump as survive at its nearest point
+  function drawGrass(r, c) {
+    const G = c.grass, gd = sqrt(det), hw = GCELLW / 2, ex = hw + 0.8, tx = TANH * W / H;
+    if (!G.n) return;
+    const fx = F[FX], fy = F[FY], fz = F[FZ], rx = F[RX], rz = F[RZ], ux = F[UX], uy = F[UY], uz = F[UZ];
+    let bound = false;
+    for (let i = 0; i < GCELLS * GCELLS; i++) {
+      const n = G.start[i + 1] - G.start[i];
+      if (!n) continue;
+      const px = c.ci * CHK + (i % GCELLS + 0.5) * GCELLW - F[CX], pz = c.cj * CHK + (floor(i / GCELLS) + 0.5) * GCELLW - F[CZ];
+      const py = (G.lo[i] + G.hi[i]) / 2 - F[CY], hy = (G.hi[i] - G.lo[i]) / 2, ey = hy + 0.8;
+      const d = hypot(max(abs(px) - hw, 0), max(abs(py) - hy, 0), max(abs(pz) - hw, 0)), blades = grassBlades(d, gd);
+      if (!blades) continue;
+      const lim = px * fx + py * fy + pz * fz + ex * (abs(fx) + abs(fz)) + ey * abs(fy);
+      if (lim < 0 || abs(px * rx + pz * rz) - ex * (abs(rx) + abs(rz)) > lim * tx) continue;
+      if (abs(px * ux + py * uy + pz * uz) - ex * (abs(ux) + abs(uz)) - ey * abs(uy) > lim * TANH) continue;
+      if (!bound) { r.setVertexBuffer(0, G.buf); bound = true; }
+      const L = grassIdx.lods[d < 12 * gd ? 0 : d < 30 * gd ? 1 : 2];
+      r.drawIndexed(L.per * blades, n, L.first, 0, G.start[i]);
+    }
+  }
+
   // draws the leaf cards of one plant list; the foliage pipeline and buffers must be bound
   const drawLeaves = (r, list, mesh) => { const l = mesh.leaves; if (l && list.n) { r.setVertexBuffer(1, list.buf); r.drawIndexed(l.ib.length, list.n, l.i0, l.v0, 0); } };
   const vis = [];
@@ -1532,6 +1561,7 @@ async function boot() {
       drawLeaves(r, c.palms, PALM); drawLeaves(r, c.fanPalms, FAN_PALM); drawLeaves(r, c.ferns, FERN_M);
       drawLeaves(r, c.elephantEars, ELEPHANT_M); drawLeaves(r, c.fronds, FROND_M);
     }
+    if (F[CY] > 0) { r.setPipeline(pGrass); r.setIndexBuffer(ibGrass, 'uint16'); for (const c of vis) if (c.dist < GRASS.range * GRASS.range) drawGrass(r, c); }
     r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
     for (const c of vis) if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
     for (let k = 0; k < 5; k++) for (const c of vis) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }

@@ -1,3 +1,4 @@
+import { GRASS } from "../world/grass.js";
 import { LV, SHADOW, AA, WATER, RAYN } from "../engine/quality.js";
 import { YTOP, SWELL_Q, SWELL, KS, CHK, NY, VS, OY, SURF_R, SURF_S } from "../engine/math.js";
 import { WORLD_SEED } from "../world/terrain.js";
@@ -418,6 +419,7 @@ fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2. * cross(q.xyz, cross(q.xyz,
 
 // ---------------------------------------------------------------- solid meshes (terrain, rocks, set pieces, sponges, coral)
 export const W_SOLID = S_B + /*wgsl*/`
+const GBLADES = ${GRASS.blades}.; const GRANGE = ${GRASS.range}.; const GHALF = ${GRASS.half}.; const GWIDTH = f32(${GRASS.width});
 // wind offset shared by trunks and leaf cards, so leaves stay on their twigs
 fn treeSway(p: vec3f, aux: f32, sc: f32, mat: f32, sd: f32) -> vec3f {
   let t = g.cam.w; let ph = sd * 40.; let h = max(p.y, 0.) * sc;
@@ -504,6 +506,42 @@ fn lamps(wp: vec3f, N: vec3f, V: vec3f, alb: vec3f, gloss: f32) -> vec3f {
   }
   return c;
 }
+// cardinal regions by distance and direction from the world centre
+struct Rg { wN: f32, wS: f32, wE: f32, wW: f32, diag: f32, deep: f32, dist: f32 };
+fn region(xz: vec2f) -> Rg {
+  var r: Rg;
+  r.dist = length(xz);
+  let ring = ss(560., 860., r.dist); let d = xz / max(r.dist, 1.);
+  r.deep = ss(1450., 2800., r.dist);
+  r.wN = pow(max(0., -d.y), 2.2) * ring; r.wS = pow(max(0., d.y), 2.2) * ring;
+  r.wE = pow(max(0., d.x), 2.2) * ring; r.wW = pow(max(0., -d.x), 2.2) * ring;
+  r.diag = ss(.58, .88, clamp(min(abs(d.x), abs(d.y)) * 1.4142, 0., 1.)) * ring;
+  return r;
+}
+// meadow colour, shared by the ground and the grass blades on it. Ac, Bh, Cc: detail noise at scales .1, .43, 1.9
+fn meadowCol(r: Rg, ny: f32, lush: f32, myst: f32, Ac: f32, Bh: f32, Cc: f32) -> vec3f {
+  let dry = ss(.52, .30, lush);
+  var c = mix(vec3f(.24, .34, .11), vec3f(.10, .27, .08), lush) * (.75 + .45 * Bh) * (.85 + .3 * Cc);
+  c = mix(c, vec3f(.30, .24, .12) * (.75 + .4 * Bh), ss(.74, .56, ny) * .65);
+  // North (Iron Dominion): soot-grey slag steppes (dry) & dark ironpine moss (lush), rust tint deeper in Ring 2+
+  c = mix(c, mix(vec3f(.14, .20, .14), mix(vec3f(.24, .22, .20), vec3f(.32, .20, .14), r.deep), dry) * (.72 + .46 * Bh), r.wN * .82);
+  // South (Solaris Lattice): golden-ochre sunbleached desert dunes (dry) & pale ceramic-sage oases (lush)
+  c = mix(c, mix(vec3f(.38, .42, .22), mix(vec3f(.72, .58, .34), vec3f(.78, .72, .56), r.deep), dry) * (.82 + .32 * Bh), r.wS * .88);
+  // West (Obsidian Conclave): charred volcanic ash flats (dry) & deep obsidian-violet moss (lush)
+  c = mix(c, mix(vec3f(.14, .10, .18), vec3f(.16, .14, .15), dry) * (.70 + .48 * Bh), r.wW * .88);
+  // East (Verdant Communion): deep emerald heartwood canopy (lush) & warm golden-green savanna (dry)
+  c = mix(c, mix(vec3f(.06, .28, .12), vec3f(.32, .38, .14), dry) * (.76 + .44 * Bh), r.wE * .72);
+  // Diagonal War-Zone Margins: scorched cratered ochre-ash wasteland
+  c = mix(c, vec3f(.24, .20, .15) * (.68 + .52 * Bh), r.diag * .65);
+  // Mystic Crystal Grove ground tint (indigo-teal moss)
+  return mix(c, mix(vec3f(.06, .19, .24), vec3f(.16, .09, .28), Ac) * (.7 + .5 * Bh), myst * .88);
+}
+// how thickly blades grow, 0..1: sparse in deserts, ash flats and war zones, none on beaches, cliffs and peaks
+fn grassCover(r: Rg, y: f32, ny: f32, lush: f32) -> f32 {
+  let dry = ss(.52, .30, lush);
+  let m = ss(2.5, 4.2, y) * ss(21.5, 16., y) * ss(.60, .80, ny);
+  return m * mix(1., .72, dry) * (1. - r.wS * dry * .85) * (1. - r.wW * mix(.35, .8, dry)) * (1. - r.wN * dry * .55) * (1. - r.diag * .7);
+}
 struct TP { h: f32, c: f32, n: vec3f };
 fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   var w = pow(abs(n), vec3f(4.)); w /= (w.x + w.y + w.z);
@@ -566,43 +604,19 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       bump = mix(bump, .22, sand); gloss = mix(gloss, .55 * wet * ss(-1., .2, y), sand);
 
       // Radial Cardinal & Sub-Biome Palette Modulation (North=Iron/Soot, South=Solaris/Desert, West=Obsidian/Ash, East=Verdant/Spirit)
-      let cDist = length(i.wp.xz);
-      let cRing = ss(560., 860., cDist);
-      let cDeep = ss(1450., 2800., cDist);
-      let cDir = i.wp.xz / max(cDist, 1.);
-      let wN = pow(max(0., -cDir.y), 2.2) * cRing;
-      let wS = pow(max(0.,  cDir.y), 2.2) * cRing;
-      let wE = pow(max(0.,  cDir.x), 2.2) * cRing;
-      let wW = pow(max(0., -cDir.x), 2.2) * cRing;
-      let wDiag = ss(.58, .88, clamp(min(abs(cDir.x), abs(cDir.y)) * 1.4142, 0., 1.)) * cRing;
+      let rg = region(i.wp.xz); let wN = rg.wN; let wS = rg.wS; let wE = rg.wE; let wW = rg.wW; let cDeep = rg.deep; let cDist = rg.dist;
 
       // Temperate meadows, forests & cardinal sub-biomes (plains/desert vs forest/grove modulated by moisture gm.a)
       let grassSlope = ss(.56, .76, n0.y);
       let grassMask = ss(2.1, 3.8, y) * ss(23., 16., y) * grassSlope;
       let lush = gm.a;
-      let dryMask = ss(.52, .30, lush);
-      var grass = mix(vec3f(.24, .34, .11), vec3f(.10, .27, .08), lush) * (.75 + .45 * B.h) * (.85 + .3 * C.c);
-      grass = mix(grass, vec3f(.30, .24, .12) * (.75 + .4 * B.h), ss(.74, .56, n0.y) * .65);
-      // North (Iron Dominion): soot-grey slag steppes (dry) & dark ironpine moss (lush), rust tint deeper in Ring 2+
-      let nCol = mix(vec3f(.14, .20, .14), mix(vec3f(.24, .22, .20), vec3f(.32, .20, .14), cDeep), dryMask) * (.72 + .46 * B.h);
-      grass = mix(grass, nCol, wN * .82);
-      // South (Solaris Lattice): golden-ochre sunbleached desert dunes (dry) & pale ceramic-sage oases (lush)
-      let sCol = mix(vec3f(.38, .42, .22), mix(vec3f(.72, .58, .34), vec3f(.78, .72, .56), cDeep), dryMask) * (.82 + .32 * B.h);
-      grass = mix(grass, sCol, wS * .88);
-      // West (Obsidian Conclave): charred volcanic ash flats (dry) & deep obsidian-violet moss (lush)
-      let wCol = mix(vec3f(.14, .10, .18), vec3f(.16, .14, .15), dryMask) * (.70 + .48 * B.h);
-      grass = mix(grass, wCol, wW * .88);
-      // East (Verdant Communion): deep emerald heartwood canopy (lush) & warm golden-green savanna (dry)
-      let eCol = mix(vec3f(.06, .28, .12), vec3f(.32, .38, .14), dryMask) * (.76 + .44 * B.h);
-      grass = mix(grass, eCol, wE * .72);
-      // Diagonal War-Zone Margins: scorched cratered ochre-ash wasteland
-      grass = mix(grass, vec3f(.24, .20, .15) * (.68 + .52 * B.h), wDiag * .65);
-      // Mystic Crystal Grove ground tint (indigo-teal moss with subtle glowing veins)
       let mystLand = gm.b * ss(1.2, 3.2, y);
-      let mystGrass = mix(vec3f(.06, .19, .24), vec3f(.16, .09, .28), A.c) * (.7 + .5 * B.h);
-      grass = mix(grass, mystGrass, mystLand * .88);
+      // between the blades lies darker, browner thatch; further out, where the blades thin, the ground takes over their colour
+      var grass = meadowCol(rg, n0.y, lush, mystLand, A.c, B.h, C.c);
+      let under_ = grassCover(rg, y, n0.y, lush) / (1. + pow(dist / (GHALF * 2.2 * sqrt(g.mis.z)), 2.));
+      grass = mix(grass * (.80 + .40 * C.h), grass * vec3f(.60, .55, .46), under_);
       alb = mix(alb, grass, grassMask);
-      bump = mix(bump, .45, grassMask);
+      bump = mix(bump, .3, grassMask);
       gloss = mix(gloss, .08, grassMask);
       // Subtle bioluminescent / brimstone / spirit ground veins
       let mVein = mystLand * grassSlope * ss(.64, .78, C.c * .6 + B.h * .5);
@@ -962,6 +976,79 @@ struct FO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   c += lamps(i.wp, N, V, alb, gloss);
   return vec4f(fin(fog(c, i.wp, z)).rgb, cov);
 }
+
+// ---- grass blades: instance = clump (ground point, normal, presence), vertex index = blade * 8 + corner (see grass.js).
+// Lit per vertex: a blade is only a few pixels wide.
+// Centroid: at the edge of a sliver, plain interpolation would extrapolate to wild colours.
+struct RO { @builtin(position) cp: vec4f, @location(0) @interpolate(perspective, centroid) c: vec3f, @location(1) @interpolate(perspective, centroid) x: f32 };
+fn pcg3(v_: vec3u) -> vec3u {
+  var v = v_ * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> vec3u(16u);
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return v;
+}
+fn r01(v: vec3u) -> vec3f { return vec3f(v >> vec3u(8u)) / 16777216.; }
+@vertex fn vsGrass(@builtin(vertex_index) vi: u32, @location(0) p: vec3f, @location(1) n_: vec4f) -> RO {
+  var o: RO; o.cp = vec4f(0., 0., -1., 1.); o.c = vec3f(0.); o.x = 0.;
+  let k = vi >> 3u; let corner = vi & 7u;
+  let det = sqrt(g.mis.z); let dc = distance(p, g.cam.xyz); // grass is cheap: react mildly to the detail scale
+  let keep = 1. / (1. + pow(dc / (GHALF * det), 2.)) * ss(GRANGE * det, GRANGE * det * .75, dc);
+  if (n_.w < .5 || f32(k) >= GBLADES * keep) { return o; }
+  let n = normalize(n_.xyz);
+  let gm = textureSampleLevel(tM, sM, p.xz / ${KS * CHK}., 0.);
+  let rg = region(p.xz);
+  let patch_ = textureSampleLevel(tD, sR, p.xz * .023, 3.).a; // thick and thin, tall and short patches
+  let cover = grassCover(rg, p.y, n.y, gm.a);
+  let stand = sat(GBLADES * keep * cover * mix(.55, 1., ss(.35, .6, patch_)) - f32(k)); // the last blade grows in, so none pop
+  if (stand <= 0.) { return o; }
+  let seed = vec3u(bitcast<u32>(p.x), bitcast<u32>(p.z), k);
+  let a = r01(pcg3(seed)); let b = r01(pcg3(seed + vec3u(7u, 13u, 977u)));
+  let off = (a.xy - .5) * 1.0;
+  let root = p + vec3f(off.x, -(n.x * off.x + n.z * off.y) / n.y - .03, off.y);
+  let t = array<f32, 4>(0., .35, .68, 1.)[corner >> 1u];
+  let sd = select(f32(corner & 1u) * 2. - 1., 0., corner == 6u);
+  var hgt = mix(.15, .42, b.x * b.x * .6 + a.z * .4) * mix(.65, 1.35, ss(.3, .65, patch_)) * (.45 + .55 * cover) * stand;
+  let thin = sqrt(keep);
+  let wid = .0078 * GWIDTH * (.75 + .5 * b.y) / max(thin, .16) * stand;
+  // leaning its own way, pushed by travelling gusts, and parted around the player's feet
+  let ya = b.z * 6.2832;
+  let tm = g.cam.w;
+  let gust = textureSampleLevel(tD, sR, root.xz * .011 - tm * vec2f(.020, .009), 2.).a;
+  var lean = vec2f(cos(ya), sin(ya)) * mix(.12, .62, a.z)
+    + vec2f(.89, .45) * (ss(.35, .7, gust) * .55 + .07 * sin(tm * 3.1 + root.x * 2.3 + root.z * 1.7 + b.y * 4.));
+  let dv = root.xz - g.cam.xz; let dl = max(length(dv), .01);
+  let foot = ss(.95, .25, dl) * ss(2.6, 2., g.cam.y - root.y) * step(root.y, g.cam.y);
+  lean += dv / dl * foot * 1.1; hgt *= 1. - .45 * foot;
+  let bl = min(length(lean), 1.15); let ld = lean / max(length(lean), .001);
+  let w0 = root + vec3f(ld.x * bl * t * t, t * (1. - .42 * bl * bl * t), ld.y * bl * t * t) * hgt;
+  // thinned-out distant blades turn their flat side to the camera
+  let V = normalize(g.cam.xyz - root);
+  let fa = ya + 1.1 * (a.x - .5) + 1.57;
+  let sdir = normalize(mix(vec2f(cos(fa), sin(fa)), normalize(vec2f(-V.z, V.x) + vec2f(1e-4, 0.)) * sign(a.y - .5), ss(6., 24., dc) * .8) + vec2f(1e-4, 0.));
+  let w = w0 + vec3f(sdir.x, 0., sdir.y) * sd * wid * (1. - .55 * t * t);
+
+  let Bh = textureSampleLevel(tD, sR, root.xz * .43, 3.).b; let Cc = textureSampleLevel(tD, sR, root.xz * 1.9, 4.).a;
+  let Ac = textureSampleLevel(tD, sR, root.xz * .1, 1.).a;
+  let base = meadowCol(rg, n.y, gm.a, gm.b * ss(1.2, 3.2, p.y), Ac, Bh, Cc);
+  let straw = ss(.90, 1.05, b.y + (1. - gm.a) * .16) * .6; // dead blades, more of them on dry ground
+  let hue = mix(vec3f(1.), mix(vec3f(1.22, 1.06, .85), vec3f(.82, .98, 1.02), a.x), .8) * (.82 + .36 * b.z);
+  let up = t * ss(0., .2, hgt);
+  let alb = mix(base * hue, vec3f(dot(base, vec3f(.5))) * vec3f(1.75, 1.45, .80), straw) * mix(.42, 1.38, up);
+  let gn = normalize(vec3f(sdir.y, 0., -sdir.x)); // blade face
+  let N = normalize(n + gn * sign(dot(gn, V)) * .35 + vec3f(ld.x, 0., ld.y) * bl * .25);
+  let L = g.sun.xyz;
+  let v1 = vol(w + n * 1.5); let v2 = vol(w + n * 4.5);
+  let ao = (sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45) * mix(.45, 1., t);
+  let z = zone(w);
+  let E = sunE(w.y, z) * shadow4(w + n * .35) * mix(.5, 1., t); // self-shadowing towards the roots
+  let dl_ = E * sat(dot(N, L) * .82 + .18) * .93 + amb(w, N, v1.g, z) * ao;
+  var c = alb * dl_ + alb * .45 * dot(dl_, vec3f(.1, .5, .5));
+  c += E * alb * (.22 * sat(-dot(gn * sign(dot(gn, V)), L)) + .8 * pow(sat(-dot(V, L)), 4.)) * t; // light through the blade
+  c += E * pow(sat(dot(N, normalize(V + L))), 18.) * .05 * t;
+  c += lamps(w, N, V, alb, .1);
+  o.cp = g.vp * vec4f(w, 1.); o.c = fin(fog(c, w, z)).rgb; o.x = sd;
+  return o;
+}
+@fragment fn fsGrass(i: RO) -> @location(0) vec4f { return fin(i.c * (.86 + .14 * min(abs(i.x), 1.))); }
 `;
 
 // ---------------------------------------------------------------- leaves (kelp, grasses, ground cover)

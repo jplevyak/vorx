@@ -11,6 +11,8 @@ import {
 } from '../src/game/factory.js';
 import { validateSaveData } from '../src/engine/save.js';
 import { meshOak, meshPine, meshFern } from '../src/world/meshes.js';
+import { CHK } from '../src/engine/math.js';
+import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
 import { makeLeafAtlas, LEAF_ATLAS, LEAF_STRIDE, CELLS } from '../src/world/foliage.js';
 
 describe('Item, recipe, building, and drop reference integrity', () => {
@@ -177,6 +179,42 @@ describe('Weber-Penn procedural trees & fern meshes', () => {
     let maxY = -Infinity;
     for (let i = 0; i < nv; i++) maxY = Math.max(maxY, f[i * (LEAF_STRIDE / 4) + 1]);
     assert.ok(maxY > 0.75, `Expected raised fern fronds (>0.75 m), got maxY=${maxY.toFixed(2)}`);
+  });
+});
+
+describe('Grass', () => {
+  it('index ranges cover every blade and the blade count falls off to zero', () => {
+    const { ib, lods } = grassIndices();
+    for (const l of lods) {
+      const part = ib.subarray(l.first, l.first + l.per * GRASS.blades);
+      assert.equal(part.length, l.per * GRASS.blades);
+      assert.equal(new Set(part.map((i) => i >> 3)).size, GRASS.blades);
+      assert.ok(part.every((i) => (i & 7) < 7));
+    }
+    assert.equal(grassBlades(0), GRASS.blades);
+    assert.equal(grassBlades(GRASS.range), 0);
+    for (let d = 0; d < GRASS.range; d++) assert.ok(grassBlades(d + 1) <= grassBlades(d));
+  });
+
+  it('grows only on open meadow ground and clears under foundations', () => {
+    const wp = [], wn = [], core = [];
+    for (let z = 0.5; z < CHK; z++) for (let x = 0.5; x < CHK; x++) {
+      core.push(wp.length); wp.push(x, x < 8 ? 1 : 10, z); wn.push(0, z < 8 ? 0.3 : 1, 0);
+    }
+    const g = packGrass({ wp, wn, core }, 0, 0, (x) => x > 90);
+    const f = new Float32Array(g.data.buffer), i8 = new Int8Array(g.data.buffer), standing = () => {
+      const out = []; for (let i = 0; i < g.n; i++) if (i8[i * 16 + 15]) out.push([f[i * 4], f[i * 4 + 2]]); return out;
+    };
+    assert.equal(g.n, 82 * 88);
+    assert.equal(g.start[g.start.length - 1], g.n);
+    assert.ok(standing().every(([x, z]) => x > 8 && x < 90 && z > 8));
+    const b = { type: 'foundation', x: 24, y: 10.5, z: 24, rot: 0 };
+    assert.equal(clearGrass(g, 0, 0, [b]), true);
+    assert.ok(standing().every(([x, z]) => Math.abs(x - 24) > 1.5 || Math.abs(z - 24) > 1.5));
+    assert.ok(standing().length > g.n - 30);
+    assert.equal(clearGrass(g, 0, 0, [b]), false);
+    assert.equal(clearGrass(g, 0, 0, []), true);
+    assert.equal(standing().length, g.n);
   });
 });
 
