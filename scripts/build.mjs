@@ -7,8 +7,10 @@ import * as esbuild from 'esbuild';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const srcDir = path.join(root, 'src');
-const distDir = path.join(root, 'dist');
 const dev = process.argv.includes('--dev');
+// Dev builds (unminified, inline source map) go to their own folder so dist/ only ever holds a production build
+const outName = dev ? 'dist-dev' : 'dist';
+const distDir = path.join(root, outName);
 const serve = process.argv.includes('--serve');
 const port = Number(process.env.PORT || 8080);
 
@@ -70,7 +72,7 @@ async function buildOnce() {
   const gz = gzipSync(Buffer.from(html), { level: 9 }).length;
   const ms = (performance.now() - t0).toFixed(0);
   console.log(
-    `[vorx] built dist/index.html (${(html.length / 1024).toFixed(1)} kB${dev ? ' dev' : ''}, ${(gz / 1024).toFixed(1)} kB gzip) in ${ms} ms`,
+    `[vorx] built ${outName}/index.html (${(html.length / 1024).toFixed(1)} kB${dev ? ' dev' : ''}, ${(gz / 1024).toFixed(1)} kB gzip) in ${ms} ms`,
   );
 }
 

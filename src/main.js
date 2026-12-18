@@ -21,6 +21,7 @@ import {
   meshManta, meshFish, meshBarracuda, meshDolphin, meshTuna, meshShark,
   meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshFanPalm, meshFern, meshElephantEar, meshFallenFrond, meshLizard, meshTurkey, meshSkeleton, meshSpawner, meshMob, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshRuin, meshSanctumForge, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
 } from './world/meshes.js';
+import { LEAF_ATLAS, LEAF_STRIDE, makeLeafAtlas } from './world/foliage.js';
 import { initAudio, sound, mute, playSfx } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
 import { ITEMS, MOB_RESIST, DMG_TYPE_META, UNIQUE_WEAPONS_BY_CIV } from './game/items.js';
@@ -180,28 +181,37 @@ async function boot() {
   const pDown = blitPipe('fsDown', HDR);
   const pUp = blitPipe('fsUp', HDR, true);
   const blitBG = (view) => device.createBindGroup({ layout: bglBlit, entries: [{ binding: 0, resource: view }, { binding: 1, resource: sClamp }] });
+  // leaf-card atlas: generated once, with coverage-preserving mips
+  const leafMips = makeLeafAtlas();
+  const tLeaf = tex(LEAF_ATLAS, LEAF_ATLAS, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST, { mips: leafMips.length });
+  leafMips.forEach(({ size, data }, mipLevel) => Q.writeTexture({ texture: tLeaf, mipLevel }, data, { bytesPerRow: size * 4 }, [size, size]));
+  const bglFol = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: SS.FRAGMENT, texture: {} }] });
+  const bgFol = device.createBindGroup({ layout: bglFol, entries: [{ binding: 0, resource: tLeaf.createView() }] });
+  const plFol = device.createPipelineLayout({ bindGroupLayouts: [bgl0, bglFol] });
   const colorAtt = (view, clear) => ({ view, loadOp: clear ? 'clear' : 'load', storeOp: 'store', clearValue: [0, 0, 0, 0] });
 
   // vertex layouts
   const A = (shaderLocation, offset, format) => ({ shaderLocation, offset, format });
   const vbSolid = { arrayStride: 16, attributes: [A(0, 0, 'float32x3'), A(1, 12, 'snorm8x4')] };
   const ibSolid = { arrayStride: 48, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4'), A(4, 32, 'float32x4')] };
+  const vbFol = { arrayStride: LEAF_STRIDE, attributes: [A(0, 0, 'float32x3'), A(1, 12, 'snorm8x4'), A(5, 16, 'unorm16x2')] };
   const ibLeaf = { arrayStride: 36, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4'), A(2, 32, 'unorm8x4')] };
   const ibAnim = { arrayStride: 32, stepMode: 'instance', attributes: [A(2, 0, 'float32x4'), A(3, 16, 'float32x4')] };
   const ibBub = { arrayStride: 32, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4')] };
   const ibSnow = { arrayStride: 16, stepMode: 'instance', attributes: [A(0, 0, 'float32x4')] };
 
   const scenePipe = (m, vsE, fsE, buffers, o = {}) => device.createRenderPipeline({
-    layout: pl0,
+    layout: o.layout || pl0,
     vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
     fragment: { module: m, entryPoint: fsE, constants: o.fc, targets: [{ format: HDR, blend: o.blend }] },
     primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },
     depthStencil: { format: DEPTH, depthWriteEnabled: !o.blend, depthCompare: 'greater' },
-    multisample: { count: AA },
+    multisample: { count: AA, alphaToCoverageEnabled: !!o.a2c && AA > 1 },
   });
   const shadowPipe = (m, vsE, buffers, o = {}) => device.createRenderPipeline({
-    layout: pl0,
+    layout: o.layout || pl0,
     vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
+    fragment: o.fsE ? { module: m, entryPoint: o.fsE, targets: [] } : undefined,
     primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list', cullMode: o.cull || 'none' },
     depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 1.5 },
   });
@@ -210,6 +220,7 @@ async function boot() {
   const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM + W_BIRD), mSurf = mod(W_SURF), mSpr = mod(W_SPR);
   const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back' });
   const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
+  const pFol = scenePipe(mSolid, 'vsFol', 'fsFol', [vbFol, ibSolid], { layout: plFol, a2c: true });
   const pLeaf = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 9 } });
   const pLeaf5 = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 5 } });
   const pLeafS = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3, FAR: 70 } });
@@ -247,6 +258,7 @@ async function boot() {
   const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD });
   const pGl = scenePipe(mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, constants: { ROWS: 7 } });
   const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]);
+  const pFolSh = shadowPipe(mSolid, 'vsFol', [vbFol, ibSolid], { layout: plFol, fsE: 'fsFolSh' });
   const pTerrSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid], { cull: 'front' });
   const pLeafSh = shadowPipe(mLeaf, 'vs', [ibLeaf], { strip: true, constants: { ROWS: 3 } });
 
@@ -312,6 +324,7 @@ async function boot() {
     m[18] = -L[0] / (d1 - d0); m[22] = -L[1] / (d1 - d0); m[26] = -L[2] / (d1 - d0); m[30] = (L[0] * cx + L[2] * cz + d1) / (d1 - d0);
     m[19] = 0; m[23] = 0; m[27] = 0; m[31] = 1;
     for (let i = 0; i < 3; i++) m[48 + i] = SUN[i];
+    m.copyWithin(0, 16, 32); // the shadow pass projects with g.vp, so it must hold the light matrix too
     Q.writeBuffer(uboS[k], 0, m);
   }
   updateSunUniforms();
@@ -975,6 +988,8 @@ async function boot() {
 
   // ---------------------------------------------------------------- procedural meshes
   await say('Building procedural geometry…', 0.14, 900);
+  // oaks: [lod][variant] wood meshes, each with its leaf cards; Low quality starts one level down
+  const OAK_LOD = (LV > 1 ? [1, 2, 2] : [0, 1, 2]).map((lod) => [0, 1].map((k) => meshOak(k, lod).build()));
   const meshes = [
     meshChunk(1, 3), meshChunk(7, 3), meshChunk(13, 3), meshChunk(22, 3),
     meshLathe([[0, 0, 0.5], [0.34, 0, 0.6], [0.5, 0.2, 0.85], [0.6, 0.6, 1], [0.55, 0.95, 1], [0.47, 1.08, 1], [0.38, 1.1, 0.9], [0.3, 1.0, 0.45], [0.26, 0.6, 0.15], [0, 0.35, 0.05]], 18, 0.3, 9),
@@ -995,7 +1010,7 @@ async function boot() {
     meshCrawler(0).build(), meshCrawler(1).build(), meshPalm().build(),
     meshBird(0).build(), meshBird(1).build(), meshBird(2).build(),
     meshShell(0).build(), meshShell(1).build(), meshShell(2).build(), meshShell(3).build(),
-    meshJelly().build(), meshPine(0).build(), meshPine(1).build(), meshPine(2).build(), meshOak(0).build(), meshOak(1).build(), meshCrystal().build(),
+    meshJelly().build(), meshPine(0).build(), meshPine(1).build(), meshPine(2).build(), OAK_LOD[0][0], OAK_LOD[0][1], meshCrystal().build(),
     meshRabbit().build(), meshDeer(0).build(), meshDeer(1).build(), meshWolf().build(), meshLeopard().build(),
     ...BUILD_PIECES.map((p) => meshBuilding(p.id).build()),
     meshBeltItem().build(),
@@ -1057,12 +1072,23 @@ async function boot() {
   };
   const BIRD_EXTRA = [3, 4, 5, 6, 7, 8].map((k) => { const bm = meshBird(k).build(); meshes.push(bm); return bm; });
   const TURKEY_M = meshTurkey().build(); meshes.push(TURKEY_M);
+  const PINE_LOD1 = [0, 1, 2].map((k) => { const pm = meshPine(k, 1).build(); meshes.push(pm); return pm; });
+  const PINE_LOD2 = [0, 1, 2].map((k) => { const pm = meshPine(k, 2).build(); meshes.push(pm); return pm; });
+  meshes.push(...OAK_LOD[1], ...OAK_LOD[2]);
   let nV = 0, nI = 0;
   for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
   const allV = new Uint8Array(nV * 16), allI = new Uint32Array(nI);
   for (const m of meshes) { allV.set(new Uint8Array(m.vb), m.v0 * 16); allI.set(m.ib, m.i0); }
   const vbMesh = buf(allV, BU.VERTEX), ibMesh = buf(allI, BU.INDEX);
-  const OAK = M_PRE.slice(-8, -6), PINE = M_PRE.slice(-11, -8), JELLY = M_PRE[M_PRE.length - 12];
+  // leaf cards: own buffers, because their vertices carry UVs
+  const folM = [...new Set(meshes.map((m) => m.leaves).filter(Boolean))];
+  let nFV = 0, nFI = 0;
+  for (const l of folM) { l.v0 = nFV; l.i0 = nFI; nFV += l.nv; nFI += l.ib.length; }
+  const folV = new Uint8Array(nFV * LEAF_STRIDE), folI = new Uint32Array(nFI);
+  for (const l of folM) { folV.set(new Uint8Array(l.vb), l.v0 * LEAF_STRIDE); folI.set(l.ib, l.i0); }
+  const vbFolM = buf(folV, BU.VERTEX), ibFolM = buf(folI, BU.INDEX);
+  const PINE = M_PRE.slice(-11, -8), JELLY = M_PRE[M_PRE.length - 12];
+  const PINE_LOD = [PINE, PINE_LOD1, PINE_LOD2];
   const SHELL = M_PRE.slice(-16, -12), BIRD_BASE = M_PRE.slice(-19, -16), PALM = M_PRE[M_PRE.length - 20], M0 = M_PRE.slice(0, -20);
   const BIRD = [...BIRD_BASE, ...BIRD_EXTRA];
   const MANTA = M0[12], FISH = M0[13], BARRA = M0.slice(-13, -11), DOLPHIN = M0[M0.length - 11], TUNA = M0[M0.length - 10], SHARK = M0[M0.length - 9], TURTLE = M0.slice(-8, -5), REEF = [...M0.slice(-5, -3), M0[M0.length - 3], M0[M0.length - 3]], CRAWL = M0.slice(-2);
@@ -1230,12 +1256,19 @@ async function boot() {
     r.setPipeline(pSolidSh); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(ibMesh, 'uint32');
     for (let i = 0; i < 12; i++) { const g = c.solids[i]; if (g[1]) r.drawIndexed(meshes[i].ib.length, g[1], meshes[i].i0, meshes[i].v0, g[0]); }
     if (c.palms.n) { r.setVertexBuffer(1, c.palms.buf); r.drawIndexed(PALM.ib.length, c.palms.n, PALM.i0, PALM.v0, 0); }
-    for (let k = 0; k < 3; k++) if (c.pines[k].n) { r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(PINE[k].ib.length, c.pines[k].n, PINE[k].i0, PINE[k].v0, 0); }
-    for (let k = 0; k < 2; k++) if (c.oaks[k].n) { r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(OAK[k].ib.length, c.oaks[k].n, OAK[k].i0, OAK[k].v0, 0); }
+    if (c.fanPalms.n) { r.setVertexBuffer(1, c.fanPalms.buf); r.drawIndexed(FAN_PALM.ib.length, c.fanPalms.n, FAN_PALM.i0, FAN_PALM.v0, 0); }
+    for (let k = 0; k < 3; k++) if (c.pines[k].n) { const m = PINE_LOD1[k]; r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(m.ib.length, c.pines[k].n, m.i0, m.v0, 0); }
+    for (let k = 0; k < 2; k++) if (c.oaks[k].n) { const m = OAK_LOD[1][k]; r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(m.ib.length, c.oaks[k].n, m.i0, m.v0, 0); }
     if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
     for (let k = 0; k < 5; k++) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
     if (!LV) for (let i = 0; i < NCHUNK; i++) if (c.rk[i].n) { r.setVertexBuffer(1, c.rk[i].buf); r.drawIndexed(meshes[14 + i].ib.length, c.rk[i].n, meshes[14 + i].i0, meshes[14 + i].v0, 0); }
     if (!LV) for (let i = 0; i < 6; i++) if (c.pr[i].n) { r.setVertexBuffer(1, c.pr[i].buf); r.drawIndexed(meshes[4 + i].ib.length, c.pr[i].n, meshes[4 + i].i0, meshes[4 + i].v0, 0); }
+    if (c.palms.n || c.fanPalms.n || [...c.oaks, ...c.pines].some((o) => o.n)) {
+      r.setPipeline(pFolSh); r.setBindGroup(1, bgFol); r.setVertexBuffer(0, vbFolM); r.setIndexBuffer(ibFolM, 'uint32');
+      for (let k = 0; k < 2; k++) drawLeaves(r, c.oaks[k], OAK_LOD[1][k]);
+      for (let k = 0; k < 3; k++) drawLeaves(r, c.pines[k], PINE_LOD1[k]);
+      drawLeaves(r, c.palms, PALM); drawLeaves(r, c.fanPalms, FAN_PALM);
+    }
     if (c.big.n) { r.setPipeline(pLeafSh); r.setVertexBuffer(0, c.big.buf); r.draw(6, c.big.n); }
     r.end();
   }
@@ -1390,7 +1423,10 @@ async function boot() {
     }
   }
 
+  // draws the leaf cards of one plant list; the foliage pipeline and buffers must be bound
+  const drawLeaves = (r, list, mesh) => { const l = mesh.leaves; if (l && list.n) { r.setVertexBuffer(1, list.buf); r.drawIndexed(l.ib.length, list.n, l.i0, l.v0, 0); } };
   const vis = [];
+  const treeLod = (c) => (c.dist < 55 * 55 ? 0 : c.dist < 115 * 115 ? 1 : 2); // c.dist is squared
   function render() {
     const cx = F[CX], cy = F[CY], cz = F[CZ], pitch = F[PIT], yaw = F[YAW];
     const cp = cos(pitch), fy = sin(pitch), rx = cos(yaw), rz = sin(yaw), fx = cp * rz, fz = -cp * rx;
@@ -1486,8 +1522,17 @@ async function boot() {
     for (const c of vis) if (c.elephantEars.n) { r.setVertexBuffer(1, c.elephantEars.buf); r.drawIndexed(ELEPHANT_M.ib.length, c.elephantEars.n, ELEPHANT_M.i0, ELEPHANT_M.v0, 0); }
     for (const c of vis) if (c.fronds.n) { r.setVertexBuffer(1, c.fronds.buf); r.drawIndexed(FROND_M.ib.length, c.fronds.n, FROND_M.i0, FROND_M.v0, 0); }
     for (const c of vis) if (c.skeletons.n) { r.setVertexBuffer(1, c.skeletons.buf); r.drawIndexed(SKELETON_M.ib.length, c.skeletons.n, SKELETON_M.i0, SKELETON_M.v0, 0); }
-    for (let k = 0; k < 3; k++) for (const c of vis) if (c.pines[k].n) { r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(PINE[k].ib.length, c.pines[k].n, PINE[k].i0, PINE[k].v0, 0); }
-    for (let k = 0; k < 2; k++) for (const c of vis) if (c.oaks[k].n) { r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(OAK[k].ib.length, c.oaks[k].n, OAK[k].i0, OAK[k].v0, 0); }
+    for (let k = 0; k < 3; k++) for (const c of vis) if (c.pines[k].n) { const m = PINE_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(m.ib.length, c.pines[k].n, m.i0, m.v0, 0); }
+    for (let k = 0; k < 2; k++) for (const c of vis) if (c.oaks[k].n) { const m = OAK_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(m.ib.length, c.oaks[k].n, m.i0, m.v0, 0); }
+    r.setPipeline(pFol); r.setBindGroup(1, bgFol); r.setVertexBuffer(0, vbFolM); r.setIndexBuffer(ibFolM, 'uint32');
+    for (const c of vis) {
+      const lod = treeLod(c);
+      for (let k = 0; k < 2; k++) drawLeaves(r, c.oaks[k], OAK_LOD[lod][k]);
+      for (let k = 0; k < 3; k++) drawLeaves(r, c.pines[k], PINE_LOD[lod][k]);
+      drawLeaves(r, c.palms, PALM); drawLeaves(r, c.fanPalms, FAN_PALM); drawLeaves(r, c.ferns, FERN_M);
+      drawLeaves(r, c.elephantEars, ELEPHANT_M); drawLeaves(r, c.fronds, FROND_M);
+    }
+    r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
     for (const c of vis) if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
     for (let k = 0; k < 5; k++) for (const c of vis) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
     for (let k = 0; k < 6; k++) for (const c of vis) if (c.spawners?.[k]?.n) { r.setVertexBuffer(1, c.spawners[k].buf); r.drawIndexed(SPAWNER_M[k].ib.length, c.spawners[k].n, SPAWNER_M[k].i0, SPAWNER_M[k].v0, 0); }

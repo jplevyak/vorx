@@ -4,6 +4,7 @@ import {
   TAU, rnd, rr, rseed, clamp, mix, sstep, fbm, qRand,
   Mesh, icosphere, surfaceNetsAll, sampler3,
 } from "../engine/math.js";
+import { CELLS, LeafMesh, buildLeafCards, leafCard, leafStrip, sprayCard } from "./foliage.js";
 
 // ---------------------------------------------------------------- procedural meshes
 export function meshChunk(sd, sub = 2, det = sub > 2) {
@@ -408,20 +409,17 @@ export function meshPalm() {
   const m = new Mesh(), H = 8, N = 12, pts = [];
   for (let k = 0; k <= N; k++) { const t = k / N; pts.push([1.5 * t * t, H * t, 0]); }
   m.tube(pts, (k) => 0.19 * (1 - 0.3 * k / N) + 0.13 * max(0, 1 - k / 1.5), 9, true, (k) => -0.2 - 0.6 * k / N);
-  const top = pts[N];
+  const top = pts[N], lm = new LeafMesh();
   rseed(77);
-  for (let f = 0, NF = 11; f < NF; f++) {
-    const a = f / NF * TAU + rr(-0.2, 0.2), up = rr(0.05, 0.6), L = rr(3.3, 4.4), dx = cos(a), dz = sin(a), S = 18;
-    let prev = null;
-    for (let s = 0; s <= S; s++) {
-      const u = s / S, r = 0.15 + L * u, y = top[1] + 0.2 + L * (up * u - 0.62 * u * u);
-      const w = 0.72 * pow(sin(PI * min(1, u * 1.1 + 0.04)), 0.7) * (s & 1 ? 0.4 : 1), sag = 0.3 * w, aux = 0.05 + 0.9 * u;
-      const cx = top[0] + dx * r, cz = top[2] + dz * r;
-      const ring = [m.v(cx - dz * w, y - sag, cz + dx * w, aux), m.v(cx, y, cz, aux), m.v(cx + dz * w, y - sag, cz - dx * w, aux)];
-      if (prev) { m.quad(prev[0], prev[1], ring[1], ring[0]); m.quad(prev[1], prev[2], ring[2], ring[1]); }
-      prev = ring;
-    }
+  for (let f = 0, NF = 15; f < NF; f++) {
+    // golden-angle spiral: young upright fronds in the middle, older ones arching out and down
+    const a = f * 2.39996 + rr(-0.15, 0.15), up = mix(0.75, -0.05, f / (NF - 1)) + rr(-0.06, 0.06), L = rr(3.3, 4.3), dx = cos(a), dz = sin(a);
+    leafStrip(lm, {
+      path: (u) => [top[0] + dx * (0.08 + L * u * (1 - 0.1 * u)), top[1] + 0.06 + L * (up * u - 0.62 * u * u), top[2] + dz * (0.08 + L * u * (1 - 0.1 * u))],
+      yaw: a, width: 1.55, sag: 0.3, roll: rr(-0.3, 0.3), cell: CELLS.palm[f & 1], segs: 8, aux: (u) => 0.05 + 0.9 * u,
+    });
   }
+  m.leaves = lm.build();
   return m;
 }
 // crabs (0) and lobsters (1): sculpted carapaces, articulated claws with open pincers, jointed legs, segmented lobster tail
@@ -862,179 +860,262 @@ export function meshJelly() {
 }
 
 // pine / conifer tree (0: dense tall spruce, 1: fuller gnarled highland pine, 2: bare weathered dead pine snag)
-// aux < 0 = bark trunk (aux < -0.78 = bleached silver-grey deadwood), aux 0..1 = inner shaded bough -> sunlit outer needle tips
-export function meshPine(variant = 0) {
-  const m = new Mesh();
-  if (variant === 2) {
-    // Bare dead pine snag: slightly leaning tapered trunk, jagged broken top, crooked skeletal branches, zero needles
-    rseed(733);
-    const H = 9.4, N = 12, pts = [];
-    const leanX = 0.48, leanZ = -0.22;
-    for (let k = 0; k <= N; k++) {
-      const t = k / N;
-      pts.push([leanX * t * t + 0.14 * sin(t * PI * 1.4), H * t, leanZ * t * t + 0.10 * sin(t * PI * 1.8)]);
+// ---------------------------------------------------------------- Weber-Penn parametric tree/bush generator (inspired by Bloodwyn/gptree)
+// shape: 0 conical, 1 spherical, 2 hemispherical, 3 cylindrical, 4 tapered-cyl, 5 flame, 6 inv-conical, 7 tend-flame
+function wpShapeRatio(shape, ratio) {
+  const r = clamp(ratio, 0, 1);
+  if (shape === 0) return 0.2 + 0.8 * r;
+  if (shape === 1) return 0.2 + 0.8 * sin(PI * r);
+  if (shape === 2) return 0.2 + 0.8 * sin(0.5 * PI * r);
+  if (shape === 3) return 1.0;
+  if (shape === 4) return 0.5 + 0.5 * r;
+  if (shape === 5) return r <= 0.7 ? (r / 0.7) : ((1.0 - r) / 0.3);
+  if (shape === 6) return 1.0 - 0.8 * r;
+  if (shape === 7) return 0.5 + 0.5 * (r <= 0.7 ? (r / 0.7) : ((1.0 - r) / 0.3));
+  return 1.0;
+}
+
+// Tapered tube with analytic root buttress flare & sinusoidal lobes (TreeModel.h: Flare / GetLobeFactor)
+function flutedTube(m, pts, radFn, sides, auxFn, flare = 0, lobes = 0, lobeDepth = 0) {
+  const rings = [];
+  let ux = 0.31, uy = 0.9, uz = 0.3;
+  const last = pts.length - 1;
+  for (let k = 0; k <= last; k++) {
+    const z = last > 0 ? k / last : 0;
+    const p = pts[k], a = pts[max(k - 1, 0)], b = pts[min(k + 1, last)];
+    let tx = b[0] - a[0], ty = b[1] - a[1], tz = b[2] - a[2];
+    const tl = hypot(tx, ty, tz) || 1;
+    tx /= tl; ty /= tl; tz /= tl;
+    let sx = uy * tz - uz * ty, sy = uz * tx - ux * tz, sz = ux * ty - uy * tx;
+    const sl = hypot(sx, sy, sz) || 1;
+    sx /= sl; sy /= sl; sz /= sl;
+    ux = ty * sz - tz * sy; uy = tz * sx - tx * sz; uz = tx * sy - ty * sx;
+    const flareMul = flare > 0 ? 1 + flare * (pow(100, max(0, 1 - 8 * z)) - 1) / 100 : 1;
+    const baseR = radFn(k, z) * flareMul;
+    const lobeFade = lobes > 0 ? max(0, 1 - z * 3.2) : 0;
+    const aux = auxFn(k, z);
+    const ring = [];
+    for (let s = 0; s < sides; s++) {
+      const an = (s / sides) * TAU;
+      const r = baseR * (1 + lobeDepth * lobeFade * sin(lobes * an));
+      ring.push(m.v(
+        p[0] + (sx * cos(an) + ux * sin(an)) * r,
+        p[1] + (sy * cos(an) + uy * sin(an)) * r,
+        p[2] + (sz * cos(an) + uz * sin(an)) * r,
+        aux,
+      ));
     }
-    m.tube(pts, (k) => 0.30 * (1 - 0.78 * k / N) + 0.10 * max(0, 1 - k / 1.8), 7, true, () => -0.92);
-    // Jagged snapped-off top splinter
-    const top = pts[N];
-    m.tube([top, [top[0] + 0.08, top[1] + 0.75, top[2] - 0.05]], (k) => (k ? 0.015 : 0.07), 5, true, () => -0.92);
-    // 10 bare crooked dead limbs with occasional short broken forks
-    for (let i = 0; i < 10; i++) {
-      const f = 0.24 + (i / 10) * 0.70;
-      const y0 = H * f;
-      const tx0 = leanX * f * f + 0.14 * sin(f * PI * 1.4);
-      const tz0 = leanZ * f * f + 0.10 * sin(f * PI * 1.8);
-      const a = i * 2.399 + rr(-0.25, 0.25);
-      const len = (2.1 - f * 1.25) * rr(0.7, 1.25);
-      const dx = cos(a), dz = sin(a);
-      const p0 = [tx0, y0, tz0];
-      const p1 = [tx0 + dx * len * 0.52, y0 + rr(-0.25, 0.15), tz0 + dz * len * 0.52];
-      const p2 = [tx0 + dx * len, y0 + rr(-0.55, 0.25), tz0 + dz * len];
-      const r0 = 0.075 * (1 - 0.55 * f);
-      m.tube([p0, p1, p2], (k) => r0 * (1 - 0.38 * k), 5, true, () => -0.92);
-      if (i % 2 === 0) {
-        const a2 = a + (i % 4 === 0 ? 0.65 : -0.65);
-        const l2 = len * rr(0.35, 0.55);
-        m.tube([p1, [p1[0] + cos(a2) * l2, p1[1] + rr(-0.15, 0.3), p1[2] + sin(a2) * l2]], (k) => r0 * (k ? 0.18 : 0.55), 4, true, () => -0.92);
+    rings.push(ring);
+  }
+  for (let k = 0; k < rings.length - 1; k++) {
+    for (let s = 0; s < sides; s++) {
+      const s2 = (s + 1) % sides;
+      m.quad(rings[k][s], rings[k][s2], rings[k + 1][s2], rings[k + 1][s]);
+    }
+  }
+  const e = pts[last], c = m.v(e[0], e[1], e[2], auxFn(last, 1));
+  const rEnd = rings[last];
+  for (let s = 0; s < sides; s++) m.tri(rEnd[s], rEnd[(s + 1) % sides], c);
+}
+
+// Reusable Weber-Penn procedural tree builder with native LOD (0 = full, 1 = mid, 2 = far/shadow)
+export function buildWeberPennTree(P, lod = 0) {
+  const m = new Mesh();
+  rseed(P.seed);
+  const H = P.height;
+  const baseR = P.baseRadius;
+  const trunkSegs = lod === 0 ? (P.trunkSegs || 10) : lod === 1 ? 6 : 4;
+  const trunkSides = lod === 0 ? (P.trunkSides || 9) : lod === 1 ? 6 : 5;
+  const barkAux = P.barkAux || ((_, z) => -0.25 - 0.65 * z);
+
+  // 1) Level-0 trunk spline with root embed (-0.18 m), curve/curveBack & gentle wander
+  const leanX = P.leanX ?? rr(-0.25, 0.25);
+  const leanZ = P.leanZ ?? rr(-0.25, 0.25);
+  const curve = P.trunkCurve || 0;
+  const curveBack = P.trunkCurveBack || 0;
+  const trunkAt = (t) => {
+    const cBend = curveBack ? mix(curve, curveBack, clamp((t - 0.4) / 0.2, 0, 1)) : curve;
+    return [
+      leanX * t * t + sin(t * PI) * (P.swayX ?? 0.14) + cBend * t * t,
+      H * t,
+      leanZ * t * t + (cos(t * PI) - 1) * (P.swayZ ?? 0.08),
+    ];
+  };
+  const sampleTrunk = (t) => trunkAt(clamp(t, 0, 1)); // exact curve, so branches attach at the same place at every LOD
+  const tPts = [];
+  for (let k = 0; k <= trunkSegs; k++) tPts.push(trunkAt(k / trunkSegs));
+  tPts[0][1] = -0.18;
+  flutedTube(
+    m, tPts,
+    (_, z) => baseR * (1 - (P.trunkTaper ?? 0.78) * z),
+    trunkSides, barkAux,
+    P.flare ?? 0.55,
+    lod < 2 ? (P.lobes ?? 5) : 0,
+    P.lobeDepth ?? 0.14,
+  );
+  if (P.snappedTip) {
+    const top = tPts[trunkSegs];
+    m.tube([top, [top[0] + 0.08, top[1] + 0.75, top[2] - 0.05]], (k) => (k ? 0.015 : 0.07), lod === 0 ? 5 : 4, true, () => -0.92);
+  }
+
+  // 2) Level-1 (and Level-2) Weber-Penn branches along crown [baseSize..1]
+  const foliage = P.foliage || 'cards';
+  const baseFrac = P.baseSize ?? 0.35;
+
+  if (foliage === 'bough') {
+    // Conifer tiered spiral whorls shaped by wpShapeRatio. Every LOD grows the same boughs; needle sprays are thinned
+    // and enlarged by buildLeafCards.
+    const tiers = P.tiers || 11, cards = [];
+    for (let ti = 0; ti < tiers; ti++) {
+      const f = ti / (tiers - 1); // 0 bottom -> 1 apex
+      const origin = sampleTrunk(baseFrac + f * (0.96 - baseFrac));
+      const ratio = 1 - f, shape = wpShapeRatio(P.shape ?? 0, ratio);
+      const boughs = max(5, round((P.boughsPerTier || 8) * (0.55 + 0.45 * ratio)));
+      const baseLen = (P.boughLen || 3.1) * pow(shape, P.shapePow ?? 0.82) * (ti === 0 ? 0.88 : 1);
+      for (let b = 0; b < boughs; b++) {
+        const a = (b / boughs) * TAU + ti * (P.rotate ?? 2.399) + rr(-0.22, 0.22);
+        const L = baseLen * rr(0.82, 1.20), y0 = rr(-0.22, 0.22);
+        const dx = cos(a), dz = sin(a), out = [dx, 0, dz];
+        const droop = (P.droop ?? 0.34) * rr(0.75, 1.25) * (1 - 0.52 * f);
+        const lift = (P.lift ?? 0.05) + (P.attractionUp ?? 0.18) * f;
+        const at = (u) => [origin[0] + dx * L * u, origin[1] + y0 + lift * L * u - droop * L * u * u, origin[2] + dz * L * u];
+        if (lod < 2) m.tube(lod ? [at(0), at(0.9)] : [at(0), at(0.5), at(0.95)], (k) => (k ? (k === 1 && !lod ? 0.03 : 0.01) : 0.05) * (0.5 + 0.5 * shape), 3, false, () => -0.5);
+        const n = max(4, round(L * 2.8));
+        for (let k = 0; k < n; k++) {
+          const u = mix(0.1, 0.8, k / (n - 1)), side = k === n - 1 ? 0 : (k & 1) ? 1 : -1;
+          const a2 = a + side * rr(0.55, 0.85), slope = lift - 2 * droop * u;
+          const size = (0.82 + 0.55 * shape) * rr(0.9, 1.15) * (side ? 1 - 0.25 * u : 1);
+          cards.push(sprayCard(at(u), [cos(a2), slope + rr(-0.25, 0.1), sin(a2)], size, side * rr(0.3, 1.0) + rr(-0.25, 0.25), out, clamp(0.18 + 0.62 * u + rr(-0.1, 0.12), 0, 1), ti * 32 + b));
+        }
       }
     }
+    // Pointed leader
+    const top = sampleTrunk(1);
+    for (let k = 0; k < 9; k++) {
+      const a = k * 2.399, h = -0.75 + 0.1 * k, w = 0.75 - 0.08 * k;
+      cards.push({ ...sprayCard([top[0], top[1] + h, top[2]], [cos(a) * w, 0.9, sin(a) * w], 0.95, rr(-0.4, 0.4), [cos(a), 0, sin(a)], 0.75, 9999), fixed: true });
+    }
+    m.leaves = buildLeafCards(cards, lod, CELLS.pine);
     return m;
   }
-  rseed(variant ? 419 : 313);
-  const H = variant ? 11.2 : 12.0;
-  const N = 12, pts = [];
-  const leanX = variant ? 0.35 : 0.14, leanZ = variant ? -0.18 : 0.08;
-  for (let k = 0; k <= N; k++) {
-    const t = k / N;
-    pts.push([leanX * sin(t * PI * 0.9), H * t, leanZ * sin(t * PI)]);
-  }
-  const baseR = variant ? 0.36 : 0.32;
-  m.tube(pts, (k) => baseR * (1 - 0.85 * k / N) + 0.11 * max(0, 1 - k / 1.8), 8, true, (k) => -0.25 - 0.65 * k / N);
 
-  const tiers = variant ? 10 : 12;
-  const startY = variant ? 2.6 : 1.8;
-  for (let ti = 0; ti < tiers; ti++) {
-    const f = ti / (tiers - 1); // 0 bottom tier -> 1 crown
-    const y0 = startY + f * (H - startY - 0.45);
-    const tx0 = leanX * sin((y0 / H) * PI * 0.9), tz0 = leanZ * sin((y0 / H) * PI);
-    const boughs = ti < tiers - 2 ? (variant ? 8 : 9) - (ti >> 2) : 5;
-    const cone = pow(1 - f * 0.88, variant ? 0.72 : 0.85);
-    const baseLen = (variant ? 3.35 : 3.0) * cone * (ti === 0 ? 0.88 : 1);
+  // Broadleaf / snag branching with phyllotaxis spiral + phototropism (attractionUp).
+  // The skeleton is grown in full at every LOD (same random draws, same limbs); LODs only differ in what they emit.
+  const leafy = foliage === 'cards';
+  const nTrunkLimbs = P.branches || 6;
+  const nLimbs = nTrunkLimbs + (P.leaders || 0); // leaders climb from the fork and carry the crown top
+  const rotStep = P.rotate ?? 2.39996; // golden angle phyllotaxis
+  const attract = P.attractionUp ?? 0.35;
+  const barkA = P.branchAux ?? -0.5, subA = P.branchAux ?? -0.6;
+  const limbSides = lod === 0 ? 6 : lod === 1 ? 4 : 3;
+  const cards = [];
+  const unit = (v) => { const l = hypot(...v) || 1; return v.map((c) => c / l); };
+  let az = rr(0, TAU);
+  for (let i = 0; i < nLimbs; i++) {
+    const leader = i >= nTrunkLimbs;
+    const f = leader ? 1 : nTrunkLimbs > 1 ? i / (nTrunkLimbs - 1) : 1;
+    const p0 = sampleTrunk(leader ? 0.97 : baseFrac + f * (1 - baseFrac));
+    const ratio = 1 - f;
+    az += rotStep + rr(-0.22, 0.22);
+    const dx = cos(az), dz = sin(az);
+    const len = (leader ? P.leaderLen : (P.branchLen || 3.4) * wpShapeRatio(P.shape ?? 2, ratio)) * rr(0.84, 1.16);
+    const down = leader ? rr(0.22, 0.42) : (P.downAngle ?? 0.72) + rr(-0.15, 0.15) - 0.22 * f;
+    const rise1 = len * 0.48 * cos(down);
+    const spread1 = len * 0.48 * sin(down);
+    const p1 = [p0[0] + dx * spread1, p0[1] + rise1, p0[2] + dz * spread1];
+    // Phototropism curves outer segment upward
+    const rise2 = len * 0.52 * clamp(cos(down) + attract * 0.45, -0.35, 0.95);
+    const spread2 = len * 0.52 * sin(down);
+    const p2 = [p1[0] + dx * spread2, p1[1] + rise2, p1[2] + dz * spread2];
+    const r0 = baseR * (P.branchRadRatio ?? 0.45) * (0.65 + 0.35 * ratio);
+    m.tube([p0, p1, p2], (k) => r0 * (1 - 0.36 * k), limbSides, true, () => barkA);
 
-    for (let b = 0; b < boughs; b++) {
-      const a = (b / boughs) * TAU + ti * 0.83 + rr(-0.24, 0.24);
-      const L = baseLen * rr(0.80, 1.22);
-      const dx = cos(a), dz = sin(a);
-      const sx = -dz, sz = dx;
-      const droop = rr(0.24, 0.46) * (1 - 0.52 * f);
-      const lift = rr(-0.08, 0.16) + 0.18 * f;
-      const S = 7;
-      let prev = null;
-      for (let s = 0; s <= S; s++) {
-        const u = s / S;
-        const r = 0.06 + L * u;
-        const y = y0 + lift * L * u - droop * L * u * u;
-        const w = (0.58 + 0.48 * cone) * sin(PI * clamp(u * 0.92 + 0.08, 0, 1)) * (s & 1 ? 0.68 : 1.05);
-        const thick = 0.34 * w;
-        const aux = 0.06 + 0.92 * u;
-        const cx = tx0 + dx * r, cz = tz0 + dz * r;
-        // 3-point arched cross-section (gives 3D bough volume instead of flat paper)
-        const ring = [
-          m.v(cx - sx * w, y - thick, cz - sz * w, aux),
-          m.v(cx, y + thick * 0.65, cz, aux),
-          m.v(cx + sx * w, y - thick, cz + sz * w, aux),
-        ];
-        if (prev) {
-          m.quad(prev[0], prev[1], ring[1], ring[0]);
-          m.quad(prev[1], prev[2], ring[2], ring[1]);
+    const nSub = P.subBranches ?? 2;
+    if (!leafy) {
+      // Bare snag: short broken forks at the limb's elbow
+      for (let si = 0; si < nSub; si++) {
+        const a2 = az + ((si & 1) ? 1 : -1) * rr(0.48, 0.88);
+        const l2 = len * rr(0.42, 0.62);
+        const bEnd = [p1[0] + cos(a2) * l2 * 0.82, p1[1] + l2 * clamp(cos(down) + attract * 0.55, -0.25, 0.9), p1[2] + sin(a2) * l2 * 0.82];
+        if (lod < 2) m.tube([p1, bEnd], (k) => r0 * (k ? 0.22 : 0.58), 4, true, () => subA);
+      }
+      continue;
+    }
+    // Level 2: side branches along the outer limb (the last one continues its tip).
+    // Level 3: twigs along each side branch. Leaf cards grow only from twigs.
+    const nTwigs = P.twigs ?? 5;
+    for (let si = 0; si < nSub; si++) {
+      const t = mix(0.46, 1, si / max(1, nSub - 1)), tip = si === nSub - 1;
+      const e0 = t < 0.5 ? p0 : p1, e1 = t < 0.5 ? p1 : p2, lt = t < 0.5 ? t * 2 : t * 2 - 1;
+      const q0 = e0.map((v, k) => mix(v, e1[k], lt));
+      const a2 = az + (tip ? rr(-0.3, 0.3) : ((si & 1) ? 1 : -1) * rr(0.55, 1.25));
+      const l2 = (P.subLen ?? 1.7) * rr(0.78, 1.22) * (1.15 - 0.3 * t);
+      const dir = unit([cos(a2), leader ? rr(0.2, 1.1) : rr(0.02, 0.62), sin(a2)]);
+      const q1 = q0.map((v, k) => v + dir[k] * l2);
+      const r1 = r0 * (1 - 0.64 * t) * 0.62;
+      if (lod < 2) m.tube([q0, q1], (k) => r1 * (k ? 0.12 : 1), lod === 0 ? 4 : 3, false, () => subA);
+      for (let ti = 0; ti < nTwigs; ti++) {
+        const u = mix(0.55, 1, ti / max(1, nTwigs - 1)); // the inner half stays bare, leaving gaps between clumps
+        const g0 = q0.map((v, k) => mix(v, q1[k], u));
+        const td = unit([dir[0] * 0.6 + rr(-1, 1), dir[1] * 0.6 + rr(-0.35, 0.5), dir[2] * 0.6 + rr(-1, 1)]); // wide, flat sprays
+        const tl = rr(0.45, 0.85);
+        const g1 = g0.map((v, k) => v + td[k] * tl);
+        if (lod === 0) { // pointed 3-triangle sliver
+          const e = [0, 1, 2].map((k) => m.v(g0[0] + cos(k * TAU / 3) * 0.02, g0[1] + (k === 1 ? 0.02 : -0.01), g0[2] + sin(k * TAU / 3) * 0.02, subA));
+          const tp = m.v(...g1, subA);
+          for (let k = 0; k < 3; k++) m.tri(e[k], e[(k + 1) % 3], tp);
         }
-        prev = ring;
+        for (let ci = 0; ci < 3; ci++) cards.push(leafCard(g0.map((v, k) => mix(v, g1[k], 0.3 + 0.35 * ci)), td, rr(0.58, 0.82), i * nSub + si));
       }
     }
   }
-  // fuller pointed apex crown
-  const txTop = leanX * sin(PI * 0.9), tzTop = leanZ * sin(PI);
-  const tip = m.v(txTop, H + 0.85, tzTop, 1);
-  for (let s = 0; s < 6; s++) {
-    const a1 = (s / 6) * TAU, a2 = ((s + 1) / 6) * TAU;
-    const v1 = m.v(txTop + cos(a1) * 0.52, H - 0.65, tzTop + sin(a1) * 0.52, 0.45);
-    const v2 = m.v(txTop + cos(a2) * 0.52, H - 0.65, tzTop + sin(a2) * 0.52, 0.45);
-    m.tri(v1, v2, tip);
-  }
+  if (leafy) m.leaves = buildLeafCards(cards, lod);
   return m;
 }
 
+// aux < 0 = bark trunk (aux < -0.78 = bleached silver-grey deadwood), aux 0..1 = inner shaded bough -> sunlit outer needle tips
+export function meshPine(variant = 0, lod = 0) {
+  if (variant === 2) {
+    // Bare dead pine snag: slightly leaning fluted trunk, jagged broken top, crooked skeletal limbs
+    return buildWeberPennTree({
+      seed: 733, height: 9.4, baseRadius: 0.32, trunkTaper: 0.78, trunkSegs: 10, trunkSides: 7,
+      leanX: 0.48, leanZ: -0.22, swayX: 0.14, swayZ: 0.10, flare: 0.42, lobes: 4, lobeDepth: 0.10,
+      barkAux: () => -0.92, branchAux: -0.92, snappedTip: true,
+      foliage: 'none', shape: 0, baseSize: 0.24, branches: 10, branchLen: 2.3, branchRadRatio: 0.26,
+      downAngle: 1.45, attractionUp: -0.15, subBranches: 1,
+    }, lod);
+  }
+  return buildWeberPennTree({
+    seed: variant ? 419 : 313,
+    height: variant ? 11.2 : 12.0,
+    baseRadius: variant ? 0.36 : 0.32,
+    trunkTaper: 0.85, trunkSegs: 11, trunkSides: 8,
+    leanX: variant ? 0.35 : 0.14, leanZ: variant ? -0.18 : 0.08,
+    flare: 0.48, lobes: 5, lobeDepth: 0.12,
+    foliage: 'bough', shape: 0, shapePow: variant ? 0.72 : 0.85,
+    baseSize: variant ? 0.23 : 0.15,
+    tiers: variant ? 13 : 16, boughsPerTier: variant ? 8 : 9,
+    boughLen: variant ? 3.35 : 3.0, droop: 0.34, lift: 0.04, attractionUp: 0.12,
+  }, lod);
+}
+
 // oak tree (variant 0: broad spreading meadow oak, variant 1: taller gnarled woodland oak)
-// aux < 0 = furrowed bark trunk & limbs, aux 0..1 = inner shaded canopy -> sunlit outer leaves
-export function meshOak(variant = 0) {
-  const m = new Mesh();
-  rseed(variant ? 617 : 521);
-  const trunkH = variant ? 4.2 : 3.4;
-  const trunkR = variant ? 0.46 : 0.52;
-  const leanX = rr(-0.25, 0.25), leanZ = rr(-0.25, 0.25);
-
-  // root-flared gnarled trunk
-  const tPts = [];
-  for (let k = 0; k <= 7; k++) {
-    const t = k / 7;
-    tPts.push([leanX * t + sin(t * PI) * 0.14, trunkH * t, leanZ * t + cos(t * PI) * 0.08 - 0.08]);
-  }
-  m.tube(tPts, (k) => {
-    const t = k / 7;
-    return trunkR * (1 - 0.36 * t) + 0.24 * pow(max(1 - t * 3.5, 0), 2);
-  }, 9, true, (k) => -0.25 - 0.65 * k / 7);
-
-  const fork = tPts[tPts.length - 1];
-  const canopyCenters = [];
-
-  // 5 spreading primary limbs + secondary forks
-  const nLimbs = variant ? 5 : 6;
-  for (let i = 0; i < nLimbs; i++) {
-    const a = (i / nLimbs) * TAU + rr(-0.25, 0.25);
-    const spread = (variant ? rr(2.4, 3.6) : rr(2.9, 4.3));
-    const rise = (variant ? rr(2.6, 3.8) : rr(2.1, 3.3));
-    const dx = cos(a), dz = sin(a);
-    const p1 = [fork[0] + dx * spread * 0.45, fork[1] + rise * 0.48, fork[2] + dz * spread * 0.45];
-    const p2 = [fork[0] + dx * spread, fork[1] + rise, fork[2] + dz * spread];
-    m.tube([fork, p1, p2], (k) => trunkR * (0.48 - 0.15 * k), 6, true, () => -0.5);
-    canopyCenters.push([p2[0], p2[1] + 0.45, p2[2], rr(1.85, 2.55)]);
-
-    // 2 secondary sub-branches per limb
-    for (const s of [-1, 1]) {
-      const a2 = a + s * rr(0.45, 0.85);
-      const len2 = rr(1.3, 2.2), rise2 = rr(0.7, 1.6);
-      const bEnd = [p1[0] + cos(a2) * len2, p1[1] + rise2, p1[2] + sin(a2) * len2];
-      m.tube([p1, bEnd], (k) => trunkR * (0.28 - 0.12 * k), 5, true, () => -0.6);
-      canopyCenters.push([bEnd[0], bEnd[1] + 0.35, bEnd[2], rr(1.5, 2.15)]);
-    }
-  }
-  // central upper crown tufts
-  canopyCenters.push([fork[0], fork[1] + (variant ? 3.8 : 3.2), fork[2], variant ? 2.6 : 2.8]);
-  canopyCenters.push([fork[0] + 0.9, fork[1] + (variant ? 3.2 : 2.7), fork[2] - 0.7, 2.1]);
-  canopyCenters.push([fork[0] - 0.9, fork[1] + (variant ? 3.1 : 2.6), fork[2] + 0.8, 2.0]);
-
-  // build organic, lumpy billowing foliage clusters (sub-1 icospheres with noise displacement)
-  const sub = LV > 1 ? 1 : 2;
-  for (let ci = 0; ci < canopyCenters.length; ci++) {
-    const [cx, cy, cz, rad] = canopyCenters[ci];
-    const sph = icosphere(sub, (x, y, z) => {
-      const n = fbm(x * 2.1 + ci * 3.7, y * 2.1 + ci * 1.3, z * 2.1, 2);
-      const r = rad * (0.72 + 0.48 * n);
-      return [cx + x * r, cy + y * r * 0.74, cz + z * r];
-    });
-    const baseV = m.p.length / 3;
-    for (let k = 0; k < sph.p.length; k += 3) {
-      const vx = sph.p[k], vy = sph.p[k + 1], vz = sph.p[k + 2];
-      // aux: 0.1 in lower/inner shaded crown -> 1.0 on sunlit upper outer leaves
-      const relY = clamp((vy - (trunkH + 0.5)) / 5.5, 0, 1);
-      const distOut = clamp(hypot(vx - cx, vz - cz) / rad, 0, 1);
-      m.v(vx, vy, vz, clamp(0.12 + 0.55 * relY + 0.33 * distOut, 0.08, 1.0));
-    }
-    for (let k = 0; k < sph.i.length; k += 3) {
-      m.tri(baseV + sph.i[k], baseV + sph.i[k + 1], baseV + sph.i[k + 2]);
-    }
-  }
-  return m;
+// The returned mesh is the wood; its .leaves holds the matching leaf-card buffers (see foliage.js)
+export function meshOak(variant = 0, lod = 0) {
+  return buildWeberPennTree({
+    seed: variant ? 617 : 521,
+    height: variant ? 4.4 : 3.6,
+    baseRadius: variant ? 0.46 : 0.52,
+    trunkTaper: 0.36, trunkSegs: 8, trunkSides: 10,
+    flare: 0.75, lobes: 6, lobeDepth: 0.18,
+    // shape 7 rather than 5 (flame): 5 is zero at both ends of the crown, which collapsed the first and last limbs
+    foliage: 'cards', shape: variant ? 7 : 2,
+    baseSize: variant ? 0.68 : 0.65,
+    branches: variant ? 6 : 7, branchLen: variant ? 4.4 : 4.9, branchRadRatio: 0.46,
+    downAngle: variant ? 0.68 : 0.82, attractionUp: 0.42,
+    leaders: 4, leaderLen: variant ? 4.7 : 3.9,
+    subBranches: 4, subLen: variant ? 1.75 : 2.0, twigs: 6,
+  }, lod);
 }
 
 // mana crystal cluster: 6 faceted hexagonal prisms radiating from a base (aux 0 base -> 1 glowing tip)
@@ -2245,50 +2326,51 @@ export function meshFanPalm() {
   const m = new Mesh(), H = 5.4, N = 10, pts = [];
   for (let k = 0; k <= N; k++) { const t = k / N; pts.push([-0.65 * sin(t * PI * 0.85), H * t, 0.35 * t]); }
   m.tube(pts, (k) => 0.28 * (1 - 0.22 * k / N) + 0.16 * max(0, 1 - k / 2), 9, true, (k) => -0.25 - 0.55 * k / N);
-  const top = pts[N];
+  const top = pts[N], lm = new LeafMesh();
   rseed(131);
-  for (let f = 0, NF = 13; f < NF; f++) {
-    const a = (f / NF) * TAU + rr(-0.14, 0.14), elev = rr(0.18, 0.72), L = rr(2.1, 2.9);
-    const dx = cos(a), dz = sin(a);
-    // Petiole stalk
-    const p1 = [top[0] + dx * L * 0.45, top[1] + L * elev * 0.48, top[2] + dz * L * 0.45];
-    m.tube([top, p1], (k) => k ? 0.035 : 0.055, 5, true, () => -0.35);
-    // Broad circular fan blade (5 pleated segments radiating from p1)
-    const hub = m.v(p1[0], p1[1], p1[2], 0.22);
-    const rim = [];
-    for (let s = -3; s <= 3; s++) {
-      const ang = a + s * 0.28;
-      const rad = L * (0.58 - abs(s) * 0.055);
-      const drop = (s & 1 ? -0.10 : 0.06) - 0.28 * rad;
-      rim.push(m.v(p1[0] + cos(ang) * rad, p1[1] + elev * rad * 0.35 + drop, p1[2] + sin(ang) * rad, 0.78));
-    }
-    for (let s = 0; s < rim.length - 1; s++) m.tri(hub, rim[s], rim[s + 1]);
+  for (let f = 0, NF = 18; f < NF; f++) {
+    const a = f * 2.39996 + rr(-0.14, 0.14), elev = mix(1.15, -0.12, f / (NF - 1)) + rr(-0.08, 0.08), L = rr(2.1, 2.8);
+    const dx = cos(a), dz = sin(a), reach = L * 0.5 * cos(elev * 0.6);
+    const p1 = [top[0] + dx * reach, top[1] + L * 0.45 * elev, top[2] + dz * reach];
+    m.tube([top, p1], (k) => k ? 0.022 : 0.045, 4, true, () => -0.35); // petiole
+    // Pleated circular blade; the atlas fan radiates from 29 % of its height, which sits on the petiole tip
+    const S = L * 0.78, hub = 0.29, e1 = elev * 0.55;
+    leafStrip(lm, {
+      path: (u) => { const q = (u - hub) * S, o = max(0, u - hub); return [p1[0] + dx * q * cos(e1), p1[1] + q * sin(e1) - 0.75 * S * o * o, p1[2] + dz * q * cos(e1)]; },
+      yaw: a, width: S, sag: 0.16 * S, roll: rr(-0.25, 0.25), cell: CELLS.fan[0], segs: 4, aux: (u) => 0.15 + 0.65 * u,
+    });
   }
+  m.leaves = lm.build();
   return m;
 }
 
-// Tropical Fern rosette (mat 10: aux > 0 vibrant fronds)
+// Tropical Fern rosette (mat 6: aux < 0 fibrous crown, aux > 0 vibrant two-tier arching fronds)
 export function meshFern() {
   const m = new Mesh();
   rseed(191);
-  for (let f = 0, NF = 9; f < NF; f++) {
-    const a = (f / NF) * TAU + rr(-0.18, 0.18), L = rr(0.95, 1.45), dx = cos(a), dz = sin(a);
-    let prev = null;
-    for (let s = 0; s <= 7; s++) {
-      const u = s / 7, r = 0.05 + L * u, y = 0.06 + L * (0.55 * u - 0.52 * u * u);
-      const w = 0.34 * sin(PI * min(1, u * 1.05 + 0.05)) * (s & 1 ? 0.55 : 1);
-      const cx = dx * r, cz = dz * r, aux = 0.2 + 0.75 * u;
-      const ring = [m.v(cx - dz * w, y - 0.06 * w, cz + dx * w, aux), m.v(cx, y, cz, aux), m.v(cx + dz * w, y - 0.06 * w, cz - dx * w, aux)];
-      if (prev) { m.quad(prev[0], prev[1], ring[1], ring[0]); m.quad(prev[1], prev[2], ring[2], ring[1]); }
-      prev = ring;
+  // Short fibrous crown extending slightly below y=0 so the base never floats on slopes
+  m.tube([[0, -0.10, 0], [0, 0.08, 0], [0, 0.22, 0]], (k) => [0.13, 0.11, 0.06][k], 7, true, () => -0.35);
+  const lm = new LeafMesh();
+  const addTier = (count, aOff, lMin, lMax, y0, archUp, archDrop, width) => {
+    for (let f = 0; f < count; f++) {
+      const a = aOff + (f / count) * TAU + rr(-0.18, 0.18), L = rr(lMin, lMax), dx = cos(a), dz = sin(a);
+      leafStrip(lm, {
+        path: (u) => [dx * (0.03 + L * u), y0 + L * (archUp * u - archDrop * u * u), dz * (0.03 + L * u)],
+        yaw: a, width, sag: 0.05, roll: rr(-0.25, 0.25), cell: CELLS.fern[0], segs: 5, aux: (u) => 0.12 + 0.73 * u,
+      });
     }
-  }
+  };
+  // Outer sweeping fronds (peak ~0.68-0.90 m, tips stay ~0.40-0.55 m above ground)
+  addTier(9, 0, 0.90, 1.32, 0.20, 0.82, 0.56, 0.62);
+  // Inner upright fronds for full 3D rosette volume
+  addTier(6, PI / 5, 0.65, 0.95, 0.22, 1.12, 0.52, 0.48);
+  m.leaves = lm.build();
   return m;
 }
 
 // Tropical Elephant Ear plant: thick stalks topped with giant heart-shaped upright leaves (mat 10)
 export function meshElephantEar() {
-  const m = new Mesh();
+  const m = new Mesh(), lm = new LeafMesh();
   rseed(241);
   for (let f = 0, NF = 6; f < NF; f++) {
     const a = (f / NF) * TAU + rr(-0.22, 0.22), H = rr(1.15, 1.85), R = rr(0.45, 0.75);
@@ -2296,32 +2378,24 @@ export function meshElephantEar() {
     const base = [dx * 0.06, 0, dz * 0.06];
     const top = [dx * R, H, dz * R];
     m.tube([base, [dx * R * 0.45, H * 0.58, dz * R * 0.45], top], (k) => [0.055, 0.042, 0.032][k], 6, true, () => 0.18);
-    // Broad heart-shaped leaf blade angling outward from top
-    const L = rr(0.85, 1.25), W = L * 0.68;
-    const c0 = m.v(top[0], top[1], top[2], 0.35);
-    const lobeL = m.v(top[0] - dz * W * 0.65 - dx * L * 0.22, top[1] + 0.18, top[2] + dx * W * 0.65 - dz * L * 0.22, 0.55);
-    const lobeR = m.v(top[0] + dz * W * 0.65 - dx * L * 0.22, top[1] + 0.18, top[2] - dx * W * 0.65 - dz * L * 0.22, 0.55);
-    const midL = m.v(top[0] - dz * W * 0.72 + dx * L * 0.42, top[1] + 0.06, top[2] + dx * W * 0.72 + dz * L * 0.42, 0.72);
-    const midR = m.v(top[0] + dz * W * 0.72 + dx * L * 0.42, top[1] + 0.06, top[2] - dx * W * 0.72 + dz * L * 0.42, 0.72);
-    const tip = m.v(top[0] + dx * L * 1.05, top[1] - 0.26, top[2] + dz * L * 1.05, 0.92);
-    m.tri(c0, lobeL, midL); m.tri(c0, midL, tip);
-    m.tri(c0, tip, midR); m.tri(c0, midR, lobeR);
+    // Broad heart-shaped blade: the stalk joins 20 % up from the lobes, and the tip hangs outward
+    const S = rr(1.05, 1.45), joint = 0.2, tilt = rr(0.15, 0.5);
+    leafStrip(lm, {
+      path: (u) => { const q = (u - joint) * S, o = max(0, u - joint); return [top[0] + dx * q * 0.92, top[1] + 0.02 - q * tilt - 0.45 * S * o * o, top[2] + dz * q * 0.92]; },
+      yaw: a, width: S * 0.95, sag: -0.1 * S, roll: rr(-0.2, 0.2), cell: CELLS.ear[0], segs: 4, aux: (u) => 0.2 + 0.5 * u,
+    });
   }
+  m.leaves = lm.build();
   return m;
 }
 
 // Fallen Palm Frond lying on the ground (pickable by hand to craft Crude Axe & Crude Bag)
 export function meshFallenFrond() {
-  const m = new Mesh();
-  let prev = null;
-  for (let s = 0; s <= 10; s++) {
-    const u = s / 10, x = -0.9 + 1.85 * u, y = 0.08 + 0.10 * sin(u * PI);
-    const w = 0.42 * pow(sin(PI * min(1, u * 1.05 + 0.04)), 0.75) * (s & 1 ? 0.45 : 1);
-    const aux = 0.12 + 0.75 * u;
-    const ring = [m.v(x, y - 0.04 * w, -w, aux), m.v(x, y + 0.03, 0, aux), m.v(x, y - 0.04 * w, w, aux)];
-    if (prev) { m.quad(prev[0], prev[1], ring[1], ring[0]); m.quad(prev[1], prev[2], ring[2], ring[1]); }
-    prev = ring;
-  }
+  const m = new Mesh(), lm = new LeafMesh();
+  const path = (u) => [-0.9 + 1.85 * u, 0.09 + 0.10 * sin(u * PI), 0];
+  m.tube([path(0), path(0.3), path(0.6)], (k) => 0.028 - 0.009 * k, 4, true, () => -0.3); // woody midrib butt
+  leafStrip(lm, { path, yaw: 0, width: 0.95, sag: 0.06, cell: CELLS.palm[0], segs: 6, aux: (u) => 0.12 + 0.75 * u });
+  m.leaves = lm.build();
   return m;
 }
 

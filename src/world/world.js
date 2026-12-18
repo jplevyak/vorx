@@ -593,7 +593,8 @@ export function* makeChunk(D, T, ci, cj) {
         if (!starter && (b.temp < 0.65 || lh > 5.5)) continue;
         if (lh < 0.8 || lh > 18 || nearSpawn(x, z, 3.5)) continue;
         const lo = topSurf(x, z);
-        if (lo === null || grad(x, lo, z)[1] < 0.68) continue;
+        const nSurf = lo === null ? null : grad(x, lo, z);
+        if (lo === null || nSurf[1] < 0.68) continue;
         const q = qAxis(0, 1, 0, rnd() * TAU);
         if (u < (starter ? 0.26 : 0.08)) {
           const id = `fr:${ci}:${cj}:${seqFr++}`;
@@ -608,8 +609,10 @@ export function* makeChunk(D, T, ci, cj) {
           if (isHarvested(id)) continue;
           const sc = rr(0.75, 1.35);
           const instIdx = ferns.length / 12;
-          ferns.push(x, lo - 0.04, z, sc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
-          nodes.push({ id, name: 'Tropical Fern', type: 'plant', x, y: lo + 0.35 * sc, z, r: 0.75 * sc, h: 0, hp: 12, maxHp: 12, drops: { fiber: 2 }, bufKind: 'ferns', variant: 0, instIdx, sphRefs: [], capRefs: [], dead: false });
+          const qTilt = qFromY(nSurf[0] * 0.65, nSurf[1] * 0.65 + 0.35, nSurf[2] * 0.65);
+          const qf = qMul(qTilt, q);
+          ferns.push(x, lo + 0.02, z, sc, qf[0], qf[1], qf[2], qf[3], 6, sd, 1, 0);
+          nodes.push({ id, name: 'Tropical Fern', type: 'plant', x, y: lo + 0.52 * sc, z, r: 0.80 * sc, h: 0, hp: 12, maxHp: 12, drops: { fiber: 2 }, bufKind: 'ferns', variant: 0, instIdx, sphRefs: [], capRefs: [], dead: false });
         } else if (u < (starter ? 0.72 : 0.22) && lh > 2.2) {
           const id = `ee:${ci}:${cj}:${seqEe++}`;
           if (isHarvested(id)) continue;

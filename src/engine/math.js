@@ -324,7 +324,7 @@ export class Mesh {
       f[k * 4] = P[k * 3]; f[k * 4 + 1] = P[k * 3 + 1]; f[k * 4 + 2] = P[k * 3 + 2];
       s[k * 16 + 12] = round(nx / l * 127); s[k * 16 + 13] = round(ny / l * 127); s[k * 16 + 14] = round(nz / l * 127); s[k * 16 + 15] = round(clamp(this.aux[k], -1, 1) * 127);
     }
-    return { vb, ib: new Uint32Array(I), nv: n };
+    return { vb, ib: new Uint32Array(I), nv: n, leaves: this.leaves }; // leaves: leaf-card buffers (world/foliage.js), if any
   }
 }
 

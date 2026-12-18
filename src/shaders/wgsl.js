@@ -418,6 +418,14 @@ fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2. * cross(q.xyz, cross(q.xyz,
 
 // ---------------------------------------------------------------- solid meshes (terrain, rocks, set pieces, sponges, coral)
 export const W_SOLID = S_B + /*wgsl*/`
+// wind offset shared by trunks and leaf cards, so leaves stay on their twigs
+fn treeSway(p: vec3f, aux: f32, sc: f32, mat: f32, sd: f32) -> vec3f {
+  let t = g.cam.w; let ph = sd * 40.; let h = max(p.y, 0.) * sc;
+  let sw = select(.0018, .00075, mat > 10.) * h * h;
+  return vec3f((sin(t * .7 + ph) * .6 + sin(t * 1.9 + ph * 1.3) * .25) * sw,
+    max(aux, 0.) * sin(t * 2.6 + ph + p.x * 1.3 + p.z * 1.1) * select(.14, .055, mat > 10.) * sc,
+    (cos(t * .55 + ph * .7) * .5 + sin(t * 1.7 + ph) * .2) * sw);
+}
 struct VI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f };
 struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) op: vec3f, @location(3) on: vec3f,
   @location(4) @interpolate(flat) m: vec4f, @location(5) @interpolate(flat) q: vec4f, @location(6) ao: f32 };
@@ -469,15 +477,32 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   var w = i.a.xyz + qrot(i.b, lp_ * sc);
   if (abs(i.c.x - 15.) > .5 && i.c.w > -.5) { w.y += sin(g.cam.w * .3 + i.c.y * 40.) * i.c.w; }
   if (i.c.w > -.5 && (abs(i.c.x - 6.) < .5 || abs(i.c.x - 12.) < .5 || abs(i.c.x - 14.) < .5)) { // palm, pine & oak wind sway
-    let t = g.cam.w; let ph = i.c.y * 40.; let h = max(i.p.y, 0.) * sc;
-    let sw = select(.0018, .00075, i.c.x > 10.);
-    w.x += (sin(t * .7 + ph) * .6 + sin(t * 1.9 + ph * 1.3) * .25) * sw * h * h;
-    w.z += (cos(t * .55 + ph * .7) * .5 + sin(t * 1.7 + ph) * .2) * sw * h * h;
-    w.y += max(i.n.w, 0.) * sin(t * 2.6 + ph + i.p.x * 1.3 + i.p.z * 1.1) * select(.14, .055, i.c.x > 10.) * sc;
+    w += treeSway(i.p, i.n.w, sc, i.c.x, i.c.y);
   }
   o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = qrot(i.b, i.n.xyz); o.op = i.p * i.a.w + i.c.y * 37.; o.on = i.n.xyz;
   o.m = i.c; o.q = i.b; o.ao = i.n.w;
   return o;
+}
+// headlamp and base light, shared by solids and leaf cards
+fn lamps(wp: vec3f, N: vec3f, V: vec3f, alb: vec3f, gloss: f32) -> vec3f {
+  var c = vec3f(0.);
+  if (g.lamp.w > .01) {
+    let lpos = g.cam.xyz + g.right.xyz * .35 - g.up.xyz * .22 + g.fwd.xyz * .45;
+    let lv = lpos - wp; let ld = length(lv);
+    let att = (1. / (1. + ld * ld * .07)) * ss(g.lamp.w, g.lamp.w * .15, ld);
+    let ldir = lv / max(ld, .01);
+    let lndl = .25 + .75 * sat(dot(N, ldir));
+    c += alb * g.lamp.rgb * att * lndl + g.lamp.rgb * pow(sat(dot(N, normalize(V + ldir))), mix(12., 50., gloss)) * gloss * att * .45;
+  }
+  if (g.baseL.w > .01) {
+    let lv = g.baseL.xyz - wp; let ld = length(lv);
+    let att = (1. / (1. + ld * ld * .05)) * ss(g.baseL.w, g.baseL.w * .12, ld);
+    let ldir = lv / max(ld, .01);
+    let lndl = .28 + .72 * sat(dot(N, ldir));
+    let bcol = vec3f(1.4, 2.2, 2.6);
+    c += alb * bcol * att * lndl + bcol * pow(sat(dot(N, normalize(V + ldir))), 32.) * gloss * att * .35;
+  }
+  return c;
 }
 struct TP { h: f32, c: f32, n: vec3f };
 fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
@@ -627,7 +652,7 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     alb *= mix(1., .5, wet); gloss = mix(.08, .55, wet * ss(-1., .3, y)); bump = 1.3;
     alb = mix(alb, vec3f(.05, .15, .07) * (.6 + .6 * B.h), ss(.0, -1.2, y) * .7);
   } else if (mat == 12) {
-    // pine / conifer with ecological ring variants (sd band 0..1/3 = R1, 1/3..2/3 = R2, 2/3..1 = R3) x cardinal direction
+    // pine / conifer bark (needles are fsFol) with ecological ring variants (sd band 0..1/3 = R1, 1/3..2/3 = R2, 2/3..1 = R3) x cardinal direction
     let tRing = i32(clamp(sd * 3., 0., 2.99));
     let cDirT = i.wp.xz / max(length(i.wp.xz), 1.);
     let wNT = max(0., -cDirT.y); let wST = max(0., cDirT.y); let wET = max(0., cDirT.x); let wWT = max(0., -cDirT.x);
@@ -642,20 +667,6 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       else if (tRing >= 2) { bk = mix(bk, mix(vec3f(.08, .08, .10), vec3f(.48, .44, .36), wST + wET * .7), .75); }
       alb = bk * (.65 + .55 * B.h);
       bump = 1.1; gloss = .04;
-    } else {
-      var nA = vec3f(.04, .14, .05); var nB = vec3f(.11, .24, .09);
-      if (tRing == 1) {
-        // Ring 2 Heartland conifers: frosty blue-silver N, golden desert cedar S, ember-crimson W, deep teal-jade E
-        nA = nA * (1. - .7) + (vec3f(.07, .14, .19) * wNT + vec3f(.22, .20, .09) * wST + vec3f(.18, .07, .07) * wWT + vec3f(.03, .17, .14) * wET) * .85;
-        nB = nB * (1. - .7) + (vec3f(.18, .32, .40) * wNT + vec3f(.46, .38, .17) * wST + vec3f(.42, .15, .10) * wWT + vec3f(.09, .36, .28) * wET) * .85;
-      } else if (tRing >= 2) {
-        // Ring 3 Capital conifers: pale frosted-lime N, white-gold photonic S, violet-obsidian W, astral-cyan E
-        nA = vec3f(.10, .20, .14) * wNT + vec3f(.42, .38, .22) * wST + vec3f(.16, .06, .22) * wWT + vec3f(.04, .22, .22) * wET;
-        nB = vec3f(.28, .46, .26) * wNT + vec3f(.76, .68, .42) * wST + vec3f(.44, .14, .54) * wWT + vec3f(.14, .54, .46) * wET;
-        emi += nB * ss(.65, .98, i.ao) * .22;
-      }
-      alb = mix(nA, nB, ss(.2, .95, i.ao)) * (.8 + .35 * fract(sd * 11.7)) * (.82 + .35 * C.h);
-      gloss = .18; bump = .25; flu = .35;
     }
   } else if (mat == 13) {
     // mana crystal cluster: faceted glowing cyan/violet prism
@@ -668,36 +679,15 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     emi = mix(colA, colB, tipG) * (.35 + 1.45 * tipG) * pulse;
     gloss = .95; bump = .06;
   } else if (mat == 14) {
-    // oak / broad-canopy trees with ecological ring variants (sd band 0..1/3 = R1, 1/3..2/3 = R2, 2/3..1 = R3) x cardinal
+    // oak bark with ecological ring variants (sd band 0..1/3 = R1, 1/3..2/3 = R2, 2/3..1 = R3) x cardinal; leaves are fsFol
     let tRing = i32(clamp(sd * 3., 0., 2.99));
     let cDirT = i.wp.xz / max(length(i.wp.xz), 1.);
-    let wNT = max(0., -cDirT.y); let wST = max(0., cDirT.y); let wET = max(0., cDirT.x); let wWT = max(0., -cDirT.x);
-    if (i.ao < 0.) {
-      var bk = mix(vec3f(.16, .13, .10), vec3f(.28, .22, .16), B.c);
-      if (tRing == 1) { bk = mix(bk, mix(vec3f(.14, .12, .16), vec3f(.46, .44, .40), wET + wST * .6), .65); }
-      else if (tRing >= 2) { bk = mix(bk, mix(vec3f(.10, .08, .14), vec3f(.62, .60, .54), wET + wST), .78); }
-      alb = bk * (.6 + .55 * B.h);
-      bump = 1.25; gloss = .04;
-    } else {
-      let leafTex = B.h * .55 + C.c * .45;
-      let hue = fract(sd * 7.13);
-      var darkL = vec3f(.05, .16, .04);
-      var litL = mix(vec3f(.17, .36, .08), vec3f(.34, .38, .09), ss(.55, .95, hue));
-      if (tRing == 0 && hue > .86) { darkL = vec3f(.24, .11, .03); litL = vec3f(.62, .34, .08); }
-      if (tRing == 1) {
-        // Ring 2 Heartland oaks: rusty bronze N, golden sun-acacia S, crimson-plum ash-oak W, teal-jade Heartwood E
-        darkL = vec3f(.18, .14, .07) * wNT + vec3f(.28, .22, .07) * wST + vec3f(.24, .06, .10) * wWT + vec3f(.04, .20, .16) * wET;
-        litL  = vec3f(.42, .30, .14) * wNT + vec3f(.64, .50, .18) * wST + vec3f(.56, .16, .20) * wWT + vec3f(.12, .48, .36) * wET;
-      } else if (tRing >= 2) {
-        // Ring 3 Capital elders: silver-iron N, radiant white-gold S, abyssal violet W, glowing cyan-emerald World-Root E
-        darkL = vec3f(.14, .18, .16) * wNT + vec3f(.44, .38, .20) * wST + vec3f(.16, .05, .24) * wWT + vec3f(.04, .24, .24) * wET;
-        litL  = vec3f(.38, .48, .42) * wNT + vec3f(.82, .74, .44) * wST + vec3f(.46, .14, .58) * wWT + vec3f(.16, .64, .54) * wET;
-        emi += litL * ss(.62, .98, i.ao) * .25;
-      }
-      alb = mix(darkL, litL, ss(.15, .9, i.ao)) * (.72 + .52 * leafTex);
-      vao = .55 + .45 * i.ao;
-      gloss = .16; bump = .65; flu = .45;
-    }
+    let wST = max(0., cDirT.y); let wET = max(0., cDirT.x);
+    var bk = mix(vec3f(.16, .13, .10), vec3f(.28, .22, .16), B.c);
+    if (tRing == 1) { bk = mix(bk, mix(vec3f(.14, .12, .16), vec3f(.46, .44, .40), wET + wST * .6), .65); }
+    else if (tRing >= 2) { bk = mix(bk, mix(vec3f(.10, .08, .14), vec3f(.62, .60, .54), wET + wST), .78); }
+    alb = bk * (.6 + .55 * B.h);
+    bump = 1.25; gloss = .04;
   } else if (mat == 15) {
     // crafted timber planks (ao < -.78 = green IN port, -.5..-.2 = cream sail cloth, ao > .78 = amber OUT port, ao > .45 = iron)
     if (i.ao < -.78) {
@@ -886,23 +876,91 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   let H = normalize(V + L);
   c += E * (.25 + ca) * pow(sat(dot(N, H)), mix(10., 70., gloss)) * gloss * ndl * 1.8;
   c += (amb(i.wp, reflect(-V, N), v1.g, z) + side(i.wp, reflect(-V, N), sat((v2.r - .5) * 2.7), z)) * ao * (.08 + gloss) * .6 * pow(1. - sat(dot(N, V)), 2.5);
-  if (g.lamp.w > .01) {
-    let lpos = g.cam.xyz + g.right.xyz * .35 - g.up.xyz * .22 + g.fwd.xyz * .45;
-    let lv = lpos - i.wp; let ld = length(lv);
-    let att = (1. / (1. + ld * ld * .07)) * ss(g.lamp.w, g.lamp.w * .15, ld);
-    let ldir = lv / max(ld, .01);
-    let lndl = .25 + .75 * sat(dot(N, ldir));
-    c += alb * g.lamp.rgb * att * lndl + g.lamp.rgb * pow(sat(dot(N, normalize(V + ldir))), mix(12., 50., gloss)) * gloss * att * .45;
-  }
-  if (g.baseL.w > .01) {
-    let lv = g.baseL.xyz - i.wp; let ld = length(lv);
-    let att = (1. / (1. + ld * ld * .05)) * ss(g.baseL.w, g.baseL.w * .12, ld);
-    let ldir = lv / max(ld, .01);
-    let lndl = .28 + .72 * sat(dot(N, ldir));
-    let bcol = vec3f(1.4, 2.2, 2.6);
-    c += alb * bcol * att * lndl + bcol * pow(sat(dot(N, normalize(V + ldir))), 32.) * gloss * att * .35;
-  }
+  c += lamps(i.wp, N, V, alb, gloss);
   return fin(fog(c, i.wp, z));
+}
+
+// ---- leaf cards (mat 14 oak, 12 pine, 6 palms, ferns and other tropical plants), cut out of the leaf atlas. r coverage, g leaf tone, b vein, a stem
+@group(1) @binding(0) var tLf: texture_2d<f32>;
+struct FI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f, @location(5) uv: vec2f };
+struct FO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) uv: vec2f, @location(3) ao: f32, @location(4) @interpolate(flat) m: vec2f };
+@vertex fn vsFol(i: FI) -> FO {
+  var o: FO;
+  let w = i.a.xyz + qrot(i.b, i.p * i.a.w) + treeSway(i.p, i.n.w, i.a.w, i.c.x, i.c.y);
+  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = qrot(i.b, i.n.xyz); o.uv = i.uv; o.ao = i.n.w; o.m = i.c.xy;
+  return o;
+}
+@fragment fn fsFolSh(i: FO) { if (textureSample(tLf, sR, i.uv).r < .5) { discard; } }
+@fragment fn fsFol(i: FO) -> @location(0) vec4f {
+  let t = textureSample(tLf, sR, i.uv);
+  // one-pixel-wide edge around the 0.5 contour, resolved by alpha-to-coverage (plain cutout without MSAA)
+  let cut = ${AA > 1 ? 'sat((t.r - .5) / max(fwidth(t.r), .001) + .5)' : 'step(.5, t.r)'};
+  // cards seen edge-on would draw as thin streaks: fade them out
+  let face = abs(dot(normalize(cross(dpdx(i.wp), dpdy(i.wp))), normalize(g.cam.xyz - i.wp)));
+  let mat = i32(i.m.x + .5); let sd = i.m.y;
+  let cov = cut * select(1., ${AA > 1 ? 'select(ss(.02, .10, face), ss(.06, .24, face), mat == 14)' : 'step(select(.04, .12, mat == 14), face)'}, mat != 6);
+  if (cov < .02) { discard; }
+  let hue = fract(sd * 7.13);
+  let tRing = i32(clamp(sd * 3., 0., 2.99));
+  let cDirT = i.wp.xz / max(length(i.wp.xz), 1.);
+  let wNT = max(0., -cDirT.y); let wST = max(0., cDirT.y); let wET = max(0., cDirT.x); let wWT = max(0., -cDirT.x);
+  var lit = i.ao;
+  var emi = vec3f(0.);
+  var darkL = vec3f(.045, .15, .035);
+  var litL = mix(vec3f(.18, .38, .08), vec3f(.36, .40, .09), ss(.55, .95, hue));
+  if (mat == 6) {
+    // palms, ferns, elephant ears: green, yellowing towards the tips (aux is base -> tip, not crown depth)
+    darkL = vec3f(.045, .16, .03);
+    litL = mix(vec3f(.15, .36, .07), vec3f(.36, .38, .10), ss(.7, 1., i.ao) * .7) * (.8 + .35 * fract(sd * 13.1));
+    lit = .42 + .5 * i.ao;
+  } else if (mat == 12) {
+    darkL = vec3f(.03, .105, .04); litL = vec3f(.11, .25, .085);
+    if (tRing == 1) {
+      // Ring 2 Heartland conifers: frosty blue-silver N, golden desert cedar S, ember-crimson W, deep teal-jade E
+      darkL = darkL * .3 + (vec3f(.07, .14, .19) * wNT + vec3f(.22, .20, .09) * wST + vec3f(.18, .07, .07) * wWT + vec3f(.03, .17, .14) * wET) * .85;
+      litL = litL * .3 + (vec3f(.18, .32, .40) * wNT + vec3f(.46, .38, .17) * wST + vec3f(.42, .15, .10) * wWT + vec3f(.09, .36, .28) * wET) * .85;
+    } else if (tRing >= 2) {
+      // Ring 3 Capital conifers: pale frosted-lime N, white-gold photonic S, violet-obsidian W, astral-cyan E
+      darkL = vec3f(.10, .20, .14) * wNT + vec3f(.42, .38, .22) * wST + vec3f(.16, .06, .22) * wWT + vec3f(.04, .22, .22) * wET;
+      litL = vec3f(.28, .46, .26) * wNT + vec3f(.76, .68, .42) * wST + vec3f(.44, .14, .54) * wWT + vec3f(.14, .54, .46) * wET;
+      emi = litL * ss(.65, .98, i.ao) * .22;
+    }
+    let vary = .8 + .35 * fract(sd * 11.7); darkL *= vary; litL *= vary;
+  } else {
+    if (tRing == 0 && hue > .86) { darkL = vec3f(.24, .11, .03); litL = vec3f(.62, .34, .08); }
+    if (tRing == 1) {
+      // Ring 2 Heartland oaks: rusty bronze N, golden sun-acacia S, crimson-plum ash-oak W, teal-jade Heartwood E
+      darkL = vec3f(.18, .14, .07) * wNT + vec3f(.28, .22, .07) * wST + vec3f(.24, .06, .10) * wWT + vec3f(.04, .20, .16) * wET;
+      litL  = vec3f(.42, .30, .14) * wNT + vec3f(.64, .50, .18) * wST + vec3f(.56, .16, .20) * wWT + vec3f(.12, .48, .36) * wET;
+    } else if (tRing >= 2) {
+      // Ring 3 Capital elders: silver-iron N, radiant white-gold S, abyssal violet W, glowing cyan-emerald World-Root E
+      darkL = vec3f(.14, .18, .16) * wNT + vec3f(.44, .38, .20) * wST + vec3f(.16, .05, .24) * wWT + vec3f(.04, .24, .24) * wET;
+      litL  = vec3f(.38, .48, .42) * wNT + vec3f(.82, .74, .44) * wST + vec3f(.46, .14, .58) * wWT + vec3f(.16, .64, .54) * wET;
+      emi = litL * ss(.62, .98, i.ao) * .25;
+    }
+  }
+  let tone = .42 + .95 * t.g + .2 * t.b;
+  let stem = t.a;
+  let alb = mix(mix(darkL, litL, ss(.1, .9, lit)) * tone, vec3f(.17, .13, .09), stem);
+  let gloss = select(.22, .36, mat == 6);
+  let N = normalize(i.n); // crown-volume normal, deliberately the same on both faces
+  let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
+  let v1 = vol(i.wp + N * 1.5); let v2 = vol(i.wp + N * 4.5);
+  let ao = (sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45) * (.42 + .58 * lit);
+  let z = zone(i.wp);
+  let E = sunE(i.wp.y, z) * shadow9(i.wp + N * .35);
+  let am = (amb(i.wp, N, v1.g, z) + side(i.wp, N, sat((v2.r - .5) * 2.7), z)) * ao;
+  // single large leaves show a darker underside; crowns of small cards do not need it
+  let gn = cross(dpdx(i.wp), dpdy(i.wp));
+  let under = mat == 6 && dot(gn, N) * dot(gn, V) < 0.;
+  let dl = E * sat(dot(N, L) * .82 + .18) * select(.93, .34, under);
+  var c = alb * (dl + am) + emi * (1. - stem) + alb * .45 * dot(dl + am, vec3f(.1, .5, .5));
+  // light through the leaf: part of the shadowed sun term, so shaded crowns do not glow
+  let thru = select(.22 * sat(-dot(N, L)), .3 * sat(dot(N, L)), under) + .55 * pow(sat(-dot(V, L)), 4.);
+  c += E * litL * tone * thru * (.35 + .65 * lit) * (1. - stem);
+  c += E * pow(sat(dot(N, normalize(V + L))), 24.) * gloss * .35;
+  c += lamps(i.wp, N, V, alb, gloss);
+  return vec4f(fin(fog(c, i.wp, z)).rgb, cov);
 }
 `;
 

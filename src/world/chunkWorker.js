@@ -47,8 +47,11 @@ self.onmessage = (e) => {
     if (harvested) setHarvestedList(harvested);
     cleanDensity(D);
     const col = drain(buildCollide(D));
-    const T = drain(buildTerrain(D, ci, cj));
-    const Wd = drain(makeChunk(D, T, ci, cj));
+    const terrain = drain(buildTerrain(D, ci, cj));
+    const Wd = drain(makeChunk(D, terrain, ci, cj));
+    // Send only what uploadChunk reads. terrain.smp is a closure, which postMessage cannot clone.
+    const { vb, ib, nv, start, lo, hi } = terrain;
+    const T = { vb, ib, nv, start, lo, hi };
     const xfer = new Set();
     collectBuffers(col, xfer);
     collectBuffers(T, xfer);
