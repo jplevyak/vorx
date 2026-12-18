@@ -7,7 +7,7 @@ export const SPAWNER_DEFS = [
     kind: 0, id: 'junk_totem', name: 'Junk Totem', icon: '💀',
     mat: 15, seed: 0.42, hp: 180, weakTo: 'slash', maxActive: 3, interval: 19,
     subtypes: ['goblin_grunt', 'goblin_grunt', 'goblin_slinger', 'goblin_brute'],
-    drops: { wood: 6, copper_ore: 3, bone: 4, sinew: 3 },
+    drops: { wood: 6, ore_copper: 3, bone: 4, sinew: 3 },
   },
   {
     kind: 1, id: 'rift_brazier', name: 'Summoning Brazier', icon: '🔥',
@@ -43,9 +43,9 @@ export const SPAWNER_DEFS = [
 
 export const MOB_DEFS = {
   // Group 1 — Scrap-Goblins (Junk Totem)
-  goblin_grunt:     { name: 'Scrap-Goblin',      role: 'melee',    mesh: 'goblin', mat: 6,  seed: 0.35, scale: 0.88, hp: 48,  dmg: 9,  speed: 6.4, atkRange: 2.3, aggroR: 28, cd: 1.3, weakTo: 'slash',  drops: { bone: 1, sinew: 1, copper_ore: 1 } },
+  goblin_grunt:     { name: 'Scrap-Goblin',      role: 'melee',    mesh: 'goblin', mat: 6,  seed: 0.35, scale: 0.88, hp: 48,  dmg: 9,  speed: 6.4, atkRange: 2.3, aggroR: 28, cd: 1.3, weakTo: 'slash',  drops: { bone: 1, sinew: 1, ore_copper: 1 } },
   goblin_slinger:   { name: 'Goblin Slinger',    role: 'ranged',   mesh: 'goblin', mat: 6,  seed: 0.65, scale: 0.82, hp: 38,  dmg: 8,  speed: 5.8, atkRange: 17,  aggroR: 32, cd: 2.2, weakTo: 'pierce', drops: { stone: 2, sinew: 1, fiber: 2 } },
-  goblin_brute:     { name: 'Scrap-Brute',       role: 'brute',    mesh: 'golem',  mat: 15, seed: 0.42, scale: 0.72, hp: 115, dmg: 17, speed: 4.5, atkRange: 2.8, aggroR: 26, cd: 1.9, weakTo: 'slash',  drops: { copper_ore: 2, hide: 2, bone: 2 } },
+  goblin_brute:     { name: 'Scrap-Brute',       role: 'brute',    mesh: 'golem',  mat: 15, seed: 0.42, scale: 0.72, hp: 115, dmg: 17, speed: 4.5, atkRange: 2.8, aggroR: 26, cd: 1.9, weakTo: 'slash',  drops: { ore_copper: 2, hide: 2, bone: 2 } },
 
   // Group 2 — Cinder-Imps (Summoning Brazier · West)
   cinder_imp:       { name: 'Cinder-Imp',        role: 'ranged',   mesh: 'imp',    mat: 17, seed: 0.42, scale: 0.95, hp: 52,  dmg: 11, speed: 6.2, atkRange: 18,  aggroR: 32, cd: 2.1, weakTo: 'pierce', hoverY: 1.3, drops: { mana_shard: 1, void_salt: 1 } },
@@ -58,7 +58,7 @@ export const MOB_DEFS = {
   briar_brute:      { name: 'Briar-Brute',       role: 'brute',    mesh: 'golem',  mat: 17, seed: 0.88, scale: 0.88, hp: 145, dmg: 18, speed: 4.4, atkRange: 3.0, aggroR: 26, cd: 1.9, weakTo: 'slash',  drops: { wood: 4, spirit_dew: 2, resin: 2 } },
 
   // Group 4 — Iron Scrap-Jacks (Automaton Hatch · North)
-  rivet_hound:      { name: 'Rivet-Hound',       role: 'melee',    mesh: 'goblin', mat: 18, seed: 0.42, scale: 0.96, hp: 90,  dmg: 16, speed: 7.4, atkRange: 2.5, aggroR: 32, cd: 1.1, weakTo: 'blunt',  drops: { coal: 2, copper_ore: 2 } },
+  rivet_hound:      { name: 'Rivet-Hound',       role: 'melee',    mesh: 'goblin', mat: 18, seed: 0.42, scale: 0.96, hp: 90,  dmg: 16, speed: 7.4, atkRange: 2.5, aggroR: 32, cd: 1.1, weakTo: 'blunt',  drops: { coal: 2, ore_copper: 2 } },
   scrap_jack:       { name: 'Scrap-Jack',        role: 'melee',    mesh: 'walker', mat: 18, seed: 0.42, scale: 0.78, hp: 135, dmg: 20, speed: 5.5, atkRange: 2.8, aggroR: 30, cd: 1.5, weakTo: 'blunt',  drops: { steel_plate: 1, coal: 2 } },
   heavy_loader:     { name: 'Heavy Loader',      role: 'brute',    mesh: 'walker', mat: 18, seed: 0.42, scale: 1.05, hp: 220, dmg: 28, speed: 4.0, atkRange: 3.3, aggroR: 28, cd: 2.2, weakTo: 'blunt',  drops: { steel_plate: 2, copper_wire: 2 } },
 
@@ -68,7 +68,7 @@ export const MOB_DEFS = {
   sniper_node:      { name: 'Sniper-Node',       role: 'ranged',   mesh: 'drone',  mat: 18, seed: 0.88, scale: 1.05, hp: 92,  dmg: 24, speed: 5.0, atkRange: 28,  aggroR: 38, cd: 2.7, weakTo: 'pierce', hoverY: 2.6, drops: { optic_chip: 1, silicon: 3 } },
 
   // Ring 1 Solitary Roamers (Sub-Biome-Specific Predators & Guardians)
-  scrap_hulk:       { name: 'Ironhide Scrap-Hulk', role: 'solitary', mesh: 'beast',   mat: 18, seed: 0.42, scale: 1.15, hp: 165, dmg: 19, speed: 5.6, atkRange: 3.1, aggroR: 30, cd: 1.8, weakTo: 'pierce', drops: { coal: 3, copper_ore: 3, hide: 2, bone: 2 } },
+  scrap_hulk:       { name: 'Ironhide Scrap-Hulk', role: 'solitary', mesh: 'beast',   mat: 18, seed: 0.42, scale: 1.15, hp: 165, dmg: 19, speed: 5.6, atkRange: 3.1, aggroR: 30, cd: 1.8, weakTo: 'pierce', drops: { coal: 3, ore_copper: 3, hide: 2, bone: 2 } },
   mirror_strider:   { name: 'Mirror-Strider',      role: 'ranged',   mesh: 'strider', mat: 18, seed: 0.88, scale: 1.12, hp: 140, dmg: 17, speed: 6.2, atkRange: 22,  aggroR: 34, cd: 2.0, weakTo: 'blunt',  drops: { silicon: 3, copper_wire: 2, sinew: 2 } },
   ash_hound:        { name: 'Ash-Hound Alpha',     role: 'solitary', mesh: 'beast',   mat: 17, seed: 0.42, scale: 1.05, hp: 145, dmg: 18, speed: 7.2, atkRange: 2.8, aggroR: 32, cd: 1.4, weakTo: 'pierce', drops: { void_salt: 2, hide: 2, raw_meat: 2 } },
   moss_stag:        { name: 'Moss-Stag Guardian',  role: 'solitary', mesh: 'beast',   mat: 17, seed: 0.88, scale: 1.20, hp: 175, dmg: 20, speed: 6.0, atkRange: 3.2, aggroR: 28, cd: 1.7, weakTo: 'slash',  drops: { spirit_dew: 2, antler: 2, hide: 2, raw_meat: 2 } },
@@ -83,7 +83,7 @@ export const MOB_DEFS = {
   // Group 6 — Chitin Brood Hive Insects & Arachnids (small -> giant)
   acid_beetle:        { name: 'Acid Beetle',          role: 'melee',    mesh: 'insect',  mat: 6,  seed: 0.35, scale: 0.62, hp: 52,   dmg: 11, speed: 7.2, atkRange: 2.2, aggroR: 28, cd: 1.1, weakTo: 'blunt',  drops: { resin: 1, bone: 1, sinew: 1 } },
   swarm_wasp:         { name: 'Swarm Wasp',           role: 'ranged',   mesh: 'insect',  mat: 15, seed: 0.42, scale: 0.58, hp: 42,   dmg: 10, speed: 7.8, atkRange: 17,  aggroR: 32, cd: 1.8, weakTo: 'slash',  hoverY: 2.0, drops: { resin: 2, sinew: 1 } },
-  horned_scarab:      { name: 'Horned Scarab',        role: 'brute',    mesh: 'insect',  mat: 18, seed: 0.42, scale: 1.05, hp: 165,  dmg: 22, speed: 4.8, atkRange: 2.8, aggroR: 28, cd: 1.8, weakTo: 'blunt',  drops: { copper_ore: 2, resin: 2, bone: 2 } },
+  horned_scarab:      { name: 'Horned Scarab',        role: 'brute',    mesh: 'insect',  mat: 18, seed: 0.42, scale: 1.05, hp: 165,  dmg: 22, speed: 4.8, atkRange: 2.8, aggroR: 28, cd: 1.8, weakTo: 'blunt',  drops: { ore_copper: 2, resin: 2, bone: 2 } },
   dread_scorpion:     { name: 'Dread Scorpion',       role: 'solitary', special: 'barrage',  mesh: 'insect',  mat: 15, seed: 0.25, scale: 1.45, hp: 270,  dmg: 26, speed: 5.5, atkRange: 3.4, aggroR: 34, cd: 1.7, weakTo: 'blunt',  drops: { silicon: 3, resin: 4, bone: 4, sinew: 3 } },
   broodmother:        { name: 'Broodmother Arachnid', role: 'solitary', special: 'barrage',  mesh: 'insect',  mat: 17, seed: 0.42, scale: 1.85, hp: 440,  dmg: 32, speed: 5.2, atkRange: 3.8, aggroR: 36, cd: 1.9, weakTo: 'slash',  drops: { void_salt: 4, resin: 6, sinew: 5, mana_shard: 3 } },
 

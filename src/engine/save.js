@@ -5,6 +5,34 @@ const DB_NAME = 'vorx-db';
 const DB_VER = 1;
 const STORE = 'saves';
 const KEY = 'primary';
+const BACKUP_KEY = 'backup';
+
+export function validateSaveData(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return { ok: false, error: 'Save must be a JSON object' };
+  }
+  if (data.buildings !== undefined) {
+    if (!Array.isArray(data.buildings)) return { ok: false, error: 'buildings must be an array' };
+    for (let i = 0; i < data.buildings.length; i++) {
+      const b = data.buildings[i];
+      if (!b || typeof b !== 'object' || typeof b.type !== 'string' || !Number.isFinite(b.x) || !Number.isFinite(b.y) || !Number.isFinite(b.z)) {
+        return { ok: false, error: `Invalid building entry at index ${i}` };
+      }
+    }
+  }
+  if (data.explored !== undefined && !Array.isArray(data.explored)) {
+    return { ok: false, error: 'explored must be an array' };
+  }
+  if (data.pos !== undefined) {
+    if (!Array.isArray(data.pos) || data.pos.length !== 3 || !data.pos.every(Number.isFinite)) {
+      return { ok: false, error: 'pos must be an array of 3 finite numbers' };
+    }
+  }
+  if (data.harvested !== undefined && !Array.isArray(data.harvested)) {
+    return { ok: false, error: 'harvested must be an array' };
+  }
+  return { ok: true };
+}
 
 let dbPromise = null;
 const harvestedSet = new Set();
@@ -78,6 +106,24 @@ export async function writeSave(payload) {
   } catch (e) {
     console.warn('[vorx] IndexedDB save failed:', e);
     return null;
+  }
+}
+
+export async function backupSave() {
+  try {
+    const db = await openDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      const req = store.get(KEY);
+      req.onsuccess = () => {
+        if (req.result) store.put({ ...req.result, backedUpAt: Date.now() }, BACKUP_KEY);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (e) {
+    console.warn('[vorx] IndexedDB backup failed:', e);
   }
 }
 

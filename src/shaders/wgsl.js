@@ -399,12 +399,16 @@ fn fogA(c: vec3f, wp: vec3f, z: f32) -> vec3f {
     col = c * exp(-sg(z) * dw) + fogIn(wp - rd * dw, rd, dw, z, g.sun.xyz) * WUP * (.2 + .8 * g.skyH.w);
     col = mix(deepA(rd, z), col, ss(172., 108., dh));
     dHaze = dSurf;
-  } else {
+  } else if (dh > 112.) {
     // Smoothly dissolve distant islands & trees into exact sky (above horizon) or Fresnel-reflected ocean (below horizon)
     // using horizontal distance dh so they emerge gradually out of the sea mist well before the 200 m cell-cull boundary
-    let fr0 = .02 + .98 * pow(1. - sat(-rd.y), 5.);
-    let seaCol = mix(deepA(rd, z), skyA(vec3f(rd.x, abs(rd.y), rd.z)), fr0);
-    let bg = select(skyA(rd), seaCol, rd.y < 0.);
+    var bg: vec3f;
+    if (rd.y < 0.) {
+      let fr0 = .02 + .98 * pow(1. - sat(-rd.y), 5.);
+      bg = mix(deepA(rd, z), skyA(vec3f(rd.x, abs(rd.y), rd.z)), fr0);
+    } else {
+      bg = skyA(rd);
+    }
     col = mix(bg, col, ss(188., 112., dh));
   }
   return mix(g.skyH.rgb, col, exp(-dHaze * HAZEK));

@@ -67,7 +67,9 @@ export function getRecipe(b) {
   return list.find((r) => r.id === st.recipe) || list[0];
 }
 
-function bufTotal(buf) {
+export const STORAGE_CAP = 500;
+
+export function bufTotal(buf) {
   let n = 0;
   for (const k in buf) n += buf[k] || 0;
   return n;
@@ -83,7 +85,7 @@ function hasInputs(buf, req) {
 function canAcceptItem(target, itemId) {
   const st = ensureMachineState(target);
   if (!st) return false;
-  if (target.type === 'storage') return bufTotal(st.outBuf) < 500;
+  if (target.type === 'storage') return bufTotal(st.outBuf) < STORAGE_CAP;
   if (target.type === 'splitter') return bufTotal(st.outBuf) < 12;
   if (target.type === 'conveyor') {
     const len = target.length || 3.0;

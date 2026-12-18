@@ -28,11 +28,11 @@ import { SPAWNER_DEFS } from './game/encounters.js';
 import { getDungeonSites, findNearestDungeon } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, POWER_MAST_Y, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
-import { POWER_GEN, POWER_USE, isMachineType, ensureMachineState, tickFactory } from './game/factory.js';
+import { POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, tickFactory } from './game/factory.js';
 import { createHud } from './ui/hud.js';
 import { createDevConsole } from './ui/devconsole.js';
 import { COMPASS, fmtClock, createMapHud } from './ui/minimap.js';
-import { loadSave, writeSave, clearSave, markHarvested, getHarvestedList } from './engine/save.js';
+import { loadSave, writeSave, backupSave, clearSave, validateSaveData, setHarvestedList, markHarvested, getHarvestedList } from './engine/save.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -458,7 +458,14 @@ async function boot() {
   let raftSpeed = 0;
   let drivingTank = null;
   let tankSpeed = 0;
-  let turretCd = 0;
+  let nextBuildingSeq = 1;
+  const makeBuildingId = () => `b_${Date.now().toString(36)}_${nextBuildingSeq++}`;
+  const BIRD_LOOT = [
+    { name: 'Seagull', f: 2, m: 1 }, { name: 'Pelican', f: 3, m: 1 }, { name: 'Frigatebird', f: 3, m: 1 },
+    { name: 'Crow', f: 2, m: 1 }, { name: 'Raven', f: 3, m: 1 }, { name: 'Giant Condor', f: 5, m: 2 },
+    { name: 'Red-Tailed Hawk', f: 3, m: 1 }, { name: 'Bald Eagle', f: 5, m: 2 }, { name: 'Scarlet Ibis', f: 3, m: 1 },
+  ];
+  const ZERO8 = new Float32Array(8);
   let windAngle = 0.75; // direction wind blows toward (0 = N, PI/2 = E)
   let windStr = 0.82;
   let windLocked = false;
@@ -932,18 +939,33 @@ async function boot() {
       if (!crates.length) { player.setStatus('No Storage Crate within 18 m', 1.4); return; }
       const pinned = new Set(player.state.hotbars.filter(Boolean));
       let moved = 0;
+      let anyFull = false;
       for (const [id, cnt] of Object.entries(player.state.bag)) {
         if (cnt <= 0 || pinned.has(id) || ITEMS[id]?.kind !== 'mat') continue;
-        const tgt = crates.find((c) => (ensureMachineState(c).outBuf[id] || 0) > 0) || crates[0];
-        const buf = ensureMachineState(tgt).outBuf;
-        buf[id] = (buf[id] || 0) + cnt;
-        moved += cnt;
-        delete player.state.bag[id];
+        let rem = cnt;
+        const ordered = [
+          ...crates.filter((c) => (ensureMachineState(c).outBuf[id] || 0) > 0),
+          ...crates.filter((c) => !(ensureMachineState(c).outBuf[id] || 0)),
+        ];
+        for (const c of ordered) {
+          if (rem <= 0) break;
+          const buf = ensureMachineState(c).outBuf;
+          const space = max(0, STORAGE_CAP - bufTotal(buf));
+          if (space <= 0) continue;
+          const take = min(rem, space);
+          buf[id] = (buf[id] || 0) + take;
+          rem -= take;
+          moved += take;
+        }
+        if (rem <= 0) delete player.state.bag[id];
+        else { player.state.bag[id] = rem; anyFull = true; }
       }
       if (moved > 0) {
         playSfx('craft');
-        player.showLoot(`📦 Quick-stacked ${moved} materials into nearby Storage`, 1.8);
+        player.showLoot(anyFull ? `📦 Quick-stacked ${moved} materials (crates full)` : `📦 Quick-stacked ${moved} materials into nearby Storage`, 1.8);
         scheduleSave();
+      } else if (anyFull) {
+        player.setStatus('Nearby Storage Crates are full (500 cap)', 1.5);
       } else {
         player.setStatus('No unpinned materials to quick-stack', 1.3);
       }
@@ -1424,9 +1446,21 @@ async function boot() {
     WT[0] = F[TIME]; Q.writeBuffer(uboW, 0, WT);
 
     vis.length = 0;
+    const fTx = TANH * asp;
+    const cEx = CHK * 0.5 + 18, cEy = 80;
+    const cFLim = cEx * (abs(fx) + abs(fz)) + cEy * abs(fy);
+    const cRLim = cEx * (abs(rx) + abs(rz));
+    const cULim = cEx * (abs(ux) + abs(uz)) + cEy * abs(uy);
     for (const c of chunks.values()) {
-      const dx = max(abs((c.ci + 0.5) * CHK - cx) - CHK / 2, 0), dz = max(abs((c.cj + 0.5) * CHK - cz) - CHK / 2, 0);
-      if (dx * dx + dz * dz < 205 * 205) { c.dist = dx * dx + dz * dz; vis.push(c); }
+      const pcx = (c.ci + 0.5) * CHK - cx, pcz = (c.cj + 0.5) * CHK - cz;
+      const dx = max(abs(pcx) - CHK / 2, 0), dz = max(abs(pcz) - CHK / 2, 0);
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= 205 * 205) continue;
+      const pcy = 15 - cy;
+      const lim = pcx * fx + pcy * fy + pcz * fz + cFLim;
+      if (lim < 0 || abs(pcx * rx + pcz * rz) - cRLim > lim * fTx || abs(pcx * ux + pcy * uy + pcz * uz) - cULim > lim * TANH) continue;
+      c.dist = d2;
+      vis.push(c);
     }
     vis.sort((a, b) => a.dist - b.dist);
 
@@ -1667,6 +1701,13 @@ async function boot() {
         for (let i = 0; i < ch.fauna.length; i++) {
           const f = ch.fauna[i];
           if (f.dead) continue;
+          if (f.ai) {
+            const adx = px - f.ai.x, adz = pz - f.ai.z;
+            if (adx * adx + adz * adz > 4) continue;
+          } else {
+            const adx = px - f.ax, adz = pz - f.az, mr = f.R + 2;
+            if (adx * adx + adz * adz > mr * mr) continue;
+          }
           const p = faunaPos(f, t);
           const dx = px - p[0], dz = pz - p[2];
           if (dx * dx + dz * dz > 4) continue;
@@ -2190,8 +2231,9 @@ async function boot() {
             const refund = removed.cost || def.cost;
             const parts = [];
             for (const [id, qty] of Object.entries(refund)) {
+              if (qty <= 0) continue;
               player.addItem(id, qty);
-              parts.push(`+${qty} ${ITEMS[id].icon}`);
+              if (ITEMS[id]) parts.push(`+${qty} ${ITEMS[id].icon}`);
             }
             player.showLoot(`Dismantled ${def.name} (${parts.join(' ')})`);
           }
@@ -2253,7 +2295,7 @@ async function boot() {
         if (!player.consumeIngredients(sp.cost)) return;
         const mid = sp.segs[floor(sp.segs.length / 2)];
         const newB = {
-          id: `b_${Date.now().toString(36)}_${buildings.length}`,
+          id: makeBuildingId(),
           type: 'conveyor',
           x: mid.x,
           y: mid.y,
@@ -2285,8 +2327,19 @@ async function boot() {
       const reqCost = buildPreview.cost || buildPreview.piece.cost;
       if (!player.consumeIngredients(reqCost)) return;
       const matObj = buildPreview.matObj || null;
+      const paidCost = { ...reqCost };
+      let refundedMat = null;
+      if (!player.state.creative && Math.random() < (player.state.skillBonuses.buildRefundChance || 0)) {
+        const firstMat = Object.keys(paidCost)[0];
+        if (firstMat && paidCost[firstMat] > 0) {
+          player.addItem(firstMat, 1);
+          paidCost[firstMat] -= 1;
+          if (paidCost[firstMat] <= 0) delete paidCost[firstMat];
+          refundedMat = firstMat;
+        }
+      }
       const newB = {
-        id: `b_${Date.now().toString(36)}_${buildings.length}`,
+        id: makeBuildingId(),
         type: buildPreview.piece.id,
         x: buildPreview.x,
         y: buildPreview.y,
@@ -2295,7 +2348,7 @@ async function boot() {
         matTier: matObj ? matObj.id : null,
         hp: matObj ? matObj.hp : 100,
         maxHp: matObj ? matObj.hp : 100,
-        cost: reqCost,
+        cost: paidCost,
       };
       ensureMachineState(newB);
       buildings.push(newB);
@@ -2306,12 +2359,8 @@ async function boot() {
       player.gainSkillXp('construction', 10);
       if (buildPreview.piece.machine) player.gainSkillXp('industry', 5);
       const pieceLabel = matObj ? `${matObj.icon} ${matObj.name} ${buildPreview.piece.name}` : `${buildPreview.piece.icon} ${buildPreview.piece.name}`;
-      if (!player.state.creative && Math.random() < (player.state.skillBonuses.buildRefundChance || 0)) {
-        const firstMat = Object.keys(reqCost)[0];
-        if (firstMat) {
-          player.addItem(firstMat, 1);
-          player.showLoot(`Placed ${pieceLabel} (🔨 +1 ${ITEMS[firstMat].icon} saved!)`);
-        }
+      if (refundedMat) {
+        player.showLoot(`Placed ${pieceLabel} (🔨 +1 ${ITEMS[refundedMat]?.icon || refundedMat} saved!)`);
       } else {
         player.showLoot(`Placed ${pieceLabel}`);
       }
@@ -2512,7 +2561,7 @@ async function boot() {
           const totalQty = qty + extra;
           const left = player.addItem(itemId, totalQty);
           const got = totalQty - left;
-          if (got > 0) parts.push(`+${got} ${ITEMS[itemId].icon} ${ITEMS[itemId].name}`);
+          if (got > 0 && ITEMS[itemId]) parts.push(`+${got} ${ITEMS[itemId].icon} ${ITEMS[itemId].name}`);
         }
         playSfx('break');
         player.showLoot(parts.length ? parts.join(' · ') : 'Inventory full!');
@@ -2631,6 +2680,7 @@ async function boot() {
           player.showLoot('👁 Mind Sight: No ruins or crystals within 200 m', 2.2);
         }
       } else if (sp.id === 'pulse') {
+        const isT2 = def.id === 'arcane_conduit';
         const rad = 8.5, pDmg = round((isT2 ? 68 : 42) * mEff);
         const ci = floor(F[CX] / CHK), cj = floor(F[CZ] / CHK);
         let hits = 0;
@@ -2638,7 +2688,7 @@ async function boot() {
           const ch = chunks.get(ckey(ci + di, cj + dj));
           if (!ch || !ch.nodes) continue;
           for (const nd of ch.nodes) {
-            if (nd.dead) continue;
+            if (nd.dead || !nd.drops || nd.type === 'ruin' || nd.type === 'skeleton' || nd.type === 'spawner' || nd.type === 'sanctum' || nd.type === 'dungeon') continue;
             if (hypot(nd.x - F[CX], nd.y - F[CY], nd.z - F[CZ]) <= rad) {
               nd.hp = max(0, nd.hp - pDmg);
               hits++;
@@ -2721,16 +2771,41 @@ async function boot() {
     if (!f) return;
     try {
       const data = JSON.parse(await f.text());
+      const check = validateSaveData(data);
+      if (!check.ok) {
+        player.setStatus(`Import rejected: ${check.error}`, 3.0);
+        hudUI.sync();
+        impFile.value = '';
+        return;
+      }
       dead = true;
+      await backupSave();
+      if (Array.isArray(data.harvested)) setHarvestedList(data.harvested);
       if (data.seed) keep('vorxSeed', data.seed >>> 0);
       await writeSave(data);
       location.reload();
     } catch (err) {
       console.error('Import failed:', err);
+      player.setStatus('Import failed: invalid JSON file', 2.8);
+      hudUI.sync();
+      impFile.value = '';
     }
   };
-  $('btn-reset').onclick = async () => {
+  let resetConfirmT = 0;
+  const resetBtn = $('btn-reset');
+  const resetBtnLabel = resetBtn.textContent;
+  resetBtn.onclick = async () => {
+    const now = performance.now();
+    if (now > resetConfirmT) {
+      resetConfirmT = now + 4000;
+      resetBtn.textContent = '⚠️ Click Again to Wipe Save';
+      setTimeout(() => {
+        if (performance.now() >= resetConfirmT) resetBtn.textContent = resetBtnLabel;
+      }, 4100);
+      return;
+    }
     dead = true;
+    await backupSave();
     await clearSave();
     keep('vorxSeed', (Math.random() * 0x7fffffff) | 1);
     location.reload();
@@ -2744,9 +2819,7 @@ async function boot() {
       case 'KeyD': kr = v; break;
       case 'KeyE':
         if (v && !e.repeat) {
-          if (drivingTank) {
-          hudUI.syncActionHint(`🚜 ARMORED TANK · ${abs(tankSpeed).toFixed(1)} m/s · [W/S] Drive · [A/D] Steer · [LMB] Cannon (160 dmg) · [E] Exit`);
-        } else if (sailingRaft) {
+          if (sailingRaft) {
             sailingRaft.sail = 0;
             sailingRaft.sailVis = 0;
             sailingRaft = null; raftSpeed = 0;
@@ -3253,12 +3326,18 @@ async function boot() {
 
         // Update flying Projectiles (Arrows, Crossbow Bolts, Slugs, Laser/Plasma & Arcane Bolts) & Light Orbs
         const tNow = F[TIME];
-        const BIRD_LOOT = [
-          { name: 'Seagull', f: 2, m: 1 }, { name: 'Pelican', f: 3, m: 1 }, { name: 'Frigatebird', f: 3, m: 1 },
-          { name: 'Crow', f: 2, m: 1 }, { name: 'Raven', f: 3, m: 1 }, { name: 'Giant Condor', f: 5, m: 2 },
-          { name: 'Red-Tailed Hawk', f: 3, m: 1 }, { name: 'Bald Eagle', f: 5, m: 2 }, { name: 'Scarlet Ibis', f: 3, m: 1 },
-        ];
-        const ZERO8 = new Float32Array(8);
+        const killDynMob = (dm) => {
+          dm.dead = true;
+          const parts = [];
+          for (const [id, qty] of Object.entries(dm.drops || {})) {
+            const got = qty - player.addItem(id, qty);
+            if (got > 0 && ITEMS[id]) parts.push(`+${got} ${ITEMS[id].icon} ${ITEMS[id].name}`);
+          }
+          player.gainSkillXp('combat', 14);
+          playSfx('break');
+          player.showLoot(parts.length ? `${dm.name}: ${parts.join(' · ')}` : `${dm.name} defeated!`);
+          scheduleSave();
+        };
         for (let i = bolts.length - 1; i >= 0; i--) {
           const b = bolts[i];
           if (b.grav) b.vy -= b.grav * dt;
@@ -3279,16 +3358,7 @@ async function boot() {
                 if (b.siphonHp > 0) player.state.health = min(player.state.maxHealth, player.state.health + b.siphonHp);
                 playSfx('crystal');
                 if (dm.hp <= 0) {
-                  dm.dead = true;
-                  const parts = [];
-                  for (const [id, qty] of Object.entries(dm.drops || {})) {
-                    const got = qty - player.addItem(id, qty);
-                    if (got > 0 && ITEMS[id]) parts.push(`+${got} ${ITEMS[id].icon} ${ITEMS[id].name}`);
-                  }
-                  player.gainSkillXp('combat', 14);
-                  playSfx('break');
-                  player.showLoot(parts.length ? `${dm.name}: ${parts.join(' · ')}` : `${dm.name} defeated!`);
-                  scheduleSave();
+                  killDynMob(dm);
                 } else if (resM > 1.2) {
                   player.setStatus(`💥 WEAK! ${dealt} ${bType} (${dm.hp}/${dm.maxHp} HP)`, 1.0);
                 }
@@ -3393,7 +3463,7 @@ async function boot() {
               if (hypot(b.x - dm.x, b.z - dm.z) < b.splash) {
                 dm.hp = max(0, dm.hp - round(b.dmg * 0.55));
                 dm.aggro = true;
-                if (dm.hp <= 0) dm.dead = true;
+                if (dm.hp <= 0) killDynMob(dm);
               }
             }
           }
@@ -3447,14 +3517,16 @@ async function boot() {
           droneData[o + 4] = q[0]; droneData[o + 5] = q[1]; droneData[o + 6] = q[2]; droneData[o + 7] = q[3];
           droneData[o + 8] = 18; droneData[o + 9] = 0.5; droneData[o + 10] = 1; droneData[o + 11] = 0;
           droneCount++;
+          const dhSt = ensureMachineState(dh);
+          if (dhSt.cd > 0) dhSt.cd = max(0, dhSt.cd - dt);
           if (powered && doGather) {
-            const st = ensureMachineState(dh);
             const gotId = (bi & 1) ? 'ore_copper' : 'silicon';
-            st.outBuf[gotId] = min(99, (st.outBuf[gotId] || 0) + 1);
+            dhSt.outBuf[gotId] = min(99, (dhSt.outBuf[gotId] || 0) + 1);
           }
-          if (powered && turretCd <= 0) {
+          if (powered && !(dhSt.cd > 0)) {
             const ci = floor(dx / CHK), cj = floor(dz / CHK);
-            for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+            let fired = false;
+            for (let dj = -1; dj <= 1 && !fired; dj++) for (let di = -1; di <= 1 && !fired; di++) {
               const ch = chunks.get(ckey(ci + di, cj + dj));
               if (!ch || !ch.fauna) continue;
               for (const f of ch.fauna) {
@@ -3469,7 +3541,8 @@ async function boot() {
                     life: 0.7, dmg: 55, mat: 17,
                   });
                   playSfx('laser');
-                  turretCd = 0.9;
+                  dhSt.cd = 0.9;
+                  fired = true;
                   break;
                 }
               }
@@ -3479,33 +3552,33 @@ async function boot() {
         if (droneCount > 0) Q.writeBuffer(droneBuf, 0, droneData.subarray(0, droneCount * 12));
 
         // Automated Gun Emplacements (turret): powered bunkers track & shoot predators within 28 m
-        if (turretCd > 0) turretCd = max(0, turretCd - dt);
-        if (turretCd <= 0) {
-          for (let bi = 0; bi < buildings.length; bi++) {
-            const tb = buildings[bi];
-            if (tb.type !== 'turret') continue;
-            if ((lastGrid.nodeGrid?.get(tb.id)?.eff || 0) < 0.2) continue;
-            const ci = floor(tb.x / CHK), cj = floor(tb.z / CHK);
-            let fired = false;
-            for (let dj = -1; dj <= 1 && !fired; dj++) for (let di = -1; di <= 1 && !fired; di++) {
-              const ch = chunks.get(ckey(ci + di, cj + dj));
-              if (!ch || !ch.fauna) continue;
-              for (const f of ch.fauna) {
-                if (f.dead || (f.kind !== 'wolf' && f.kind !== 'leopard')) continue;
-                const p = faunaPos(f, tNow);
-                const d = hypot(p[0] - tb.x, p[1] - (tb.y + 1.6), p[2] - tb.z);
-                if (d < 28) {
-                  const inv = 1 / (d || 1);
-                  bolts.push({
-                    x: tb.x, y: tb.y + 1.65, z: tb.z,
-                    vx: (p[0] - tb.x) * inv * 48, vy: (p[1] - (tb.y + 1.6)) * inv * 48, vz: (p[2] - tb.z) * inv * 48,
-                    life: 1.0, dmg: 45, mat: 18,
-                  });
-                  playSfx('cannon');
-                  turretCd = 1.1;
-                  fired = true;
-                  break;
-                }
+        for (let bi = 0; bi < buildings.length; bi++) {
+          const tb = buildings[bi];
+          if (tb.type !== 'turret') continue;
+          const tbSt = ensureMachineState(tb);
+          if (tbSt.cd > 0) tbSt.cd = max(0, tbSt.cd - dt);
+          if (tbSt.cd > 0) continue;
+          if ((lastGrid.nodeGrid?.get(tb.id)?.eff || 0) < 0.2) continue;
+          const ci = floor(tb.x / CHK), cj = floor(tb.z / CHK);
+          let fired = false;
+          for (let dj = -1; dj <= 1 && !fired; dj++) for (let di = -1; di <= 1 && !fired; di++) {
+            const ch = chunks.get(ckey(ci + di, cj + dj));
+            if (!ch || !ch.fauna) continue;
+            for (const f of ch.fauna) {
+              if (f.dead || (f.kind !== 'wolf' && f.kind !== 'leopard')) continue;
+              const p = faunaPos(f, tNow);
+              const d = hypot(p[0] - tb.x, p[1] - (tb.y + 1.6), p[2] - tb.z);
+              if (d < 28) {
+                const inv = 1 / (d || 1);
+                bolts.push({
+                  x: tb.x, y: tb.y + 1.65, z: tb.z,
+                  vx: (p[0] - tb.x) * inv * 48, vy: (p[1] - (tb.y + 1.6)) * inv * 48, vz: (p[2] - tb.z) * inv * 48,
+                  life: 1.0, dmg: 45, mat: 18,
+                });
+                playSfx('cannon');
+                tbSt.cd = 1.1;
+                fired = true;
+                break;
               }
             }
           }

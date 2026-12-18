@@ -8,9 +8,13 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "build:dev": "node scripts/build.mjs --dev",
-    "dev": "node scripts/build.mjs --dev --serve"
+    "dev": "node scripts/build.mjs --dev --serve",
+    "lint": "eslint src scripts test",
+    "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0"
   }
 }
