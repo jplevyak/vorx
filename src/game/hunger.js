@@ -10,8 +10,10 @@ export const FED = { full: 600, most: 1050, low: 90, start: 300, respawn: 300, g
 // seconds each food keeps you going. Anything not listed (drinks, potions, poultices) fills nobody and is never eaten by itself
 export const MEALS = {
   raw_meat: 60, raw_fish: 60, berries: 90, coconut: 120,
+  frostroot: 90, prickly_pear: 90, ember_pepper: 60, glowcap: 60,
   cooked_meat: 240, cooked_fish: 240,
   meal_skewer: 360, meal_broth: 360, meal_chowder: 360,
+  meal_frost: 360, meal_cactus: 360, meal_ember: 360, meal_glow: 360,
   meal_stew: 600, meal_roast: 600,
   meal_warfeast: 960, meal_banquet: 960,
 };

@@ -877,6 +877,18 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       alb = vec3f(.14, .15, .17);
       gloss = .2; bump = .2;
     }
+  } else if (mat == 25) { // food plants (world/herbs.js): ao says which part
+    let part = i32(i.ao * 10. + .5); let night = 1. - ss(.05, .5, g.skyH.w); gloss = .25; bump = .35;
+    if (part == 0) { alb = mix(vec3f(.26, .44, .22), vec3f(.44, .58, .32), B.h) * (.85 + .3 * C.h); gloss = .16; } // cactus pad
+    else if (part == 1) { alb = mix(vec3f(.62, .05, .16), vec3f(.80, .20, .10), fract(sd * 31.)) * (.8 + .35 * C.h); gloss = .4; }
+    else if (part == 2) { alb = vec3f(.82, .74, .52); gloss = .1; }
+    else if (part == 3) { alb = mix(vec3f(.72, .70, .76), vec3f(.46, .34, .56), ss(.35, .7, B.h)) * (.75 + .4 * C.h); gloss = .12; bump = .9; } // root
+    else if (part == 4) { alb = vec3f(.55, .62, .48); }
+    else if (part == 5) { alb = mix(vec3f(.78, .07, .02), vec3f(.95, .34, .03), fract(sd * 23.)); gloss = .75; bump = .05; emi = alb * (.10 + .35 * night); }
+    else if (part == 6) { alb = vec3f(.20, .13, .08) * (.7 + .6 * C.h); gloss = .08; bump = 1.; }
+    else if (part == 7) { alb = vec3f(.72, .74, .66) * (.8 + .3 * C.h); gloss = .15; }
+    else if (part == 8) { alb = mix(vec3f(.05, .34, .40), vec3f(.10, .52, .44), B.h); gloss = .5; bump = .15; emi = alb * vec3f(.35, 1., .9) * (.06 + 1.1 * night); }
+    else { alb = vec3f(.62, .88, .78); gloss = .3; emi = alb * vec3f(.3, 1., .8) * (.08 + 1.4 * night); }
   } else if (mat == 24) { // coconut: grey-brown fibres running from end to end
     let lp = i.op - sd * 37.; let fib = .5 + .5 * sin(atan2(lp.z, lp.x) * 46. + B.h * 9.);
     alb = mix(vec3f(.20, .13, .075), vec3f(.46, .34, .20), fib * .6 + B.c * .4) * (.75 + .35 * B.h); gloss = .06; bump = 1.1;
@@ -1044,6 +1056,8 @@ fn leafLeft(i: FO, t: vec4f) -> f32 {
     darkL = vec3f(.045, .16, .03);
     litL = mix(vec3f(.15, .36, .07), vec3f(.36, .38, .10), ss(.7, 1., i.ao) * .7) * (.8 + .35 * fract(sd * 13.1));
     lit = .42 + .5 * i.ao;
+  } else if (mat == 25) { // food plants: frostroot, pepper bush
+    if (sd < .5) { darkL = vec3f(.10, .19, .19); litL = vec3f(.42, .56, .52); } else { darkL = vec3f(.035, .10, .03); litL = mix(vec3f(.12, .26, .06), vec3f(.30, .13, .05), hue * .6); }
   } else if (mat == 12) {
     darkL = vec3f(.03, .105, .04); litL = vec3f(.11, .25, .085);
     if (tRing == 1) {
@@ -1072,7 +1086,7 @@ fn leafLeft(i: FO, t: vec4f) -> f32 {
   }
   let tone = .42 + .95 * t.g + .2 * t.b;
   let stem = t.a;
-  let snow = snowAt(i.wp.y, i.n.y * .6 + .35 * lit + .1, hue) * .8;
+  let snow = snowAt(i.wp.y, i.n.y * .6 + .35 * lit + .1, select(hue, .3, mat == 25)) * .8;
   var alb = mix(mix(mix(darkL, litL, ss(.1, .9, lit)) * tone, vec3f(.17, .13, .09), stem) * (1. - .2 * g.rc.w), vec3f(.80, .86, .93), snow);
   let brn = burnOf(i.m.z); let dry = select(0., ss(.42, .12, left - .5 * stem * f32(mat == 6)), brn.x > .004);
   alb = mix(alb, mix(vec3f(.10, .055, .02), vec3f(.022, .02, .019), max(ss(.5, .95, dry), stem)), dry); // it browns, blackens and goes

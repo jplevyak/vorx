@@ -15,6 +15,7 @@ import { pickLoreForLocation, CASTAWAY_JOURNALS } from '../game/lore.js';
 import { SPAWNER_DEFS, pickSpawnerKind, pickSolitaryMob } from '../game/encounters.js';
 import { buildDungeonInChunk, isInsideDungeon } from './dungeons.js';
 import { packGrass } from './grass.js';
+import { HERBS } from './herbs.js';
 
 // Mystic/crystal region intensity (both on land and underwater)
 export const zoneP = (x, z) => biomeAt(x, z).mystic;
@@ -1635,6 +1636,28 @@ export function* makeChunk(D, T, ci, cj) {
     X0, Z0, X1, Z1, dungeonWalls, dungeonPillars, sanctumForges, nodes, solitarySpawns, addBox: addBoxCol,
   });
 
+  // food plants, each kind in its own region, in small patches on open ground
+  const herbs = HERBS.map(() => []);
+  cs(36);
+  for (let p = 0, seqHb = 0; p < 9; p++) {
+    const px = X0 + rr(5, CHK - 5), pz = Z0 + rr(5, CHK - 5), count = 2 + (rnd() * 3 | 0), k = HERBS.findIndex((h) => h.home === cardinalAt(px, pz).dominant);
+    if (k < 0 || rnd() < 0.3) continue;
+    const H = HERBS[k];
+    for (let i = 0; i < count; i++) {
+      const a = i * 2.4 + rr(-0.5, 0.5), d = i ? rr(1.1, 2.6) : 0, x = px + cos(a) * d, z = pz + sin(a) * d, sc = rr(0.85, 1.25), yaw = rnd() * TAU, sd = (k + rr(0.05, 0.95)) / 4;
+      const lh = landH(x, z), room = H.reach * sc;
+      if (lh < H.lo || lh > H.hi || isInsideDungeon(x, z, 1) || !treeFits(x, z, room)) continue;
+      const y = topSurf(x, z);
+      if (y === null || abs(y - lh) > 1.2 || grad(x, y, z)[1] < 0.8) continue;
+      let clear = !nodes.some((n) => hypot(n.x - x, n.z - z) < room + (n.type === 'herb' ? 0.35 : n.type === 'tree' ? min(2.6, 0.4 + n.h * 0.28) : n.r || 0.5));
+      for (let b = 0; b < boulders.length && clear; b += 4) clear = hypot(x - boulders[b], z - boulders[b + 2]) > boulders[b + 3] + room;
+      if (!clear) continue;
+      const q = qAxis(0, 1, 0, yaw), list = herbs[k];
+      nodes.push({ id: `hb:${ci}:${cj}:${seqHb++}`, name: H.name, type: 'herb', x, y: y + H.mid * sc, z, r: H.r * sc, h: 0, hp: 1, maxHp: 1, drops: { [H.item]: H.qty }, bufKind: 'herbs', variant: k, instIdx: list.length / 12, sphRefs: [], capRefs: [], dead: false });
+      list.push(x, y - 0.02, z, sc, q[0], q[1], q[2], q[3], 25, sd, 1, -1); // -1: too stiff and low for the wind
+    }
+  }
+
   // grass on open ground: not in caves (well below the land surface) nor on dungeon floors
   const grass = packGrass(T, ci, cj, (x, y, z) => {
     const i = clamp(floor((x - X0) / CHK * 128), 0, 127), j = clamp(floor((z - Z0) / CHK * 128), 0, 127);
@@ -1667,6 +1690,7 @@ export function* makeChunk(D, T, ci, cj) {
     ferns: new Float32Array(ferns),
     elephantEars: new Float32Array(elephantEars),
     fronds: new Float32Array(fronds),
+    herbs: herbs.map((h) => new Float32Array(h)),
     skeletons: new Float32Array(skeletons),
     pines: pines.map((p) => new Float32Array(p)),
     oaks: oaks.map((o) => new Float32Array(o)),

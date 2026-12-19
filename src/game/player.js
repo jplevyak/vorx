@@ -211,7 +211,7 @@ export function createPlayer() {
 
   function consumeSwing(cost = 7, cooldown = 0.30) {
     if (state.actionCooldown > 0) return false;
-    const effCost = cost > 0 ? cost * (state.skillBonuses.swingStaMult || 1) : 0;
+    const effCost = cost > 0 ? cost * (state.skillBonuses.swingStaMult || 1) * (1 - foodFx('staSave')) : 0;
     if (effCost > 0 && state.stamina < effCost * 0.7) {
       setStatus('Exhausted', 1.0);
       return false;
@@ -515,9 +515,9 @@ export function createPlayer() {
       }
     }
     if (buffExpired) applyUpgrades();
-    const fStaMult = 1 + (state.foodBuffs.meal?.buff?.staRegenMult || 0) + (state.foodBuffs.drink?.buff?.staRegenMult || 0);
-    const fMpMult = 1 + (state.foodBuffs.meal?.buff?.mpRegenMult || 0) + (state.foodBuffs.drink?.buff?.mpRegenMult || 0);
-    const fHpRegen = (state.foodBuffs.meal?.buff?.hpRegen || 0) + (state.foodBuffs.drink?.buff?.hpRegen || 0);
+    const fStaMult = 1 + foodFx('staRegenMult');
+    const fMpMult = 1 + foodFx('mpRegenMult');
+    const fHpRegen = foodFx('hpRegen');
 
     if (state.god) {
       state.health = state.maxHealth;
@@ -532,7 +532,7 @@ export function createPlayer() {
     if (!state.creative) hunger(dt, draining);
     const starving = state.fed <= 0 && !state.creative;
     if (draining && canSprint()) {
-      const sMult = state.skillBonuses.staDrainMult || 1;
+      const sMult = (state.skillBonuses.staDrainMult || 1) * (1 - foodFx('staSave'));
       state.stamina = max0(state.stamina - (inWater ? 14 : 18) * sMult * dt);
       state.staminaDelay = 0.75;
       if (state.stamina <= 0) state.exhausted = true;
@@ -552,7 +552,7 @@ export function createPlayer() {
     }
 
     if (inWater) {
-      const o2Mult = state.skillBonuses.o2DrainMult || 1;
+      const o2Mult = (state.skillBonuses.o2DrainMult || 1) * (1 - foodFx('o2Save'));
       state.oxygen = max0(state.oxygen - 4.2 * o2Mult * dt);
       if (state.oxygen <= 0) {
         state.health = max0(state.health - 9 * dt);
@@ -591,20 +591,23 @@ export function createPlayer() {
     setStatus(`Spell: ${sp.icon} ${sp.name}`, 1.4);
   }
 
+  const foodFx = (k) => (state.foodBuffs.meal?.buff?.[k] || 0) + (state.foodBuffs.drink?.buff?.[k] || 0); // what the meal and the drink add together
+
   function applyUpgrades(announceSynergy = false) {
     const prevSyn = new Set(state.augBonuses?.synergies || []);
     const twoHanded = Boolean(getSelectedDef()?.twoHanded);
     state.augBonuses = computeAugmentBonuses(state.augments, { twoHanded });
     const b = state.augBonuses;
+    b.toolMult += foodFx('toolMult'); b.dmgReduce = Math.min(0.65, b.dmgReduce + foodFx('dmgReduce'));
     if (announceSynergy && b.synergies.length) {
       for (const sy of b.synergies) {
         if (!prevSyn.has(sy)) showLoot(`✨ Synergy Activated: ${sy}`, 3.0);
       }
     }
     const rBonus = state.research.t4 ? 30 : 0;
-    const fHp = (state.foodBuffs.meal?.buff?.maxHp || 0) + (state.foodBuffs.drink?.buff?.maxHp || 0);
-    const fSta = (state.foodBuffs.meal?.buff?.maxSta || 0) + (state.foodBuffs.drink?.buff?.maxSta || 0);
-    const fMp = (state.foodBuffs.meal?.buff?.maxMp || 0) + (state.foodBuffs.drink?.buff?.maxMp || 0);
+    const fHp = foodFx('maxHp');
+    const fSta = foodFx('maxSta');
+    const fMp = foodFx('maxMp');
     state.maxHealth = (state.upgrades.tunic ? 150 : 100) + rBonus + (b.maxHp || 0) + fHp;
     state.maxStamina = (state.upgrades.satchel ? 150 : 100) + rBonus + (b.maxSta || 0) + fSta;
     state.maxMana = (state.upgrades.amulet ? 160 : 100) + rBonus + (b.maxMp || 0) + fMp;

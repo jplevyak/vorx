@@ -11,6 +11,7 @@ import {
   qRot } from './engine/math.js';
 import { createWeather, snowLine, windMs, isSnow } from './world/weather.js';
 import { createClouds } from './engine/clouds.js';
+import { HERBS, meshHerb } from './world/herbs.js';
 import { biomeAt, biomeSpec, cardinalAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
 import {
   W_DENS, W_DETAIL, W_BLIT, W_WATER, W_SOLID, W_LEAF, W_ANIM, W_BIRD,
@@ -1370,6 +1371,7 @@ async function boot() {
   const ELEPHANT_M = meshElephantEar().build(); meshes.push(ELEPHANT_M);
   const FROND_M = meshFallenFrond().build(); meshes.push(FROND_M);
   const COCONUT_M = meshCoconut().build(); meshes.push(COCONUT_M);
+  const HERB_M = HERBS.map((_, k) => meshHerb(k).build()); meshes.push(...HERB_M);
   const LIZARD_M = meshLizard().build(); meshes.push(LIZARD_M);
   const SKELETON_M = meshSkeleton().build(); meshes.push(SKELETON_M);
   const LOG_MESH = {};
@@ -1531,6 +1533,7 @@ async function boot() {
     c.bubbles = list(Wd.bubbles, 8); c.palms = list(Wd.palms, 12);
     c.fanPalms = list(Wd.fanPalms || [], 12); c.ferns = list(Wd.ferns || [], 12);
     c.elephantEars = list(Wd.elephantEars || [], 12); c.fronds = list(Wd.fronds || [], 12);
+    c.herbs = Wd.herbs.map((h) => list(h, 12));
     c.skeletons = list(Wd.skeletons || [], 12);
     c.pines = Wd.pines.map((p) => list(p, 12)); c.oaks = Wd.oaks.map((o) => list(o, 12)); c.crystals = list(Wd.crystals, 12);
     c.birds = Wd.birds.map(crawlers); c.glints = list(Wd.glints, 8);
@@ -1818,7 +1821,7 @@ async function boot() {
 
   // draws the leaf cards of one plant list; the foliage pipeline and buffers must be bound
   const drawLeaves = (r, list, mesh) => { const l = mesh.leaves; if (l && list.n) { r.setVertexBuffer(1, list.buf); r.drawIndexed(l.ib.length, list.n, l.i0, l.v0, 0); } };
-  const vis = [];
+  const vis = [], HERB_FAR = 130 * 130; // food plants are too small to see beyond this
   const treeLod = (c) => (c.dist < 55 * 55 ? 0 : c.dist < 115 * 115 ? 1 : 2); // c.dist is squared
   function render() {
     const cx = F[CX], cy = F[CY], cz = F[CZ], pitch = F[PIT], yaw = F[YAW];
@@ -1901,6 +1904,7 @@ async function boot() {
     for (const c of vis) if (c.ferns.n) { r.setVertexBuffer(1, c.ferns.buf); r.drawIndexed(FERN_M.ib.length, c.ferns.n, FERN_M.i0, FERN_M.v0, 0); }
     for (const c of vis) if (c.elephantEars.n) { r.setVertexBuffer(1, c.elephantEars.buf); r.drawIndexed(ELEPHANT_M.ib.length, c.elephantEars.n, ELEPHANT_M.i0, ELEPHANT_M.v0, 0); }
     for (const c of vis) if (c.fronds.n) { r.setVertexBuffer(1, c.fronds.buf); r.drawIndexed(FROND_M.ib.length, c.fronds.n, FROND_M.i0, FROND_M.v0, 0); }
+    for (const c of vis) if (c.dist < HERB_FAR) c.herbs.forEach((h, k) => { if (h.n) { r.setVertexBuffer(1, h.buf); r.drawIndexed(HERB_M[k].ib.length, h.n, HERB_M[k].i0, HERB_M[k].v0, 0); } });
     for (const c of vis) if (c.skeletons.n) { r.setVertexBuffer(1, c.skeletons.buf); r.drawIndexed(SKELETON_M.ib.length, c.skeletons.n, SKELETON_M.i0, SKELETON_M.v0, 0); }
     for (let k = 0; k < 3; k++) for (const c of vis) if (c.pines[k].n) { const m = PINE_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(m.ib.length, c.pines[k].n, m.i0, m.v0, 0); }
     for (let k = 0; k < 2; k++) for (const c of vis) if (c.oaks[k].n) { const m = OAK_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(m.ib.length, c.oaks[k].n, m.i0, m.v0, 0); }
@@ -1911,6 +1915,7 @@ async function boot() {
       for (let k = 0; k < 3; k++) drawLeaves(r, c.pines[k], PINE_LOD[lod][k]);
       drawLeaves(r, c.palms, PALM); drawLeaves(r, c.fanPalms, FAN_PALM); drawLeaves(r, c.ferns, FERN_M);
       drawLeaves(r, c.elephantEars, ELEPHANT_M); drawLeaves(r, c.fronds, FROND_M);
+      if (c.dist < HERB_FAR) c.herbs.forEach((h, k) => drawLeaves(r, h, HERB_M[k]));
     }
     if (F[CY] > 0) { r.setPipeline(pGrass); r.setIndexBuffer(ibGrass, 'uint16'); for (const c of vis) if (c.dist < GRASS.range * GRASS.range) drawGrass(r, c); }
     r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
@@ -2467,7 +2472,7 @@ async function boot() {
   function removeNodeFromChunk(ch, nd) {
     nd.dead = true;
     if (nd.type === 'dynMob') return;
-    if (nd.type !== 'coconut') markHarvested(nd.id); // new ones have fallen by the time you come back
+    if (nd.type !== 'coconut' && nd.type !== 'herb') markHarvested(nd.id); // these have grown back by the time you return
     burning.forget(nd.id);
     if (nd.type === 'fauna') {
       const gpuBuf =
@@ -2488,6 +2493,7 @@ async function boot() {
     else if (nd.bufKind === 'ferns') gpuBuf = ch.ferns.buf;
     else if (nd.bufKind === 'elephantEars') gpuBuf = ch.elephantEars.buf;
     else if (nd.bufKind === 'fronds') gpuBuf = ch.fronds.buf;
+    else if (nd.bufKind === 'herbs') gpuBuf = ch.herbs[nd.variant].buf;
     else if (nd.bufKind === 'pines') gpuBuf = ch.pines[nd.variant]?.buf;
     else if (nd.bufKind === 'oaks') gpuBuf = ch.oaks[nd.variant]?.buf;
     else if (nd.bufKind === 'crystals') gpuBuf = ch.crystals.buf;
@@ -2934,7 +2940,7 @@ async function boot() {
         hudUI.sync();
         return;
       }
-      const isPickup = node.type === 'pebble' || node.type === 'frond' || node.type === 'coconut';
+      const isPickup = node.type === 'pebble' || node.type === 'frond' || node.type === 'coconut' || node.type === 'herb';
       const isManaHarvest = def.kind === 'mana' && node.type === 'crystal';
       if (isPickup) {
         player.state.actionCooldown = 0.16;

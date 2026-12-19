@@ -21,6 +21,7 @@ import { meshCrawler } from '../src/world/crawlers.js';
 import { meshSwimmer } from '../src/world/fish.js';
 import { BIRDS, meshBird, meshTurkey } from '../src/world/birds.js';
 import { meshHand } from '../src/world/hand.js';
+import { HERBS, meshHerb } from '../src/world/herbs.js';
 import { PLANT_SHAPE, ROCK_R, buildTerrain, makeChunk } from '../src/world/world.js';
 import { CLOUD_SPEED, PRESETS, createWeather, snowLine, waveHeight, windMs } from '../src/world/weather.js';
 import { createPlayer } from '../src/game/player.js';
@@ -324,6 +325,43 @@ describe('Undergrowth', () => {
       }
     }
     assert.ok(plants > 25, `only ${plants} plants`);
+  });
+});
+
+describe('regional food', () => {
+  it('grows in its own region, clear of rocks, and is cooked at a campfire into something with a bonus of its own', () => {
+    const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
+    const found = {}, extra = new Set();
+    for (const [k, h] of HERBS.entries()) {
+      {
+        const [ci, cj] = { north: [12, -23], south: [6, 13], west: [-24, 9], east: [22, 11] }[h.home], D = new Float32Array(GN * NY * GN);
+        for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS);
+        const w = drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj));
+        for (const n of w.nodes.filter((n) => n.type === 'herb')) {
+          const item = HERBS[n.variant].item; found[item] = (found[item] || 0) + 1;
+          assert.equal(item, h.item); assert.deepEqual(Object.keys(n.drops), [item]);
+          assert.ok(Math.abs(w.herbs[n.variant][n.instIdx * 12] - n.x) < 1e-3, 'node and instance agree');
+          assert.ok(Math.abs(w.herbs[n.variant][n.instIdx * 12 + 1] - landH(n.x, n.z)) < 1.3, 'on the ground');
+        }
+      }
+      assert.ok(found[h.item] >= 6, `${h.item}: only ${found[h.item]} found`);
+      assert.ok(MEALS[h.item] > 0);
+      const dish = COOKING_RECIPES.filter((r) => r.cost[h.item]); assert.equal(dish.length, 1); assert.equal(dish[0].tier, 1);
+      extra.add(Object.keys(ITEMS[dish[0].out].buff).filter((b) => b !== 'maxHp').join()); assert.equal(meshHerb(k).i.length % 3, 0);
+    }
+    assert.equal(extra.size, 4);
+  });
+
+  it('gives its bonus while the meal lasts and takes it back after', () => {
+    const p = createPlayer(), eat = (id) => { p.state.foodBuffs.meal = null; p.state.health = 50; p.state.fed = 0; p.state.bag = {}; p.addItem(id, 1); p.tick(0.1, {}); };
+    eat('meal_frost'); p.state.health = 100; p.takeDamage(20); assert.equal(Math.round(p.state.health), 83);
+    const spent = () => { p.state.stamina = 80; p.state.actionCooldown = 0; p.consumeSwing(10); return 80 - p.state.stamina; }, full = spent();
+    eat('meal_cactus'); assert.ok(Math.abs(spent() / full - 0.65) < 1e-6);
+    const tool = p.state.augBonuses.toolMult; eat('meal_ember'); assert.ok(Math.abs(p.state.augBonuses.toolMult - tool - 0.18) < 1e-6);
+    p.applyUpgrades(); p.applyUpgrades(); assert.ok(Math.abs(p.state.augBonuses.toolMult - tool - 0.18) < 1e-6, 'does not pile up');
+    const air = () => { p.state.oxygen = 100; p.tick(1, { inWater: true }); return 100 - p.state.oxygen; }, dry = air();
+    eat('meal_glow'); assert.ok(Math.abs(air() / dry - 0.65) < 1e-6);
+    p.state.foodBuffs.meal.rem = 0.05; p.tick(0.1, {}); assert.equal(p.state.foodBuffs.meal, null); assert.equal(p.state.augBonuses.toolMult, tool);
   });
 });
 

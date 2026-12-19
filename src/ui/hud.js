@@ -1413,6 +1413,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'tree' ? (player.getSelectedDef()?.id === 'hands' ? '[Need Axe] Craft Crude Frond Axe' : '[LMB] Chop') :
         node.type === 'pebble' ? '[LMB] Pick Up Small Stone' :
         node.type === 'coconut' ? '[LMB] Pick Up Coconut' :
+        node.type === 'herb' ? '[LMB] Pick' :
         node.type === 'fish' ? (player.getSelectedDef()?.id === 'hands' ? '[LMB] Grab (slippery)' : '[LMB] Catch') :
         node.type === 'frond' ? '[LMB] Pick Up Palm Frond' :
         node.type === 'plant' ? '[LMB] Gather Plant' :
@@ -1555,6 +1556,10 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
           if (b.hpRegen) p.push(`+${b.hpRegen} HP/s`);
           if (b.staRegenMult) p.push(`+${Math.round(b.staRegenMult * 100)}% STA/s`);
           if (b.mpRegenMult) p.push(`+${Math.round(b.mpRegenMult * 100)}% MP/s`);
+          if (b.dmgReduce) p.push(`-${Math.round(b.dmgReduce * 100)}% damage taken`);
+          if (b.toolMult) p.push(`+${Math.round(b.toolMult * 100)}% damage`);
+          if (b.staSave) p.push(`-${Math.round(b.staSave * 100)}% STA used`);
+          if (b.o2Save) p.push(`-${Math.round(b.o2Save * 100)}% air used`);
           return p.join(' · ');
         };
         if (meal && ITEMS[meal.id]) pills.push(`<span class="fb-pill">${ITEMS[meal.id].icon} ${ITEMS[meal.id].name} (${fmtFx(meal)}) · ${fmtT(meal.rem)}</span>`);
