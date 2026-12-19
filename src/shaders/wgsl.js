@@ -2,6 +2,8 @@ import { GRASS } from "../world/grass.js";
 import { LV, SHADOW, AA, WATER, RAYN } from "../engine/quality.js";
 import { YTOP, SWELL_Q, SWELL, KS, CHK, NY, VS, OY, SURF_R, SURF_S } from "../engine/math.js";
 import { WORLD_SEED } from "../world/terrain.js";
+import { clawFrame } from "../world/crawlers.js";
+import { BIRDS } from "../world/birds.js";
 
 // ============================================================================
 // WGSL sources
@@ -306,6 +308,7 @@ export const S_B = S_G + /*wgsl*/`
 @group(0) @binding(8) var tM: texture_2d<f32>;
 @group(0) @binding(9) var sV: sampler;
 @group(0) @binding(10) var sM: sampler;
+@group(0) @binding(11) var tH: texture_2d<f32>; // land height, metres
 fn shUV(p: vec3f) -> vec3f { let s = g.sm * vec4f(p, 1.); return vec3f(s.x * .5 + .5, .5 - s.y * .5, s.z - .0007); }
 fn shadow1(p: vec3f) -> f32 { let s = shUV(p); return textureSampleCompareLevel(tSh, sS, s.xy, s.z); }
 fn shadow4(p: vec3f) -> f32 {
@@ -804,16 +807,22 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       gloss = .2; bump = .2;
     }
   } else if (mat == 22) {
-    // Castaway dirty forearm & clenched fist (ao < .35 = ragged dirty cloth cuff, ao >= .35 = weathered sun-tanned skin with grime)
-    if (i.ao < .35) {
-      alb = mix(vec3f(.22, .19, .15), vec3f(.13, .11, .09), B.c) * (.75 + .4 * C.h);
-      gloss = .04; bump = .85;
+    // the player's hand (world/hand.js): torn sleeve (ao < .3), sun-tanned skin (darker in folds), nails (1)
+    let lp = (i.op - sd * 37.) / .68; // place on the mesh, whose scale is .68
+    if (i.ao < .3) {
+      let weave = .5 + .25 * sin(lp.z * 2600. + lp.y * 900.) + .25 * sin(atan2(lp.y, lp.x) * 240.);
+      alb = mix(vec3f(.40, .35, .26), vec3f(.24, .20, .15), B.c) * (.70 + .35 * weave);
+      gloss = .03; bump = .30;
+    } else if (i.ao > .95) {
+      alb = vec3f(.72, .50, .41) * (.92 + .12 * C.h); gloss = .55; bump = .02;
     } else {
-      let skin = mix(vec3f(.46, .31, .21), vec3f(.58, .41, .29), ss(.45, .92, i.ao));
-      let grime = ss(.36, .76, B.c * .65 + C.h * .45);
-      alb = mix(skin, vec3f(.20, .15, .10), grime * .58) * (.82 + .28 * C.h);
-      vao = .68 + .32 * ss(.35, .95, i.ao);
-      gloss = .06; bump = .55;
+      let open = ss(.36, .88, i.ao);
+      alb = mix(vec3f(.68, .435, .30), vec3f(.75, .50, .355), C.c);
+      alb = mix(alb, vec3f(.66, .33, .235), ss(-.045, -.12, lp.z) * .45); // redder fingers
+      alb = mix(alb, vec3f(.74, .50, .38), ss(.1, -.8, on.y) * .5); // paler palm
+      alb = mix(alb, vec3f(.30, .20, .13), ss(.62, .82, B.c * .6 + C.h * .4) * .30); // traces of dirt
+      alb *= mix(vec3f(.42, .25, .20), vec3f(1.), open); // light in the folds has been through skin
+      vao = .55 + .45 * open; gloss = .20; bump = .07; flu = .10;
     }
   } else if (mat >= 8 && mat <= 11) {
     // shells (8 scallop, 9 whelk, 10 cowrie, 11 moon snail); lp is the place on the mesh (m.z is 1 / scale)
@@ -900,7 +909,7 @@ struct FI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f,
 struct FO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) uv: vec2f, @location(3) ao: f32, @location(4) @interpolate(flat) m: vec2f };
 @vertex fn vsFol(i: FI) -> FO {
   var o: FO;
-  let w = i.a.xyz + qrot(i.b, i.p * i.a.w) + treeSway(i.p, i.n.w, i.a.w, i.c.x, i.c.y);
+  let w = i.a.xyz + qrot(i.b, i.p * i.a.w) + treeSway(i.p, i.n.w, i.a.w, i.c.x, i.c.y) * step(-.5, i.c.w); // w = -1: lying on the ground, no wind
   o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = qrot(i.b, i.n.xyz); o.uv = i.uv; o.ao = i.n.w; o.m = i.c.xy;
   return o;
 }
@@ -1174,279 +1183,201 @@ struct GO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) @
 export const W_ANIM = S_B + /*wgsl*/`
 struct VI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f };
 struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) op: vec3f, @location(3) @interpolate(flat) sd: f32, @location(4) lt: f32 };
-@vertex fn vsFish(i: VI) -> VO {
-  var o: VO;
-  let s = i.b.x; let h = vec3f(hs(s), hs(s + .37), hs(s + .71));
-  let R = i.a.w; let t = g.cam.w;
-  let ta = t * i.b.y + i.b.w * 6.3 + (h.x - .5) * (26. / R);
-  let ph = i.b.w * 17.;
-  let P = i.a.xyz + vec3f(R * cos(ta), 2.2 * sin(3. * ta + ph), R * .6 * sin(ta));
-  let T = normalize(vec3f(-R * sin(ta), 6.6 * cos(3. * ta + ph), R * .6 * cos(ta))) * sign(i.b.y);
-  let S = normalize(cross(vec3f(0., 1., 0.), T)); let Up = cross(T, S);
-  let off = S * ((h.y - .5) * 5. + sin(t * .6 + s * 40.) * .5) + Up * ((h.z - .5) * 3.2 + cos(t * .5 + s * 31.) * .4);
-  var l = i.p * i.b.z * (.75 + .5 * h.z);
-  l.z += sin(t * 9. + s * 50. + l.x * 5.) * .22 * (.25 * i.b.z - l.x);
-  let w = P + off + T * l.x + Up * l.y + S * l.z;
-  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T * i.n.x + Up * i.n.y + S * i.n.z; o.op = i.p; o.sd = s;
-  o.lt = shadow1(w);
-  return o;
-}
-@fragment fn fsFish(i: VO) -> @location(0) vec4f {
-  let n = normalize(i.n); let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
-  let z = zone(i.wp); let vv = vol(i.wp);
-  var alb = mix(vec3f(.50, .68, .80), vec3f(.10, .22, .40), ss(-.05, .2, i.op.y));
-  alb = mix(alb, vec3f(.95, .8, .3), step(.86, fract(i.sd * 7.7)) * .6);
-  let E = sunE(i.wp.y, z) * i.lt;
-  var c = alb * (E * (.25 + .75 * sat(dot(n, L))) + amb(i.wp, n, vv.g, z) * 1.3);
-  c += E * pow(sat(dot(n, normalize(V + L))), 24.) * 1.6 + vec3f(.3, .6, .7) * pow(1. - sat(dot(n, V)), 3.) * .25 * vv.g;
-  return fin(fog(c, i.wp, z));
-}
 struct VS { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) op: vec3f, @location(3) @interpolate(flat) sd: f32, @location(4) tip: f32 };
-@vertex fn vsShark(i: VI) -> VS {
-  var o: VS;
-  let t = g.cam.w; let R = i.a.w; let sz = i.b.z;
-  let ta = t * i.b.y + i.b.x;
-  let P = i.a.xyz + vec3f(R * cos(ta), 1.8 * sin(2. * ta + i.b.w * 6.), R * .7 * sin(ta));
-  let T = normalize(vec3f(-R * sin(ta), 3.6 * cos(2. * ta + i.b.w * 6.), R * .7 * cos(ta))) * sign(i.b.y);
-  let S = normalize(cross(vec3f(0., 1., 0.), T)); let Up = cross(T, S);
-  var l = i.p;
-  let sw = sin(t * 3.4 * (.8 + .4 * i.b.w) - l.x * 4. + i.b.w * 20.);
-  l.z += sw * .09 * ss(.5, -1., l.x) * (.4 + .6 * ss(.2, -.9, l.x));
-  let w = P + (T * l.x + Up * l.y + S * l.z) * sz;
-  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T * i.n.x + Up * i.n.y + S * i.n.z; o.op = i.p; o.sd = i.b.w; o.tip = i.n.w;
+// Fish, sharks and dolphins (src/world/fish.js) follow ovals: position and axes on one. ta angle, kz how narrow the oval
+// is, the path rises and falls by bob, nb times a round
+struct Frame { P: vec3f, T: vec3f, S: vec3f, U: vec3f };
+fn oval(a: vec4f, ta: f32, dir: f32, kz: f32, bob: f32, nb: f32, ph: f32, bank: f32) -> Frame {
+  let R = a.w; var f: Frame;
+  f.P = a.xyz + vec3f(R * cos(ta), bob * sin(nb * ta + ph), R * kz * sin(ta));
+  f.T = normalize(vec3f(-R * sin(ta), nb * bob * cos(nb * ta + ph), R * kz * cos(ta))) * dir;
+  let S = normalize(cross(vec3f(0., 1., 0.), f.T)); let U = cross(f.T, S); let b = -bank * dir;
+  f.S = S * cos(b) + U * sin(b); f.U = U * cos(b) - S * sin(b);
+  return f;
+}
+// the body bends in a wave that runs from head to tail. w: phase, waves per unit, reach of the tail, where the bend starts
+// L length behind that; up: the wave is up and down; pec: the paired fins' root, stroke and phase
+fn wob(x: f32, w: vec4f, L: f32) -> f32 { let e = sat((w.w - x) / L); return w.z * (.06 + .94 * e * e) * sin(w.x + w.y * x); }
+fn swim(i: VI, f: Frame, sz: f32, sd: f32, w: vec4f, L: f32, up: bool, pec: vec3f) -> VS {
+  var o: VS; var l = i.p; var n = i.n.xyz;
+  if (pec.y > 0. && i.n.w > .51) { // rowing paired fins
+    let r = max(abs(l.z) - pec.x, 0.); l.x -= r * pec.y * (.5 + .5 * cos(pec.z)); l.y += r * pec.y * sin(pec.z) * .8;
+  }
+  let d = wob(l.x, w, L); let sl = (wob(l.x + .01, w, L) - d) / .01;
+  if (up) { l.y += d; n = normalize(vec3f(n.x - sl * n.y, n.y, n.z)); } else { l.z += d; n = normalize(vec3f(n.x - sl * n.z, n.y, n.z)); }
+  let p = f.P + (f.T * l.x + f.U * l.y + f.S * l.z) * sz;
+  o.cp = g.vp * vec4f(p, 1.); o.wp = p; o.n = f.T * n.x + f.U * n.y + f.S * n.z; o.op = i.p; o.sd = sd; o.tip = i.n.w;
   return o;
 }
-@fragment fn fsShark(i: VS) -> @location(0) vec4f {
-  let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
-  var n = normalize(i.n); if (dot(n, V) < 0.) { n = -n; }
-  let z = zone(i.wp); let vv = vol(i.wp);
-  let dist = length(i.wp - g.cam.xyz); let ca = caus(i.wp, dist);
-  let mot = textureSample(tD, sR, i.op.xz * 2.5 + i.sd).a;
-  let up = ss(-.3, .5, n.y);
-  var alb = mix(vec3f(.78, .80, .78), vec3f(.20, .22, .22) * (.8 + .5 * mot), up);
-  alb = mix(alb, vec3f(.012, .012, .014), max(ss(.45, .85, i.tip), ss(.3, .8, -i.tip)));
-  let E = sunE(i.wp.y, z) * shadow4(i.wp + n * .3);
-  var c = alb * (E * sat(dot(n, L)) * (.3 + ca) + amb(i.wp, n, vv.g, z) * 1.2 + side(i.wp, n, 1., z) * .5);
-  c += E * pow(sat(dot(n, normalize(V + L))), 40.) * .5 * (.3 + ca);
+fn school(i: VI, w: vec4f, L: f32, pec: vec3f) -> VS {
+  let s = i.b.x; let h = vec3f(hs(s), hs(s + .37), hs(s + .71)); let R = i.a.w; let t = g.cam.w;
+  let ta = t * i.b.y + i.b.w * 6.3 + (h.x - .5) * (26. / R);
+  var f = oval(i.a, ta, sign(i.b.y), .6, 2.2, 3., i.b.w * 17., 0.);
+  let off = f.S * ((h.y - .5) * 5. + sin(t * .6 + s * 40.) * .5) + f.U * ((h.z - .5) * 3.2 + cos(t * .5 + s * 31.) * .4);
+  f.P += off;
+  return swim(i, f, i.b.z * (.75 + .5 * h.z), s, w + vec4f(s * 50., 0., 0., 0.), L, false, pec + vec3f(0., 0., s * 70.));
+}
+fn solo(i: VI, w: vec4f, L: f32, bob: f32, nb: f32, up: bool, bank: f32, pec: vec3f) -> VS {
+  return swim(i, oval(i.a, g.cam.w * i.b.y + i.b.x, sign(i.b.y), .7, bob, nb, i.b.w * 6., bank), i.b.z, i.b.w, w + vec4f(i.b.w * 20., 0., 0., 0.), L, up, pec);
+}
+@vertex fn vsFish(i: VI) -> VS { let t = g.cam.w; return school(i, vec4f(t * 11., 6., .075, .30), .85, vec3f(.055, .55, t * 5.)); }
+@vertex fn vsReef(i: VI) -> VS { let t = g.cam.w; return school(i, vec4f(t * 6.5, 4., .050, .10), .60, vec3f(.055, .9, t * 8.)); }
+@vertex fn vsBox(i: VI) -> VS { let t = g.cam.w; return school(i, vec4f(t * 9., 3., .085, -.24), .40, vec3f(.185, 1.1, t * 15.)); } // a stiff box: only the tail bends
+@vertex fn vsTuna(i: VI) -> VS { let t = g.cam.w; return solo(i, vec4f(t * 9. * (.9 + .2 * fract(i.b.w * 7.)), 4., .115, .0), .80, 2., 3., false, .12, vec3f(0.)); }
+@vertex fn vsBarra(i: VI) -> VS { let t = g.cam.w; return solo(i, vec4f(t * 5.5 * (.9 + .2 * fract(i.b.w * 7.)), 4., .100, .20), 1.10, 1.6, 2., false, .06, vec3f(0.)); }
+@vertex fn vsShark(i: VI) -> VS { return solo(i, vec4f(g.cam.w * 3.4 * (.8 + .4 * i.b.w), 3.4, .135, .45), 1.45, 1.8, 2., false, .14, vec3f(0.)); }
+@vertex fn vsDolphin(i: VI) -> VS { return solo(i, vec4f(g.cam.w * 4.2 * (.9 + .2 * fract(i.b.w * 7.)), 2.2, .150, .35), 1.45, 2.5, 2., true, .16, vec3f(0.)); }
+
+fn scaly(p: vec2f) -> f32 { // rows of overlapping scales (or small feathers): 1 in the middle -> 0 along their edges
+  let r = floor(p.y); let f = vec2f(fract(p.x + .5 * (r - 2. * floor(r * .5))) - .5, fract(p.y));
+  return 1. - ss(.62, .98, length(vec2f(f.x * 1.75, f.y)));
+}
+fn lineAt(d: f32, w: f32) -> f32 { return ss(w, w * .35, abs(d)); }
+fn eyeTint(alb: vec3f, c: f32, iris: vec3f, pupil: f32) -> vec3f { // c: part code, -64 rim -> -127 pupil
+  let r = (-c - 64.) / 63.; let e = mix(iris * (.55 + .6 * r), vec3f(.008), max(ss(pupil, pupil + .10, r), ss(.14, .02, r) * .8));
+  return mix(alb, e, step(c, -63.));
+}
+fn seaShade(i: VS, alb: vec3f, gloss: f32, sheen: f32, thin: f32) -> vec4f {
+  let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp); var n = normalize(i.n); if (dot(n, V) < 0.) { n = -n; }
+  let z = zone(i.wp); let vv = vol(i.wp); let dist = length(i.wp - g.cam.xyz); let ca = caus(i.wp, dist);
+  let E = sunE(i.wp.y, z) * shadow4(i.wp + n * .2); let wet = step(-63., i.tip * 127.);
+  var c = alb * (E * (sat(dot(n, L)) + thin * .4 * sat(dot(-n, L))) * (.3 + ca) + amb(i.wp, n, vv.g, z) * 1.2 + side(i.wp, n, 1., z) * .5);
+  let R = reflect(-V, n); let fr = .25 + .75 * pow(1. - sat(dot(n, V)), 3.);
+  c += alb * sheen * fr * (amb(i.wp, R, vv.g, z) * 1.6 + E * pow(sat(dot(R, L)), 8.) * 1.4);          // silvery flanks mirror the water
+  c += E * pow(sat(dot(n, normalize(V + L))), mix(160., 34., wet)) * mix(2.5, gloss, wet) * (.3 + ca);
   return fin(fog(c, i.wp, z));
 }
-// barracuda: fast, straight-bodied swimmers with a little tail-driven sway
-@vertex fn vsBarra(i: VI) -> VS {
-  var o: VS;
-  let t = g.cam.w; let R = i.a.w; let sz = i.b.z;
-  let ta = t * i.b.y + i.b.x;
-  let P = i.a.xyz + vec3f(R * cos(ta), 1.6 * sin(2. * ta + i.b.w * 6.), R * .7 * sin(ta));
-  let T = normalize(vec3f(-R * sin(ta), 3.2 * cos(2. * ta + i.b.w * 6.), R * .7 * cos(ta))) * sign(i.b.y);
-  let S = normalize(cross(vec3f(0., 1., 0.), T)); let Up = cross(T, S);
-  var l = i.p;
-  let sw = sin(t * 5.5 * (.9 + .2 * fract(i.b.w * 7.)) - l.x * 4. + i.b.w * 20.);
-  l.z += sw * .08 * ss(.3, -.8, l.x) * (.25 + .75 * ss(0., -.8, l.x));
-  let w = P + (T * l.x + Up * l.y + S * l.z) * sz;
-  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T * i.n.x + Up * i.n.y + S * i.n.z; o.op = i.p; o.sd = i.b.w; o.tip = i.n.w;
-  return o;
+// c part code, body 1 on the body, u place across the fin rays, fade 1 close by -> 0 where fine detail would shimmer
+struct Fish { c: f32, body: f32, u: f32, fade: f32, mot: f32 };
+fn fishAt(i: VS) -> Fish {
+  let c = i.tip * 127.; let w = fwidth(i.op.x) + fwidth(i.op.y);
+  return Fish(c, step(abs(c), 1.2), select((c - 2.) / 60., (c - 66.) / 60., c > 64.), ss(.030, .006, w), textureSample(tD, sR, i.op.xz * 2.5 + i.sd).a);
 }
-fn barraShade(i: VS, alb: vec3f, n: vec3f) -> vec4f {
-  let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
-  let z = zone(i.wp); let vv = vol(i.wp);
-  let dist = length(i.wp - g.cam.xyz); let ca = caus(i.wp, dist);
-  let E = sunE(i.wp.y, z) * shadow4(i.wp + n * .3);
-  var c = alb * (E * sat(dot(n, L)) * (.3 + ca) + amb(i.wp, n, vv.g, z) * 1.2 + side(i.wp, n, 1., z) * .5);
-  c += E * pow(sat(dot(n, normalize(V + L))), 36.) * .9 * (.3 + ca);
-  return fin(fog(c, i.wp, z));
+fn finRays(alb: vec3f, k: Fish, n: f32, dark: f32) -> vec3f { return alb * mix(1., mix(1., dark, ss(.35, -.75, cos(TAU * k.u * n))), step(1.6, k.c) * k.fade); }
+// gill cover: its edge bulges back by b at height y0
+fn gill(p: vec3f, x: f32, b: f32, y0: f32, h: f32) -> f32 { let q = (p.y - y0) / h; return lineAt(p.x - x + b * (1. - q * q), .008) * ss(1.05, .8, abs(q)); }
+
+@fragment fn fsFish(i: VS) -> @location(0) vec4f {
+  // blue-backed fusilier with a yellow stripe
+  let k = fishAt(i); let p = i.op; let s = scaly(p.xy * vec2f(-30., 34.) + vec2f(0., 40.));
+  let hue = fract(i.sd * 7.7);
+  var alb = mix(vec3f(.86, .90, .92), vec3f(.36, .60, .78), ss(-.07, .02, p.y)); alb = mix(alb, vec3f(.04, .16, .38), ss(.045, .10, p.y));
+  alb = mix(alb, vec3f(1., .78, .10), lineAt(p.y - .045 + .02 * p.x, .026) * ss(.46, .36, p.x) * mix(.45, 1., step(.4, hue)));
+  alb *= mix(1., .78 + .30 * s, k.fade * k.body * ss(.33, .27, p.x));
+  alb = mix(alb, alb * .30, (gill(p, .300, .045, -.005, .085) + lineAt(p.y + .014 + (.5 - p.x) * .10, .006) * ss(.438, .448, p.x)) * k.body * k.fade);
+  alb = mix(alb, mix(vec3f(.50, .62, .68), vec3f(.90, .74, .16), .7 * ss(-.40, -.46, p.x)), step(1.6, k.c)); alb = finRays(alb, k, 9., .62);
+  alb = mix(alb, vec3f(.03, .05, .10), ss(.135, .165, abs(p.y)) * ss(-.47, -.50, p.x));
+  return seaShade(i, eyeTint(alb, k.c, vec3f(.85, .82, .60), .42), .9, .9 * k.body, 1. - k.body);
 }
-@fragment fn fsGreatBarra(i: VS) -> @location(0) vec4f {
-  var n = normalize(i.n); if (dot(n, normalize(g.cam.xyz - i.wp)) < 0.) { n = -n; }
-  let k = ss(-.1, .5, n.y + i.op.y * 2.);
-  var alb = mix(vec3f(.80, .82, .80), vec3f(.28, .33, .33), k);
-  let blot = ss(.55, .8, textureSample(tD, sR, i.op.xz * 6. + i.sd).a) * ss(-.04, .0, -i.op.y) * step(i.op.x, .45);   // dark blotches on the flank
-  alb = mix(alb, vec3f(.07, .08, .08), blot * .8);
-  alb = mix(alb, vec3f(.05), step(i.tip, -.5));
-  return barraShade(i, alb, n);
+@fragment fn fsIdol(i: VS) -> @location(0) vec4f {
+  let k = fishAt(i); let p = i.op; let x = p.x; let y = p.y; let s = scaly(p.xy * vec2f(-38., 42.) + vec2f(0., 40.));
+  let white = vec3f(.96, .95, .88); let black = vec3f(.016, .016, .022);
+  var alb = mix(white, vec3f(1., .78, .10), ss(.06, -.06, x) * ss(.26, .05, y) + ss(-.13, -.16, x));
+  alb = mix(alb, vec3f(1., .48, .06), ss(.385, .41, x) * ss(-.030, .0, y));                                            // saddle on the snout
+  alb = mix(alb, black, ss(.135, .150, x + .05 * y) * ss(.335, .318, x - .06 * y));                                    // band through the eye
+  alb = mix(alb, black, ss(-.135, -.150, x - .05 * y) * ss(-.325, -.310, x) * ss(.42, .38, y)); alb = mix(alb, black, ss(-.375, -.39, x) * ss(.30, .24, abs(y)));
+  alb = mix(alb, white, ss(.34, .40, y) * step(1.6, k.c)); alb = mix(alb, white, ss(-.500, -.520, x) * ss(.30, .24, abs(y)));
+  alb = mix(alb, black, ss(.47, .50, x) * .85); alb = mix(alb, black, lineAt(y + .018 + (.54 - x) * .08, .005) * ss(.505, .515, x) * k.body);
+  alb *= mix(1., .84 + .22 * s, k.fade * k.body * ss(.30, .24, x));
+  alb = mix(alb, alb * .4 + vec3f(.05, .05, .06), gill(p, .200, .040, -.05, .13) * k.body * k.fade); alb = finRays(alb, k, 16., .72);
+  return seaShade(i, eyeTint(alb, k.c, vec3f(.10, .08, .07), .35), .6, .25 * k.body, 1. - k.body);
 }
-@fragment fn fsChevronBarra(i: VS) -> @location(0) vec4f {
-  var n = normalize(i.n); if (dot(n, normalize(g.cam.xyz - i.wp)) < 0.) { n = -n; }
-  let k = ss(-.1, .5, n.y + i.op.y * 2.);
-  var alb = mix(vec3f(.86, .86, .80), vec3f(.30, .38, .34), k);
-  // dark chevron bars, pointing forward, along the upper flank
-  let ch = abs(fract((i.op.x + abs(i.op.y) * 1.6) * 7.) - .5);
-  alb = mix(alb, vec3f(.06, .07, .07), step(ch, .15) * ss(-.03, .0, i.op.y) * step(i.op.x, .5) * step(-.55, i.op.x));
-  alb = mix(alb, vec3f(.95, .85, .3), ss(.5, .7, i.tip) * step(.0, i.tip) * step(i.op.x, -.6) * .8);
-  alb = mix(alb, vec3f(.05), step(i.tip, -.5));
-  return barraShade(i, alb, n);
+@fragment fn fsButterfly(i: VS) -> @location(0) vec4f {
+  let k = fishAt(i); let p = i.op; let x = p.x; let y = p.y; let s = scaly(p.xy * vec2f(-34., 38.) + vec2f(0., 40.));
+  let black = vec3f(.016, .016, .022);
+  var alb = mix(vec3f(1., .80, .08), vec3f(.97, .95, .86), ss(.13, .25, x + .12 * y));
+  alb *= 1. - .30 * lineAt(fract((x - abs(y) * .55) * 15.) - .5, .16) * ss(.22, .15, x) * k.body;                      // thin chevrons
+  alb = mix(alb, black, ss(.030, .022, abs(x - .283 + .10 * abs(y))));                                                 // bar through the eye
+  let d = length(vec2f(x + .165, (y - .115) * 1.1));
+  alb = mix(alb, vec3f(.96, .96, .92), ss(.070, .062, d)); alb = mix(alb, black, ss(.050, .042, d));
+  let m = step(1.6, k.c) * step(k.c, 64.);
+  alb = mix(alb, vec3f(1., .62, .06), m * ss(.24, .30, abs(y))); alb = mix(alb, black, m * lineAt(abs(y) - .315, .010) * ss(-.05, -.10, x));
+  alb = mix(alb, black, lineAt(x + .440, .012) * m); alb = mix(alb, vec3f(.92, .94, .92), ss(-.455, -.47, x) * m);
+  alb *= mix(1., .82 + .25 * s, k.fade * k.body * ss(.27, .22, x));
+  alb = mix(alb, alb * .4, (gill(p, .205, .040, -.04, .12) + lineAt(y + .020 + (.42 - x) * .10, .005) * ss(.388, .396, x)) * k.body * k.fade); alb = finRays(alb, k, 15., .74);
+  alb = mix(alb, mix(alb, vec3f(.92, .92, .86), .6), step(65., k.c));
+  return seaShade(i, eyeTint(alb, k.c, vec3f(.12, .09, .05), .35), .6, .25 * k.body, 1. - k.body);
 }
-// dolphins (flukes beat up and down, glide with a slow rise and fall) and tuna (fast, stiff, tail-driven sway)
-@vertex fn vsDolphin(i: VI) -> VS {
-  var o: VS;
-  let t = g.cam.w; let R = i.a.w; let sz = i.b.z;
-  let ta = t * i.b.y + i.b.x;
-  let P = i.a.xyz + vec3f(R * cos(ta), 2.5 * sin(2. * ta + i.b.w * 6.), R * .7 * sin(ta));
-  let T = normalize(vec3f(-R * sin(ta), 5. * cos(2. * ta + i.b.w * 6.), R * .7 * cos(ta))) * sign(i.b.y);
-  let S = normalize(cross(vec3f(0., 1., 0.), T)); let Up = cross(T, S);
-  var l = i.p;
-  let sw = sin(t * 4.2 * (.9 + .2 * fract(i.b.w * 7.)) - l.x * 3. + i.b.w * 20.);
-  l.y += sw * .1 * ss(.3, -1., l.x) * (.3 + .7 * ss(0., -.9, l.x));
-  let w = P + (T * l.x + Up * l.y + S * l.z) * sz;
-  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T * i.n.x + Up * i.n.y + S * i.n.z; o.op = i.p; o.sd = i.b.w; o.tip = i.n.w;
-  return o;
+// boxfish: a yellow-brown one with dark-ringed pale spots and a dark blue one with bright spots
+fn boxSkin(i: VS, k: Fish, base: vec3f, spot: vec3f, ring: vec3f, lips: vec3f, sc: f32) -> vec3f {
+  let p = i.op; let q = select(p.xy, p.xz + vec2f(0., 7.), abs(normalize(i.n).y) > .75 && k.body > .5);
+  let v = vor(q * sc + vec2f(i.sd * 9., select(0., 31., p.z < 0.))); let e = fwidth(p.x) * sc + .02;
+  let hex = vor(p.xy * 9. + vec2f(3., select(0., 17., p.z < 0.)));
+  var a = base * (1. - .28 * ss(.10, .0, hex.y - hex.x) * k.body);                                                     // plates of the armour
+  let on = ss(.33, .28, p.x) * ss(-.32, -.28, p.x) * k.body;
+  a = mix(a, ring, ss(.30 + e, .26, v.x) * on); a = mix(a, spot, ss(.21 + e, .18, v.x) * on);
+  a = mix(a, lips, ss(.355, .385, p.x) * .85); a = mix(a, vec3f(.02), lineAt(p.y + .020, .006) * ss(.398, .404, p.x));
+  a = mix(a, mix(base, lips, .45), step(1.6, k.c)); return finRays(a, k, 8., .60);
 }
-@fragment fn fsDolphin(i: VS) -> @location(0) vec4f {
-  let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
-  var n = normalize(i.n); if (dot(n, V) < 0.) { n = -n; }
-  let z = zone(i.wp); let vv = vol(i.wp);
-  let dist = length(i.wp - g.cam.xyz); let ca = caus(i.wp, dist);
-  let mot = textureSample(tD, sR, i.op.xz * 3. + i.sd).a;
-  let up = ss(-.15, .45, n.y + i.op.y * 1.5);
-  var alb = mix(vec3f(.80, .80, .78), vec3f(.30, .35, .40) * (.85 + .3 * mot), up);
-  alb = mix(alb, vec3f(.15, .17, .20), ss(.1, .6, abs(i.op.z) * 4.) * step(.0, i.op.x) * .0);
-  alb = mix(alb, vec3f(.015), step(i.tip, -.5));
-  let E = sunE(i.wp.y, z) * shadow4(i.wp + n * .3);
-  var c = alb * (E * sat(dot(n, L)) * (.3 + ca) + amb(i.wp, n, vv.g, z) * 1.2 + side(i.wp, n, 1., z) * .5);
-  c += E * pow(sat(dot(n, normalize(V + L))), 50.) * .7 * (.3 + ca);
-  return fin(fog(c, i.wp, z));
+@fragment fn fsBoxBrown(i: VS) -> @location(0) vec4f {
+  let k = fishAt(i);
+  let a = boxSkin(i, k, mix(vec3f(.95, .62, .10), vec3f(.60, .34, .07), ss(-.1, .22, i.op.y)), vec3f(.97, .93, .80), vec3f(.15, .08, .03), vec3f(.85, .55, .30), 13.);
+  return seaShade(i, eyeTint(a, k.c, vec3f(.95, .80, .35), .40), .7, 0., 1. - k.body);
 }
-@vertex fn vsTuna(i: VI) -> VS {
-  var o: VS;
-  let t = g.cam.w; let R = i.a.w; let sz = i.b.z;
-  let ta = t * i.b.y + i.b.x;
-  let P = i.a.xyz + vec3f(R * cos(ta), 2. * sin(3. * ta + i.b.w * 6.), R * .7 * sin(ta));
-  let T = normalize(vec3f(-R * sin(ta), 6. * cos(3. * ta + i.b.w * 6.), R * .7 * cos(ta))) * sign(i.b.y);
-  let S = normalize(cross(vec3f(0., 1., 0.), T)); let Up = cross(T, S);
-  var l = i.p;
-  let sw = sin(t * 9. * (.9 + .2 * fract(i.b.w * 7.)) - l.x * 5. + i.b.w * 20.);
-  l.z += sw * .09 * ss(.1, -.7, l.x) * (.2 + .8 * ss(-.1, -.8, l.x));
-  let w = P + (T * l.x + Up * l.y + S * l.z) * sz;
-  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T * i.n.x + Up * i.n.y + S * i.n.z; o.op = i.p; o.sd = i.b.w; o.tip = i.n.w;
-  return o;
+@fragment fn fsBoxBlue(i: VS) -> @location(0) vec4f {
+  let k = fishAt(i);
+  let a = boxSkin(i, k, mix(vec3f(.05, .13, .42), vec3f(.02, .05, .20), ss(-.1, .22, i.op.y)), vec3f(.62, .88, 1.), vec3f(.01, .02, .07), vec3f(.95, .62, .12), 11.);
+  return seaShade(i, eyeTint(a, k.c, vec3f(.95, .78, .30), .40), .7, 0., 1. - k.body);
 }
 @fragment fn fsTuna(i: VS) -> @location(0) vec4f {
-  let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
-  var n = normalize(i.n); if (dot(n, V) < 0.) { n = -n; }
-  let z = zone(i.wp); let vv = vol(i.wp);
-  let dist = length(i.wp - g.cam.xyz); let ca = caus(i.wp, dist);
-  let k = ss(-.1, .5, n.y + i.op.y * 2.);
-  var alb = mix(vec3f(.78, .80, .82), vec3f(.05, .11, .24), k);
-  alb = mix(alb, vec3f(.9, .72, .12), step(.0, i.op.y + .01) * ss(.0, .06, .09 - abs(i.op.y)) * .0 + ss(.5, .75, i.tip) * step(.0, i.tip));
-  alb = mix(alb, vec3f(.01), step(i.tip, -.5));
-  let E = sunE(i.wp.y, z) * shadow4(i.wp + n * .3);
-  var c = alb * (E * sat(dot(n, L)) * (.3 + ca) + amb(i.wp, n, vv.g, z) * 1.2 + side(i.wp, n, 1., z) * .5);
-  c += E * pow(sat(dot(n, normalize(V + L))), 30.) * 1.0 * (.3 + ca) * (1. - k * .6);
-  return fin(fog(c, i.wp, z));
+  let k = fishAt(i); let p = i.op; let y = p.y / (.02 + .13 * ss(-.62, -.05, p.x) * ss(.74, .40, p.x));
+  var alb = mix(vec3f(.88, .90, .92), vec3f(.60, .68, .74), ss(-.5, .15, y));
+  alb *= 1. - .16 * ss(.2, .8, sin(p.x * 70. + p.y * 30.)) * ss(.1, -.2, y) * k.fade;
+  alb = mix(alb, vec3f(1., .76, .16), lineAt(y - .30, .20) * .75 * ss(.60, .45, p.x)); alb = mix(alb, vec3f(.015, .05, .16), ss(.34, .58, y));
+  alb = mix(alb, vec3f(.10, .16, .28), ss(.48, .62, p.x) * ss(-.2, .3, y) * .8);
+  alb = mix(alb, alb * .30, (gill(p, .420, .060, .0, .10) + lineAt(p.y + .018 + (.70 - p.x) * .30, .007) * ss(.600, .612, p.x)) * k.body);
+  let fi = step(1.6, k.c); alb = mix(alb, vec3f(.10, .13, .18), fi); alb = mix(alb, vec3f(1., .78, .10), fi * step(k.c, 64.) * ss(-.03, -.06, p.x) * ss(-.56, -.54, p.x)); alb = finRays(alb, k, 12., .75);
+  return seaShade(i, eyeTint(alb, k.c, vec3f(.82, .82, .70), .40), 1.1, .9 * k.body * (1. - .6 * ss(.3, .6, y)), 1. - k.body);
 }
-// Moorish idol and butterflyfish (the bodies swim as the schooling fish do, in vsFish)
-fn reefLight(alb: vec3f, i: VO) -> vec4f {
-  let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
-  var n = normalize(i.n); if (dot(n, V) < 0.) { n = -n; }
-  let z = zone(i.wp); let vv = vol(i.wp);
-  let E = sunE(i.wp.y, z) * i.lt;
-  var c = alb * (E * (.25 + .75 * sat(dot(n, L))) + amb(i.wp, n, vv.g, z) * 1.3);
-  c += E * pow(sat(dot(n, normalize(V + L))), 24.) * 1.2 + vec3f(.3, .6, .7) * pow(1. - sat(dot(n, V)), 3.) * .25 * vv.g;
-  return fin(fog(c, i.wp, z));
+fn barraFace(a: vec3f, p: vec3f, k: Fish) -> vec3f {
+  // long jaws to below the eye, with teeth, and the gill cover
+  let m = p.y + .026 - (.80 - p.x) * .055; let on = ss(.600, .615, p.x) * k.body;
+  var c = mix(a, vec3f(.95, .95, .90), step(.55, fract(p.x * 55.)) * ss(.010, .006, abs(m)) * on * k.fade); c = mix(c, vec3f(.03), lineAt(m, .0045) * on);
+  return mix(c, c * .35, gill(p, .400, .050, .0, .055) * k.body);
 }
-@fragment fn fsIdol(i: VO) -> @location(0) vec4f {
-  let x = i.op.x; let y = i.op.y;
-  var alb = mix(vec3f(.95, .94, .88), vec3f(.98, .8, .15), ss(.06, -.02, x) * ss(-.2, -.1, x));
-  alb = mix(alb, vec3f(.97, .5, .1), ss(.34, .42, x) * .85);
-  alb = mix(alb, vec3f(.015, .015, .02), max(ss(.14, .17, x) * ss(.31, .28, x), ss(-.15, -.19, x)));
-  alb = mix(alb, vec3f(.95, .95, .9), ss(.3, .36, y) * (1. - ss(.2, .0, x) * .0));
-  alb = mix(alb, vec3f(.015, .015, .02), ss(.3, .36, y) * ss(.0, .1, x) * .9);
-  alb = mix(alb, vec3f(.9, .9, .85), ss(-.5, -.54, x) * .8);
-  return reefLight(alb, i);
+@fragment fn fsGreatBarra(i: VS) -> @location(0) vec4f {
+  let k = fishAt(i); let p = i.op; let s = scaly(p.xy * vec2f(-60., 70.) + vec2f(0., 40.));
+  var alb = mix(vec3f(.90, .92, .92), vec3f(.46, .56, .58), ss(-.02, .03, p.y)); alb = mix(alb, vec3f(.13, .20, .22), ss(.025, .055, p.y));
+  alb *= 1. - .35 * ss(.2, .9, sin(p.x * 46.)) * ss(.0, .04, p.y) * step(p.x, .42);                                    // faint bars on the back
+  alb *= mix(1., .82 + .25 * s, k.fade * k.body * step(p.x, .42));
+  alb = mix(alb, vec3f(.04, .05, .05), ss(.50, .72, k.mot) * ss(.015, -.01, p.y) * step(p.x, .36) * k.body * .9);      // blotches
+  let fi = step(1.6, k.c); alb = mix(alb, vec3f(.14, .16, .16), fi); alb = finRays(alb, k, 9., .7); alb = mix(alb, vec3f(.80, .82, .80), fi * ss(-.865, -.885, p.x));
+  return seaShade(i, eyeTint(barraFace(alb, p, k), k.c, vec3f(.90, .84, .50), .40), 1., .9 * k.body, 1. - k.body);
 }
-@fragment fn fsButterfly(i: VO) -> @location(0) vec4f {
-  let x = i.op.x; let y = i.op.y;
-  var alb = mix(vec3f(.98, .85, .12), vec3f(.97, .96, .9), ss(.16, .26, x));
-  alb = mix(alb, vec3f(.015, .015, .02), ss(.12, .15, x) * ss(.24, .21, x));
-  let d = length(vec2f(x + .16, (y - .12) * 1.2));
-  alb = mix(alb, vec3f(.95, .95, .9), ss(.07, .06, d)); alb = mix(alb, vec3f(.01, .01, .015), ss(.045, .035, d));
-  alb = mix(alb, vec3f(.1, .08, .03), ss(.2, .26, abs(y)) * .5);
-  alb = mix(alb, vec3f(.95, .9, .5), ss(-.3, -.5, x) * .6);
-  return reefLight(alb, i);
+@fragment fn fsChevronBarra(i: VS) -> @location(0) vec4f {
+  let k = fishAt(i); let p = i.op; let s = scaly(p.xy * vec2f(-60., 70.) + vec2f(0., 40.));
+  var alb = mix(vec3f(.92, .93, .90), vec3f(.50, .62, .60), ss(-.02, .04, p.y)); alb = mix(alb, vec3f(.15, .24, .23), ss(.03, .06, p.y));
+  alb *= mix(1., .84 + .22 * s, k.fade * k.body * step(p.x, .42));
+  let ch = abs(fract((p.x + abs(p.y + .004) * 1.1) * 13.) - .5);
+  alb = mix(alb, vec3f(.05, .07, .07), ss(.19, .13, ch) * step(p.x, .40) * step(-.62, p.x) * ss(-.066, -.045, p.y) * k.body * .9);
+  let fi = step(1.6, k.c); alb = mix(alb, vec3f(.16, .18, .16), fi); alb = mix(alb, vec3f(.98, .80, .16), fi * ss(-.70, -.76, p.x)); alb = finRays(alb, k, 9., .7);
+  return seaShade(i, eyeTint(barraFace(alb, p, k), k.c, vec3f(.95, .88, .50), .40), 1., .9 * k.body, 1. - k.body);
 }
-// crabs and lobsters: crawl in small loops, legs lift and swing (vertex aux = how much a vertex moves)
-fn crawlVS(i: VI, side: bool) -> VS {
-  var o: VS;
-  let t = g.cam.w; let R = i.a.w; let sz = i.b.z;
-  let ta = t * i.b.y + i.b.x;
-  let P = i.a.xyz + vec3f(R * cos(ta), .1 * sz, R * .7 * sin(ta));
-  let T = normalize(vec3f(-R * sin(ta), 0., R * .7 * cos(ta))) * sign(i.b.y);
-  let S = normalize(cross(vec3f(0., 1., 0.), T)); let Up = vec3f(0., 1., 0.);
-  let bx = select(T, S, side); let bz = select(-S, T, side);
-  var l = i.p; let wg = sat(i.n.w);
-  let ph = i.p.x * 14. + select(0., 3.14, i.p.z > 0.) + i.b.w * 20.;
-  let sp = abs(i.b.y) * R * 14. + 2.;
-  l.y += max(sin(t * sp + ph), 0.) * .03 * wg;
-  if (side) { l.z += cos(t * sp + ph) * .025 * wg; } else { l.x += cos(t * sp + ph) * .025 * wg; l.z += sin(t * 1.1 + i.b.w * 9. + l.x * 3.) * .06 * wg * step(.3, l.x); }
-  let w = P + (bx * l.x + Up * l.y + bz * l.z) * sz;
-  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = bx * i.n.x + Up * i.n.y + bz * i.n.z; o.op = i.p; o.sd = i.b.w; o.tip = i.n.w;
-  return o;
+@fragment fn fsShark(i: VS) -> @location(0) vec4f {
+  // blacktip reef shark: grey-brown above, white below and in a streak along the flank, black tips to the fins
+  let k = fishAt(i); let p = i.op; let az = abs(p.z); let up = normalize(i.n).y; let fi = step(1.6, k.c);
+  let h = .115 * ss(-.75, .0, p.x) * ss(.86, .55, p.x) + .02; let y = p.y / h + (k.mot - .5) * .22 + up * .25 * (1. - k.body);
+  var alb = mix(vec3f(.88, .89, .86), vec3f(.36, .34, .30) * (.82 + .36 * k.mot), ss(-.16, .06, y - .28 * ss(.15, -.35, p.x) * ss(-.62, -.45, p.x)));
+  alb = mix(alb, mix(vec3f(.86, .87, .85), vec3f(.36, .34, .30), ss(-.2, .3, up)), fi * step(.12, az));
+  let v = (k.c - 1.) / 126.; let tip = ss(.60, .74, v + .10 * (k.mot - .5));
+  alb = mix(alb, vec3f(.88, .88, .84), fi * ss(.40, .56, v) * step(.2, p.y)); alb = mix(alb, vec3f(.016, .016, .020), fi * tip);
+  // five gill slits, the mouth's curve under the snout, the nostrils
+  let gx = (.375 - p.x + .18 * (p.y + .02) * (p.y + .02) / .01 * .05) / .030; let gs = lineAt(fract(gx) - .5, .20) * step(0., gx) * step(gx, 5.) * ss(.062, .052, abs(p.y + .012)) * step(.05, az);
+  let mo = lineAt(p.x - .690 + 9. * az * az, .0075) * ss(.085, .075, az) * step(p.y, .0);
+  let no = ss(.011, .006, length(vec2f(p.x - .755, az - .040))) * step(p.y, .012);
+  alb = mix(alb, vec3f(.05, .045, .045), max(gs * .75, max(mo, no)) * k.body);
+  return seaShade(i, eyeTint(alb, k.c, vec3f(.62, .60, .46), .62), .55, 0., 0.);
 }
-@vertex fn vsCrab(i: VI) -> VS { return crawlVS(i, true); }
-@vertex fn vsLobster(i: VI) -> VS { return crawlVS(i, false); }
-@fragment fn fsCrab(i: VS) -> @location(0) vec4f {
-  let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
-  var n = normalize(i.n); if (dot(n, V) < 0.) { n = -n; }
-  let z = zone(i.wp); let vv = vol(i.wp);
-  let dist = length(i.wp - g.cam.xyz); let ca = caus(i.wp, dist);
-  let mot = textureSample(tD, sR, i.op.xz * 4.5 + i.sd).a;
-  let speck = textureSample(tD, sR, i.op.xz * 14. + i.sd * 3.).b;
-  var alb = mix(vec3f(.48, .12, .06), vec3f(.86, .34, .12), mot * .75 + speck * .25);
-  // subtle darker dorsal carapace ridge & cream underside
-  alb = mix(alb, alb * .62, ss(.02, .07, i.op.y) * ss(.6, .95, speck) * .55);
-  alb = mix(alb, vec3f(.92, .80, .62), ss(.1, -.25, n.y) * .65);
-  // darker tips on the open pincers, warm orange claw palms
-  let isClaw = step(.22, i.tip) * step(i.tip, .45) * ss(.24, .34, i.op.x);
-  alb = mix(alb, vec3f(.92, .42, .16), isClaw * .6);
-  alb = mix(alb, vec3f(.12, .05, .03), isClaw * ss(.37, .42, i.tip) * .85);
-  alb = mix(alb, vec3f(.01), step(i.tip, -.5));
-  let E = sunE(i.wp.y, z) * shadow4(i.wp + n * .2);
-  var c = alb * (E * sat(dot(n, L)) * (.3 + ca) + amb(i.wp, n, vv.g, z) * 1.2 + side(i.wp, n, 1., z) * .45);
-  c += E * pow(sat(dot(n, normalize(V + L))), 42.) * .65 * (.3 + ca);
-  return fin(fog(c, i.wp, z));
-}
-@fragment fn fsLobster(i: VS) -> @location(0) vec4f {
-  let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
-  var n = normalize(i.n); if (dot(n, V) < 0.) { n = -n; }
-  let z = zone(i.wp); let vv = vol(i.wp);
-  let dist = length(i.wp - g.cam.xyz); let ca = caus(i.wp, dist);
-  let mot = textureSample(tD, sR, i.op.xz * 5. + i.sd).a;
-  let speck = textureSample(tD, sR, i.op.xz * 15. + i.sd * 2.).b;
-  var alb = mix(vec3f(.32, .09, .06), vec3f(.68, .22, .10), mot * .7 + speck * .3);
-  // pale amber bands along the 6 overlapping abdomen plates
-  let band = ss(.38, .49, abs(fract((i.op.x + .03) * 13.04) - .5)) * step(i.op.x, -.04) * step(-.52, i.op.x);
-  alb = mix(alb, vec3f(.88, .72, .44), band * .72);
-  // warm coral-orange claws, legs & sweeping antennae; dark pincer tips
-  let isClaw = step(.22, i.tip) * step(i.tip, .45) * ss(.36, .48, i.op.x);
-  alb = mix(alb, vec3f(.85, .32, .12), isClaw * .65);
-  alb = mix(alb, vec3f(.14, .05, .03), isClaw * ss(.37, .42, i.tip) * .8);
-  alb = mix(alb, vec3f(.82, .46, .20), step(.1, i.tip) * ss(.32, .55, i.op.x) * (1. - isClaw) * .55);
-  alb = mix(alb, vec3f(.85, .74, .54), ss(.1, -.25, n.y) * .5);
-  alb = mix(alb, vec3f(.01), step(i.tip, -.5));
-  let E = sunE(i.wp.y, z) * shadow4(i.wp + n * .2);
-  var c = alb * (E * sat(dot(n, L)) * (.3 + ca) + amb(i.wp, n, vv.g, z) * 1.2 + side(i.wp, n, 1., z) * .45);
-  c += E * pow(sat(dot(n, normalize(V + L))), 48.) * .75 * (.3 + ca);
-  return fin(fog(c, i.wp, z));
-}
-// boxfish: a brown one with pale speckles and a dark blue one with bright blue-white spots
-fn boxSpots(i: VO, sc: f32) -> vec3f { let v = vor(i.op.xy * sc + vec2f(i.sd * 9., abs(i.op.z) * 0.) + select(0., 31., i.op.z < 0.)); return v; }
-fn boxEye(alb: vec3f, i: VO) -> vec3f {
-  let d = length(vec2f(i.op.x - .27, i.op.y - .06));
-  var a = mix(alb, vec3f(.9, .85, .6), ss(.05, .04, d)); a = mix(a, vec3f(.01), ss(.03, .025, d)); return a;
-}
-@fragment fn fsBoxBrown(i: VO) -> @location(0) vec4f {
-  let v = boxSpots(i, 14.);
-  var alb = mix(vec3f(.62, .42, .12), vec3f(.35, .2, .06), ss(.1, .3, abs(i.op.y)) * .6);
-  alb = mix(alb, vec3f(.94, .88, .62), ss(.2, .14, v.x) * .9);
-  alb = mix(alb, vec3f(.85, .75, .4), ss(-.15, -.28, i.op.y) * .5);
-  alb = mix(alb, vec3f(.7, .5, .15), ss(-.4, -.5, i.op.x) * .7);
-  return reefLight(boxEye(alb, i), i);
-}
-@fragment fn fsBoxBlue(i: VO) -> @location(0) vec4f {
-  let v = boxSpots(i, 11.);
-  var alb = mix(vec3f(.03, .08, .26), vec3f(.05, .13, .38), ss(-.2, .2, i.op.y));
-  alb = mix(alb, vec3f(.62, .85, .98), ss(.2, .13, v.x) * .95);
-  alb = mix(alb, vec3f(.9, .82, .2), ss(.3, .4, i.op.x) * .0 + ss(.34, .39, i.op.x) * .7);
-  alb = mix(alb, vec3f(.1, .2, .5), ss(-.4, -.5, i.op.x) * .6);
-  return reefLight(boxEye(alb, i), i);
+@fragment fn fsDolphin(i: VS) -> @location(0) vec4f {
+  let k = fishAt(i); let p = i.op; let az = abs(p.z); let up = normalize(i.n).y; let fi = step(1.6, k.c);
+  let h = .15 * ss(-.95, -.1, p.x) * ss(1.05, .55, p.x) + .025; let y = p.y / h + (k.mot - .5) * .12;
+  var alb = mix(vec3f(.86, .84, .82), vec3f(.34, .38, .43), ss(-.62, -.25, y)); alb = mix(alb, vec3f(.12, .145, .185), ss(.15, .60, y + .25 * ss(.1, .5, p.x) - .2 * ss(-.2, -.7, p.x)));
+  alb = mix(alb, vec3f(.12, .145, .185) * (.9 + .2 * k.mot), fi);
+  let line = p.y + .034 - ss(.88, .78, p.x) * .012 + (.96 - p.x) * .05;                                                  // the long mouth, curling up at its corner
+  alb = mix(alb, vec3f(.05, .05, .06), lineAt(line, .0048) * ss(.770, .782, p.x) * step(.004, az) * k.body);
+  alb = mix(alb, vec3f(.14, .16, .20), ss(.030, .012, abs(p.y - .012 - (p.x - .72) * .25)) * ss(.69, .72, p.x) * ss(.84, .80, p.x) * k.body * .8);  // dark streak from eye to beak
+  alb = mix(alb, vec3f(.03), ss(.018, .012, length(vec2f((p.x - .655) * 1.5, p.z))) * step(.05, p.y) * k.body);         // blowhole
+  return seaShade(i, eyeTint(alb, k.c, vec3f(.10, .07, .05), .3), .95, .12, 0.);
 }
 // sea turtles: glide on slow ovals, the flippers beat (aux of the vertex: 0.5 + half the weight of the beat)
 override SP: f32 = 0.;
@@ -1666,8 +1597,17 @@ fn vor(p: vec2f) -> vec3f {
   let a = al * fade;
   return vec4f(min(max(fc * a, vec3f(0.)), vec3f(20.)), a);
 }
-// ---- land fauna: rabbits & deer (follow live terrain height from tM)
-fn landY(xz: vec2f) -> f32 { return textureSampleLevel(tM, sM, xz / ${KS * CHK}., 0.).g * 96. - 52.; }
+// ---- land fauna: rabbits & deer (follow live terrain height from tH, blended by hand: r32float has no filtering)
+fn landAt(c: vec2i) -> f32 { let n = ${KS * 128}; return textureLoad(tH, ((c % n) + n) % n, 0).r; }
+fn landY(xz: vec2f) -> f32 {
+  let p = xz * ${128 / CHK} - .5; let i = vec2i(floor(p)); let f = fract(p);
+  return mix(mix(landAt(i), landAt(i + vec2i(1, 0)), f.x), mix(landAt(i + vec2i(0, 1)), landAt(i + vec2i(1, 1)), f.x), f.y);
+}
+// height under the feet and forward slope of an animal whose front and back legs are h from its middle
+fn footing(xz: vec2f, dir: vec2f, h: f32) -> vec2f {
+  let a = landY(xz + dir * h); let b = landY(xz - dir * h);
+  return vec2f((a + b) * .5, (a - b) / (2. * h));
+}
 fn landShade(i: VS, alb: vec3f, gloss: f32) -> vec4f {
   let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
   var n = normalize(i.n); if (dot(n, V) < 0.) { n = -n; }
@@ -1743,31 +1683,175 @@ fn landShade(i: VS, alb: vec3f, gloss: f32) -> vec4f {
   alb = mix(alb, vec3f(.015), step(i.tip, -.8));
   return landShade(i, alb, select(.12, .9, i.tip < -.8));
 }
-@vertex fn vsShoreCrab(i: VI) -> VS {
+// ---- crabs (K 0), lobsters (1) and coconut crabs (2): part codes in aux, see world/crawlers.js
+${(() => {
+  const v = (a) => 'vec3f(' + a.map((c) => c.toFixed(5)).join(',') + ')';
+  const all = [0, 1, 2].flatMap((k) => [0, 1].map((s) => clawFrame(k, s)));
+  return ['s', 'h', 'r'].map((q) => 'const CLAW_' + q.toUpperCase() + ' = array<vec3f, 6>(' + all.map((c) => v(c[q])).join(', ') + ');').join('\n');
+})()}
+const CR_STRIDE = array<f32, 3>(.27, .17, .36); // body-scale metres walked per cycle of the legs
+struct Crawl { p: f32, go: f32, turn: f32, rear: f32, lunge: f32, sd: f32 };
+fn rotv(v: vec3f, k: vec3f, a: f32) -> vec3f { let c = cos(a); let s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1. - c); }
+// distance walked after cyc cycles, each of them a walk (part of the cycle, gathering and losing speed softly) and a rest;
+// and how far into walking the animal is, 0..1. main.js softWalk is the same curve
+fn softWalk(cyc: f32, part: f32) -> vec2f {
+  let fl = floor(cyc); let u = min((cyc - fl) / part, 1.);
+  let run = select(select(1. - (1. - u) * (1. - u) / .255, (u - .075) / .85, u < .85), u * u / .255, u < .15);
+  return vec2f((fl + run) * part, sat(min(u, 1. - u) / .15));
+}
+// along an ellipse with half axes R and R * kz: distance walked (kz .70 and .75), and the turn per metre
+fn arcLen(ta: f32, kz: f32) -> f32 { return select(.87947 * ta - .06234 * sin(2. * ta) - .00111 * sin(4. * ta), .85663 * ta - .07471 * sin(2. * ta) - .00164 * sin(4. * ta), kz < .72); }
+fn arcTurn(ta: f32, kz: f32, R: f32) -> f32 { let q = sin(ta) * sin(ta) + kz * kz * cos(ta) * cos(ta); return kz / (R * q * sqrt(q)); }
+fn crawlPose(l_: vec3f, n_: vec3f, aux: f32, K: i32, w: Crawl) -> array<vec3f, 2> {
+  var l = l_; var n = n_; let t = g.cam.w;
+  let c = round(aux * 127.); let left = l_.z > 0.; let sgn = select(-1., 1., left); let rest = 1. - w.go;
+  var foot = 0.;
+  if (c > .5) {
+    // neighbouring legs step in turn, opposite legs alternate; a foot on the ground stays where it is put
+    let j = floor((c - 1.) / 28.); let f = (c - 1. - 28. * j) / 27.;
+    foot = ss(.0, .95, f);
+    let q = fract(w.p + select(0., .5, (i32(j) + select(0, 1, left)) % 2 == 1) - j * .08);
+    const DUTY = .60; let reach = CR_STRIDE[K] * DUTY * .5;
+    let sw = sat((q - DUTY) / (1. - DUTY));
+    let D = select(mix(-reach, reach, ss(0., 1., sw)), mix(reach, -reach, q / DUTY), q < DUTY);
+    let lift = sin(3.14159 * sw) * ss(0., .5, w.go); let knee = 4. * f * (1. - f);
+    // a: along the walk, b: to the right of it. Crabs walk sideways, the others head first
+    let a = select(l.x, l.z, K == 0); let b = select(l.z, -l.x, K == 0);
+    let da = D * (1. - w.turn * b) * foot; let db = w.turn * D * (a + .5 * D) * foot;
+    l += select(vec3f(da, 0., db), vec3f(-db, 0., da), K == 0);
+    l.y += lift * (.055 * foot + .030 * knee);
+    if (K == 0) { l.y -= D * sgn * .30 * knee; } // the leg folds as its foot comes in and straightens as it goes out
+  } else if (c < -.5 && c > -90.5) {
+    let k = K * 2 + select(0, 1, left); let arm = ss(0., 1., min((-c - 1.) / 29., 1.));
+    let beat = sin(t * 1.9 + w.sd * 20. + sgn * 1.57);
+    if (c < -60.5) { // movable finger
+      let open = .10 + .10 * max(sin(t * .9 + w.sd * 31. + sgn), 0.) + .16 * rest * max(beat, 0.) + .50 * w.rear * (1. - w.lunge);
+      let ax = -CLAW_R[k]; l = CLAW_H[k] + rotv(l - CLAW_H[k], ax, open); n = rotv(n, ax, open);
+    }
+    // at rest crabs pick at the ground with one claw after the other; a threatening one spreads both
+    var up = .04 * sin(6.2832 * w.p + sgn) * w.go + .85 * w.rear - 1.15 * w.lunge;
+    up += select(.05 * beat * rest, (.16 * max(beat, 0.) - .20 * max(-beat, 0.)) * rest, K != 1);
+    let out = -sgn * (.45 * w.rear * (1. - w.lunge) - .10 * rest * max(beat, 0.));
+    let o = CLAW_S[k];
+    l = o + rotv(rotv(l - o, vec3f(0., 0., 1.), up * arm), vec3f(0., 1., 0.), out * arm);
+    n = rotv(rotv(n, vec3f(0., 0., 1.), up * arm), vec3f(0., 1., 0.), out * arm);
+  } else if (c < -90.5 && c > -116.) {
+    let f = (-c - 91.) / 24.; let len = select(.10, .16, K > 0) * f * f;
+    l.y += len * sin(t * 1.3 + w.sd * 40. + sgn * 1.1 - f * 1.5) * .7; l.z += len * sin(t * .83 + w.sd * 17. + sgn * .6 - f * 1.5);
+  } else if (K == 1 && l.x < -.04) { let k = -.04 - l.x; l.y += k * k * .13 * (1. + sin(t * .7 + w.sd * 30.)); } // tail
+  let body = 1. - foot;
+  l.y += body * (.006 * sin(12.566 * w.p) * w.go + (l_.x + .08) * .30 * w.rear * (1. - w.lunge));
+  l.x += body * (.10 * w.lunge + .004 * sin(6.2832 * w.p) * w.go);
+  return array<vec3f, 2>(l, n);
+}
+fn crawlOut(i: VI, P: vec3f, T: vec3f, Up: vec3f, sz: f32, K: i32, w: Crawl) -> VS {
   var o: VS;
-  let t = g.cam.w; let R = i.a.w; let sz = i.b.z;
-  let ta = t * i.b.y + i.b.x;
-  let px = i.a.x + R * cos(ta); let pz = i.a.z + R * .7 * sin(ta);
-  let gy = landY(vec2f(px, pz));
-  let P = vec3f(px, gy + .10 * sz, pz);
-  let T = normalize(vec3f(-R * sin(ta), 0., R * .7 * cos(ta))) * sign(i.b.y);
-  let S = normalize(cross(vec3f(0., 1., 0.), T)); let Up = vec3f(0., 1., 0.);
-  let bx = S; let bz = T; // crabs scuttle sideways
-  var l = i.p; let wg = sat(i.n.w);
-  let ph = i.p.x * 14. + select(0., 3.14, i.p.z > 0.) + i.b.w * 20.;
-  let sp = abs(i.b.y) * R * 16. + 3.;
-  l.y += max(sin(t * sp + ph), 0.) * .03 * wg;
-  l.z += cos(t * sp + ph) * .025 * wg;
-  let w = P + (bx * l.x + Up * l.y + bz * l.z) * sz;
-  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = bx * i.n.x + Up * i.n.y + bz * i.n.z; o.op = i.p; o.sd = i.b.w; o.tip = i.n.w;
+  let S = cross(T, Up); let bx = select(T, -S, K == 0); let bz = select(S, T, K == 0);
+  let q = crawlPose(i.p, i.n.xyz, i.n.w, K, w);
+  let p = P + (bx * q[0].x + Up * q[0].y + bz * q[0].z) * sz;
+  o.cp = g.vp * vec4f(p, 1.); o.wp = p; o.n = bx * q[1].x + Up * q[1].y + bz * q[1].z; o.op = i.p; o.sd = w.sd; o.tip = i.n.w;
   return o;
 }
+// on the seabed: the whole part of b.w is the slope of the ground under the path (world.js seabedPlane), the rest the seed
+fn vsSeabed(i: VI, K: i32, rate: f32, part: f32, pace: f32) -> VS {
+  let R = i.a.w; let sz = i.b.z; let code = floor(i.b.w); let sd = i.b.w - code;
+  let sl = (vec2f(floor(code / 64.), code % 64.) - 32.) / 48.;
+  let wk = softWalk(g.cam.w * rate + sd * 13., part); let dir = sign(i.b.y);
+  let ta = wk.x * i.b.y * pace + i.b.x;
+  let d = vec2f(R * cos(ta), R * .7 * sin(ta));
+  let Up = normalize(vec3f(-sl.x, 1., -sl.y));
+  let T0 = vec3f(-sin(ta), 0., .7 * cos(ta)) * dir; let T = normalize(T0 - Up * dot(T0, Up));
+  return crawlOut(i, i.a.xyz + vec3f(d.x, dot(d, sl), d.y), T, Up, sz, K,
+    Crawl(arcLen(ta, .70) * R * dir / (CR_STRIDE[K] * sz) + sd * 7., wk.y, arcTurn(ta, .70, R) * dir * sz, 0., 0., sd));
+}
+@vertex fn vsCrab(i: VI) -> VS { return vsSeabed(i, 0, .17, .60, 9.8); }
+@vertex fn vsLobster(i: VI) -> VS { return vsSeabed(i, 1, .08, .75, 16.7); }
+// colour (rgb) and gloss (a)
+fn crawlSkin(i: VS, K: i32) -> vec4f {
+  let mot = textureSample(tD, sR, i.op.xz * 2.6 + i.sd).a; // these first, as they need derivatives
+  let speck = textureSample(tD, sR, i.op.xz * 11. + i.sd * 3.).b;
+  let c = i.tip * 127.; let p = i.op; let n = normalize(i.n); let hue = fract(i.sd * 7.7);
+  if (c < -118.) { return vec4f(select(vec3f(.012), vec3f(.10, .008, .006), K == 2), 2.2); }
+  let leg = step(.5, c); let claw = step(c, -.5) * step(-90.5, c); let f = fract((c - 1.) / 28.) * 28. / 27.;
+  var dark = vec3f(.27, .055, .03); var lite = vec3f(.74, .23, .08); var pale = vec3f(.90, .76, .56);
+  if (K == 0 && hue > .55) { dark = vec3f(.13, .12, .06); lite = vec3f(.46, .36, .15); }
+  if (K == 0 && hue > .82) { dark = vec3f(.17, .05, .09); lite = vec3f(.52, .17, .16); }
+  if (K == 1) { dark = vec3f(.13, .035, .02); lite = vec3f(.52, .16, .06); if (hue > .80) { dark = vec3f(.02, .04, .11); lite = vec3f(.09, .22, .44); } }
+  if (K == 2) { dark = mix(vec3f(.07, .045, .11), vec3f(.11, .04, .03), hue); lite = mix(vec3f(.24, .17, .34), vec3f(.46, .19, .09), hue); pale = vec3f(.86, .62, .42); }
+  var alb = mix(dark, lite, sat(mot * 1.15 - .2 + (speck - .5) * .5));
+  let body = (1. - leg) * step(-.5, c);
+  if (K == 0) { alb = mix(alb, lite * 1.1, claw * .6); alb *= 1. - .30 * body * ss(.10, .0, abs(p.z)) * ss(.14, .17, p.y); }
+  // paler joints on the legs, darker toes
+  alb = mix(alb, mix(lite, pale, .55), leg * max(max(ss(.05, .0, abs(f - .40)), ss(.045, .0, abs(f - .58))), ss(.04, .0, abs(f - .83))) * .8);
+  alb = mix(alb, dark * .45, leg * ss(.90, .99, f) * .9);
+  // dark finger tips on the claws
+  let tip = claw * max(ss(-52., -58., c) * step(-60.5, c), ss(-76., -87., c));
+  alb = mix(alb, vec3f(.045, .025, .02), tip * .92);
+  if (K == 1) { // pale rims on the tail plates and the edge of the tail fan
+    let u = (-.035 - p.x) / .0675;
+    alb = mix(alb, mix(lite, pale, .5), body * step(0., u) * step(u, 6.1) * ss(.80, .95, fract(u)) * .8);
+    alb = mix(alb, dark * .6, body * ss(-.535, -.565, p.x) * .7);
+    alb = mix(alb, vec3f(.80, .34, .12), step(c, -90.5) * .75);
+  } else if (K == 2) {
+    alb *= 1. - .32 * (leg + claw) * ss(.2, .8, sin((p.x * 1.3 + p.y * 2. + p.z) * 130. + mot * 12.)) * ss(.35, .7, mot); // wrinkles across the limbs
+    // soft pale skin between the plates of the abdomen, streaks along the shell
+    let ab = body * ss(-.10, -.12, p.x);
+    alb = mix(alb, mix(lite, pale, .45), ab * (.35 + .35 * mot)); alb *= 1. - .5 * ab * ss(.0035, .0, abs(fract((-.065 - p.x) / .052) - .5) * .052);
+    alb = mix(alb, pale, (body - ab) * ss(.62, .78, sin(p.z * 150. + mot * 9.) * .5 + .5) * .16);
+  }
+  alb = mix(alb, pale, ss(-.15, -.75, n.y) * .7 * (1. - tip) * ss(.05, .45, dot(n, normalize(g.cam.xyz - i.wp)))); // not where only a rim of it shows
+  // pits and grains in the shell, fading out before they turn to noise
+  let near = ss(5., 1.2, distance(i.wp, g.cam.xyz) / select(1., 2.2, K == 2));
+  if (near > 0.) {
+    let v = vor(select(vec2f(p.x + p.y, p.z), vec2f(p.x, p.y), abs(n.y) < .5) * select(95., 70., K == 2));
+    alb *= 1. + near * (.16 * v.z - .10 - .30 * ss(.30, .08, v.x) * step(.45, v.z));
+    if (K == 0) { alb = mix(alb, pale, near * body * ss(.20, .12, v.x) * step(.72, v.z) * ss(.10, .14, p.y) * .55); }
+  }
+  return vec4f(alb, select(.9, .65, K == 2));
+}
+fn crawlSea(i: VS, K: i32) -> vec4f {
+  let k = crawlSkin(i, K);
+  let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
+  var n = normalize(i.n); if (dot(n, V) < 0.) { n = -n; }
+  let z = zone(i.wp); let vv = vol(i.wp); let ca = caus(i.wp, length(i.wp - g.cam.xyz));
+  let E = sunE(i.wp.y, z) * shadow4(i.wp + n * .2);
+  let alb = k.rgb * k.rgb * vec3f(2.6, 1.7, 1.2) + k.rgb * vec3f(.75, .35, .25); // stronger reds: the water takes most of them away
+  var c = alb * (E * sat(dot(n, L)) * (.3 + ca) + amb(i.wp, n, vv.g, z) * 1.2 + side(i.wp, n, 1., z) * .45);
+  c += E * pow(sat(dot(n, normalize(V + L))), 46.) * .32 * k.a * (.3 + ca);
+  return fin(fog(c, i.wp, z));
+}
+@fragment fn fsCrab(i: VS) -> @location(0) vec4f { return crawlSea(i, 0); }
+@fragment fn fsLobster(i: VS) -> @location(0) vec4f { return crawlSea(i, 1); }
+// on land: the body sits on the plane through the ground under its feet
+fn crawlLand(i: VI, K: i32, x: vec2f, T0: vec2f, sz: f32, w: Crawl) -> VS {
+  let h = .30 * sz; let S = vec2f(-T0.y, T0.x);
+  let F = footing(x, T0, h); let Sd = footing(x, S, h);
+  let T = normalize(vec3f(T0.x, F.y, T0.y)); let S3 = normalize(vec3f(S.x, Sd.y, S.y));
+  return crawlOut(i, vec3f(x.x, (F.x + Sd.x) * .5 + .30 * sz * sin(3.14159 * w.lunge), x.y), T, normalize(cross(S3, T)), sz, K, w);
+}
+@vertex fn vsShoreCrab(i: VI) -> VS {
+  let R = i.a.w; let sz = i.b.z; let dir = sign(i.b.y);
+  let wk = softWalk(g.cam.w * .20 + i.b.w * 13., .60); let ta = wk.x * i.b.y * 7. + i.b.x; // as faunaPos in main.js
+  return crawlLand(i, 0, i.a.xz + R * vec2f(cos(ta), .7 * sin(ta)), normalize(vec2f(-sin(ta), .7 * cos(ta))) * dir, sz,
+    Crawl(arcLen(ta, .70) * R * dir / (CR_STRIDE[0] * sz) + i.b.w * 7., wk.y, arcTurn(ta, .70, R) * dir * sz, 0., 0., i.b.w));
+}
+@fragment fn fsShoreCrab(i: VS) -> @location(0) vec4f { let k = crawlSkin(i, 0); return landShade(i, k.rgb, k.a); }
+// a.w < 0: hunting, as main.js says: a = (x, metres walked, z, -1 - lunge), b = (heading, how far it rears up, size, seed)
+@vertex fn vsCoconut(i: VI) -> VS {
+  let R = i.a.w; let sz = i.b.z; let st = CR_STRIDE[2] * sz;
+  if (R < 0.) {
+    return crawlLand(i, 2, i.a.xz, vec2f(cos(i.b.x), sin(i.b.x)), sz, Crawl(i.a.y / st, 1., 0., i.b.y, sat(sin(3.14159 * sat(-R - 1.))), i.b.w));
+  }
+  let dir = sign(i.b.y); let wk = softWalk(g.cam.w * .09 + i.b.w * 11., .78); let ta = wk.x * i.b.y * 11. + i.b.x;
+  return crawlLand(i, 2, i.a.xz + R * vec2f(cos(ta), .75 * sin(ta)), normalize(vec2f(-sin(ta), .75 * cos(ta))) * dir, sz,
+    Crawl(arcLen(ta, .75) * R * dir / st + i.b.w * 7., wk.y, arcTurn(ta, .75, R) * dir * sz, 0., 0., i.b.w));
+}
+@fragment fn fsCoconut(i: VS) -> @location(0) vec4f { let k = crawlSkin(i, 2); return landShade(i, k.rgb, k.a); }
 @vertex fn vsLizard(i: VI) -> VS {
   var o: VS;
   let t = g.cam.w; let R = i.a.w; let sz = i.b.z;
-  let cyc = t * .22 + i.b.w * 13.; let fl = floor(cyc); let fr = cyc - fl;
-  let runT = fl * .70 + min(fr, .70);
-  let ta = runT * i.b.y * 4.5 + i.b.x;
+  let wk = softWalk(t * .22 + i.b.w * 13., .70); let rest = 1. - ss(0., 1., wk.y);
+  let ta = wk.x * i.b.y * 2.6 + i.b.x;
   let px = i.a.x + R * cos(ta); let pz = i.a.z + R * .75 * sin(ta);
   let gy = landY(vec2f(px, pz));
   let T0 = normalize(vec3f(-R * sin(ta), 0., R * .75 * cos(ta))) * sign(i.b.y);
@@ -1780,63 +1864,127 @@ fn landShade(i: VS, alb: vec3f, gloss: f32) -> vec4f {
   let bz0 = normalize(vec3f(S0.x * .7, hR - hL, S0.z * .7));
   let Up = normalize(cross(bz0, bx));
   let bz = normalize(cross(bx, Up));
-  let moving = select(0., 1., fr < .70);
-  var l = i.p;
-  let und = sin(t * 14. + i.b.w * 20. - l.x * 6.5) * .045 * moving;
-  l.z += und * (1. - ss(.15, .45, l.x));
-  let P = vec3f(px, gy + .01 * sz, pz);
-  let w = P + (bx * l.x + Up * l.y + bz * l.z) * sz;
-  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = bx * i.n.x + Up * i.n.y + bz * i.n.z; o.op = i.p; o.sd = i.b.w; o.tip = i.n.w;
+  // The gait runs on distance walked (arc length of the elliptical path), so planted feet stay put on the ground
+  const STRIDE = .50; const DUTY = .62;
+  let dist = R * .8839 * (.9951 * ta - .07 * sin(2. * ta) - .0012 * sin(4. * ta)) * sign(i.b.y);
+  let p = fract(dist / (STRIDE * sz) + i.b.w * 7.);
+  var l = i.p; let aux = i.n.w;
+  if (aux < -.75) { // the tongue stays in the mouth, flicking out now and then at rest
+    let f = rest * ss(.93, .97, sin(t * 1.3 + i.b.w * 30.)) * (.55 + .45 * sin(t * 24.));
+    l.x -= .075 * (1. - f);
+    l.y += max(i.p.x - .60, 0.) * f * sin(t * 24.) * .35;
+  }
+  let wl = ss(0., .85, (aux - .3) / .7); // 0 at the hip .. 1 at the foot
+  // spine: the trunk bows towards the side whose fore foot reaches forward, the tail follows in a travelling wave
+  let k = max(-.14 - l.x, 0.);
+  var side_ = .020 * cos(6.2832 * p) * cos(9.24 * (l.x - .03)) * ss(.50, .20, l.x) * ss(-.50, -.15, l.x);
+  side_ += k * .24 * sin(6.2832 * p - k * 6.5) * mix(1., .35, rest);
+  side_ += k * k * .55 * sin(i.b.w * 40. + t * .35);
+  // resting: head up, looking about
+  let hd = max(l.x - .30, 0.) * (1. - wl);
+  side_ += hd * rest * .55 * sin(t * .8 + sin(t * .37 + i.b.w * 9.) * 2.5);
+  l.y += (ss(.22, .44, l.x) * .055 - max(l.x - .44, 0.) * .12) * rest * (1. - wl) + .005 * cos(12.566 * p) * (1. - wl) * (1. - rest);
+  l.z += side_ * (1. - wl);
+  if (aux > .25) {
+    // diagonal pairs step together, the hind foot a little behind
+    let front = i.p.x > .03; let left = i.p.z > 0.;
+    let q = fract(p + select(0., .5, front != left) + select(.06, 0., front));
+    let reach = STRIDE * DUTY * .5;
+    let sw = sat((q - DUTY) / (1. - DUTY)); let lift = sin(3.14159 * sw) * ss(0., .5, wk.y);
+    let dx = select(mix(-reach, reach, ss(0., 1., sw)), mix(reach, -reach, q / DUTY), q < DUTY);
+    let ankle = select(-.165, .225, front);
+    l.y += lift * (.050 * wl + .030 * 4. * wl * (1. - wl)) - max(i.p.x - ankle, 0.) * lift * (1. - sw) * .9 * wl; // toes trail as the foot lifts
+    // on a curved path a planted foot also drifts sideways as seen from the turning body
+    let q2 = sin(ta) * sin(ta) + .5625 * cos(ta) * cos(ta);
+    let turn = .75 * sz / (R * q2 * sqrt(q2)) * sign(i.b.y);
+    let fz = select(-.218, .218, left);
+    l.x += dx * (1. - turn * fz) * wl;
+    l.z += turn * dx * (ankle + .5 * dx) * wl;
+  }
+  let w = vec3f(px, gy, pz) + (bx * l.x + Up * l.y + bz * l.z) * sz;
+  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = bx * i.n.x + Up * i.n.y + bz * i.n.z; o.op = i.p; o.sd = i.b.w; o.tip = aux;
   return o;
 }
 @fragment fn fsLizard(i: VS) -> @location(0) vec4f {
-  let mot = textureSample(tD, sR, i.op.xz * 6. + i.sd).a;
-  var alb = mix(vec3f(.16, .42, .14), vec3f(.38, .66, .20), mot);
-  alb = mix(alb, vec3f(.72, .76, .46), ss(.1, -.25, normalize(i.n).y) * .65);
-  return landShade(i, alb, .38);
+  let mot = textureSample(tD, sR, i.op.xz * 1.9 + i.sd).a; // before any branch, as it needs derivatives
+  if (i.tip < -.75) { return landShade(i, vec3f(.62, .16, .20), .3); }
+  if (i.tip < -.25) { return landShade(i, vec3f(.035, .028, .02), 1.6); }
+  let n = normalize(i.n); let p = i.op;
+  let hue = fract(i.sd * 5.7);
+  var alb = mix(mix(vec3f(.13, .34, .10), vec3f(.20, .34, .12), hue), mix(vec3f(.34, .60, .17), vec3f(.48, .56, .20), hue), ss(.3, .7, mot));
+  // dark saddles over the back that become rings on the tail, a pale stripe along the flank, pale belly
+  let leg = ss(.28, .36, i.tip);
+  let band = ss(.15, .75, sin(p.x * 46. + (mot - .5) * 3.5)) * ss(.42, .30, p.x);
+  alb *= 1. - .48 * band * ss(-.1, .5, n.y + ss(-.2, -.45, p.x)) * (1. - leg);
+  alb = mix(alb, vec3f(.62, .68, .34), ss(.05, .0, abs(n.y - .12)) * ss(-.22, -.10, p.x) * ss(.46, .36, p.x) * .45 * (1. - leg));
+  alb = mix(alb, vec3f(.70, .72, .46), ss(-.05, -.55, n.y) * .75);
+  alb *= 1. - .35 * leg * ss(.90, 1., i.tip) * ss(.6, .0, n.y);
+  // small scales, fading out before they turn to noise
+  let near = ss(5., 1.2, distance(i.wp, g.cam.xyz));
+  if (near > 0.) {
+    let sc = vor(vec2f(p.x, select(p.y, p.z, abs(n.y) > .6)) * 125.);
+    alb *= 1. + near * (.12 * sc.z - .16 * ss(.35, .62, sc.x));
+    // mouth line, from the snout back to below the eye
+    alb *= 1. - near * .6 * ss(.0035, .001, abs(p.y - .160 - .05 * max(.54 - p.x, 0.))) * ss(.455, .475, p.x) * (1. - leg);
+  }
+  return landShade(i, alb, .45);
 }
+// wild turkey (meshTurkey): planted feet, the head held still between steps and thrust forward with each, pecking when it stops
 @vertex fn vsTurkey(i: VI) -> VS {
   var o: VS;
-  let t = g.cam.w; let R = i.a.w; let sz = i.b.z;
-  let cyc = t * .16 + i.b.w * 17.; let fl = floor(cyc); let fr = cyc - fl;
-  let walkT = fl * .65 + min(fr, .65);
-  let ta = walkT * i.b.y * 3.8 + i.b.x;
-  let px = i.a.x + R * cos(ta); let pz = i.a.z + R * .78 * sin(ta);
-  let gy = landY(vec2f(px, pz));
-  let T0 = normalize(vec3f(-R * sin(ta), 0., R * .78 * cos(ta))) * sign(i.b.y);
-  let S0 = normalize(cross(T0, vec3f(0., 1., 0.)));
-  let moving = select(0., 1., fr < .65);
-  var l = i.p;
-  // Strutting leg swing & pecking head bob when paused
-  let legW = ss(.36, .12, l.y);
-  l.x += sin(t * 10. + i.b.w * 25.) * .08 * moving * sign(l.z) * legW;
-  let peck = (1. - moving) * max(0., sin(t * 4.5 + i.b.w * 13.)) * ss(.24, .38, l.x);
-  l.y -= peck * .22;
-  let P = vec3f(px, gy, pz);
-  let w = P + (T0 * l.x + vec3f(0., 1., 0.) * l.y + S0 * l.z) * sz;
-  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T0 * i.n.x + vec3f(0., 1., 0.) * i.n.y + S0 * i.n.z; o.op = i.p; o.sd = i.b.w; o.tip = i.n.w;
+  let t = g.cam.w; let R = i.a.w; let sz = i.b.z; let sd = i.b.w; let dir = sign(i.b.y);
+  let wk = softWalk(t * .16 + sd * 17., .65); let ta = wk.x * i.b.y * 3.8 + i.b.x; // as faunaPos in main.js
+  let P = i.a.xz + R * vec2f(cos(ta), .75 * sin(ta)); let gy = landY(P);
+  let d = normalize(vec2f(-sin(ta), .75 * cos(ta))) * dir; let T = vec3f(d.x, 0., d.y); let S = normalize(cross(T, vec3f(0., 1., 0.)));
+  let ST = .56; let step_ = arcLen(ta, .75) * R * dir / (ST * sz) + sd * 7.;
+  var l = i.p; var n = i.n.xyz; let c = round(i.n.w * 127.); let go = wk.y; let rest = 1. - go;
+  if (c > .5 && c < 57.) {
+    let right = c > 28.5; let q = (c - select(1., 29., right)) / 27.; // hip 0 -> toes 1
+    let f = fract(step_ + select(0., .5, right)); let k = sat((f - .6) / .4); let e = k * k * (3. - 2. * k);
+    let fx = select(ST * (.3 - f), ST * .6 * (e - .5), f > .6); let lift = sin(3.14159 * k) * go;
+    l.x += fx * pow(q, 1.15) - .085 * lift * sin(3.14159 * min(q * 1.1, 1.)); l.y += .105 * lift * q;
+    if (q > .97) { let a = -.7 * lift; let r = l.xy - vec2f(fx, .105 * lift); l.x = fx + r.x * cos(a) - r.y * sin(a); l.y = .105 * lift + r.x * sin(a) + r.y * cos(a); }
+    l.y += (landY(P + (T.xz * fx + S.xz * l.z) * sz) - gy) / sz * q;
+  } else {
+    // neck and head: forward of the breast and above it
+    let pk = rest * ss(-.1, .5, sin(t * .9 + sd * 13.)); let jab = pk * .16 * pow(.5 + .5 * sin(t * 7. + sd * 31.), 4.);
+    let nk = ss(.53, .80, l.y) * ss(.17, .26, l.x) * f32(c > -30.5 || c < -45.) * step(c, 60.);
+    l.x += nk * .040 * go * sin(step_ * 2. * TAU + 1.);
+    let a = -nk * (2.05 * pk + jab); let r = l.xy - vec2f(.215, .545); l.x = .215 + r.x * cos(a) - r.y * sin(a); l.y = .545 + r.x * sin(a) + r.y * cos(a);
+    n = vec3f(n.x * cos(a) - n.y * sin(a), n.x * sin(a) + n.y * cos(a), n.z);
+    let b = -.42 * pk; let h = l.xy - vec2f(0., .40); l.x = h.x * cos(b) - h.y * sin(b); l.y = .40 + h.x * sin(b) + h.y * cos(b);
+    n = vec3f(n.x * cos(b) - n.y * sin(b), n.x * sin(b) + n.y * cos(b), n.z);
+    l.y += .012 * go * cos(step_ * 2. * TAU);
+  }
+  let w = vec3f(P.x, gy, P.y) + (T * l.x + vec3f(0., 1., 0.) * l.y + S * l.z) * sz;
+  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T * n.x + vec3f(0., 1., 0.) * n.y + S * n.z; o.op = i.p; o.sd = sd; o.tip = i.n.w;
   return o;
 }
 @fragment fn fsTurkey(i: VS) -> @location(0) vec4f {
-  let fe = textureSample(tD, sR, i.op.xy * 7. + i.sd).a;
-  var alb = mix(vec3f(.16, .10, .06), vec3f(.34, .21, .11), fe); // iridescent bronze-brown body
-  // Banned pale-tipped tail fan (tip > .80)
-  let isTail = ss(.78, .88, i.tip);
-  let band = ss(.88, .96, i.tip);
-  alb = mix(alb, mix(vec3f(.24, .14, .07), vec3f(.84, .74, .56), band), isTail);
-  // Red wattle & bluish-red turkey head (tip in .55..75)
-  let isHead = ss(.52, .60, i.tip) * ss(.76, .70, i.tip);
-  alb = mix(alb, mix(vec3f(.72, .12, .10), vec3f(.48, .22, .38), ss(.78, .86, i.op.y)), isHead);
-  return landShade(i, alb, .32);
-}
-@fragment fn fsShoreCrab(i: VS) -> @location(0) vec4f {
-  let mot = textureSample(tD, sR, i.op.xz * 4.5 + i.sd).a;
-  var alb = mix(vec3f(.72, .22, .10), vec3f(.95, .48, .18), mot);
-  alb = mix(alb, vec3f(.94, .84, .68), ss(.1, -.25, normalize(i.n).y) * .65);
-  let isClaw = step(.22, i.tip) * step(i.tip, .45) * ss(.24, .34, i.op.x);
-  alb = mix(alb, vec3f(.12, .05, .03), isClaw * ss(.37, .42, i.tip) * .85);
-  alb = mix(alb, vec3f(.01), step(i.tip, -.5));
-  return landShade(i, alb, .45);
+  let c = i.tip * 127.; let p = i.op; let fw = fwidth(p.x) + fwidth(p.y) + fwidth(p.z); let near = ss(.030, .006, fw);
+  let fe = textureSample(tD, sR, p.xy * 7. + i.sd).a; let V = normalize(g.cam.xyz - i.wp); let ndv = abs(dot(normalize(i.n), V));
+  let a = atan2(p.z, p.y - .46); let s = scaly(vec2f(a * 5.5, p.x * 17. + 40.));
+  let sheen = mix(vec3f(.42, .20, .06), vec3f(.10, .26, .12), ss(.3, .7, fract(ndv * 1.6 + fe * .5)));                  // bronze to green gloss
+  var alb = mix(vec3f(.085, .055, .035), sheen, .45 * ndv) * (.8 + .5 * fe); var gl = .55;
+  alb = mix(alb, mix(vec3f(.02, .016, .014), alb * 1.5, s), near * .85);
+  if (c > 60. && c < 75.) { // folded wing: glossy shoulder, barred flight feathers below
+    let bar = ss(.35, .65, .5 + .5 * sin((p.x * 1.0 + p.y * .55) * 120.)); let low = ss(.50, .44, p.y + .10 * p.x);
+    alb = mix(alb, mix(vec3f(.12, .085, .06), vec3f(.80, .76, .66), bar * near + .4 * (1. - near)), low * .9);
+    alb *= 1. - .5 * near * lineAt(fract((p.y - p.x * .16) * 26.) - .5, .12);
+  } else if (c > 75.) { alb = vec3f(.02, .017, .015); }
+  else if (c > 1. && c < 57.) { alb = mix(vec3f(.48, .27, .22), vec3f(.10, .065, .045), ss(.20, .27, p.y)); alb *= 1. - .35 * near * step(p.y, .22) * ss(.3, .7, fract(p.y * 70.)); gl = .3; }
+  else if (c < -1.5 && c > -31.) {
+    let u = (-c - 2.) / 28.; let r = length(p - vec3f(-.335, .52, 0.)) / .46; let short = ss(.004, .012, p.x + .335 + .24 * (p.y - .52) + .05 * abs(p.z));
+    alb = mix(vec3f(.24, .13, .065), vec3f(.40, .24, .12), .5 + .5 * sin(r * 95. + sin(u * 20.))) * (.75 + .5 * u);
+    alb = mix(alb, vec3f(.025, .02, .018), ss(.80, .83, r) * ss(.95, .92, r)); alb = mix(alb, vec3f(.86, .70, .46), ss(.925, .95, r));
+    alb = mix(alb, vec3f(.18, .10, .05), lineAt(u - .5, .07) * near); alb *= 1. - .55 * ss(.14, .02, min(u, 1. - u)); gl = .35;
+  } else if (c < -35. && c > -60.) { alb = vec3f(.62, .52, .36); }
+  else {
+    let hd = ss(.66, .76, p.y) * ss(.22, .28, p.x) * step(-35., c); // bare skin: blue-grey head, red throat, wattle and snood
+    let red = max(ss(.86, .80, p.y), ss(.414, .424, p.x)); let bump = .75 + .5 * textureSampleLevel(tD, sR, p.xy * 22., 0.).b;
+    alb = mix(alb, mix(vec3f(.36, .46, .62), vec3f(.78, .07, .05), red) * bump, hd); alb = eyeTint(alb, c, vec3f(.30, .16, .08), .35); gl = select(mix(gl, .4, hd), 1.2, c < -63.);
+  }
+  return landShade(i, alb, gl);
 }
 @vertex fn vsPredator(i: VI) -> VS {
   var o: VS;
@@ -1866,9 +2014,8 @@ fn landShade(i: VS, alb: vec3f, gloss: f32) -> vec4f {
     T0 = normalize(vec3f(-R * sin(ta), 0., R * .75 * cos(ta))) * sign(spd);
     gaitPhase = walkT * 58. + sd * 15.;
   }
-  let gy = landY(vec2f(px, pz));
-  let gyF = landY(vec2f(px, pz) + T0.xz * .85);
-  let slope = clamp((gyF - gy) / .85, -.5, .5);
+  let ft = footing(vec2f(px, pz), T0.xz, .5 * sz); let gy = ft.x;
+  let slope = clamp(ft.y, -.5, .5);
   let arc = sin(lunge * 3.14159);
   let lungePitch = select(0., (cos(lunge * 3.14159) * .38), lunge > .01);
   let T = normalize(vec3f(T0.x, slope + lungePitch, T0.z));
@@ -1949,9 +2096,8 @@ fn landShade(i: VS, alb: vec3f, gloss: f32) -> vec4f {
   let ta = walkT * spd * 13. + ph;
   let px = i.a.x + R * cos(ta); let pz = i.a.z + R * .72 * sin(ta);
   let T0 = normalize(vec3f(-R * sin(ta), 0., R * .72 * cos(ta))) * sign(spd);
-  let gy = landY(vec2f(px, pz));
-  let gyF = landY(vec2f(px, pz) + T0.xz * .9);
-  let slope = clamp((gyF - gy) / .9, -.45, .45);
+  let ft = footing(vec2f(px, pz), T0.xz, .55 * sz); let gy = ft.x;
+  let slope = clamp(ft.y, -.45, .45);
   let T = normalize(vec3f(T0.x, slope, T0.z));
   let S = normalize(cross(vec3f(0., 1., 0.), T));
   let Up = cross(T, S);
@@ -2004,108 +2150,130 @@ fn landShade(i: VS, alb: vec3f, gloss: f32) -> vec4f {
 }
 `;
 
-// ---------------------------------------------------------------- sea birds (SP: 0 gull, 1 pelican, 2 cormorant)
+// ---------------------------------------------------------------- birds (src/world/birds.js; SP: the species)
 export const W_BIRD = /*wgsl*/`
-// Each flies an oval at its own speed (b.y, signed), banking into the turn. Gulls flap in bursts and glide with their
-// wings raised, pelicans give a few slow beats and glide, cormorants beat fast all the time. A wing turns about its root
-// (the tips lag and swing further); the body dips as the wings come up.
+// Each flies an oval at its own speed (b.y, signed), banking into the turn. Gulls flap in bursts and glide on bent wings,
+// pelicans give a few slow beats and glide, cormorants beat fast all the time, the big raptors mostly soar. A wing bends
+// along its length: the arm swings at the shoulder, the hand follows late from the wrist and folds back on the way up.
+const BW = array<f32, 9>(${BIRDS.map((b) => b.W.toFixed(2)).join(', ')});   // half wing span
+const BH = array<f32, 9>(${BIRDS.map((b) => b.head[0].toFixed(3)).join(', ')}); // where the head is
 @vertex fn vsBird(i: VI) -> VS {
   var o: VS;
-  let t = g.cam.w; let R = i.a.w; let sz = i.b.z; let sd = i.b.w;
+  let t = g.cam.w; let sz = i.b.z; let sd = i.b.w;
   let gull = SP < .5; let pel = abs(SP - 1.) < .5;
   let soar = SP > 4.5 && SP < 7.5; // condor (5), hawk (6), eagle (7) soar on wide thermals
   let corv = SP > 2.5 && SP < 4.5; // crow (3), raven (4)
   let ibis = SP > 7.5;
   let ta = t * i.b.y + i.b.x;
   let k = select(1., .8, gull || soar); let bob = select(.3, select(1.4, 2.2, gull), gull || soar || corv);
-  let P = i.a.xyz + vec3f(R * cos(ta), bob * sin(2. * ta + sd * 6.), R * k * sin(ta));
-  let T = normalize(vec3f(-R * sin(ta), 2. * bob * cos(2. * ta + sd * 6.), R * k * cos(ta))) * sign(i.b.y);
-  var S = normalize(cross(vec3f(0., 1., 0.), T)); var Up = cross(T, S);
-  let bank = -select(.18, .36, gull || soar || corv) * sign(i.b.y);
-  let S2 = S * cos(bank) + Up * sin(bank); Up = Up * cos(bank) - S * sin(bank); S = S2;
+  var fr = oval(i.a, ta, sign(i.b.y), k, bob, 2., sd * 6., select(.18, .36, gull || soar || corv));
   let f = select(select(select(4.4, 1.5, pel), 2.6, gull), select(select(3.4, 1.35, soar), 2.8, ibis), SP > 2.5);
   let gate = select(
     select(select(1., ss(.35, .75, sin(t * .3 + sd * 20.)), pel), ss(-.3, .4, sin(t * .45 + sd * 20.)), gull),
     select(select(ss(-.1, .5, sin(t * .55 + sd * 20.)), ss(.55, .90, sin(t * .22 + sd * 20.)), soar), ss(-.4, .3, sin(t * .5 + sd * 20.)), ibis),
     SP > 2.5
   );
-  let amp = select(select(.7, .55, pel), select(.75, .48, soar), gull || soar) * gate;
-  let glide = select(select(.04, .03, pel), select(.16, .10, soar), gull || soar) * (1. - gate);
-  let u = i.n.w; let au = abs(u); let s = sign(u);
-  let fp = TAU * f * t + sd * 30. - au * .9;
+  let amp = select(select(.60, .50, pel), select(.62, .45, soar), gull || soar) * gate; let still = 1. - gate;
+  let fp = TAU * f * t + sd * 30.; let W = BW[i32(SP)]; let wr = .42 * W;
+  // angle of the arm, then what the hand adds to it
+  let arm = amp * (sin(fp) + .12) + still * select(select(.06, .24, gull), select(.05, .15, SP > 5.5 && SP < 6.5), soar);
+  let hand = -amp * .85 * cos(fp) - still * select(.10, .34, gull) * select(1., -.5, soar);
+  let fold = gate * max(cos(fp), 0.); let flex = -amp * .35 * cos(fp) + still * select(.03, .22, soar);
+  let s = sign(i.p.x); let ax = abs(i.p.x); let c = i.n.w * 127.;
   var l = i.p; var n = i.n.xyz;
-  if (au > 0.) {
-    let th = s * (glide + amp * sin(fp) * (.75 + .5 * au)); let c = cos(th); let sn = sin(th);
-    let rx = l.x - s * .07;
-    l = vec3f(s * .07 + rx * c - l.y * sn, rx * sn + l.y * c, l.z);
-    n = vec3f(n.x * c - n.y * sn, n.x * sn + n.y * c, n.z);
+  if (c > 2. && ax > .045) {
+    var q = vec2f(.045, 0.); let dx = (ax - .045) / 8.; var th = 0.;
+    for (var j = 0; j < 8; j++) {
+      let x = .045 + (f32(j) + .5) * dx; th = arm + hand * ss(wr * .7, wr * 1.35, x) + flex * pow(x / W, 3.);
+      q += vec2f(cos(th), sin(th)) * dx * (1. - .20 * fold * ss(wr * .8, wr * 1.3, x));
+    }
+    let cs = cos(th); let sn = sin(th); let y = l.y - .036;
+    l = vec3f(s * (q.x - y * sn), .036 + q.y + y * cs, l.z - fold * .42 * max(ax - wr * .8, 0.));
+    n = vec3f(n.x * cs - s * n.y * sn, s * n.x * sn + n.y * cs, n.z);
+    l.y += (i.p.z - .10) * ax / W * cos(fp) * amp * .45;                          // the wing turns its edge into the beat
+  } else if (c < -1.5 && c > -31.) { // the tail steers: it twists and spreads a little
+    let a = .22 * sin(t * .7 + sd * 40.); let e = -.33 - l.z; l.y += l.x * a - .10 * e * amp * sin(fp); l.x *= 1. + .18 * still * ss(0., .2, e);
   }
-  l.y -= .05 * amp * sin(fp);
-  let w = P + (S * l.x + Up * l.y + T * l.z) * sz;
-  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = S * n.x + Up * n.y + T * n.z; o.op = i.p; o.sd = sd; o.tip = u;
+  l.y -= .07 * amp * sin(fp);
+  let w = fr.P + (fr.S * l.x + fr.U * l.y + fr.T * l.z) * sz;
+  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = fr.S * n.x + fr.U * n.y + fr.T * n.z; o.op = i.p; o.sd = sd; o.tip = i.n.w;
   return o;
 }
 @fragment fn fsBird(i: VS) -> @location(0) vec4f {
-  let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
+  let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp); let p = i.op; let c = i.tip * 127.;
   let n0 = normalize(i.n); var n = n0; if (dot(n, V) < 0.) { n = -n; }
   let z = zone(i.wp); let vv = vol(i.wp);
-  let au = abs(i.tip); let p = i.op; let body = f32(au < .03);
-  let top = ss(-.25, .35, n0.y);
-  let fe = textureSample(tD, sR, p.xz * vec2f(6., 3.) + i.sd).a; // feathering
-  var alb: vec3f; var sp = .08;
+  let fw = fwidth(p.x) + fwidth(p.z); let near = ss(.030, .005, fw);
+  let fe = textureSample(tD, sR, p.xz * vec2f(6., 3.) + i.sd).a;
+  let u = abs(p.x) / BW[i32(SP)]; let hz = BH[i32(SP)];
+  let flight = step(3., c) * step(c, 66.); let arm = step(90., c); let wing = flight + arm;
+  let tail = step(c, -1.5) * step(-31., c); let bill = step(abs(c + 50.), 4.); let leg = step(abs(c + 40.), 4.);
+  let body = step(abs(c), 1.); let blade = flight + tail;
+  let top = select(step(p.y, .036) * -1. + 1., step(0., dot(n0, V)), blade > .5) * (1. - body) + body * ss(-.02, .03, p.y - .25 * max(p.z - .15, 0.));
+  let a = select((c - 4.) / 60., (-c - 2.) / 28., tail > .5);                        // across a feather
+  // small feathers in overlapping rows on the body and the arm
+  let ang = atan2(p.x, p.y); let small = scaly(select(vec2f(p.x * 26., p.z * 30. + 40.), vec2f(ang * 6.4, p.z * 40. + 40.), body > .5));
+  var lay = mix(1., .74 + .36 * small, near * (body * select(.22, .60, SP > 1.5 && SP < 5.5) + arm) * ss(hz + .02, hz - .10, p.z));
+  let barb = .5 + .5 * sin((p.x * sign(p.x) * .6 + p.z) * 420. + abs(a - .5) * 34.);
+  lay *= mix(1., (.80 + .28 * a) * (1. - .42 * ss(.13, .02, a)) * (1. + .10 * (barb - .5) * ss(.012, .003, fw)), blade * near);
+  let shaft = blade * near * lineAt(a - .5, .055);
+  let tz = -.40 - p.z; // how far down the tail
+  var alb: vec3f; var sp = .08; var eyeC = vec3f(.10, .07, .05); var billC = vec3f(.04, .04, .045); var legC = vec3f(.05, .05, .05); var shC = .72;
   if (SP < .5) {
-    // herring gull: white with a grey back and wings, black wing tips, yellow bill
-    alb = vec3f(.93, .94, .95);
-    alb = mix(alb, vec3f(.56, .61, .67), top * max(ss(.05, .14, au), body * ss(-.2, -.05, p.z) * ss(.04, .08, p.y)));
-    alb = mix(alb, vec3f(.04), ss(.74, .84, au));
-    alb = mix(alb, vec3f(.97, .78, .16), ss(.4, .42, p.z) * body);
+    // herring gull: white with a grey back and wings, black wing tips with white spots, yellow bill with a red one
+    let grey = vec3f(.50, .56, .63);
+    alb = mix(vec3f(.93, .94, .95), grey, top * (wing + body * ss(-.30, -.22, p.z) * ss(.15, .10, p.z) * ss(.030, .050, p.y)));
+    alb = mix(alb, vec3f(.95), top * flight * ss(-.115, -.135, p.z) * ss(.62, .52, u));
+    alb = mix(alb, vec3f(.035), ss(.76, .82, u - .35 * (p.z + .10)) * wing); alb = mix(alb, vec3f(.95), flight * ss(.965, .975, u + .10 * a) * .9);
+    eyeC = vec3f(.95, .85, .45); billC = mix(vec3f(.98, .74, .12), vec3f(.85, .10, .05), ss(.014, .008, length(vec2f(p.z - hz - .145, p.y - .030)))); legC = vec3f(.85, .55, .50);
   } else if (SP < 1.5) {
-    // brown pelican: grey-brown, dark flight feathers, a pale head and neck, a long grey-orange bill
-    alb = vec3f(.34, .32, .29) * (.8 + .35 * top) * (.85 + .3 * fe);
-    alb = mix(alb, vec3f(.12, .11, .1), ss(.5, .75, au) + ss(-.05, -.18, p.z - (.12 - .36 * au)) * f32(au > .03) * .6);
-    alb = mix(alb, vec3f(.92, .88, .74), ss(.17, .24, p.z) * body);
-    alb = mix(alb, vec3f(.62, .47, .34), ss(.36, .39, p.z) * body);
+    // brown pelican: silver-brown, dark flight feathers, a pale head with a yellow crown, a long bill over its pouch
+    alb = mix(vec3f(.30, .27, .24), vec3f(.46, .44, .41), arm * top) * (.85 + .3 * fe);
+    alb = mix(alb, vec3f(.085, .08, .075), flight); alb = mix(alb, vec3f(.40, .38, .35), tail * .8);
+    alb = mix(alb, mix(vec3f(.20, .10, .06), vec3f(.94, .90, .78), ss(.0, .04, p.y - .062 - (p.z - hz) * .2 + .05 * ss(hz - .06, hz, p.z))), ss(.14, .19, p.z) * body);
+    alb = mix(alb, vec3f(.95, .78, .34), ss(hz - .03, hz + .01, p.z) * ss(.145, .165, p.y) * body);
+    eyeC = vec3f(.85, .80, .60); billC = mix(vec3f(.62, .56, .48), vec3f(.95, .45, .16), ss(hz + .30, hz + .50, p.z)); billC = mix(billC, vec3f(.19, .18, .15), ss(.078, .066, p.y + .05 * (p.z - hz)));
   } else if (SP < 2.5) {
-    // 2: cormorant: glossy black, yellow-orange patch at bill base
-    alb = vec3f(.03, .035, .035) * (.8 + .4 * fe);
-    alb = mix(alb, vec3f(.85, .55, .14), ss(.53, .55, p.z) * ss(.6, .58, p.z) * body);
-    sp = .35;
+    // cormorant: black with a green gloss, scaled in bronze on the wings, bare orange skin at the bill
+    alb = mix(vec3f(.020, .028, .030), vec3f(.085, .070, .050), arm * top) * (.8 + .4 * fe); sp = .35;
+    alb = mix(alb, vec3f(.95, .46, .06), body * ss(hz + .008, hz + .020, p.z) * ss(.062, .050, p.y)); eyeC = vec3f(.05, .55, .48); billC = vec3f(.30, .27, .22);
   } else if (SP < 3.5) {
-    // 3: crow: sleek charcoal-black corvid
-    alb = vec3f(.045, .048, .055) * (.82 + .36 * fe);
-    sp = .22;
+    alb = vec3f(.030, .032, .040) * (.82 + .36 * fe); sp = .30; shC = 1.5; // crow
   } else if (SP < 4.5) {
-    // 4: raven: larger glossy blue-violet iridescent black
-    alb = mix(vec3f(.03, .032, .048), vec3f(.07, .055, .11), top * fe);
-    sp = .42;
+    alb = mix(vec3f(.018, .018, .028), vec3f(.055, .040, .105), top * fe); sp = .50; shC = 1.6; // raven: blue-violet gloss
   } else if (SP < 5.5) {
-    // 5: condor: huge black scavenger with bright white underwing patch & bald pinkish-red head
-    alb = vec3f(.045, .042, .040) * (.85 + .3 * fe);
-    alb = mix(alb, vec3f(.90, .88, .84), ss(.18, .32, au) * ss(.72, .55, au) * (1. - top * .5));
-    alb = mix(alb, vec3f(.76, .42, .38), ss(.34, .42, p.z) * body);
+    // condor: black, white wing linings below and a silver bar above, white ruff, bare pink head
+    alb = vec3f(.030, .028, .028) * (.85 + .3 * fe); shC = 1.5;
+    alb = mix(alb, vec3f(.90, .89, .86), arm * (1. - top) * ss(.92, .70, u + .1 * fe)); alb = mix(alb, vec3f(.52, .52, .52), flight * top * ss(.60, .50, u) * ss(-.20, -.12, p.z));
+    alb = mix(alb, vec3f(.90, .89, .87) * (.8 + .2 * fe), body * ss(.215, .225, p.z) * ss(.300, .292, p.z)); alb = mix(alb, mix(vec3f(.86, .42, .28), vec3f(.62, .24, .24), fe), body * ss(.296, .306, p.z));
+    eyeC = vec3f(.55, .10, .06); billC = mix(vec3f(.16, .12, .12), vec3f(.88, .82, .70), ss(hz + .05, hz + .10, p.z)); legC = vec3f(.45, .42, .40);
   } else if (SP < 6.5) {
-    // 6: red-tailed hawk: warm brown back, cream mottled underside, brick-red tail
-    alb = mix(vec3f(.82, .76, .64) * (.78 + .4 * fe), vec3f(.32, .20, .11) * (.82 + .35 * fe), top);
-    alb = mix(alb, vec3f(.62, .20, .10), ss(-.38, -.48, p.z) * body);
-    alb = mix(alb, vec3f(.85, .68, .18), ss(.41, .45, p.z) * body);
+    // red-tailed hawk: brown above, cream below with a streaked belly, barred flight feathers, brick-red tail
+    let bar = ss(.25, .75, .5 + .5 * sin((p.z + .35 * abs(p.x)) * 95.));
+    let over = mix(vec3f(.17, .095, .050), vec3f(.36, .23, .13), fe); let under = mix(vec3f(.86, .78, .64), vec3f(.52, .33, .19), .45 * ss(.45, .7, fe));
+    alb = mix(under, over, top); alb = mix(alb, mix(alb * .55, vec3f(.80, .74, .64) * mix(1., .42, top), 1. - .55 * bar * near), flight);
+    alb = mix(alb, vec3f(.12, .07, .04), arm * (1. - top) * ss(.145, .18, p.z) * .7); alb = mix(alb, vec3f(.07, .05, .04), flight * ss(.82, .92, u));
+    alb = mix(alb, vec3f(.24, .13, .07), body * (1. - top) * ss(-.22, -.14, p.z) * ss(.02, -.06, p.z) * ss(.4, .6, fe)); alb = mix(alb, over, body * ss(.20, .26, p.z) * .9);
+    let red = mix(vec3f(.80, .50, .36), vec3f(.62, .17, .06), top); alb = mix(alb, mix(red, vec3f(.05, .03, .02), ss(.170, .178, tz) * ss(.200, .192, tz) * .9), tail);
+    eyeC = vec3f(.55, .30, .10); billC = mix(vec3f(.95, .75, .15), vec3f(.05), ss(hz + .062, hz + .072, p.z)); legC = vec3f(.92, .72, .14);
   } else if (SP < 7.5) {
-    // 7: bald eagle: dark chocolate wings/body, snow-white head & tail, bright yellow hooked beak
-    alb = vec3f(.16, .11, .07) * (.8 + .38 * fe);
-    alb = mix(alb, vec3f(.95, .95, .93), max(ss(.24, .32, p.z), ss(-.42, -.52, p.z)) * body);
-    alb = mix(alb, vec3f(.96, .76, .14), ss(.47, .51, p.z) * body);
+    // bald eagle: dark brown with paler feather edges, white head and tail, heavy yellow bill
+    alb = mix(vec3f(.075, .045, .028), vec3f(.19, .125, .075), fe * (.5 + .5 * top)); alb = mix(alb, vec3f(.055, .035, .024), flight * .8); alb = mix(alb, vec3f(.30, .21, .14), (1. - small) * near * (body + arm) * .5);
+    alb = mix(alb, vec3f(.95, .95, .92) * (.82 + .2 * fe), max(tail, body * max(ss(.205, .235, p.z + .03 * (fe - .5)), ss(-.335, -.355, p.z))));
+    eyeC = vec3f(.95, .80, .25); billC = vec3f(.98, .72, .08); legC = vec3f(.96, .70, .08);
   } else {
-    // 8: ibis (scarlet or white morph based on seed), black wingtips, long crimson curved bill
-    let isScarlet = i.sd > .45;
-    let baseC = select(vec3f(.94, .92, .88), vec3f(.88, .20, .14), isScarlet);
-    alb = baseC * (.86 + .25 * fe);
-    alb = mix(alb, vec3f(.04), ss(.78, .88, au));
-    alb = mix(alb, vec3f(.72, .14, .10), ss(.58, .64, p.z) * body);
+    // ibis, scarlet or white: black wing tips, bare red face, a long curved bill, trailing red legs
+    let sc = i.sd > .45;
+    alb = select(vec3f(.94, .92, .88), mix(vec3f(.78, .065, .030), vec3f(.95, .16, .07), fe), sc); alb = mix(alb, vec3f(.030), flight * ss(.84, .90, u)); alb = mix(alb, vec3f(.86, .22, .14), body * ss(hz + .010, hz + .022, p.z));
+    eyeC = select(vec3f(.60, .80, .90), vec3f(.08, .05, .04), sc); billC = select(vec3f(.86, .26, .16), vec3f(.32, .12, .10), sc); legC = vec3f(.86, .28, .18);
   }
+  alb *= lay; alb = mix(alb, alb * shC, shaft); alb = mix(alb, billC, bill); alb = mix(alb, legC, leg); alb = eyeTint(alb, c, eyeC, .40);
   let E = sunE(i.wp.y, z) * shadow4(i.wp + n * .3);
-  var c = alb * (E * sat(dot(n, L)) + amb(i.wp, n, vv.g, z) * 1.1);
-  c += alb * E * sat(dot(-n, L)) * .3 * (1. - body); // sunlight through the thin wings
-  c += E * pow(sat(dot(n, normalize(V + L))), 30.) * sp;
-  return fin(fog(c, i.wp, z));
+  var col = alb * (E * sat(dot(n, L)) + amb(i.wp, n, vv.g, z) * 1.1);
+  col += alb * E * sat(dot(-n, L)) * .35 * (blade + arm * .7); // sunlight through the thin feathers
+  let hard = bill + step(c, -63.);
+  col += E * pow(sat(dot(n, normalize(V + L))), mix(26., 90., hard)) * mix(sp, .7, hard);
+  return fin(fog(col, i.wp, z));
 }
 `;
 

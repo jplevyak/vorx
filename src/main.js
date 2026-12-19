@@ -5,7 +5,7 @@ import { GCELLS, GCELLW, GRASS, GRASS_STRIDE, clearGrass, grassBlades, grassIndi
 import { LV, SV, SHADOW, AA, WATER, mob, keep } from './engine/quality.js';
 import {
   sin, cos, sqrt, min, max, abs, floor, ceil, PI, atan2, hypot, exp, round,
-  TAU, rnd, rseed, clamp, mix, sstep, qAxis, qMul,
+  TAU, rnd, rseed, clamp, mix, sstep, hash1, qAxis, qMul,
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, RAD, KS, NCHUNK,
   SURF_R, SURF_S, swellY,
 } from './engine/math.js';
@@ -19,9 +19,13 @@ import {
 } from './world/world.js';
 import {
   meshChunk, meshLathe, meshCoral, meshTubes, meshFluke, meshShip,
-  meshManta, meshFish, meshBarracuda, meshDolphin, meshTuna, meshShark,
-  meshTurtle, meshReef, meshBoxfish, meshCrawler, meshPalm, meshFanPalm, meshFern, meshElephantEar, meshFallenFrond, meshLizard, meshTurkey, meshSkeleton, meshSpawner, meshMob, meshBird, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshRuin, meshSanctumForge, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
+  meshManta,
+  meshTurtle, meshPalm, meshFanPalm, meshFern, meshElephantEar, meshFallenFrond, meshLizard, meshSkeleton, meshSpawner, meshMob, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshRuin, meshSanctumForge, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
 } from './world/meshes.js';
+import { meshCrawler } from './world/crawlers.js';
+import { meshSwimmer, FISH as FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA as TUNA_K, BARRACUDA, CHEVRON, SHARK as SHARK_K, DOLPHIN as DOLPHIN_K } from './world/fish.js';
+import { meshBird, meshTurkey } from './world/birds.js';
+import { meshHand } from './world/hand.js';
 import { LEAF_ATLAS, LEAF_STRIDE, makeLeafAtlas } from './world/foliage.js';
 import { initAudio, sound, mute, playSfx } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
@@ -116,6 +120,7 @@ async function boot() {
   const tDetail = tex(1024, 1024, 'rgba8unorm', TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { mips: 11 });
   const tVol = tex(KS * CVX / 2, NY / 2, 'rg8unorm', TU.TEXTURE_BINDING | TU.COPY_DST, { d: KS * CVX / 2 });
   const tMap = tex(KS * 128, KS * 128, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST);
+  const tLand = tex(KS * 128, KS * 128, 'r32float', TU.TEXTURE_BINDING | TU.COPY_DST);
 
   const UB = new Float32Array(76), UBS = [new Float32Array(76), new Float32Array(76)];
   const ubo = device.createBuffer({ size: 304, usage: BU.UNIFORM | BU.COPY_DST });
@@ -137,6 +142,7 @@ async function boot() {
       { binding: 8, visibility: VF, texture: {} },
       { binding: 9, visibility: VF, sampler: {} },
       { binding: 10, visibility: VF, sampler: {} },
+      { binding: 11, visibility: SS.VERTEX, texture: { sampleType: 'unfilterable-float' } },
     ],
   });
   const mkBG0 = (u, sh) => device.createBindGroup({
@@ -153,6 +159,7 @@ async function boot() {
       { binding: 8, resource: tMap.createView() },
       { binding: 9, resource: sVol },
       { binding: 10, resource: sMap },
+      { binding: 11, resource: tLand.createView() },
     ],
   });
   const bg0 = [0, 1].map((k) => mkBG0(ubo, tShadow[k]));
@@ -236,10 +243,10 @@ async function boot() {
   const pDolphin = scenePipe(mAnim, 'vsDolphin', 'fsDolphin', [vbSolid, ibAnim]);
   const pTuna = scenePipe(mAnim, 'vsTuna', 'fsTuna', [vbSolid, ibAnim]);
   const pReef = [
-    scenePipe(mAnim, 'vsFish', 'fsIdol', [vbSolid, ibAnim]),
-    scenePipe(mAnim, 'vsFish', 'fsButterfly', [vbSolid, ibAnim]),
-    scenePipe(mAnim, 'vsFish', 'fsBoxBrown', [vbSolid, ibAnim]),
-    scenePipe(mAnim, 'vsFish', 'fsBoxBlue', [vbSolid, ibAnim]),
+    scenePipe(mAnim, 'vsReef', 'fsIdol', [vbSolid, ibAnim]),
+    scenePipe(mAnim, 'vsReef', 'fsButterfly', [vbSolid, ibAnim]),
+    scenePipe(mAnim, 'vsBox', 'fsBoxBrown', [vbSolid, ibAnim]),
+    scenePipe(mAnim, 'vsBox', 'fsBoxBlue', [vbSolid, ibAnim]),
   ];
   const pTurtle = [0, 1, 2].map((sp) => scenePipe(mAnim, 'vsTurtle', 'fsTurtle', [vbSolid, ibAnim], { fc: { SP: sp } }));
   const pBird = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((sp) => scenePipe(mAnim, 'vsBird', 'fsBird', [vbSolid, ibAnim], { constants: { SP: sp }, fc: { SP: sp } }));
@@ -248,6 +255,7 @@ async function boot() {
   const pLizard = scenePipe(mAnim, 'vsLizard', 'fsLizard', [vbSolid, ibAnim]);
   const pDeer = scenePipe(mAnim, 'vsDeer', 'fsDeer', [vbSolid, ibAnim]);
   const pShoreCrab = scenePipe(mAnim, 'vsShoreCrab', 'fsShoreCrab', [vbSolid, ibAnim]);
+  const pCoconut = scenePipe(mAnim, 'vsCoconut', 'fsCoconut', [vbSolid, ibAnim]);
   const pWolf = scenePipe(mAnim, 'vsPredator', 'fsWolf', [vbSolid, ibAnim]);
   const pLeopard = scenePipe(mAnim, 'vsPredator', 'fsLeopard', [vbSolid, ibAnim]);
   const pSurf = scenePipe(mSurf, 'vs', 'fs', []);
@@ -552,7 +560,7 @@ async function boot() {
     if (wc === 'bow') return { parts: [{ part: 'bow_body', mat: isHrt ? 17 : isObs ? 20 : 15, seed: isHrt ? 0.88 : 0.42 }], style: 'recoil', scale: id === 'crude_bow' ? 0.52 : 0.58, off: [0.21, -0.15, -0.38], rot: [-0.08, 0.18, 0.22] };
     if (wc === 'crossbow') return { parts: [{ part: 'crossbow_body', mat: headMat, seed: headSeed }], style: 'recoil', scale: id === 'light_crossbow' ? 0.56 : 0.64, off: [0.21, -0.16, -0.35], rot: [-0.02, 0.06, 0.02] };
     if (wc === 'gun') return { parts: [{ part: 'gun_body', mat: isSol ? 17 : 18, seed: isSol ? 0.88 : 0.42 }], style: 'recoil', scale: id === 'rivet_revolver' ? 0.48 : (id === 'rail_rifle' || id === 'plasma_lance' ? 0.70 : 0.62), off: [0.21, -0.17, -0.35], rot: [-0.02, 0.06, 0.02] };
-    return { parts: [{ part: 'hand', mat: 22, seed: 0.42 }], style: 'punch', scale: 0.68, off: [0.21, -0.17, -0.34], rot: [-0.06, 0.24, 0.12] };
+    return { parts: [{ part: 'hand', mat: 22, seed: 0.42 }], style: 'punch', scale: 0.68, off: [0.175, -0.135, -0.30], rot: [0.10, 0.30, 0.16] };
   }
 
   function triggerVmSwing(def, hit = false) {
@@ -1003,15 +1011,15 @@ async function boot() {
   ].map((m) => m.build());
 
   meshes.push(
-    meshFluke(), meshShip().build(), meshManta().build(), meshFish().build(),
+    meshFluke(), meshShip().build(), meshManta().build(), meshSwimmer(FISH_K).build(),
     meshChunk(3).build(), meshChunk(11).build(), meshChunk(29).build(),
     meshChunk(5, 3).build(), meshChunk(17, 3).build(), meshChunk(41, 3).build(),
     meshChunk(9, 1).build(), meshCoral(0, 1).build(), meshCoral(1, 1).build(),
     meshChunk(5, 2, 1).build(), meshChunk(17, 2, 1).build(), meshChunk(41, 2, 1).build(),
-    meshBarracuda(0).build(), meshBarracuda(1).build(), meshDolphin().build(), meshTuna().build(),
-    meshShark().build(), meshTurtle(0).build(), meshTurtle(1).build(), meshTurtle(2).build(),
-    meshReef(0).build(), meshReef(1).build(), meshBoxfish().build(),
-    meshCrawler(0).build(), meshCrawler(1).build(), meshPalm().build(),
+    ...[BARRACUDA, CHEVRON, DOLPHIN_K, TUNA_K].map((k) => meshSwimmer(k).build()),
+    meshSwimmer(SHARK_K).build(), meshTurtle(0).build(), meshTurtle(1).build(), meshTurtle(2).build(),
+    meshSwimmer(IDOL).build(), meshSwimmer(BUTTERFLY).build(), meshSwimmer(BOXFISH).build(),
+    meshPalm().build(),
     meshBird(0).build(), meshBird(1).build(), meshBird(2).build(),
     meshShell(0).build(), meshShell(1).build(), meshShell(2).build(), meshShell(3).build(),
     meshJelly().build(), meshPine(0).build(), meshPine(1).build(), meshPine(2).build(), OAK_LOD[0][0], OAK_LOD[0][1], meshCrystal().build(),
@@ -1041,10 +1049,11 @@ async function boot() {
   const CRYSTAL = M_PRE[M_PRE.length - 6];
   const VM_MESH = {};
   for (const part of VM_PARTS) {
-    const m = meshViewmodel(part).build();
+    const m = part.startsWith('hand') ? meshHand({ hand: 0, hand_half: 0.5, hand_fist: 1 }[part]) : meshViewmodel(part).build();
     VM_MESH[part] = m;
     meshes.push(m);
   }
+  const CRAWL = [0, 1, 2].map((k) => [false, true].map((far) => { const cm = meshCrawler(k, far).build(); meshes.push(cm); return cm; })); // crab, lobster, coconut crab: near, far
   const FAN_PALM = meshFanPalm().build(); meshes.push(FAN_PALM);
   const FERN_M = meshFern().build(); meshes.push(FERN_M);
   const ELEPHANT_M = meshElephantEar().build(); meshes.push(ELEPHANT_M);
@@ -1075,7 +1084,10 @@ async function boot() {
     drone: DRONE,
   };
   const BIRD_EXTRA = [3, 4, 5, 6, 7, 8].map((k) => { const bm = meshBird(k).build(); meshes.push(bm); return bm; });
-  const TURKEY_M = meshTurkey().build(); meshes.push(TURKEY_M);
+  const far = (m) => { const b = m.build(); meshes.push(b); return b; }; // the same animals for a distance
+  const FAR = new Map([FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA_K, BARRACUDA, CHEVRON, SHARK_K, DOLPHIN_K].map((k) => [k, far(meshSwimmer(k, true))]));
+  const BIRD_FAR = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((k) => far(meshBird(k, true)));
+  const TURKEY_M = [far(meshTurkey()), far(meshTurkey(true))];
   const PINE_LOD1 = [0, 1, 2].map((k) => { const pm = meshPine(k, 1).build(); meshes.push(pm); return pm; });
   const PINE_LOD2 = [0, 1, 2].map((k) => { const pm = meshPine(k, 2).build(); meshes.push(pm); return pm; });
   meshes.push(...OAK_LOD[1], ...OAK_LOD[2]);
@@ -1095,7 +1107,12 @@ async function boot() {
   const PINE_LOD = [PINE, PINE_LOD1, PINE_LOD2];
   const SHELL = M_PRE.slice(-16, -12), BIRD_BASE = M_PRE.slice(-19, -16), PALM = M_PRE[M_PRE.length - 20], M0 = M_PRE.slice(0, -20);
   const BIRD = [...BIRD_BASE, ...BIRD_EXTRA];
-  const MANTA = M0[12], FISH = M0[13], BARRA = M0.slice(-13, -11), DOLPHIN = M0[M0.length - 11], TUNA = M0[M0.length - 10], SHARK = M0[M0.length - 9], TURTLE = M0.slice(-8, -5), REEF = [...M0.slice(-5, -3), M0[M0.length - 3], M0[M0.length - 3]], CRAWL = M0.slice(-2);
+  const MANTA = M0[12], FISH = M0[13], BARRA = M0.slice(-11, -9), DOLPHIN = M0[M0.length - 9], TUNA = M0[M0.length - 8], SHARK = M0[M0.length - 7], TURTLE = M0.slice(-6, -3), REEF = [...M0.slice(-3, -1), M0[M0.length - 1], M0[M0.length - 1]];
+  // [near, far]
+  const HERD = {
+    fish: [FISH, FAR.get(FISH_K)], shark: [SHARK, FAR.get(SHARK_K)], dolphin: [DOLPHIN, FAR.get(DOLPHIN_K)], tuna: [TUNA, FAR.get(TUNA_K)],
+    barra: [[BARRA[0], FAR.get(BARRACUDA)], [BARRA[1], FAR.get(CHEVRON)]], reef: [IDOL, BUTTERFLY, BOXFISH, BOXFISH].map((k, i) => [REEF[i], FAR.get(k)]), bird: BIRD.map((b, i) => [b, BIRD_FAR[i]]),
+  };
 
   rseed(15);
   const ibSnowB = buf(Float32Array.from({ length: 9000 * 4 }, rnd), BU.VERTEX), nSnow = 9000;
@@ -1193,26 +1210,27 @@ async function boot() {
     c.bigF = inst(Wd.bigF, new Uint8Array(Wd.bigF.buf));
     c.small = inst(Wd.small, new Uint8Array(Wd.small.buf));
     const list = (data, w) => ({ n: data.length / w, buf: data.length ? mk(data, BU.VERTEX) : null });
-    c.fish = list(Wd.fish, 8); c.mantas = list(Wd.mantas, 8); c.sharks = list(Wd.sharks, 8);
-    c.dolphins = list(Wd.dolphins, 8); c.tunas = list(Wd.tunas, 8);
-    c.crawl = Wd.crawl.map((b) => list(b, 8)); c.barras = Wd.barras.map((b) => list(b, 8));
-    c.turtles = Wd.turtles.map((t) => list(t, 8)); c.reef = Wd.reef.map((t) => list(t, 8));
+    const crawlers = (data) => ({ ...list(data, 8), data }); // kept, to choose a mesh by distance (drawCrawlers, drawHerd)
+    c.fish = crawlers(Wd.fish); c.mantas = list(Wd.mantas, 8); c.sharks = crawlers(Wd.sharks);
+    c.dolphins = crawlers(Wd.dolphins); c.tunas = crawlers(Wd.tunas);
+    c.crawl = Wd.crawl.map(crawlers); c.barras = Wd.barras.map(crawlers);
+    c.turtles = Wd.turtles.map((t) => list(t, 8)); c.reef = Wd.reef.map(crawlers);
     c.bubbles = list(Wd.bubbles, 8); c.palms = list(Wd.palms, 12);
     c.fanPalms = list(Wd.fanPalms || [], 12); c.ferns = list(Wd.ferns || [], 12);
     c.elephantEars = list(Wd.elephantEars || [], 12); c.fronds = list(Wd.fronds || [], 12);
     c.skeletons = list(Wd.skeletons || [], 12);
     c.pines = Wd.pines.map((p) => list(p, 12)); c.oaks = Wd.oaks.map((o) => list(o, 12)); c.crystals = list(Wd.crystals, 12);
-    c.birds = Wd.birds.map((b) => list(b, 8)); c.glints = list(Wd.glints, 8);
-    c.birdData = Wd.birds.map((b) => new Float32Array(b));
+    c.birds = Wd.birds.map(crawlers); c.glints = list(Wd.glints, 8);
+    c.birdData = c.birds.map((b) => b.data);
     c.jellies = list(Wd.jellies, 8);
     c.rabbits = list(Wd.rabbits, 8);
     c.deer = Wd.deer.map((d) => list(d, 8));
-    c.shoreCrabs = list(Wd.shoreCrabs, 8);
+    c.shoreCrabs = crawlers(Wd.shoreCrabs);
     c.wolves = list(Wd.wolves, 8);
     c.leopards = list(Wd.leopards, 8);
     c.lizards = list(Wd.lizards || [], 8);
-    c.coconutCrabs = list(Wd.coconutCrabs || [], 8);
-    c.turkeys = list(Wd.turkeys || [], 8);
+    c.coconutCrabs = crawlers(Wd.coconutCrabs || new Float32Array(0));
+    c.turkeys = crawlers(Wd.turkeys || new Float32Array(0));
     c.ruins = Wd.ruins.map((r) => list(r, 12));
     c.spawners = (Wd.spawners || [[], [], [], [], [], []]).map((s) => list(s, 12));
     c.dungeonWalls = list(Wd.dungeonWalls || [], 12);
@@ -1221,6 +1239,7 @@ async function boot() {
     c.solitarySpawns = Wd.solitarySpawns || [];
     Q.writeTexture({ texture: tVol, origin: [slot(ci) * CVX / 2, 0, slot(cj) * CVX / 2] }, Wd.volD, { bytesPerRow: CVX, rowsPerImage: NY / 2 }, [CVX / 2, NY / 2, CVX / 2]);
     Q.writeTexture({ texture: tMap, origin: [slot(ci) * 128, slot(cj) * 128] }, Wd.gm, { bytesPerRow: 512 }, [128, 128]);
+    Q.writeTexture({ texture: tLand, origin: [slot(ci) * 128, slot(cj) * 128] }, Wd.hm, { bytesPerRow: 512 }, [128, 128]);
     return c;
   }
 
@@ -1388,6 +1407,37 @@ async function boot() {
   const submitList = [null];
   const rowOrd = new Uint8Array(CELLS);
 
+  // crabs and lobsters one by one: the fine mesh close by, the light one further off, nothing once they are specks
+  function drawCrawlers(r, o, k) {
+    for (let i = 0, run = 0, was = -1; i <= o.n; i++) {
+      let lod = -1;
+      if (i < o.n) {
+        const j = i * 8, D = o.data, sz = D[j + 6], d = (hypot(D[j] - F[CX], D[j + 2] - F[CZ]) - max(D[j + 3], 0)) / (sz * det);
+        lod = d < 11 ? 0 : d < 85 ? 1 : -1;
+      }
+      if (lod === was && i < o.n) continue;
+      if (was >= 0) { const m = CRAWL[k][was]; r.setVertexBuffer(1, o.buf); r.drawIndexed(m.ib.length, i - run, m.i0, m.v0, run); }
+      run = i; was = lod;
+    }
+  }
+  // fish and birds: each goes round an oval (kz how narrow) as oval and school in wgsl.js say; near metres or closer it gets
+  // the detailed mesh. kz 0: it stays about its place
+  function drawHerd(r, o, M, kz, near, school = false) {
+    if (!o?.n) return;
+    const D = o.data, t = F[TIME], lim = near * (LV > 1 ? 0.45 : 1) / det;
+    r.setVertexBuffer(1, o.buf);
+    for (let i = 0, run = 0, was = 0; i <= o.n; i++) {
+      let m = null;
+      if (i < o.n) {
+        const j = i * 8, R = D[j + 3];
+        const ta = school ? t * D[j + 5] + D[j + 7] * 6.3 + (hash1(D[j + 4]) - 0.5) * 26 / R : t * D[j + 5] + D[j + 4];
+        m = hypot(D[j] + (kz ? R * cos(ta) : 0) - F[CX], (D[j + 1] - F[CY]) * (kz ? 0.7 : 0), D[j + 2] + R * kz * sin(ta) - F[CZ]) < lim + (school ? 2 : 0) ? M[0] : M[1];
+      }
+      if (m === was) continue;
+      if (was) r.drawIndexed(was.ib.length, i - run, was.i0, was.v0, run);
+      run = i; was = m;
+    }
+  }
   function drawCells(r, ch, start, lo, hi, mar, indexed, verts, minD, maxD) {
     const cx = F[CX], cy = F[CY], cz = F[CZ], fx = F[FX], fy = F[FY], fz = F[FZ], rx = F[RX], rz = F[RZ], ux = F[UX], uy = F[UY], uz = F[UZ];
     const ox = ch.ci * CHK, oz = ch.cj * CHK, ds = indexed === 1 ? 1 : det * det;
@@ -1605,27 +1655,27 @@ async function boot() {
       }
     }
     r.setPipeline(pManta); for (const c of vis) if (c.mantas.n) { r.setVertexBuffer(1, c.mantas.buf); r.drawIndexed(MANTA.ib.length, c.mantas.n, MANTA.i0, MANTA.v0, 0); }
-    r.setPipeline(pShark); for (const c of vis) if (c.sharks.n) { r.setVertexBuffer(1, c.sharks.buf); r.drawIndexed(SHARK.ib.length, c.sharks.n, SHARK.i0, SHARK.v0, 0); }
-    for (let k = 0; k < 2; k++) { r.setPipeline(pBarra[k]); for (const c of vis) if (c.barras[k].n) { r.setVertexBuffer(1, c.barras[k].buf); r.drawIndexed(BARRA[k].ib.length, c.barras[k].n, BARRA[k].i0, BARRA[k].v0, 0); } }
-    for (let k = 0; k < 2; k++) { r.setPipeline(pCrawl[k]); for (const c of vis) if (c.crawl[k].n) { r.setVertexBuffer(1, c.crawl[k].buf); r.drawIndexed(CRAWL[k].ib.length, c.crawl[k].n, CRAWL[k].i0, CRAWL[k].v0, 0); } }
-    r.setPipeline(pDolphin); for (const c of vis) if (c.dolphins.n) { r.setVertexBuffer(1, c.dolphins.buf); r.drawIndexed(DOLPHIN.ib.length, c.dolphins.n, DOLPHIN.i0, DOLPHIN.v0, 0); }
-    r.setPipeline(pTuna); for (const c of vis) if (c.tunas.n) { r.setVertexBuffer(1, c.tunas.buf); r.drawIndexed(TUNA.ib.length, c.tunas.n, TUNA.i0, TUNA.v0, 0); }
+    r.setPipeline(pShark); for (const c of vis) drawHerd(r, c.sharks, HERD.shark, 0.7, 14);
+    for (let k = 0; k < 2; k++) { r.setPipeline(pBarra[k]); for (const c of vis) drawHerd(r, c.barras[k], HERD.barra[k], 0.7, 11); }
+    for (let k = 0; k < 2; k++) { r.setPipeline(pCrawl[k]); for (const c of vis) drawCrawlers(r, c.crawl[k], k); }
+    r.setPipeline(pDolphin); for (const c of vis) drawHerd(r, c.dolphins, HERD.dolphin, 0.7, 16);
+    r.setPipeline(pTuna); for (const c of vis) drawHerd(r, c.tunas, HERD.tuna, 0.7, 12);
     for (let k = 0; k < 3; k++) { r.setPipeline(pTurtle[k]); for (const c of vis) if (c.turtles[k].n) { r.setVertexBuffer(1, c.turtles[k].buf); r.drawIndexed(TURTLE[k].ib.length, c.turtles[k].n, TURTLE[k].i0, TURTLE[k].v0, 0); } }
-    for (let k = 0; k < 4; k++) { r.setPipeline(pReef[k]); for (const c of vis) if (c.reef[k].n) { r.setVertexBuffer(1, c.reef[k].buf); r.drawIndexed(REEF[k].ib.length, c.reef[k].n, REEF[k].i0, REEF[k].v0, 0); } }
+    for (let k = 0; k < 4; k++) { r.setPipeline(pReef[k]); for (const c of vis) drawHerd(r, c.reef[k], HERD.reef[k], 0.6, 8, true); }
     if (air) {
-      for (let k = 0; k < 9; k++) { r.setPipeline(pBird[k]); for (const c of vis) if (c.birds[k]?.n) { r.setVertexBuffer(1, c.birds[k].buf); r.drawIndexed(BIRD[k].ib.length, c.birds[k].n, BIRD[k].i0, BIRD[k].v0, 0); } }
+      for (let k = 0; k < 9; k++) { r.setPipeline(pBird[k]); for (const c of vis) drawHerd(r, c.birds[k], HERD.bird[k], k === 0 || (k > 4 && k < 8) ? 0.8 : 1, 26); }
       r.setPipeline(pRabbit); for (const c of vis) if (c.rabbits.n) { r.setVertexBuffer(1, c.rabbits.buf); r.drawIndexed(RABBIT.ib.length, c.rabbits.n, RABBIT.i0, RABBIT.v0, 0); }
       r.setPipeline(pLizard); for (const c of vis) if (c.lizards.n) { r.setVertexBuffer(1, c.lizards.buf); r.drawIndexed(LIZARD_M.ib.length, c.lizards.n, LIZARD_M.i0, LIZARD_M.v0, 0); }
-      r.setPipeline(pTurkey); for (const c of vis) if (c.turkeys.n) { r.setVertexBuffer(1, c.turkeys.buf); r.drawIndexed(TURKEY_M.ib.length, c.turkeys.n, TURKEY_M.i0, TURKEY_M.v0, 0); }
+      r.setPipeline(pTurkey); for (const c of vis) drawHerd(r, c.turkeys, TURKEY_M, 0, 22);
       r.setPipeline(pDeer); for (let k = 0; k < 2; k++) for (const c of vis) if (c.deer[k].n) { r.setVertexBuffer(1, c.deer[k].buf); r.drawIndexed(DEER[k].ib.length, c.deer[k].n, DEER[k].i0, DEER[k].v0, 0); }
-      r.setPipeline(pShoreCrab); for (const c of vis) if (c.shoreCrabs.n) { r.setVertexBuffer(1, c.shoreCrabs.buf); r.drawIndexed(CRAWL[0].ib.length, c.shoreCrabs.n, CRAWL[0].i0, CRAWL[0].v0, 0); }
+      r.setPipeline(pShoreCrab); for (const c of vis) drawCrawlers(r, c.shoreCrabs, 0);
       r.setPipeline(pWolf); for (const c of vis) if (c.wolves.n) { r.setVertexBuffer(1, c.wolves.buf); r.drawIndexed(WOLF.ib.length, c.wolves.n, WOLF.i0, WOLF.v0, 0); }
       if (dayTime < 0.25 || dayTime > 0.73) {
-        for (const c of vis) if (c.coconutCrabs.n) { r.setVertexBuffer(1, c.coconutCrabs.buf); r.drawIndexed(CRAWL[0].ib.length, c.coconutCrabs.n, CRAWL[0].i0, CRAWL[0].v0, 0); }
+        r.setPipeline(pCoconut); for (const c of vis) drawCrawlers(r, c.coconutCrabs, 2);
       }
       r.setPipeline(pLeopard); for (const c of vis) if (c.leopards.n) { r.setVertexBuffer(1, c.leopards.buf); r.drawIndexed(LEOPARD.ib.length, c.leopards.n, LEOPARD.i0, LEOPARD.v0, 0); }
     }
-    r.setPipeline(pFish); for (const c of vis) if (c.fish.n) { r.setVertexBuffer(1, c.fish.buf); r.drawIndexed(FISH.ib.length, c.fish.n, FISH.i0, FISH.v0, 0); }
+    r.setPipeline(pFish); for (const c of vis) drawHerd(r, c.fish, HERD.fish, 0.6, 6, true);
     r.setPipeline(pLeaf); for (const c of vis) if (c.big.n) { r.setVertexBuffer(0, c.big.buf); drawCells(r, c, c.big.start, c.big.lo, c.big.hi, 5, false, 18, 0, 24); }
     r.setPipeline(pLeaf5); for (const c of vis) if (c.big.n) { r.setVertexBuffer(0, c.big.buf); drawCells(r, c, c.big.start, c.big.lo, c.big.hi, 5, false, 10, 24, 58); }
     r.setPipeline(pLeafF); for (const c of vis) if (c.bigF.n) { r.setVertexBuffer(0, c.bigF.buf); drawCells(r, c, c.bigF.start, c.bigF.lo, c.bigF.hi, 5, false, 6, 58, 150); }
@@ -1723,8 +1773,18 @@ async function boot() {
   }
   // Live world position of a roaming land creature (matches vsRabbit & vsDeer in wgsl.js)
   const FPOS = [0, 0, 0];
+  // how far lizards and crabs have come after cyc cycles, each a walk with soft start and stop, then a rest (as in wgsl.js)
+  const softWalk = (cyc, part) => {
+    const fl = floor(cyc), u = min((cyc - fl) / part, 1);
+    return part * (fl + (u < 0.15 ? u * u / 0.255 : u < 0.85 ? (u - 0.075) / 0.85 : 1 - (1 - u) * (1 - u) / 0.255));
+  };
+  const midY = (f) => (f.kind === 'coconutCrab' ? 0.3 : 0.62) * f.sz; // height of a predator's middle
   function faunaPos(f, t) {
-    if (f.kind === 'rabbit' || f.kind === 'lizard') {
+    if (f.kind === 'lizard') {
+      const ta = softWalk(t * 0.22 + f.sd * 13, 0.7) * f.spd * 2.6 + f.ph;
+      const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.75 * sin(ta);
+      FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.15 * f.sz; FPOS[2] = pz;
+    } else if (f.kind === 'rabbit') {
       const cyc = t * 0.22 + f.sd * 13;
       const fl = floor(cyc), fr = cyc - fl;
       const runT = fl * 0.70 + min(fr, 0.70);
@@ -1732,20 +1792,21 @@ async function boot() {
       const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.75 * sin(ta);
       FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.22 * f.sz; FPOS[2] = pz;
     } else if (f.kind === 'turkey') {
-      const cyc = t * 0.16 + f.sd * 17;
-      const fl = floor(cyc), fr = cyc - fl;
-      const walkT = fl * 0.65 + min(fr, 0.65);
-      const ta = walkT * f.spd * 3.8 + f.ph;
-      const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.78 * sin(ta);
+      const ta = softWalk(t * 0.16 + f.sd * 17, 0.65) * f.spd * 3.8 + f.ph;
+      const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.75 * sin(ta);
       FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.48 * f.sz; FPOS[2] = pz;
     } else if (f.kind === 'shoreCrab') {
-      const ta = t * f.spd + f.ph;
+      const ta = softWalk(t * 0.2 + f.sd * 13, 0.6) * f.spd * 7 + f.ph;
       const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.7 * sin(ta);
       FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.14 * f.sz; FPOS[2] = pz;
+    } else if (f.kind === 'coconutCrab' && !f.ai) {
+      const ta = softWalk(t * 0.09 + f.sd * 11, 0.78) * f.spd * 11 + f.ph;
+      const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.75 * sin(ta);
+      FPOS[0] = px; FPOS[1] = landH(px, pz) + midY(f); FPOS[2] = pz;
     } else if (f.kind === 'wolf' || f.kind === 'leopard' || f.kind === 'coconutCrab') {
       if (f.ai) {
         if (f.ai.y === undefined) f.ai.y = landH(f.ai.x, f.ai.z);
-        FPOS[0] = f.ai.x; FPOS[1] = f.ai.y + 0.62 * f.sz; FPOS[2] = f.ai.z;
+        FPOS[0] = f.ai.x; FPOS[1] = f.ai.y + midY(f); FPOS[2] = f.ai.z;
       } else {
         const cyc = t * 0.09 + f.sd * 11;
         const fl = floor(cyc), fr = cyc - fl;
@@ -3733,7 +3794,7 @@ async function boot() {
           if (f.ai) { f.ai.state = 'chase'; return; }
           const p = faunaPos(f, tNow);
           const ang = atan2(F[CZ] - p[2], F[CX] - p[0]);
-          f.ai = { state: 'chase', x: p[0], y: p[1] - 0.62 * f.sz, z: p[2], yaw: ang, timer: 0, lungeT: 0, didHit: false, gait: 2.2 };
+          f.ai = { state: 'chase', x: p[0], y: p[1] - midY(f), z: p[2], yaw: ang, timer: 0, lungeT: 0, didHit: false, gait: 2.2, walked: 0, rear: 0 };
           if (predAtkCd <= 0) { playSfx('growl'); predAtkCd = 0.65; }
         };
         for (const [ch, f] of nearPreds) {
@@ -3775,6 +3836,7 @@ async function boot() {
             if (nh > -0.35) { ai.x = nx; ai.y = nh; ai.z = nz; }
           };
 
+          const wasX = ai.x, wasZ = ai.z;
           if (ai.state === 'chase') {
             ai.lungeT = 0; ai.gait = 2.2;
             if (!canAggro || dPlayer > 48 || dHome > 68) {
@@ -3836,12 +3898,15 @@ async function boot() {
                 PRED_INST[0] = f.ax; PRED_INST[1] = 0; PRED_INST[2] = f.az; PRED_INST[3] = f.R;
                 PRED_INST[4] = f.ph; PRED_INST[5] = f.spd; PRED_INST[6] = f.sz; PRED_INST[7] = f.sd;
                 Q.writeBuffer(gpuBuf, f.instIdx * 32, PRED_INST);
+                if (f.kind === 'coconutCrab') ch.coconutCrabs.data.set(PRED_INST, f.instIdx * 8);
               }
               continue;
             } else {
               steerToward(f.ax, f.az, 4.5, 4.5);
             }
           }
+
+          ai.walked += hypot(ai.x - wasX, ai.z - wasZ);
 
           // Upload live AI pose into GPU instance buffer (R < 0 signals AI mode in vsPredator)
           const gpuBuf = f.kind === 'wolf' ? ch.wolves?.buf : f.kind === 'coconutCrab' ? ch.coconutCrabs?.buf : ch.leopards?.buf;
@@ -3854,6 +3919,13 @@ async function boot() {
             PRED_INST[5] = ai.gait;
             PRED_INST[6] = f.sz;
             PRED_INST[7] = f.sd;
+            if (f.kind === 'coconutCrab') {
+              // its legs follow the distance walked; it rears up with spread claws when close, most of all before a lunge
+              const want = ai.state === 'telegraph' || ai.state === 'lunge' ? 1 : ai.state === 'return' ? 0 : dPlayer < 9 ? 0.45 : 0.15;
+              ai.rear += (want - ai.rear) * (1 - exp(-dt * 9));
+              PRED_INST[1] = ai.walked; PRED_INST[5] = ai.rear;
+              ch.coconutCrabs.data.set(PRED_INST, f.instIdx * 8);
+            }
             Q.writeBuffer(gpuBuf, f.instIdx * 32, PRED_INST);
           }
         }
@@ -4078,7 +4150,8 @@ async function boot() {
         const qW = qMul(qCam, qLoc);
         for (let k = 0; k < cfg.parts.length && k < 2; k++) {
           const pt = cfg.parts[k];
-          const msh = VM_MESH[pt.part];
+          // a hanging hand closes to a fist for a punch, and opens again
+          const msh = VM_MESH[pt.part !== 'hand' || vmSwing <= 0 ? pt.part : vmSwing < 0.10 || vmSwing > 0.86 ? 'hand_half' : 'hand_fist'];
           if (!msh) continue;
           const o = vmDraw.length * 12;
           vmData[o] = wx; vmData[o + 1] = wy; vmData[o + 2] = wz; vmData[o + 3] = cfg.scale;

@@ -24,6 +24,7 @@ export const sstep = (a, b, x) => {
   return x * x * (3 - 2 * x);
 };
 export const fract = (x) => x - floor(x);
+export const hash1 = (x) => fract(Math.fround(sin(Math.fround(x * 127.1))) * 43758.5453); // hs in wgsl.js, near enough to place a fish
 
 export const ihash = (x, y, z) => {
   let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1274126177)) | 0;

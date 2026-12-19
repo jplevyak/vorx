@@ -11,8 +11,14 @@ import {
 } from '../src/game/factory.js';
 import { validateSaveData } from '../src/engine/save.js';
 import { meshOak, meshPine, meshFern } from '../src/world/meshes.js';
-import { CHK } from '../src/engine/math.js';
+import { GN, NY, CHK, MG, VS, OY, qRot } from '../src/engine/math.js';
+import { landH } from '../src/world/terrain.js';
 import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
+import { meshCrawler } from '../src/world/crawlers.js';
+import { meshSwimmer } from '../src/world/fish.js';
+import { BIRDS, meshBird, meshTurkey } from '../src/world/birds.js';
+import { meshHand } from '../src/world/hand.js';
+import { PLANT_SHAPE, ROCK_R, buildTerrain, makeChunk } from '../src/world/world.js';
 import { makeLeafAtlas, LEAF_ATLAS, LEAF_STRIDE, CELLS } from '../src/world/foliage.js';
 
 describe('Item, recipe, building, and drop reference integrity', () => {
@@ -218,10 +224,43 @@ describe('Grass', () => {
   });
 });
 
+describe('Undergrowth', () => {
+  it('ferns, elephant ears and fallen fronds keep clear of rocks', () => {
+    const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
+    let plants = 0;
+    for (const [ci, cj] of [[5, 1], [5, 2], [6, 1]]) {
+      const D = new Float32Array(GN * NY * GN);
+      for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) {
+        D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS);
+      }
+      const w = drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj));
+      const rocks = w.nodes.filter((n) => n.bufKind === 'solid').map((n) => [...w.solids.data.subarray(n.finalIdx * 12, n.finalIdx * 12 + 4)]);
+      for (const n of w.nodes) {
+        const shape = PLANT_SHAPE[n.bufKind];
+        if (!shape) continue;
+        plants++;
+        if (n.bufKind === 'fronds') {
+          const f = w.fronds.subarray(n.instIdx * 12, n.instIdx * 12 + 8);
+          for (const u of [-0.9, 0.9]) {
+            const [px, py, pz] = qRot(f.subarray(4), u * f[3], 0.09 * f[3], 0);
+            const X = f[0] + px, Z = f[2] + pz, gap = f[1] + py - landH(X, Z);
+            assert.ok(gap > -0.05 && gap < 0.6, `${n.id}: frond end is ${gap.toFixed(2)} m above the ground`);
+          }
+        }
+        const [x, y, z, sc] = w[n.bufKind].subarray(n.instIdx * 12, n.instIdx * 12 + 4);
+        assert.ok(sc > 0 && Math.abs(x - n.x) < 1e-3 && Math.abs(z - n.z) < 1e-3, `${n.id}: node and instance agree`);
+        for (const [rx, ry, rz, rs] of rocks) {
+          const R = ROCK_R * rs, v = Math.max(0, y + shape[1] * sc - ry);
+          if (v < R) assert.ok(Math.hypot(x - rx, z - rz) > Math.sqrt(R * R - v * v) + shape[0] * sc - 0.02, `${n.id} reaches into a rock`);
+        }
+      }
+    }
+    assert.ok(plants > 25, `only ${plants} plants`);
+  });
+});
+
 describe('Chunk worker', () => {
   it('posts a cloneable result, for several chunks in a row', async () => {
-    const { GN, NY, CHK, MG, VS, OY } = await import('../src/engine/math.js');
-    const { landH } = await import('../src/world/terrain.js');
     const posted = [];
     globalThis.self = { postMessage: (msg, transfer) => posted.push(structuredClone(msg, { transfer })) };
     try {
@@ -242,5 +281,61 @@ describe('Chunk worker', () => {
     }
     assert.equal(posted.length, 3);
     assert.deepEqual(posted[2].Wd, posted[0].Wd, 'the same chunk must not depend on what was built before it');
+  });
+});
+
+describe('Crabs, lobsters and the hand', () => {
+  // signed volume of every connected piece: negative means it is inside-out
+  const insideOut = (m) => {
+    const n = m.p.length / 3, par = Array.from({ length: n }, (_, i) => i), top = (a) => { while (par[a] !== a) a = par[a] = par[par[a]]; return a; };
+    for (let i = 0; i < m.i.length; i += 3) { par[top(m.i[i])] = top(m.i[i + 1]); par[top(m.i[i + 1])] = top(m.i[i + 2]); }
+    const vol = new Map();
+    for (let i = 0; i < m.i.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((j) => m.p.slice(m.i[i + j] * 3, m.i[i + j] * 3 + 3)), k = top(m.i[i]);
+      vol.set(k, (vol.get(k) || 0) + a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]));
+    }
+    return [...vol.values()].filter((v) => v <= 0).length;
+  };
+  it('builds closed shells standing on the ground, near and far', () => {
+    for (const kind of [0, 1, 2]) for (const far of [false, true]) {
+      const m = meshCrawler(kind, far), ys = m.p.filter((_, i) => i % 3 === 1);
+      assert.ok(m.p.every(Number.isFinite));
+      assert.equal(insideOut(m), 0, `kind ${kind} far ${far}`);
+      assert.ok(Math.min(...ys) > 0 && Math.min(...ys) < 0.01);
+      assert.ok(m.i.length / 3 < (far ? 3500 : 13000));
+    }
+  });
+  it('builds closed fish, near and far, with the fins rooted in the body', () => {
+    for (let kind = 0; kind < 9; kind++) for (const far of [false, true]) {
+      const m = meshSwimmer(kind, far);
+      assert.ok(m.p.every(Number.isFinite));
+      assert.equal(insideOut(m), 0, `kind ${kind} far ${far}`);
+      assert.ok(m.i.length / 3 < (far ? 800 : 7000), `kind ${kind} far ${far}: ${m.i.length / 3}`);
+      assert.ok(m.aux.every((a) => Math.abs(a) <= 1));
+    }
+  });
+  it('builds the birds the same on both sides, feathers with their upper side up', () => {
+    for (let kind = 0; kind < 9; kind++) for (const far of [false, true]) {
+      const m = meshBird(kind, far), b = m.build(), q = new Int8Array(b.vb), xs = m.p.filter((_, i) => i % 3 === 0);
+      assert.ok(m.p.every(Number.isFinite) && b.ib.length / 3 < (far ? 900 : 5500));
+      assert.ok(Math.abs(Math.max(...xs) + Math.min(...xs)) < 1e-6);
+      assert.ok(Math.abs(Math.max(...xs) - BIRDS[kind].W) < 0.1, `span of ${kind}`);
+      for (let i = 0; i < b.nv; i++) { const c = q[i * 16 + 15]; if ((c > 3 && c < 66) || (c < -1 && c > -31)) assert.ok(q[i * 16 + 13] > 0); }
+    }
+    for (const far of [false, true]) { const ys = meshTurkey(far).p.filter((_, i) => i % 3 === 1); assert.ok(Math.min(...ys) > -0.005 && Math.min(...ys) < 0.01); }
+  });
+  it('builds the hand in every pose, normals pointing outwards', () => {
+    for (const fist of [0, 0.5, 1]) {
+      const b = meshHand(fist), f = new Float32Array(b.vb), q = new Int8Array(b.vb);
+      assert.ok(b.nv > 5000 && b.nv < 20000);
+      let off = 0;
+      for (let t = 0; t < b.ib.length; t += 3) {
+        const [a, c, d] = [0, 1, 2].map((j) => b.ib[t + j]), P = (i) => [f[i * 4], f[i * 4 + 1], f[i * 4 + 2]], A = P(a), C = P(c), D = P(d);
+        const u = C.map((x, j) => x - A[j]), v = D.map((x, j) => x - A[j]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        if (n[0] * q[a * 16 + 12] + n[1] * q[a * 16 + 13] + n[2] * q[a * 16 + 14] < 0) off++;
+      }
+      assert.ok(off / (b.ib.length / 3) < 0.06, // a few do, down in the folds of a fist
+        `${off} of ${b.ib.length / 3} triangles disagree with their normal`);
+    }
   });
 });

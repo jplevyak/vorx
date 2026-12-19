@@ -4,7 +4,7 @@
 import { LV, THIN } from '../engine/quality.js';
 import {
   sin, cos, sqrt, min, max, abs, floor, PI, pow, atan2, hypot, round,
-  TAU, rnd, rr, rseed, clamp, mix, sstep, fract, ihash, fbm,
+  TAU, rnd, rr, rseed, clamp, mix, sstep, fract, hash1, ihash, fbm,
   qAxis, qMul, qRand, qFromY, qRot,
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, NCHUNK,
   surfaceNets, sampler3,
@@ -160,6 +160,9 @@ export function* buildCollide(D) {
 }
 
 // ---------------------------------------------------------------- procedural chunk content
+// Sizes at scale 1: the widest land rock mesh; and per plant the reach of its leaves, how high they are there, and its base
+export const ROCK_R = 1.1;
+export const PLANT_SHAPE = { ferns: [1.35, 0.35, 0.2], elephantEars: [2.1, 0.45, 0.3], fronds: [1.06, 0.04, 1.06] };
 export function* makeChunk(D, T, ci, cj) {
   const gx0 = ci * CHK - MG * VS, gz0 = cj * CHK - MG * VS;
   const X0 = ci * CHK, Z0 = cj * CHK, X1 = X0 + CHK, Z1 = Z0 + CHK;
@@ -582,6 +585,26 @@ export function* makeChunk(D, T, ci, cj) {
     }
   }
 
+  // How a plant with heading q sits on the ground at (x, z): [y, quaternion], or null off the land
+  const yawOf = new Map(); // node -> heading
+  const seat = (kind, x, z, sc, q) => {
+    const lo = topSurf(x, z);
+    if (lo === null) return null;
+    if (kind === 'elephantEars') return [lo - 0.05, q];
+    if (kind === 'ferns') {
+      const n = grad(x, lo, z);
+      return [lo + 0.02, qMul(qFromY(n[0] * 0.65, n[1] * 0.65 + 0.35, n[2] * 0.65), q)];
+    }
+    // a frond lies flat: level it with the ground under its whole length and width, then lift it over any bump
+    const [ax, , az] = qRot(q, 1, 0, 0), L = 0.9 * sc, B = 0.42 * sc;
+    const at = (u, v) => topSurf(x + ax * u - az * v, z + az * u + ax * v) ?? lo;
+    const su = (at(L, 0) - at(-L, 0)) / (2 * L), sv = (at(0, B) - at(0, -B)) / (2 * B);
+    let y = lo;
+    for (const u of [-L, -L / 2, 0, L / 2, L]) for (const v of [-B, 0, B]) y = max(y, at(u, v) - su * u - sv * v);
+    const nx = -(su * ax - sv * az), nz = -(su * az + sv * ax), l = hypot(nx, 1, nz);
+    return [y + 0.02, qMul(qFromY(nx / l, 1 / l, nz / l), q)];
+  };
+
   // Tropical Island undergrowth (Ferns, Elephant Ear Plants & Fallen Fronds) in Castaway Archipelago & warm coasts
   {
     cs(25);
@@ -602,18 +625,20 @@ export function* makeChunk(D, T, ci, cj) {
           if (isHarvested(id)) continue;
           const sc = rr(0.75, 1.15);
           const instIdx = fronds.length / 12;
-          fronds.push(x, lo + 0.02, z, sc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
+          const [fy, qf] = seat('fronds', x, z, sc, q);
+          fronds.push(x, fy, z, sc, qf[0], qf[1], qf[2], qf[3], 6, sd, 1, -1); // -1: lies still, no wind
           const frondDrops = rnd() < 0.35 ? { frond: 1, fiber: 1, feather: 1 } : { frond: 1, fiber: 1 };
           nodes.push({ id, name: 'Fallen Palm Frond', type: 'frond', x, y: lo + 0.15, z, r: 0.95 * sc, h: 0, hp: 1, maxHp: 1, drops: frondDrops, bufKind: 'fronds', variant: 0, instIdx, sphRefs: [], capRefs: [], dead: false });
+          yawOf.set(nodes[nodes.length - 1], q);
         } else if (u < (starter ? 0.56 : 0.16) && lh > 1.6) {
           const id = `fn:${ci}:${cj}:${seqFn++}`;
           if (isHarvested(id)) continue;
           const sc = rr(0.75, 1.35);
           const instIdx = ferns.length / 12;
-          const qTilt = qFromY(nSurf[0] * 0.65, nSurf[1] * 0.65 + 0.35, nSurf[2] * 0.65);
-          const qf = qMul(qTilt, q);
-          ferns.push(x, lo + 0.02, z, sc, qf[0], qf[1], qf[2], qf[3], 6, sd, 1, 0);
+          const [fy, qf] = seat('ferns', x, z, sc, q);
+          ferns.push(x, fy, z, sc, qf[0], qf[1], qf[2], qf[3], 6, sd, 1, 0);
           nodes.push({ id, name: 'Tropical Fern', type: 'plant', x, y: lo + 0.52 * sc, z, r: 0.80 * sc, h: 0, hp: 12, maxHp: 12, drops: { fiber: 2 }, bufKind: 'ferns', variant: 0, instIdx, sphRefs: [], capRefs: [], dead: false });
+          yawOf.set(nodes[nodes.length - 1], q);
         } else if (u < (starter ? 0.72 : 0.22) && lh > 2.2) {
           const id = `ee:${ci}:${cj}:${seqEe++}`;
           if (isHarvested(id)) continue;
@@ -621,6 +646,7 @@ export function* makeChunk(D, T, ci, cj) {
           const instIdx = elephantEars.length / 12;
           elephantEars.push(x, lo - 0.05, z, sc, q[0], q[1], q[2], q[3], 6, sd, 1, 0);
           nodes.push({ id, name: 'Elephant Ear Plant', type: 'plant', x, y: lo + 0.65 * sc, z, r: 0.85 * sc, h: 0, hp: 18, maxHp: 18, drops: { fiber: 3, berries: 1 }, bufKind: 'elephantEars', variant: 0, instIdx, sphRefs: [], capRefs: [], dead: false });
+          yawOf.set(nodes[nodes.length - 1], q);
         }
       }
     }
@@ -786,6 +812,8 @@ export function* makeChunk(D, T, ci, cj) {
     }
   }
 
+  const boulders = []; // x, y, z, radius of each rock and crystal, harvested or not, so plants never depend on what was mined
+
   // Mana crystal clusters (abundant in Mystic Crystal Groves, rare on highland crags)
   cs(22);
   let seqCr = 0;
@@ -800,6 +828,7 @@ export function* makeChunk(D, T, ci, cj) {
       if (lo === null || grad(x, lo, z)[1] < 0.55) continue;
       const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(1, 0, 0, rr(-0.12, 0.12)));
       const id = `cr:${ci}:${cj}:${seqCr++}`;
+      boulders.push(x, lo + 0.5 * sc, z, 0.8 * sc);
       if (isHarvested(id)) continue;
       const cy = lo - 0.12 * sc;
       const instIdx = crystals.length / 12;
@@ -822,6 +851,7 @@ export function* makeChunk(D, T, ci, cj) {
       const q = qRand();
       const sVal = (kind + rnd() * 0.999) / 4;
       const id = `rk:${ci}:${cj}:${seqRk++}`;
+      boulders.push(x, sy, z, ROCK_R * sc);
       if (isHarvested(id)) return;
       const instIdx = (solids[meshId] ||= []).length / 12;
       solid(meshId, x, sy, z, sc, q, 7, sVal, 1, 0);
@@ -868,6 +898,51 @@ export function* makeChunk(D, T, ci, cj) {
         }
       }
     }
+  }
+
+  // --- undergrowth was placed before the rocks: move plants that reach into one just clear of it, shrinking them in
+  // tight spots and dropping them where nothing fits
+  {
+    const kinds = { ferns, elephantEars, fronds };
+    const doomed = new Set();
+    // how far (dx, dz) a plant of scale sc must move to clear its worst overlap, or null if it is clear
+    const overlap = (x, y, z, sc, [reach, leafY, base]) => {
+      let worst = 0.01, out = null;
+      for (let i = 0; i < boulders.length; i += 4) {
+        const dx = x - boulders[i], dz = z - boulders[i + 2], R = boulders[i + 3], d = hypot(dx, dz);
+        if (d > R + reach * sc) continue;
+        const wide = (h) => { const v = y + h - boulders[i + 1]; return v >= R ? -1 : v <= 0 ? R : sqrt(R * R - v * v); }; // rock radius at height h
+        const top = wide(leafY * sc), low = wide(0);
+        const gap = max(top < 0 ? 0 : top + reach * sc, low < 0 ? 0 : low + base * sc) - d;
+        if (gap > worst) { worst = gap; out = d > 1e-3 ? [dx / d * gap, dz / d * gap] : [gap, 0]; }
+      }
+      return out;
+    };
+    for (const nd of nodes) {
+      const a = kinds[nd.bufKind], shape = PLANT_SHAPE[nd.bufKind];
+      if (!a) continue;
+      const o = nd.instIdx * 12, x0 = a[o], y0 = a[o + 1], z0 = a[o + 2], sc0 = a[o + 3];
+      if (!overlap(x0, y0, z0, sc0, shape)) continue;
+      let fit = null;
+      for (const k of [1, 0.8, 0.62]) {
+        let x = x0, y = y0, z = z0;
+        for (let step = 0; step < 14; step++) {
+          const mv = overlap(x, y, z, sc0 * k, shape);
+          if (!mv) { fit = [x, y, z, k]; break; }
+          x += mv[0] * 1.03; z += mv[1] * 1.03;
+          const g = inC(x, z) && hypot(x - x0, z - z0) < 4.5 ? topSurf(x, z) : null;
+          if (g === null || g < 1.2 || grad(x, g, z)[1] < 0.68 || !treeFits(x, z, 0.3)) break;
+          y = seat(nd.bufKind, x, z, sc0 * k, yawOf.get(nd))[0];
+        }
+        if (fit) break;
+      }
+      if (!fit) { a[o + 3] = 0; doomed.add(nd); continue; }
+      const [x, y, z, k] = fit;
+      a.splice(o + 4, 4, ...seat(nd.bufKind, x, z, sc0 * k, yawOf.get(nd))[1]);
+      a[o] = x; a[o + 1] = y; a[o + 2] = z; a[o + 3] = sc0 * k;
+      nd.x = x; nd.y = y + (nd.y - y0) * k; nd.z = z; nd.r *= k;
+    }
+    if (doomed.size) nodes.splice(0, nodes.length, ...nodes.filter((nd) => !doomed.has(nd)));
   }
 
   // --- shells along coastlines & sea floor
@@ -958,11 +1033,13 @@ export function* makeChunk(D, T, ci, cj) {
 
   // --- ground map: r magenta underwater cover, g landH (-52..+44 m), b mystic biome, a moisture/lushness
   const gm = new Uint8Array(128 * 128 * 4);
+  const hm = new Float32Array(128 * 128); // land height in metres for the animals: the 8-bit one has 0.38 m steps
   for (let j = 0; j < 128; j++) {
     for (let i = 0; i < 128; i++) {
       const x = X0 + (i + 0.5) / 128 * CHK, z = Z0 + (j + 0.5) / 128 * CHK, o = (i + 128 * j) * 4;
       const b = biomeAt(x, z);
       gm[o] = magAt(x, z) * 255;
+      hm[i + 128 * j] = b.h;
       gm[o + 1] = clamp(round((b.h + 52) / 96 * 255), 0, 255);
       gm[o + 2] = b.mystic * 255;
       gm[o + 3] = b.moist * 255;
@@ -991,7 +1068,8 @@ export function* makeChunk(D, T, ci, cj) {
     const R = rr(12, 24), c = place(R, 0.6, 2.2, 4.5, -40, -20);
     if (c) {
       const dir = rnd() < 0.5 ? 1 : -1, sz = rr(0.28, 0.34), sd = rnd(), cnt = 240 + (rnd() * 140 | 0);
-      for (let i = 0; i < cnt; i++) fish.push(c[0], c[1], c[2], R, rnd(), dir * 1.9 / R, sz, sd);
+      // in order along the school, so that neighbours share a mesh (drawHerd in main.js)
+      for (const s of Array.from({ length: cnt }, rnd).sort((a, b) => hash1(a) - hash1(b))) fish.push(c[0], c[1], c[2], R, s, dir * 1.9 / R, sz, sd);
     }
   }
 
@@ -1044,12 +1122,39 @@ export function* makeChunk(D, T, ci, cj) {
     }
     return true;
   };
+  // the plane through the seabed under a path, so the animal walks on the ground: [height at the middle, slopes packed into
+  // a whole number], or null where the ground is too uneven. Read by vsSeabed in wgsl.js
+  const seabedPlane = (x, y, z, R) => {
+    const floorAt = (px, pz) => {
+      let a = y - 0.5, b = y + 0.45; // ground at a, water at b
+      for (let i = 0; i < 9; i++) { const c = (a + b) / 2; if (Dw(px, c, pz) > 0) a = c; else b = c; }
+      return (a + b) / 2;
+    };
+    const H = []; let m = 0, sx = 0, sz = 0;
+    for (let i = 0; i < 8; i++) { const c = cos(i * TAU / 8), s = sin(i * TAU / 8), h = floorAt(x + R * c, z + R * 0.7 * s); H.push(h); m += h / 8; sx += h * c / 4 / R; sz += h * s / 4 / (R * 0.7); }
+    const qx = round(sx * 48) + 32, qz = round(sz * 48) + 32;
+    if (min(qx, qz) < 0 || max(qx, qz) > 63) return null;
+    for (let i = 0; i < 8; i++) if (abs(m + R * ((qx - 32) / 48 * cos(i * TAU / 8) + (qz - 32) / 48 * 0.7 * sin(i * TAU / 8)) - H[i]) > 0.06 + 0.02 * R) return null;
+    return [m, qx * 64 + qz];
+  };
+  const stones = chunks.flatMap((g) => g.flatMap((b) => Array.from({ length: b.length / 12 }, (_, i) => b.slice(i * 12, i * 12 + 4)))).filter((q) => q[3] > 0.15);
+  // a path has to keep clear of the stones lying on the seabed (q: middle and size; w: half the animal's width)
+  const clear = (x, y, z, R, w) => {
+    const near = stones.filter((q) => abs(q[1] - y) < q[3] + 0.6 && hypot(q[0] - x, q[2] - z) < R + q[3] + w);
+    for (let i = 0; i < 20 && near.length; i++) {
+      const px = x + R * cos(i * TAU / 20), pz = z + R * 0.7 * sin(i * TAU / 20);
+      if (near.some((q) => hypot(q[0] - px, q[2] - pz) < q[3] * 0.95 + w)) return false;
+    }
+    return true;
+  };
   for (const [k, cnt] of [[0, 24], [1, 10]]) {
-    for (let n = 0, tries = 0; n < cnt && tries < 1200 && nCore; tries++) {
+    for (let n = 0, tries = 0; n < cnt && tries < 3000 && nCore; tries++) {
       const i = pickV(), x = T.wp[i], y = T.wp[i + 1], z = T.wp[i + 2], R = rr(CR[k][0], CR[k][1]);
       if (T.wn[i + 1] < 0.8 || !inC(x, z) || y > -12 || !loopOk(x, y, z, R)) continue;
+      const bed = seabedPlane(x, y, z, R);
+      if (!bed || !clear(x, bed[0], z, R, k ? 0.5 : 0.3)) continue;
       const c = CR[k];
-      crawl[k].push(x, y, z, R, rnd() * TAU, rr(c[2], c[3]) / R * (rnd() < 0.5 ? 1 : -1), rr(c[4], c[5]), rnd());
+      crawl[k].push(x, bed[0], z, R, rnd() * TAU, rr(c[2], c[3]) / R * (rnd() < 0.5 ? 1 : -1), rr(c[4], c[5]), bed[1] + min(rnd(), 0.999));
       n++;
     }
   }
@@ -1550,6 +1655,7 @@ export function* makeChunk(D, T, ci, cj) {
     birds: birds.map((b) => new Float32Array(b)),
     volD,
     gm,
+    hm,
     fish: new Float32Array(fish),
     mantas: new Float32Array(mantas),
     sharks: new Float32Array(sharks),

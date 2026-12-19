@@ -161,205 +161,6 @@ export function meshManta() {
   }
   return m;
 }
-// shared by the dolphin and tuna: a smooth torso through (half height, half width) knots, nose at +x, and flat fin strips
-function torso(m, KX, KH, KW, NR = 30, NK = 18) {
-  const cr = (A, u) => { const i = min(floor(u), A.length - 2), t = u - i, p0 = A[max(i - 1, 0)], p1 = A[i], p2 = A[i + 1], p3 = A[min(i + 2, A.length - 1)];
-    return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t); };
-  const at = (x) => { let u = 0; while (u < KX.length - 2 && x < KX[u + 1]) u++; const t = (KX[u] - x) / (KX[u] - KX[u + 1]); return [cr(KH, u + t), cr(KW, u + t)]; };
-  const x0 = KX[0], x1 = KX[KX.length - 1], rings = [];
-  for (let i = 0; i < NR; i++) {
-    const x = x0 - (x0 - x1) * pow(i / (NR - 1), 1.1), [h, w] = at(x), r = [];
-    for (let k = 0; k < NK; k++) { const a = k / NK * TAU; r.push(m.v(x, sin(a) * h, cos(a) * w, 0)); }
-    rings.push(r);
-  }
-  for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
-  return at;
-}
-function finStrip(m, F, B, P, bend, rows = 5, aux = 0) {
-  const row = (j) => { const t = j / rows, k = sin(PI * t); return [F, B].map((q, e) => [0, 1, 2].map((c) => q[c] + (P[c] - q[c]) * t + bend[c] * k * (1 + 0.6 * e))); };
-  for (let j = 0; j < rows; j++) {
-    const [f0, b0] = row(j), [f1, b1] = row(j + 1), au = aux || j / rows, ad = aux || (j + 1) / rows;
-    const q = [m.v(...f0, au), m.v(...b0, au), m.v(...b1, ad), m.v(...f1, ad)];
-    if (j === rows - 1) { const tp = m.v(...P, aux || 1); m.tri(q[0], q[1], tp); m.tri(q[1], q[0], tp); } else { m.quad(q[0], q[1], q[2], q[3]); m.quad(q[0], q[3], q[2], q[1]); }
-  }
-}
-function eyes(m, at, x, f, R) {
-  for (const sd of [-1, 1]) {
-    const [h, w] = at(x), cx = x, cy = f * h, cz = sd * (w * sqrt(1 - f * f) + 0.003), N = 8, M = 6, g = [];
-    for (let i = 0; i <= M; i++) { const th = i / M * PI, r = []; for (let k = 0; k < N; k++) { const ph = k / N * TAU; r.push(m.v(cx + R * cos(th), cy + R * sin(th) * sin(ph), cz + R * sin(th) * cos(ph), -1)); } g.push(r); }
-    for (let i = 0; i < M; i++) for (let k = 0; k < N; k++) { const k2 = (k + 1) % N; m.quad(g[i][k], g[i + 1][k], g[i + 1][k2], g[i][k2]); }
-  }
-}
-// barracuda, nose at +x, long and slim with an underbite and two widely spaced dorsals. kind 0 great (1.6 m), 1 chevron (1 m)
-export function meshBarracuda(kind) {
-  const m = new Mesh();
-  const at = torso(m, [0.8, 0.72, 0.6, 0.3, 0, -0.3, -0.55, -0.7], [0.008, 0.03, 0.055, 0.075, 0.075, 0.06, 0.03, 0.018], [0.008, 0.025, 0.045, 0.058, 0.055, 0.04, 0.02, 0.01], 26, 14);
-  finStrip(m, [0.12, 0.07, 0], [0.04, 0.07, 0], [0.02, 0.15, 0], [0.02, 0, 0], 3);                          // first dorsal
-  finStrip(m, [-0.34, 0.06, 0], [-0.46, 0.05, 0], [-0.5, 0.14, 0], [0.02, 0, 0], 3);                        // second dorsal
-  finStrip(m, [-0.32, -0.055, 0], [-0.44, -0.05, 0], [-0.48, -0.13, 0], [0.02, 0, 0], 3);                   // anal
-  for (const sd of [-1, 1]) finStrip(m, [0.26, -0.05, sd * 0.04], [0.18, -0.05, sd * 0.045], [0.14, -0.11, sd * 0.1], [0.02, 0, sd * 0.01], 3);
-  finStrip(m, [-0.64, 0.008, 0], [-0.72, 0.008, 0], [-0.9, 0.17, 0], [0.04, 0, 0], 4, 0.6);                 // forked tail
-  finStrip(m, [-0.64, -0.008, 0], [-0.72, -0.008, 0], [-0.9, -0.17, 0], [0.04, 0, 0], 4, 0.6);
-  eyes(m, at, 0.62, 0.3, 0.016);
-  return m;
-}
-// bottlenose dolphin, about 2.6 m long, nose at +x. Flukes are horizontal and beat up and down. aux -1: eyes
-export function meshDolphin() {
-  const m = new Mesh();
-  const at = torso(m, [1, 0.93, 0.82, 0.62, 0.3, 0, -0.3, -0.58, -0.8, -0.92], [0.008, 0.03, 0.085, 0.125, 0.145, 0.14, 0.1, 0.06, 0.03, 0.012], [0.008, 0.035, 0.07, 0.1, 0.115, 0.1, 0.07, 0.04, 0.02, 0.01], 36);
-  finStrip(m, [0.12, 0.13, 0], [-0.12, 0.12, 0], [-0.12, 0.34, 0], [0.04, 0.02, 0], 6);                      // dorsal, swept back
-  for (const sd of [-1, 1]) {
-    finStrip(m, [0.4, -0.08, sd * 0.08], [0.22, -0.08, sd * 0.09], [0.2, -0.26, sd * 0.3], [0.05, 0, sd * 0.02], 5);   // flippers
-    finStrip(m, [-0.82, 0, sd * 0.01], [-0.98, 0, sd * 0.01], [-1.08, 0.015, sd * 0.4], [0.02, 0, 0], 5);     // flukes
-  }
-  eyes(m, at, 0.6, 0.15, 0.022);
-  return m;
-}
-// yellowfin tuna, about 1.3 m long, nose at +x. aux 1 on the yellow finlets and fins, -1 the eyes
-export function meshTuna() {
-  const m = new Mesh();
-  const at = torso(m, [0.7, 0.62, 0.45, 0.2, -0.05, -0.3, -0.5, -0.62], [0.01, 0.05, 0.1, 0.13, 0.115, 0.07, 0.03, 0.02], [0.01, 0.04, 0.07, 0.085, 0.075, 0.045, 0.02, 0.012], 24, 14);
-  finStrip(m, [0.12, 0.12, 0], [-0.02, 0.12, 0], [-0.06, 0.28, 0], [0.04, 0.01, 0], 4, 0.8);              // first dorsal
-  finStrip(m, [-0.12, 0.1, 0], [-0.25, 0.1, 0], [-0.38, 0.24, 0], [0.05, 0, 0], 4, 0.8);                  // second dorsal and anal fin
-  finStrip(m, [-0.1, -0.1, 0], [-0.24, -0.1, 0], [-0.38, -0.2, 0], [0.05, 0, 0], 4, 0.8);
-  for (let j = 0; j < 7; j++) { const x = -0.4 - j * 0.03; for (const s of [1, -1]) finStrip(m, [x, s * (0.04 - j * 0.003), 0], [x - 0.025, s * (0.035 - j * 0.003), 0], [x - 0.05, s * (0.075 - j * 0.004), 0], [0.01, 0, 0], 1, 1); }
-  for (const sd of [-1, 1]) finStrip(m, [0.22, -0.08, sd * 0.05], [0.12, -0.08, sd * 0.06], [0.06, -0.17, sd * 0.2], [0.03, 0, sd * 0.02], 3);
-  finStrip(m, [-0.56, 0.01, 0], [-0.64, 0.01, 0], [-0.82, 0.3, 0], [0.06, 0, 0], 4);                       // lunate tail
-  finStrip(m, [-0.56, -0.01, 0], [-0.64, -0.01, 0], [-0.82, -0.3, 0], [0.06, 0, 0], 4);
-  eyes(m, at, 0.5, 0.25, 0.022);
-  return m;
-}
-// blacktip reef shark, about 1.8 m long, nose at +x. aux: 0..1 toward the black fin tips, -1 the eyes and mouth, -0.5 gill slits
-export function meshShark() {
-  const m = new Mesh();
-  // body profile (half height, half width) by x, smoothed through the knots with Catmull-Rom
-  const KX = [0.8, 0.72, 0.55, 0.3, 0, -0.3, -0.55, -0.72], KH = [0.012, 0.05, 0.095, 0.12, 0.115, 0.08, 0.05, 0.035], KW = [0.012, 0.05, 0.085, 0.1, 0.095, 0.065, 0.04, 0.02];
-  const cr = (A, u) => { const i = min(floor(u), A.length - 2), t = u - i, p0 = A[max(i - 1, 0)], p1 = A[i], p2 = A[i + 1], p3 = A[min(i + 2, A.length - 1)];
-    return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t); };
-  const at = (x) => { let u = 0; while (u < KX.length - 2 && x < KX[u + 1]) u++; const t = (KX[u] - x) / (KX[u] - KX[u + 1]); return [cr(KH, u + t), cr(KW, u + t)]; };
-  const NR = 30, NK = 18, rings = [];
-  for (let i = 0; i < NR; i++) {
-    const x = 0.8 - 1.52 * pow(i / (NR - 1), 1.1), [h, w] = at(x), r = [];
-    for (let k = 0; k < NK; k++) { const a = k / NK * TAU; r.push(m.v(x, sin(a) * h, cos(a) * w, 0)); }
-    rings.push(r);
-  }
-  for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
-  // point on the body surface at x, height fraction f (-1..1) and side s, pushed out by o
-  const surf = (x, f, s, o) => { const [h, w] = at(x), y = f * h; return [x, y, s * (w * sqrt(max(1 - f * f, 0)) + o), ]; };
-  // a flat fin as a strip of rows from the leading edge F and trailing edge B up to the tip P (both sides), swept by `bend`
-  const fin = (F, B, P, bend, rows = 6) => {
-    const row = (j) => { const t = j / rows, k = sin(PI * t); return [0, 1].map((e) => { const q = e ? B : F; return [q[0] + (P[0] - q[0]) * t + bend[0] * k * (1 + 0.6 * e), q[1] + (P[1] - q[1]) * t + bend[1] * k * (1 + 0.6 * e), q[2] + (P[2] - q[2]) * t + bend[2] * k * (1 + 0.6 * e)]; }); };
-    for (let j = 0; j < rows; j++) {
-      const [f0, b0] = row(j), [f1, b1] = row(j + 1), au = j / rows, ad = (j + 1) / rows;
-      const q = [m.v(...f0, au), m.v(...b0, au), m.v(...b1, ad), m.v(...f1, ad)];
-      if (j === rows - 1) { const tp = m.v(...P, 1); m.tri(q[0], q[1], tp); m.tri(q[1], q[0], tp); } else { m.quad(q[0], q[1], q[2], q[3]); m.quad(q[0], q[3], q[2], q[1]); }
-    }
-  };
-  fin([0.16, 0.11, 0], [-0.17, 0.1, 0], [-0.1, 0.35, 0], [0.04, 0.02, 0]);                  // first dorsal
-  fin([-0.46, 0.05, 0], [-0.62, 0.04, 0], [-0.54, 0.13, 0], [0.01, 0.005, 0], 3);            // second dorsal
-  for (const sd of [-1, 1]) fin([0.32, -0.07, sd * 0.07], [0.12, -0.08, sd * 0.09], [0.04, -0.2, sd * 0.34], [0.05, 0, sd * 0.03], 5); // pectorals
-  fin([-0.7, 0.035, 0], [-0.86, 0.02, 0], [-1.02, 0.3, 0], [0.03, 0.02, 0]);                 // tail, upper lobe
-  fin([-0.7, -0.035, 0], [-0.86, 0.02, 0], [-0.92, -0.15, 0], [0.02, -0.01, 0], 4);          // lower lobe
-  { const a = m.v(-0.7, 0.035, 0, 0), b = m.v(-0.86, 0.02, 0, 0), c = m.v(-0.7, -0.035, 0, 0); m.tri(a, b, c); m.tri(a, c, b); }
-  // eyes: small dark spheres on each side of the snout
-  for (const sd of [-1, 1]) {
-    const [cx, cy, cz] = surf(0.58, 0.3, sd, 0.004), R = 0.024, N = 8, M = 6, g = [];
-    for (let i = 0; i <= M; i++) { const th = i / M * PI, r = []; for (let k = 0; k < N; k++) { const ph = k / N * TAU; r.push(m.v(cx + R * cos(th), cy + R * sin(th) * sin(ph), cz + R * sin(th) * cos(ph), -1)); } g.push(r); }
-    for (let i = 0; i < M; i++) for (let k = 0; k < N; k++) { const k2 = (k + 1) % N; m.quad(g[i][k], g[i + 1][k], g[i + 1][k2], g[i][k2]); }
-  }
-  // mouth: a dark crescent under the snout, sweeping back at the corners
-  { const pts = [];
-    for (let j = 0; j <= 12; j++) { const u = j / 12 * 2 - 1, x0 = 0.62 - 0.12 * u * u, [h, w] = at(x0), z = u * w * 0.75; pts.push([x0, -h * sqrt(max(1 - (z / w) ** 2, 0)) - 0.003, z]); }
-    for (let j = 0; j < 12; j++) { const a = pts[j], b = pts[j + 1], d = 0.012; const q = [m.v(a[0], a[1], a[2], -1), m.v(b[0], b[1], b[2], -1), m.v(b[0] - d, b[1], b[2], -1), m.v(a[0] - d, a[1], a[2], -1)]; m.quad(q[0], q[1], q[2], q[3]); m.quad(q[0], q[3], q[2], q[1]); } }
-  // five gill slits on each side
-  for (const sd of [-1, 1]) for (let j = 0; j < 5; j++) {
-    const x = 0.34 - j * 0.045, p = [0.6, 0.3, 0, -0.3, -0.5].map((f) => surf(x - f * 0.01, f, sd, 0.003));
-    for (let k = 0; k < 4; k++) { const a = p[k], b = p[k + 1], d = 0.007; const q = [m.v(...a, -0.5), m.v(...b, -0.5), m.v(b[0] - d, b[1], b[2], -0.5), m.v(a[0] - d, a[1], a[2], -0.5)]; m.quad(q[0], q[1], q[2], q[3]); m.quad(q[0], q[3], q[2], q[1]); }
-  }
-  return m;
-}
-// tall, flat reef fishes, nose at +x: 0 Moorish idol (long snout, streamer dorsal fin), 1 butterflyfish (round disc)
-export function meshReef(kind) {
-  const m = new Mesh();
-  const KX = kind ? [0.36, 0.3, 0.12, -0.08, -0.25, -0.34] : [0.52, 0.34, 0.22, 0, -0.2, -0.3, -0.34];
-  const KH = kind ? [0.01, 0.07, 0.26, 0.27, 0.14, 0.04] : [0.012, 0.04, 0.18, 0.32, 0.2, 0.07, 0.03];
-  const KW = kind ? [0.01, 0.03, 0.05, 0.05, 0.03, 0.012] : [0.012, 0.025, 0.05, 0.055, 0.04, 0.02, 0.01];
-  const cr = (A, u) => { const i = min(floor(u), A.length - 2), t = u - i, p0 = A[max(i - 1, 0)], p1 = A[i], p2 = A[i + 1], p3 = A[min(i + 2, A.length - 1)];
-    return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t); };
-  const NR = LV > 1 ? 8 : 14, NK = LV > 1 ? 6 : 10, n = KX.length, rings = [];
-  for (let i = 0; i < NR; i++) {
-    const x = KX[0] + (KX[n - 1] - KX[0]) * i / (NR - 1); let u = 0; while (u < n - 2 && x < KX[u + 1]) u++;
-    const q = u + (KX[u] - x) / (KX[u] - KX[u + 1]), h = max(cr(KH, q), 0.008), w = max(cr(KW, q), 0.008), r = [];
-    for (let k = 0; k < NK; k++) { const a = k / NK * TAU; r.push(m.v(x, sin(a) * h, cos(a) * w)); }
-    rings.push(r);
-  }
-  for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
-  const T = (a, b, c) => { m.tri(m.v(...a), m.v(...b), m.v(...c)); m.tri(m.v(...a), m.v(...c), m.v(...b)); };
-  if (kind === 0) {
-    T([0.12, 0.3, 0], [-0.62, 0.86, 0], [-0.2, 0.22, 0]); T([0.12, 0.3, 0], [0.02, 0.55, 0], [-0.62, 0.86, 0]); // streamer dorsal
-    T([0.0, -0.3, 0], [-0.18, -0.46, 0], [-0.2, -0.2, 0]);                                                      // anal
-    T([-0.3, 0.02, 0], [-0.55, 0.24, 0], [-0.46, 0, 0]); T([-0.3, -0.02, 0], [-0.46, 0, 0], [-0.55, -0.24, 0]); T([-0.3, 0.02, 0], [-0.46, 0, 0], [-0.3, -0.02, 0]);
-  } else {
-    T([0.14, 0.25, 0], [-0.08, 0.4, 0], [-0.26, 0.17, 0]);                                                      // dorsal
-    T([0.08, -0.25, 0], [-0.1, -0.38, 0], [-0.24, -0.15, 0]);                                                   // anal
-    T([-0.3, 0.05, 0], [-0.5, 0.14, 0], [-0.5, -0.14, 0]); T([-0.3, -0.05, 0], [-0.3, 0.05, 0], [-0.5, -0.14, 0]);   // rounded tail
-  }
-  T([0.12, -0.06, 0.04], [0.02, -0.14, 0.1], [0.06, -0.04, 0.05]); T([0.12, -0.06, -0.04], [0.02, -0.14, -0.1], [0.06, -0.04, -0.05]); // pectorals
-  return m;
-}
-// seafloor crawlers, aux = how much a vertex moves with the walking legs (0 body, -1 eyes). 0 crab (walks sideways, +x is the
-// claw end), 1 spiny lobster (walks forward, long antennae). About 0.4 m across.
-// sea bird (0 gull, 1 pelican, 2 cormorant), about one unit from tail to bill tip, flying along +z with its wings
-// along x. aux (normal.w) is 0 on the body and runs 0 -> +-1 from a wing's root to its tip (vsBird flaps by it).
-// 9 flying bird species (0=Gull, 1=Pelican, 2=Cormorant, 3=Crow, 4=Raven, 5=Condor, 6=Hawk, 7=Eagle, 8=Ibis)
-export function meshBird(kind) {
-  const m = new Mesh(), zero = () => 0;
-  // body, neck, head and bill as one tube: [z, y, radius]
-  const B = [
-    // 0: Herring Gull
-    [[-0.45, 0, 0.03], [-0.32, 0, 0.075], [-0.12, -0.01, 0.1], [0.08, 0, 0.09], [0.22, 0.03, 0.06], [0.31, 0.05, 0.065], [0.39, 0.05, 0.05], [0.41, 0.048, 0.022], [0.52, 0.04, 0.006]],
-    // 1: Brown Pelican
-    [[-0.45, 0, 0.04], [-0.3, 0, 0.1], [-0.1, -0.01, 0.13], [0.1, 0.02, 0.11], [0.2, 0.08, 0.07], [0.3, 0.12, 0.075], [0.36, 0.12, 0.05], [0.38, 0.115, 0.032], [0.7, 0.085, 0.026], [0.95, 0.06, 0.012]],
-    // 2: Cormorant
-    [[-0.5, 0, 0.03], [-0.34, 0, 0.065], [-0.12, -0.01, 0.085], [0.1, 0, 0.07], [0.26, 0.02, 0.045], [0.42, 0.04, 0.035], [0.52, 0.05, 0.045], [0.57, 0.05, 0.03], [0.59, 0.05, 0.016], [0.69, 0.04, 0.006]],
-    // 3: Crow (compact corvid)
-    [[-0.42, 0, 0.03], [-0.28, 0, 0.078], [-0.10, -0.01, 0.095], [0.08, 0, 0.085], [0.20, 0.03, 0.06], [0.29, 0.05, 0.062], [0.36, 0.05, 0.044], [0.39, 0.045, 0.024], [0.50, 0.036, 0.006]],
-    // 4: Raven (heavier body & stout bill)
-    [[-0.48, 0, 0.036], [-0.32, 0, 0.092], [-0.11, -0.01, 0.115], [0.10, 0.01, 0.105], [0.24, 0.04, 0.072], [0.34, 0.06, 0.074], [0.42, 0.06, 0.052], [0.46, 0.055, 0.030], [0.60, 0.042, 0.008]],
-    // 5: Condor (massive broad body, naked head & hooked vulture beak)
-    [[-0.54, 0, 0.045], [-0.36, 0, 0.125], [-0.12, -0.02, 0.16], [0.12, 0.01, 0.145], [0.28, 0.05, 0.085], [0.40, 0.07, 0.062], [0.48, 0.07, 0.058], [0.55, 0.06, 0.032], [0.64, 0.025, 0.010]],
-    // 6: Red-Tailed Hawk (sleek raptor, hooked beak)
-    [[-0.46, 0, 0.032], [-0.30, 0, 0.085], [-0.10, -0.01, 0.105], [0.09, 0.01, 0.098], [0.22, 0.04, 0.068], [0.32, 0.06, 0.068], [0.39, 0.06, 0.048], [0.44, 0.05, 0.024], [0.51, 0.022, 0.008]],
-    // 7: Bald / Golden Eagle (powerful raptor, bold hooked beak)
-    [[-0.50, 0, 0.04], [-0.34, 0, 0.105], [-0.12, -0.01, 0.13], [0.11, 0.01, 0.12], [0.25, 0.05, 0.082], [0.36, 0.07, 0.082], [0.44, 0.07, 0.058], [0.50, 0.06, 0.032], [0.59, 0.024, 0.010]],
-    // 8: Ibis (slender outstretched neck & long decurved wading bill)
-    [[-0.44, 0, 0.028], [-0.28, 0, 0.070], [-0.08, -0.01, 0.090], [0.10, 0.01, 0.072], [0.28, 0.03, 0.036], [0.46, 0.05, 0.034], [0.54, 0.055, 0.044], [0.60, 0.05, 0.020], [0.76, 0.022, 0.012], [0.92, -0.045, 0.006]],
-  ][kind];
-  m.tube(B.map((p) => [0, p[1], p[0]]), (k) => B[k][2], 8, true, zero);
-  // tail fan
-  const tw = [0.13, 0.12, 0.09, 0.15, 0.17, 0.22, 0.20, 0.23, 0.10][kind];
-  const tl = [0.27, 0.22, 0.30, 0.26, 0.34, 0.32, 0.30, 0.34, 0.20][kind];
-  const z0 = B[0][0] + 0.06;
-  m.quad(m.v(-0.04, 0, z0, 0), m.v(0.04, 0, z0, 0), m.v(tw, 0, z0 - tl, 0), m.v(-tw, 0, z0 - tl, 0));
-  // wings: span W per side, root chord C, swept back at the tip by SW
-  const W  = [1.15, 1.05, 0.85, 0.92, 1.18, 1.62, 1.16, 1.46, 1.04][kind];
-  const C  = [0.30, 0.36, 0.27, 0.31, 0.35, 0.45, 0.36, 0.40, 0.29][kind];
-  const SW = [0.24, 0.06, 0.12, 0.10, 0.08, 0.04, 0.08, 0.06, 0.16][kind];
-  const broad = kind === 1 || kind === 4 || kind === 5 || kind === 6 || kind === 7;
-  const NS = 10;
-  for (const s of [1, -1]) {
-    let prev = null;
-    for (let j = 0; j <= NS; j++) {
-      const u = j / NS, x = s * (0.07 + (W - 0.07) * u), le = 0.12 - SW * u * u;
-      const ch = broad ? C * (1 - 0.28 * u * u * u) : C * (1 - 0.8 * u * u) + 0.03;
-      const y = 0.04 * sin(PI * u) * (kind === 0 || kind === 8 ? 1 : 0.4), a = s * u;
-      const st = [m.v(x, y, le, a), m.v(x, y - 0.01, le - ch, a)];
-      if (prev) { if (s > 0) m.quad(prev[0], st[0], st[1], prev[1]); else m.quad(prev[0], prev[1], st[1], st[0]); }
-      prev = st;
-    }
-  }
-  return m;
-}
 // sea shells, about one unit across: 0 a ribbed scallop (a dome, convex side up, open below; aux runs 0 -> 1 out from
 // the hinge), 1 a whelk (a cone along +y with a whorl wound round it five times, open at the bottom; aux is the place
 // across the whorl, 0 -> 1, for its band), 2 a cowrie, 3 a moon snail (see below).
@@ -420,207 +221,6 @@ export function meshPalm() {
     });
   }
   m.leaves = lm.build();
-  return m;
-}
-// crabs (0) and lobsters (1): sculpted carapaces, articulated claws with open pincers, jointed legs, segmented lobster tail
-export function meshCrawler(kind) {
-  const m = new Mesh();
-  const sgn = Math.sign;
-  const segLeg = (pts, rads, sides = 6, w0 = 0.25, w1 = 1) =>
-    m.tube(pts, (k) => rads[min(k, rads.length - 1)], sides, true, (k) => w0 + (w1 - w0) * k / max(pts.length - 1, 1));
-  const addEye = (cx, cy, cz, r) => {
-    const N = 8, M = 6, g = [];
-    for (let i = 0; i <= M; i++) {
-      const th = i / M * PI, row = [];
-      for (let k = 0; k < N; k++) {
-        const ph = k / N * TAU;
-        row.push(m.v(cx + r * cos(th), cy + r * sin(th) * sin(ph), cz + r * sin(th) * cos(ph), -1));
-      }
-      g.push(row);
-    }
-    for (let i = 0; i < M; i++) for (let k = 0; k < N; k++) { const k2 = (k + 1) % N; m.quad(g[i][k], g[i + 1][k], g[i + 1][k2], g[i][k2]); }
-  };
-  const addClaw = (ptsArm, palmC, dirX, dirZ, s, scale = 1) => {
-    // arm segments
-    segLeg(ptsArm, [0.024 * scale, 0.03 * scale, 0.032 * scale], 7, 0.1, 0.22);
-    // bulky flattened claw palm (ellipsoid)
-    const NP = 10, NK = 10, rings = [];
-    const ang = atan2(dirZ, dirX), ca = cos(ang), sa = sin(ang);
-    const L = 0.13 * scale, W = 0.052 * scale, H = 0.038 * scale;
-    for (let i = 0; i < NP; i++) {
-      const u = i / (NP - 1), lx = (u - 0.35) * L;
-      const pf = sin(PI * pow(u, 0.78));
-      const row = [];
-      for (let k = 0; k < NK; k++) {
-        const a = k / NK * TAU, ly = sin(a) * H * pf, lz = cos(a) * W * pf;
-        row.push(m.v(palmC[0] + lx * ca - lz * sa, palmC[1] + ly, palmC[2] + lx * sa + lz * ca, 0.28 + 0.12 * u));
-      }
-      rings.push(row);
-    }
-    for (let i = 0; i < NP - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
-    // two curved open pincer fingers (lower fixed + upper movable dactyl)
-    const tipBase = [palmC[0] + ca * L * 0.52, palmC[1], palmC[2] + sa * L * 0.52];
-    const inX = -sa * s, inZ = ca * s;
-    segLeg([
-      [tipBase[0], tipBase[1] - 0.012 * scale, tipBase[2]],
-      [tipBase[0] + (ca * 0.065 + inX * 0.025) * scale, tipBase[1] - 0.014 * scale, tipBase[2] + (sa * 0.065 + inZ * 0.025) * scale],
-      [tipBase[0] + (ca * 0.115 + inX * 0.055) * scale, tipBase[1] - 0.006 * scale, tipBase[2] + (sa * 0.115 + inZ * 0.055) * scale],
-    ], [0.022 * scale, 0.015 * scale, 0.005 * scale], 6, 0.32, 0.42);
-    segLeg([
-      [tipBase[0], tipBase[1] + 0.014 * scale, tipBase[2]],
-      [tipBase[0] + (ca * 0.062 - inX * 0.012) * scale, tipBase[1] + 0.028 * scale, tipBase[2] + (sa * 0.062 - inZ * 0.012) * scale],
-      [tipBase[0] + (ca * 0.115 + inX * 0.032) * scale, tipBase[1] + 0.012 * scale, tipBase[2] + (sa * 0.115 + inZ * 0.032) * scale],
-    ], [0.02 * scale, 0.014 * scale, 0.005 * scale], 6, 0.32, 0.42);
-  };
-
-  if (kind === 0) {
-    // --- CRAB: broad, domed, scalloped carapace
-    const NR = 18, NK = 20, rings = [];
-    for (let i = 0; i < NR; i++) {
-      const t = i / (NR - 1); // 0 front (+x) to 1 rear (-x)
-      const x = 0.17 - 0.33 * t;
-      const wBase = 0.25 * pow(max(sin(PI * pow(t, 0.72)), 0), 0.52) * (1 - 0.18 * t);
-      const hUp = 0.088 * pow(max(sin(PI * pow(t, 0.82)), 0), 0.55);
-      const hLo = 0.032 * pow(max(sin(PI * pow(t, 0.85)), 0), 0.5);
-      const row = [];
-      for (let k = 0; k < NK; k++) {
-        const a = k / NK * TAU, c = cos(a), s = sin(a);
-        const cc = sgn(c) * pow(abs(c), 0.78), sc = sgn(s) * pow(abs(s), 0.75);
-        // subtle marginal spines along front-lateral rim
-        const rim = exp(-((sc / 0.18) ** 2)) * (t > 0.1 && t < 0.65 ? 1 : 0);
-        const tooth = 1 + 0.065 * rim * max(0, sin(t * 28));
-        const groove = s > 0 ? -0.008 * exp(-(((t - 0.48) / 0.12) ** 2)) * (0.4 + 0.6 * exp(-((cc / 0.25) ** 2))) : 0;
-        const y = (s >= 0 ? hUp : hLo) * sc + groove;
-        const z = wBase * cc * tooth * (s < 0 ? 0.82 + 0.18 * (1 + sc) : 1);
-        row.push(m.v(x, y, z, 0));
-      }
-      rings.push(row);
-    }
-    for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
-
-    for (const s of [-1, 1]) {
-      // 4 pairs of jointed arched walking legs
-      for (let j = 0; j < 4; j++) {
-        const x = 0.065 - j * 0.062, dx = (j - 1.3) * 0.055;
-        const reach = 1.0 - abs(j - 1.2) * 0.1;
-        segLeg([
-          [x, -0.005, s * 0.18],
-          [x + dx * 0.4, 0.065, s * (0.31 * reach)],
-          [x + dx * 0.85, 0.025, s * (0.42 * reach)],
-          [x + dx * 1.15, -0.095, s * (0.46 * reach)],
-        ], [0.022, 0.019, 0.014, 0.005], 6, 0.3, 1);
-      }
-      // articulated chelipeds (claws) curving inward in front
-      addClaw(
-        [[0.12, -0.005, s * 0.14], [0.22, 0.005, s * 0.24], [0.30, 0.01, s * 0.23]],
-        [0.32, 0.015, s * 0.21], 0.85, -s * 0.52, s, 1.05,
-      );
-      // eye stalks + glossy eyes
-      segLeg([[0.155, 0.032, s * 0.062], [0.185, 0.088, s * 0.075]], [0.011, 0.009], 6, 0, 0);
-      addEye(0.19, 0.098, s * 0.078, 0.019);
-    }
-  } else {
-    // --- LOBSTER: cephalothorax with rostrum + 6 overlapping abdomen plates + fanned tail + front claws + sweeping antennae
-    const NK = 16;
-    // 1) cephalothorax (x: +0.34 -> -0.05)
-    const cRings = [], CN = 12;
-    for (let i = 0; i < CN; i++) {
-      const t = i / (CN - 1), x = 0.34 - 0.39 * t;
-      const w = 0.095 * pow(max(sin(PI * pow(0.08 + 0.84 * t, 0.7)), 0), 0.55) * (0.45 + 0.65 * sstep(0, 0.3, t));
-      const h = 0.085 * pow(max(sin(PI * pow(0.08 + 0.84 * t, 0.72)), 0), 0.55) * (0.4 + 0.7 * sstep(0, 0.28, t));
-      const row = [];
-      for (let k = 0; k < NK; k++) {
-        const a = k / NK * TAU, c = cos(a), s = sin(a);
-        const ridge = s > 0.4 ? 1 + 0.07 * exp(-((c / 0.35) ** 2)) : 1;
-        row.push(m.v(x, (s >= 0 ? h : h * 0.62) * s * ridge, w * c, 0));
-      }
-      cRings.push(row);
-    }
-    for (let i = 0; i < CN - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(cRings[i][k], cRings[i + 1][k], cRings[i + 1][k2], cRings[i][k2]); }
-    // pointed rostrum horn
-    segLeg([[0.30, 0.032, 0], [0.39, 0.042, 0], [0.44, 0.035, 0]], [0.022, 0.012, 0.003], 5, 0, 0);
-
-    // 2) 6 overlapping curved abdomen (tail) segments (x: -0.04 -> -0.50)
-    const segs = 6;
-    for (let sg = 0; sg < segs; sg++) {
-      const u0 = sg / segs, u1 = (sg + 1.08) / segs;
-      const x0 = -0.03 - u0 * 0.46, x1 = -0.03 - u1 * 0.46;
-      const sRings = [];
-      for (let j = 0; j < 3; j++) {
-        const f = j / 2, x = mix(x0, x1, f), u = mix(u0, u1, f);
-        const flare = 1 + 0.08 * f; // each plate flares slightly at its trailing edge to overlap the next
-        const w = (0.082 * (1 - 0.42 * u)) * flare;
-        const h = (0.072 * (1 - 0.45 * u)) * flare;
-        const yOff = -0.035 * u * u;
-        const row = [];
-        for (let k = 0; k < NK; k++) {
-          const a = k / NK * TAU, c = cos(a), s = sin(a);
-          row.push(m.v(x, yOff + (s >= 0 ? h : h * 0.5) * s, w * c, 0));
-        }
-        sRings.push(row);
-      }
-      for (let j = 0; j < 2; j++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(sRings[j][k], sRings[j + 1][k], sRings[j + 1][k2], sRings[j][k2]); }
-    }
-
-    // 3) 5-blade fanned tail (telson + 4 uropods)
-    for (const [ang, len, wid] of [[0, 0.16, 0.042], [0.38, 0.16, 0.038], [-0.38, 0.16, 0.038], [0.74, 0.14, 0.034], [-0.74, 0.14, 0.034]]) {
-      const ca = cos(ang), sa = sin(ang), sx = -sa, sz = ca;
-      const bx = -0.49, by = -0.022, bz = sa * 0.025;
-      const p0 = [bx, by, bz], p1 = [bx - ca * len * 0.55, by - 0.008, bz + sa * len * 0.55], p2 = [bx - ca * len, by - 0.015, bz + sa * len];
-      const v0 = m.v(p0[0] - sx * wid * 0.4, p0[1], p0[2] - sz * wid * 0.4, 0);
-      const v1 = m.v(p0[0] + sx * wid * 0.4, p0[1], p0[2] + sz * wid * 0.4, 0);
-      const v2 = m.v(p1[0] - sx * wid, p1[1], p1[2] - sz * wid, 0);
-      const v3 = m.v(p1[0] + sx * wid, p1[1], p1[2] + sz * wid, 0);
-      const v4 = m.v(p2[0] - sx * wid * 0.55, p2[1], p2[2] - sz * wid * 0.55, 0);
-      const v5 = m.v(p2[0] + sx * wid * 0.55, p2[1], p2[2] + sz * wid * 0.55, 0);
-      m.quad(v0, v2, v3, v1); m.quad(v2, v4, v5, v3);
-    }
-
-    for (const s of [-1, 1]) {
-      // 4 pairs of jointed walking legs
-      for (let j = 0; j < 4; j++) {
-        const x = 0.17 - j * 0.068;
-        segLeg([
-          [x, -0.02, s * 0.075],
-          [x + 0.03, 0.015, s * 0.19],
-          [x + 0.04, -0.025, s * 0.30],
-          [x + 0.04, -0.10, s * 0.34],
-        ], [0.016, 0.013, 0.01, 0.004], 6, 0.35, 1);
-      }
-      // prominent front lobster claws (chelipeds)
-      addClaw(
-        [[0.22, -0.015, s * 0.075], [0.34, -0.01, s * 0.14], [0.44, -0.005, s * 0.15]],
-        [0.48, 0.0, s * 0.14], 0.94, -s * 0.32, s, 1.15,
-      );
-      // long sweeping whip antennae + shorter antennules
-      segLeg([[0.32, 0.03, s * 0.025], [0.54, 0.12, s * 0.12], [0.85, 0.15, s * 0.25], [1.22, 0.10, s * 0.34]], [0.014, 0.009, 0.005, 0.002], 5, 0.12, 0.55);
-      segLeg([[0.34, 0.025, s * 0.015], [0.48, 0.07, s * 0.06], [0.60, 0.08, s * 0.08]], [0.008, 0.005, 0.002], 4, 0.1, 0.35);
-      // eyes on short stalks
-      segLeg([[0.31, 0.035, s * 0.045], [0.345, 0.068, s * 0.062]], [0.01, 0.009], 6, 0, 0);
-      addEye(0.352, 0.074, s * 0.066, 0.017);
-    }
-  }
-  return m;
-}
-// boxfish, nose at +x: a rigid, rounded box with small fins that mostly just flutter
-export function meshBoxfish() {
-  const m = new Mesh();
-  const KX = [0.4, 0.34, 0.2, 0, -0.2, -0.34, -0.4], KH = [0.06, 0.17, 0.23, 0.24, 0.22, 0.15, 0.04], KW = [0.05, 0.14, 0.2, 0.21, 0.19, 0.12, 0.03];
-  const cr = (A, u) => { const i = min(floor(u), A.length - 2), t = u - i, p0 = A[max(i - 1, 0)], p1 = A[i], p2 = A[i + 1], p3 = A[min(i + 2, A.length - 1)];
-    return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t); };
-  const NR = LV > 1 ? 10 : 16, NK = LV > 1 ? 8 : 16, n = KX.length, rings = [];
-  for (let i = 0; i < NR; i++) {
-    const x = KX[0] + (KX[n - 1] - KX[0]) * i / (NR - 1); let u = 0; while (u < n - 2 && x < KX[u + 1]) u++;
-    const q = u + (KX[u] - x) / (KX[u] - KX[u + 1]), h = max(cr(KH, q), 0.01), w = max(cr(KW, q), 0.01), r = [];
-    for (let k = 0; k < NK; k++) { const a = k / NK * TAU, c = cos(a), s = sin(a); r.push(m.v(x, Math.sign(s) * pow(abs(s), 0.5) * h, Math.sign(c) * pow(abs(c), 0.5) * w)); }
-    rings.push(r);
-  }
-  for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
-  const T = (a, b, c) => { m.tri(m.v(...a), m.v(...b), m.v(...c)); m.tri(m.v(...a), m.v(...c), m.v(...b)); };
-  T([-0.05, 0.22, 0], [-0.2, 0.3, 0], [-0.24, 0.2, 0]);                                                        // dorsal
-  T([-0.05, -0.22, 0], [-0.2, -0.3, 0], [-0.24, -0.2, 0]);                                                     // anal
-  T([-0.38, 0.03, 0], [-0.62, 0.14, 0], [-0.62, -0.14, 0]); T([-0.38, -0.03, 0], [-0.38, 0.03, 0], [-0.62, -0.14, 0]); // tail
-  T([0.14, -0.04, 0.2], [0.06, -0.1, 0.3], [0.1, 0.04, 0.22]); T([0.14, -0.04, -0.2], [0.06, -0.1, -0.3], [0.1, 0.04, -0.22]);
   return m;
 }
 // Sea turtles (0 green, 1 leatherback, 2 hawksbill), nose at +x, in metres. aux: 0 shell, 0.5..1 skin (0.5 + half the flap
@@ -764,28 +364,6 @@ export function meshTurtle(sp) {
   }
   return m;
 }
-export function meshFish() {
-  const m = new Mesh();
-  // body profile through the knots (Catmull-Rom), 12 rings of 10 sides (6 on Low)
-  const KX = [0.5, 0.3, 0.05, -0.22, -0.34], KH = [0.01, 0.13, 0.17, 0.09, 0.035], KW = [0.01, 0.05, 0.065, 0.03, 0.012];
-  const cr = (A, u) => { const i = min(floor(u), A.length - 2), t = u - i, p0 = A[max(i - 1, 0)], p1 = A[i], p2 = A[i + 1], p3 = A[min(i + 2, A.length - 1)];
-    return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t); };
-  const NR = LV > 1 ? 7 : 12, NK = LV > 1 ? 6 : 10, rings = [];
-  for (let i = 0; i < NR; i++) {
-    const x = 0.5 - 0.84 * i / (NR - 1); let u = 0; while (u < 3 && x < KX[u + 1]) u++;
-    const q = u + (KX[u] - x) / (KX[u] - KX[u + 1]), h = max(cr(KH, q), 0.008), w = max(cr(KW, q), 0.008), r = [];
-    for (let k = 0; k < NK; k++) { const a = k / NK * TAU; r.push(m.v(x, sin(a) * h, cos(a) * w)); }
-    rings.push(r);
-  }
-  for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i + 1][k], rings[i + 1][k2], rings[i][k2]); }
-  // flat fins, seen from both sides: forked tail, dorsal, and a pectoral on each side
-  const T = (a, b, c) => { m.tri(m.v(...a), m.v(...b), m.v(...c)); m.tri(m.v(...a), m.v(...c), m.v(...b)); };
-  T([-0.33, 0, 0], [-0.56, 0.2, 0], [-0.46, 0.02, 0]); T([-0.33, 0, 0], [-0.46, -0.02, 0], [-0.56, -0.2, 0]); T([-0.33, 0, 0], [-0.46, 0.02, 0], [-0.46, -0.02, 0]);
-  T([0.14, 0.16, 0], [-0.1, 0.3, 0], [-0.17, 0.12, 0]);
-  for (const sd of [-1, 1]) T([0.2, -0.04, sd * 0.05], [0.04, -0.1, sd * 0.15], [0.1, -0.05, sd * 0.06]);
-  return m;
-}
-
 // jellyfish: scalloped translucent bell (aux 0..0.4) + 4 ruffled oral arms & 12 trailing tentacles (aux -0.05..-1)
 export function meshJelly() {
   const m = new Mesh();
@@ -2098,7 +1676,7 @@ export function meshLeopard() {
 
 // First-person held tool / weapon viewmodel parts (grip at origin, +Y up shaft, -Z forward toward crosshair)
 export const VM_PARTS = [
-  'hand', 'haft', 'crude_haft', 'axe_head', 'crude_axe_head', 'pick_head', 'hammer_head',
+  'hand', 'hand_half', 'hand_fist', 'haft', 'crude_haft', 'axe_head', 'crude_axe_head', 'pick_head', 'hammer_head',
   'sword_hilt', 'sword_blade', 'shortsword_blade', 'mace_head', 'spear_head',
   'staff_head', 'wand_shaft', 'wand_gem', 'torch_head', 'gun_body', 'bow_body', 'crossbow_body',
 ];
@@ -2117,41 +1695,7 @@ export function meshViewmodel(kind) {
     m.quad(v[0], v[4], v[7], v[3]); // -X
     m.quad(v[1], v[2], v[6], v[5]); // +X
   };
-  if (kind === 'hand') {
-    // Seamless single-tube castaway forearm -> wrist -> palm -> knuckles (no disconnected wrist seam)
-    m.tube([
-      [0.038, -0.185, 0.27],  // upper forearm inside cuff
-      [0.026, -0.125, 0.185], // mid forearm
-      [0.014, -0.070, 0.105], // lower forearm
-      [0.005, -0.028, 0.035], // wrist narrowing
-      [0.001, -0.006, -0.010], // palm heel
-      [-0.001, 0.008, -0.052], // wide palm / metacarpals
-      [-0.002, 0.012, -0.088], // knuckle ridge
-    ], (k) => [0.056, 0.050, 0.043, 0.035, 0.040, 0.044, 0.036][k], 12, true,
-      (k) => [0.18, 0.56, 0.64, 0.68, 0.74, 0.80, 0.86][k]);
-    // Tattered sleeve cuff wrap overlapping the upper forearm
-    m.tube([[0.042, -0.20, 0.295], [0.031, -0.145, 0.215]], (k) => [0.062, 0.057][k], 12, true, () => 0.16);
-    // Four distinct curled fingers + knuckles (index on left/-X to pinky on right/+X)
-    const fingers = [
-      { x: -0.030, w: 0.019, yTop: 0.044, zF: -0.106, len: 0.056 }, // index
-      { x: -0.010, w: 0.020, yTop: 0.048, zF: -0.112, len: 0.060 }, // middle
-      { x: +0.011, w: 0.019, yTop: 0.044, zF: -0.106, len: 0.056 }, // ring
-      { x: +0.030, w: 0.017, yTop: 0.038, zF: -0.098, len: 0.048 }, // pinky
-    ];
-    for (const f of fingers) {
-      const hw = f.w * 0.46;
-      box(f.x - hw, f.yTop - 0.022, f.zF, f.x + hw, f.yTop, f.zF + 0.038, 0.86);
-      box(f.x - hw * 0.94, f.yTop - f.len, f.zF + 0.004, f.x + hw * 0.94, f.yTop - 0.018, f.zF + 0.034, 0.62);
-    }
-    // Thumb rooted deep inside the palm (thenar eminence) so no flat cylinder cap protrudes, curving smoothly across fingers
-    m.tube([
-      [-0.012, -0.010, -0.012], // buried inside palm heel
-      [-0.032, -0.008, -0.040], // fleshy thumb base emerging smoothly
-      [-0.045,  0.004, -0.072], // outer thumb joint
-      [-0.034,  0.016, -0.102], // wrapping over index finger
-      [-0.006,  0.011, -0.110], // rounded thumb tip tucked in front
-    ], (k) => [0.024, 0.021, 0.016, 0.014, 0.010][k], 10, true, (k) => 0.66 + 0.06 * k);
-  } else if (kind === 'haft') {
+  if (kind === 'haft') {
     // Tapered wooden handle (ao = 0.08 for natural timber grain on mat 15)
     m.tube([[0, -0.16, 0], [0, 0.04, 0], [0, 0.24, 0], [0, 0.34, 0]], (k) => [0.022, 0.018, 0.020, 0.022][k], 8, true, () => 0.08);
   } else if (kind === 'crude_haft') {
@@ -2399,45 +1943,64 @@ export function meshFallenFrond() {
   return m;
 }
 
-// Tropical Island Lizard (feet at y = 0, nose at +x): slender torso, raised head, splayed legs, long curling tail
+// Tropical Island Lizard (feet at y = 0, nose at +x), in a sprawling stance: the body is one smooth surface from snout to
+// tail tip, the limbs are bent at elbow and knee and end in five clawed toes.
+// aux, read by vsLizard: 0 body, 0.3 (hip) .. 1 (foot) limbs, -0.5 eyes, -1 tongue
 export function meshLizard() {
   const m = new Mesh();
-  m.tube([
-    [-0.78, 0.06, 0.10], [-0.50, 0.08, -0.04], [-0.24, 0.11, 0],
-    [0.02, 0.14, 0], [0.24, 0.16, 0], [0.38, 0.20, 0], [0.50, 0.19, 0],
-  ], (k) => [0.012, 0.024, 0.042, 0.068, 0.055, 0.056, 0.024][k], 7, true, (k) => k >= 5 ? 0.22 : 0.08);
-  for (const s of [-1, 1]) {
-    m.tube([[0.18, 0.13, s * 0.05], [0.22, 0.08, s * 0.14], [0.26, 0.00, s * 0.18]], (k) => [0.024, 0.018, 0.014][k], 5, true, () => 0.55);
-    m.tube([[-0.14, 0.11, s * 0.05], [-0.18, 0.07, s * 0.15], [-0.14, 0.00, s * 0.19]], (k) => [0.026, 0.018, 0.014][k], 5, true, () => 0.55);
+  const cr = (A, u) => { // Catmull-Rom through numbers
+    const i = min(floor(u), A.length - 2), t = u - i, p1 = A[i], p2 = A[i + 1], p0 = A[max(i - 1, 0)], p3 = A[min(i + 2, A.length - 1)];
+    return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+  };
+  // profile from the snout to the tail tip: x, centre height, half width, half height
+  const P = [
+    [0.600, 0.166, 0.018, 0.014], [0.578, 0.171, 0.037, 0.027], [0.525, 0.181, 0.052, 0.040], [0.460, 0.190, 0.071, 0.053],
+    [0.400, 0.183, 0.067, 0.051], [0.340, 0.167, 0.051, 0.046], [0.280, 0.153, 0.056, 0.049], [0.210, 0.143, 0.067, 0.053],
+    [0.110, 0.136, 0.077, 0.057], [0.000, 0.132, 0.080, 0.058], [-0.100, 0.130, 0.070, 0.053], [-0.180, 0.126, 0.056, 0.048],
+    [-0.270, 0.116, 0.042, 0.041], [-0.390, 0.098, 0.031, 0.032], [-0.540, 0.077, 0.021, 0.023], [-0.720, 0.057, 0.012, 0.014],
+    [-0.880, 0.044, 0.006, 0.007], [-0.980, 0.038, 0.002, 0.002],
+  ];
+  const at = (j, u) => cr(P.map((q) => q[j]), u);
+  const NR = 58, NK = 18, rings = [];
+  for (let i = 0; i < NR; i++) {
+    const u = i / (NR - 1) * (P.length - 1), w = max(at(2, u), 0.002), h = max(at(3, u), 0.002), row = [];
+    for (let k = 0; k < NK; k++) {
+      const a = k / NK * TAU, sa = sin(a);
+      // flat belly, and a faint ridge along the spine
+      const y = sa < 0 ? -pow(-sa, 1.25) * 0.82 : sa + 0.10 * pow(sa, 10);
+      row.push(m.v(at(0, u), at(1, u) + y * h, cos(a) * w, 0));
+    }
+    rings.push(row);
   }
-  return m;
-}
+  for (let i = 0; i < NR - 1; i++) for (let k = 0; k < NK; k++) { const k2 = (k + 1) % NK; m.quad(rings[i][k], rings[i][k2], rings[i + 1][k2], rings[i + 1][k]); }
+  const nose = m.v(0.608, 0.165, 0, 0);
+  for (let k = 0; k < NK; k++) m.tri(nose, rings[0][(k + 1) % NK], rings[0][k]);
 
-// Ground-foraging Wild Turkey (feet at y = 0, nose at +x): plump feathered body, arched red-wattled neck, upright tail fan
-export function meshTurkey() {
-  const m = new Mesh();
-  // Plump body + arched neck + small head + beak (aux: 0.1 = bronze body, 0.65 = red head/wattle, 0.9 = tail fan)
-  m.tube([
-    [-0.30, 0.42, 0], [-0.10, 0.44, 0], [0.14, 0.48, 0],
-    [0.28, 0.62, 0], [0.32, 0.80, 0], [0.38, 0.84, 0], [0.47, 0.80, 0],
-  ], (k) => [0.14, 0.24, 0.22, 0.075, 0.058, 0.068, 0.016][k], 9, true, (k) => k >= 4 ? 0.65 : 0.10);
-  // Dangling red wattle under beak
-  m.tube([[0.36, 0.78, 0], [0.38, 0.68, 0]], (k) => k ? 0.022 : 0.030, 6, true, () => 0.68);
-  // Upright semicircular fanned tail feathers (aux = 0.92)
-  const hub = m.v(-0.28, 0.48, 0, 0.85);
-  const rim = [];
-  for (let s = -4; s <= 4; s++) {
-    const a = (s / 4) * 1.15;
-    rim.push(m.v(-0.44 - 0.08 * cos(a), 0.56 + 0.46 * cos(a), 0.44 * sin(a), 0.95));
-  }
-  for (let s = 0; s < rim.length - 1; s++) {
-    m.tri(hub, rim[s], rim[s + 1]);
-    m.tri(hub, rim[s + 1], rim[s]);
-  }
-  // Sturdy walking legs (aux = 0.40)
+  const ball = (c, r, aux, N = 10, M = 6) => {
+    const g = [];
+    for (let i = 0; i <= M; i++) { const th = i / M * PI, row = []; for (let k = 0; k < N; k++) { const ph = k / N * TAU; row.push(m.v(c[0] + r[0] * cos(th), c[1] + r[1] * sin(th) * sin(ph), c[2] + r[2] * sin(th) * cos(ph), aux)); } g.push(row); }
+    for (let i = 0; i < M; i++) for (let k = 0; k < N; k++) { const k2 = (k + 1) % N; m.quad(g[i][k], g[i][k2], g[i + 1][k2], g[i + 1][k]); }
+  };
+  const limb = (pts, rad, n, sides) => { // smooth tube through hip, knee/elbow and ankle
+    const L = pts.length - 1, u = (k) => k / (n - 1) * L;
+    m.tube(Array.from({ length: n }, (_, k) => [0, 1, 2].map((j) => cr(pts.map((q) => q[j]), u(k)))), (k) => cr(rad, u(k)), sides, true, (k) => 0.3 + 0.7 * k / (n - 1));
+  };
   for (const s of [-1, 1]) {
-    m.tube([[0.02, 0.34, s * 0.10], [-0.02, 0.16, s * 0.11], [0.04, 0.0, s * 0.11]], (k) => [0.038, 0.024, 0.022][k], 6, true, () => 0.40);
+    ball([0.484, 0.215, s * 0.052], [0.022, 0.016, 0.014], 0); // brow
+    ball([0.487, 0.208, s * 0.059], [0.013, 0.012, 0.010], -0.5, 8, 5); // eye
+    // front: upper arm out and back, forearm down and forward. hind: thigh out and forward, shin down and back
+    limb([[0.205, 0.146, s * 0.010], [0.185, 0.150, s * 0.105], [0.165, 0.138, s * 0.165], [0.200, 0.072, s * 0.200], [0.225, 0.020, s * 0.215]], [0.030, 0.030, 0.023, 0.017, 0.015], 12, 9);
+    limb([[-0.150, 0.130, s * 0.008], [-0.105, 0.142, s * 0.100], [-0.075, 0.130, s * 0.170], [-0.130, 0.068, s * 0.205], [-0.165, 0.020, s * 0.220]], [0.036, 0.036, 0.028, 0.019, 0.016], 12, 9);
+    for (const [fx, fz, size, lens, a0] of [[0.225, 0.215, 1, [0.6, 0.85, 1, 0.95, 0.65], 0.30], [-0.165, 0.220, 1.15, [0.5, 0.75, 1, 1.25, 0.7], 0.42]]) {
+      ball([fx + 0.010 * size, 0.014, s * fz], [0.027 * size, 0.011, 0.020 * size], 1, 9, 6);
+      for (let t = 0; t < 5; t++) {
+        const a = a0 + (t - 2) * 0.42, L = 0.068 * size * lens[t], dx = cos(a), dz = s * sin(a);
+        const q = (d, y) => [fx + 0.010 * size + dx * d, y, s * fz + dz * d];
+        m.tube([q(0.012, 0.013), q(0.020 + L * 0.45, 0.015), q(0.020 + L * 0.85, 0.008), q(0.020 + L * 1.12, 0.002)], (k) => [0.0078, 0.0068, 0.0052, 0.001][k] * size, 6, true, () => 1);
+      }
+    }
   }
+  m.tube([[0.545, 0.158, 0], [0.60, 0.158, 0], [0.66, 0.156, 0]], (k) => [0.004, 0.0035, 0.002][k], 5, true, () => -1); // tongue
   return m;
 }
 
