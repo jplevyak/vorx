@@ -1379,7 +1379,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       }
       return;
     }
-    if (node.id !== lastTargetId || node.hp !== lastTargetHp) {
+    if (node.id !== lastTargetId || node.hp !== lastTargetHp || node.name !== targetName.textContent) {
       lastTargetId = node.id;
       lastTargetHp = node.hp;
       targetBox.hidden = false;

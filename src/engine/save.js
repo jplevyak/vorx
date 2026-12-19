@@ -31,6 +31,7 @@ export function validateSaveData(data) {
   if (data.harvested !== undefined && !Array.isArray(data.harvested)) {
     return { ok: false, error: 'harvested must be an array' };
   }
+  if (data.burnt !== undefined && !Array.isArray(data.burnt)) return { ok: false, error: 'burnt must be an array' };
   return { ok: true };
 }
 

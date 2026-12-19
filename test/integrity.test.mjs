@@ -6,6 +6,7 @@ import {
 } from '../src/game/items.js';
 import { MOB_DEFS, SPAWNER_DEFS } from '../src/game/encounters.js';
 import { createFires } from '../src/world/fire.js';
+import { createBurning, packBurn } from '../src/world/burning.js';
 import { BUILD_PIECES, BUILD_MATERIALS, computePowerLinks } from '../src/game/buildings.js';
 import {
   POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, tickFactory, windYield,
@@ -441,6 +442,38 @@ describe('Weather', () => {
     assert.ok(near() < 0.01 && smoke() > 0.5, 'out, but smouldering');
     for (let i = 0; i < 600; i++) frame(0.1);
     assert.ok(smoke() < 0.01);
+  });
+
+  it('burns a struck tree down to charcoal and remembers it', () => {
+    const tree = (id, x, r = 0.75) => ({ id, name: 'Oak Tree', type: 'tree', bufKind: 'oaks', x, y: 5, z: 0, r, hp: 120, maxHp: 120, drops: { wood: 8, berries: 1, ironwood_log: 2 }, dead: false });
+    let wet = 0, shown = {};
+    const io = { rain: () => wet, paint: (c, nd, v) => { shown[nd.id] = v; }, crown: () => [0, 12, 0] };
+    const burnt = (b) => { let t = 0; while (b.live.some((l) => !l.out) && t < 500) { b.update(0.5); t += 0.5; } return t; };
+    const chunk = { nodes: [tree('a', 0), tree('b', 10, 1.4), tree('c', 60), { ...tree('d', 5), type: 'rock', bufKind: 'solid' }] };
+    const b = createBurning(io), eye = [100, 5, 0];
+    assert.equal(b.target([chunk], 0, 0, eye, []).nd.id, 'b', 'the tallest near by');
+    assert.equal(b.target([chunk], 0, 0, [10, 5, 5], []), null, 'never beside you');
+    assert.equal(b.target([chunk], 60, 0, eye, [{ x: 63, z: 0 }]), null, 'never beside a building');
+    const [a, , c] = chunk.nodes;
+    assert.ok(b.ignite(chunk, a) && !b.ignite(chunk, a) && !b.ignite(chunk, chunk.nodes[3]));
+    assert.equal(a.name, 'Burning Oak Tree');
+    const fires = createFires({ clearance: () => 30 });
+    for (let i = 0; i < 60; i++) b.update(0.5);
+    fires.update(0.1, 1, [3, 6, 8], [], [0, 0], []); b.emit(fires, 1, [0, 0], 0); fires.pack([0, 0, -1], [1, 0]);
+    assert.ok(fires.n >= 4 && fires.nLights === 1 && fires.data.every(Number.isFinite));
+    assert.ok(fires.heat(0.5, 5, 0, 0.3, true) > 0.5 && fires.heat(6, 5, 0) === 0, 'hot at the trunk, safe six metres off');
+    const dry = burnt(b) + 30;
+    assert.equal(a.name, 'Scorched Oak Tree'); assert.deepEqual(a.drops, { wood: 4, ironwood_log: 1 }); assert.ok(a.hp === 72 && !b.fit(a));
+    for (let i = 0; i < 80; i++) b.update(0.5);
+    assert.ok(b.live.length === 0 && shown.a < 1 && shown.a > 0.9, 'cold and black');
+    wet = 1; b.ignite(chunk, c); assert.ok(burnt(b) < dry * 0.75, 'sooner over in the rain');
+    // saved, loaded, and seen again
+    const again = createBurning(io, JSON.parse(JSON.stringify(b.export()))), fresh = { nodes: [tree('a', 0), tree('b', 10)] }; shown = {};
+    again.restore(fresh);
+    assert.equal(fresh.nodes[0].name, 'Scorched Oak Tree'); assert.equal(fresh.nodes[1].name, 'Oak Tree'); assert.deepEqual(Object.keys(shown), ['a']);
+    again.forget('a'); assert.deepEqual(again.export().map((m) => m[0]), ['c']);
+    for (const bad of [null, 'x', [1, ['q'], ['q', NaN]]]) assert.deepEqual(createBurning(io, bad).export(), []);
+    for (const [ch, em] of [[0, 0], [1, 1], [0.5, 0.3]]) { const v = packBurn(ch, em), e = Math.floor(v / 2); assert.ok(Math.abs(e / 10 - em) < 0.101 && Math.abs((v - 2 * e) / 0.98 - ch) < 1e-9); }
   });
 
   it('strikes only inside storms', () => {

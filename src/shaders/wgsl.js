@@ -485,6 +485,8 @@ fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2. * cross(q.xyz, cross(q.xyz,
 export const W_SOLID = S_B + /*wgsl*/`
 const GBLADES = ${GRASS.blades}.; const GRANGE = ${GRASS.range}.; const GHALF = ${GRASS.half}.; const GWIDTH = f32(${GRASS.width});
 // wind offset shared by trunks and leaf cards, so leaves stay on their twigs
+// burnt trees: c.w = how charred (0 to .98) + 2 x how brightly it glows in tenths (see packBurn); returns both
+fn burnOf(w: f32) -> vec2f { let e = floor(max(w, 0.) * .5); return vec2f(max(w, 0.) - 2. * e, e * .1); }
 fn treeSway(p: vec3f, aux: f32, sc: f32, mat: f32, sd: f32) -> vec3f {
   let t = g.cam.w; let ph = sd * 40.; let h = max(p.y, 0.) * sc;
   let sw = select(.0018, .00075, mat > 10.) * h * h;
@@ -543,7 +545,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
     lp_.z += .16 * atkA * headW;
   }
   var w = i.a.xyz + qrot(i.b, lp_ * sc);
-  if (abs(i.c.x - 15.) > .5 && i.c.w > -.5) { w.y += sin(g.cam.w * .3 + i.c.y * 40.) * i.c.w; }
+  if (abs(i.c.x - 15.) > .5 && i.c.w > -.5 && abs(i.c.x - 6.) > .5 && abs(i.c.x - 12.) > .5 && abs(i.c.x - 14.) > .5) { w.y += sin(g.cam.w * .3 + i.c.y * 40.) * i.c.w; }
   if (i.c.w > -.5 && (abs(i.c.x - 6.) < .5 || abs(i.c.x - 12.) < .5 || abs(i.c.x - 14.) < .5)) { // palm, pine & oak wind sway
     w += treeSway(i.p, i.n.w, sc, i.c.x, i.c.y);
   }
@@ -954,6 +956,13 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     alb = mix(alb, vec3f(1., .75, .6), ss(.8, 1., i.ao) * .35);
     emi = alb * .01; flu = .75; gloss = .25; bump = 1.5;
   }
+  if (i.m.w > .004 && (mat == 6 || mat == 12 || mat == 14)) { // a burnt tree: charcoal, spreading in patches, red in the cracks while it is hot
+    let br = burnOf(i.m.w); let cv = ss(.0, .3, br.x * 1.4 - B.h * .5 - .1);
+    let crack = max(ss(.05, .0, abs(sk2.a - .5 + (B.h - .5) * .12)), .7 * ss(.035, .0, abs(sk.a - .48 + (C.h - .5) * .16))); // long wavering splits up the trunk
+    alb = mix(alb, mix(vec3f(.022, .020, .019), vec3f(.20, .19, .18), ss(.42, .8, C.h) * .5 + .3 * crack + .3 * ss(.5, .8, A.h)), cv);
+    emi = emi * (1. - cv) + vec3f(2.6, .50, .05) * br.y * br.y * cv * (.02 + crack * .9) * ss(.36, .62, A.c * .6 + big2 * .55) * (.75 + .3 * sin(g.cam.w * 1.7 + i.wp.x * 3. + i.wp.y * 2.3) + .15 * sin(g.cam.w * 4.9 + i.wp.z * 5.));
+    flu *= 1. - cv; gloss = mix(gloss, .06, cv);
+  }
   // rain darkens and polishes what it can reach, stands in hollows of level ground, and lies as snow higher up
   var pud = 0.; var lay = sand; // lay: smooth cover that hides the cracks
   if (g.rc.w + g.ro.w > .002 && i.wp.y > lev - .2 && mat != 22) {
@@ -992,14 +1001,20 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
 // ---- leaf cards (mat 14 oak, 12 pine, 6 palms, ferns and other tropical plants), cut out of the leaf atlas. r coverage, g leaf tone, b vein, a stem
 @group(1) @binding(0) var tLf: texture_2d<f32>;
 struct FI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f, @location(5) uv: vec2f };
-struct FO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) uv: vec2f, @location(3) ao: f32, @location(4) @interpolate(flat) m: vec2f };
+struct FO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) uv: vec2f, @location(3) ao: f32, @location(4) @interpolate(flat) m: vec3f, @location(5) bn: f32 };
 @vertex fn vsFol(i: FI) -> FO {
   var o: FO;
   let w = i.a.xyz + qrot(i.b, i.p * i.a.w) + treeSway(i.p, i.n.w, i.a.w, i.c.x, i.c.y) * step(-.5, i.c.w); // w = -1: lying on the ground, no wind
-  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = qrot(i.b, i.n.xyz); o.uv = i.uv; o.ao = i.n.w; o.m = i.c.xy;
+  o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = qrot(i.b, i.n.xyz); o.uv = i.uv; o.ao = i.n.w; o.m = i.c.xyw;
+  o.bn = .5 + .25 * sin(i.p.x * 2.1 + i.c.y * 50.) + .25 * sin(i.p.z * 1.9 + i.p.y * 1.4); // which leaves burn first
   return o;
 }
-@fragment fn fsFolSh(i: FO) { if (textureSample(tLf, sR, i.uv).r < .5) { discard; } }
+// how far a spot on a burning leaf is from being gone: below 0 it is. t: leaf texture; stems last longest, and a palm's never go
+fn leafLeft(i: FO, t: vec4f) -> f32 {
+  let c = burnOf(i.m.z).x; if (c < .004) { return 1.; }
+  return i.bn * .6 + .22 + t.g * .2 + ss(.3, .7, t.a) * select(.22, 1., i.m.x < 7.) - c * 1.32;
+}
+@fragment fn fsFolSh(i: FO) { let t = textureSample(tLf, sR, i.uv); if (t.r < .5 || leafLeft(i, t) < 0.) { discard; } }
 @fragment fn fsFol(i: FO) -> @location(0) vec4f {
   let t = textureSample(tLf, sR, i.uv);
   // one-pixel-wide edge around the 0.5 contour, resolved by alpha-to-coverage (plain cutout without MSAA)
@@ -1008,7 +1023,8 @@ struct FO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   let face = abs(dot(normalize(cross(dpdx(i.wp), dpdy(i.wp))), normalize(g.cam.xyz - i.wp)));
   let mat = i32(i.m.x + .5); let sd = i.m.y;
   let cov = cut * select(1., ${AA > 1 ? 'select(ss(.02, .10, face), ss(.06, .24, face), mat == 14)' : 'step(select(.04, .12, mat == 14), face)'}, mat != 6);
-  if (cov < .02) { discard; }
+  let left = leafLeft(i, t);
+  if (cov < .02 || left < 0.) { discard; }
   let hue = fract(sd * 7.13);
   let tRing = i32(clamp(sd * 3., 0., 2.99));
   let cDirT = i.wp.xz / max(length(i.wp.xz), 1.);
@@ -1051,8 +1067,10 @@ struct FO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   let tone = .42 + .95 * t.g + .2 * t.b;
   let stem = t.a;
   let snow = snowAt(i.wp.y, i.n.y * .6 + .35 * lit + .1, hue) * .8;
-  let alb = mix(mix(mix(darkL, litL, ss(.1, .9, lit)) * tone, vec3f(.17, .13, .09), stem) * (1. - .2 * g.rc.w), vec3f(.80, .86, .93), snow);
-  let gloss = select(.22, .36, mat == 6) + .5 * g.rc.w;
+  var alb = mix(mix(mix(darkL, litL, ss(.1, .9, lit)) * tone, vec3f(.17, .13, .09), stem) * (1. - .2 * g.rc.w), vec3f(.80, .86, .93), snow);
+  let brn = burnOf(i.m.z); let dry = select(0., ss(.42, .12, left - .5 * stem * f32(mat == 6)), brn.x > .004);
+  alb = mix(alb, mix(vec3f(.10, .055, .02), vec3f(.022, .02, .019), max(ss(.5, .95, dry), stem)), dry); // it browns, blackens and goes
+  let gloss = (select(.22, .36, mat == 6) + .5 * g.rc.w) * (1. - .7 * dry);
   let N = normalize(i.n); // crown-volume normal, deliberately the same on both faces
   let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
   let v1 = vol(i.wp + N * 1.5); let v2 = vol(i.wp + N * 4.5);
@@ -1069,7 +1087,7 @@ struct FO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   let thru = select(.22 * sat(-dot(N, L)), .3 * sat(dot(N, L)), under) + .55 * pow(sat(-dot(V, L)), 4.);
   c += E * litL * tone * thru * (.35 + .65 * lit) * (1. - stem) * (1. - snow);
   c += E * pow(sat(dot(N, normalize(V + L))), 24.) * gloss * .35;
-  c += lamps(i.wp, N, V, alb, gloss);
+  c += lamps(i.wp, N, V, alb, gloss) + vec3f(2.8, .62, .07) * brn.y * ss(.09, .0, left - .4 * stem * f32(mat == 6)) * dry;
   return vec4f(fin(fog(c, i.wp, z)).rgb, cov);
 }
 
@@ -2490,7 +2508,7 @@ fn around(a: vec3f, off: vec3f, B: f32) -> vec3f { return g.cam.xyz + (fract((a 
 // a lightning bolt: instance 0 the main channel, 1..6 its branches, 7..13 the same again as a soft glow
 fn n1(x: f32, s: f32) -> vec2f { let i = floor(x); let f = x - i; let u = f * f * (3. - 2. * f); return mix(h22(vec2f(i, s)), h22(vec2f(i + 1., s)), u) - .5; }
 fn jag(u: f32, s: f32) -> vec2f { return n1(u * 4., s) * 190. + n1(u * 11., s + 3.) * 80. + n1(u * 27., s + 7.) * 34. + n1(u * 61., s + 9.) * 15.; }
-fn chan(u: f32) -> vec3f { let j = jag(u, g.fl.z) * min(1., min(u * 9., (1. - u) * 9.)); return mix(vec3f(g.fl.x, 780., g.fl.y), vec3f(g.fc.y, -3., g.fc.z), u) + vec3f(j.x, 0., j.y); }
+fn chan(u: f32) -> vec3f { let j = jag(u, g.fl.z) * min(1., min(u * 9., (1. - u) * 28.)); return mix(vec3f(g.fl.x, 780., g.fl.y), vec3f(g.fc.y, g.baseL.x, g.fc.z), u) + vec3f(j.x, 0., j.y); }
 fn twig(b: f32, v: f32) -> vec3f {
   if (b < .5) { return chan(v); }
   let h = h22(vec2f(b, g.fl.z)); let k = h22(vec2f(g.fl.z, b * 3.1)); let j = jag(v * .5, g.fl.z + b * 13.) * v;
@@ -2500,7 +2518,7 @@ fn twig(b: f32, v: f32) -> vec3f {
   var o: PO; let halo = ii >= 7u; let b = f32(ii % 7u); let v = f32(vi >> 1u) / 60.; let q = f32(vi & 1u) * 2. - 1.;
   let p = twig(b, v); let e = p - g.cam.xyz; let d = length(e);
   let side = normalize(cross(twig(b, v + .008) - twig(b, v - .008), e));
-  let w = max(.8, d * .0012) * select(1., .6 * (1. - .8 * v), b > .5) * select(1., 11., halo);
+  let w = clamp(d * .006, .14, max(.8, d * .0012)) * select(1., .6 * (1. - .8 * v), b > .5) * select(1., 11., halo);
   o.cp = g.vp * vec4f(p + side * q * w, 1.); o.uv = vec2f(q, v);
   o.c = vec4f(vec3f(.72, .80, 1.) * g.fc.x * exp(-d * ((g.cM.w - .0018) * .25 + .00012)) * select(22., 1.1, halo) * select(1., .5 * (1. - .7 * v), b > .5), f32(halo));
   return o;

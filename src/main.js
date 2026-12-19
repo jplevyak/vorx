@@ -29,6 +29,7 @@ import { meshSwimmer, FISH as FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA as TUNA_K, 
 import { meshBird, meshTurkey } from './world/birds.js';
 import { meshHand } from './world/hand.js';
 import { MAX_FIRES, createFires, flicker } from './world/fire.js';
+import { createBurning } from './world/burning.js';
 import { FIRE_FLOATS, SMOKE_PUFFS, SPARKS, W_FIRE } from './shaders/fire.js';
 import { LEAF_ATLAS, LEAF_STRIDE, makeLeafAtlas } from './world/foliage.js';
 import { initAudio, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
@@ -422,18 +423,30 @@ async function boot() {
     if ((bolt.next -= dt) <= 0) {
       bolt.next = 2.5 + Math.random() * 5;
       const s = weather.strike(F[CX], F[CZ], Math.random);
+      if (s && weather.here.storm > 0.5 && Math.random() < 0.05) { // now and then one comes down close, every two minutes or so under a storm
+        const a = Math.random() * TAU, r = 45 + Math.random() * 110, x = F[CX] + cos(a) * r, z = F[CZ] + sin(a) * r;
+        const tree = burning.target(chunksNear(x, z), x, z, [F[CX], F[CY], F[CZ]], buildings);
+        if (tree) { s.tree = tree; s.ground = true; }
+      }
       if (s) strikeAt(s);
     }
     const t = bolt.t, pulse = (a, k) => (a < 0 ? 0 : min(1, a / 0.02) * exp(-a / k));
     const I = t > 2 ? 0 : calmFlash ? 0.35 * pulse(t, 0.35) : max(pulse(t, 0.09), 0.75 * pulse(t - bolt.again, 0.17));
     const land = I * exp(-bolt.dist / 1900) * (bolt.ground ? 0.95 : 0.6) * (F[CY] < 0 ? 0.4 : 1);
-    UB.set([bolt.x, bolt.z, bolt.seed, I * 3.2, bolt.ground ? I : 0, bolt.gx, bolt.gz, land], 120);
+    UB.set([bolt.x, bolt.z, bolt.seed, I * 3.2, bolt.ground ? I : 0, bolt.gx, bolt.gz, land], 120); UB[72] = bolt.gy;
     UB[60] += land * 0.34; UB[61] += land * 0.41; UB[62] += land * 0.55;
     return bolt.ground && I > 0.01;
   }
   function strikeAt(s) {
     const a = Math.random() * TAU, r = Math.random() * 260;
-    Object.assign(bolt, { t: 0, again: 0.13 + Math.random() * 0.15, x: s.x, z: s.z, gx: s.x + cos(a) * r, gz: s.z + sin(a) * r, seed: floor(Math.random() * 900), dist: s.dist, ground: s.ground });
+    // close by, a bolt to the ground takes a tall tree if there is one
+    const tree = s.tree || (s.ground ? burning.target(chunksNear(s.x + cos(a) * r, s.z + sin(a) * r), s.x + cos(a) * r, s.z + sin(a) * r, [F[CX], F[CY], F[CZ]], buildings) : null);
+    if (tree && burning.ignite(tree.chunk, tree.nd)) {
+      const { x, z } = tree.nd, d = hypot(x - F[CX], z - F[CZ]);
+      s = { x: x + cos(a) * 60, z: z + sin(a) * 60, dist: d, ground: true, gx: x, gz: z, gy: burning.live[burning.live.length - 1].top[1] };
+      scheduleSave();
+    }
+    Object.assign(bolt, { t: 0, again: 0.13 + Math.random() * 0.15, x: s.x, z: s.z, gx: s.gx ?? s.x + cos(a) * r, gz: s.gz ?? s.z + sin(a) * r, gy: s.gy ?? -3, seed: floor(Math.random() * 900), dist: s.dist, ground: s.ground });
     const dx = s.x - F[CX], dz = s.z - F[CZ], l = hypot(dx, dz) || 1;
     thunder(s.dist, (dx * cos(F[YAW]) + dz * sin(F[YAW])) / l, s.ground);
   }
@@ -463,6 +476,33 @@ async function boot() {
     for (let h = 0; h < 9; h += 0.4) if (buildingsD(buildings, x, y + h, z) > 0 || rockD(x, y + h, z) > 0) return h;
     return 30;
   } });
+  // trees struck by lightning
+  let burning = null;
+  const TREE_BUF = { oaks: (c, v) => c.oaks[v]?.buf, pines: (c, v) => c.pines[v]?.buf, palms: (c) => c.palms.buf, fanPalms: (c) => c.fanPalms.buf };
+  const startBurning = (saved) => createBurning({
+    rain: (x, y, z) => { const w = weather.at(x, z); return isSnow(w, x, y, z) ? 0 : w.rain; },
+    paint: (c, nd, v) => { const b = TREE_BUF[nd.bufKind](c, nd.variant); if (b && !nd.dead) Q.writeBuffer(b, (nd.finalIdx ?? nd.instIdx) * 48 + 44, new Float32Array([v])); },
+    crown: (c, nd) => { const [cell, o] = nd.capRefs[nd.capRefs.length - 1], a = c.propCol.cap[cell]; return [a[o + 3], a[o + 4], a[o + 5]]; },
+  }, saved);
+  burning = startBurning();
+  // fire hurts: you in any flame, animals and raiders in one that is out of control
+  let burnT = 0;
+  function tickBurns(dt) {
+    if ((burnT += dt) < 0.5) return;
+    const step = burnT; burnT = 0;
+    const me = F[CY] > 0 ? fires.heat(F[CX], F[CY] - 1.5, F[CZ]) : 0;
+    if (me > 0.2) { player.takeDamage(11 * me * step, '🔥 You are burning! Get out of the fire'); playSfx('hurt'); }
+    if (!burning.live.length) return;
+    for (const c of new Set(burning.live.map((b) => b.chunk))) for (const f of c.fauna || []) {
+      if (f.dead) continue;
+      const p = faunaPos(f, F[TIME]), k = fires.heat(p[0], p[1] - 0.3, p[2], 0.3, true);
+      if (k > 0.2 && (f.hp -= 14 * k * step) <= 0) { f.hp = 0; removeNodeFromChunk(c, f); scheduleSave(); }
+    }
+    for (const m of dynMobs) if (!m.dead) {
+      const k = fires.heat(m.x, m.y, m.z, 0.4, true);
+      if (k > 0.2 && (m.hp -= 14 * k * step) <= 0) { m.hp = 0; m.dead = true; }
+    }
+  }
   const torchAt = { on: false, x: 0, y: 0, z: 0, s: 1, lx: 0, lz: 0 };
   function frameFires(dt) {
     const yw = F[YAW], cp = cos(F[PIT]), right = [cos(yw), sin(yw)];
@@ -471,8 +511,10 @@ async function boot() {
       const k = 1 - exp(-dt * 7), open = weatherSound.roof ? 0.1 : 0.5;
       torchAt.lx += (clamp(UB[76] * open - F[VX] * 0.13, -1.1, 1.1) - torchAt.lx) * k;
       torchAt.lz += (clamp(UB[77] * open - F[VZ] * 0.13, -1.1, 1.1) - torchAt.lz) * k;
-      fires.add(torchAt.x, torchAt.y, torchAt.z, 0.036, 0.21, { seed: 4.2, lx: torchAt.lx, lz: torchAt.lz, open: 0.3, sound: 0.12 });
+      fires.add(torchAt.x, torchAt.y, torchAt.z, 0.036, 0.21, { seed: 4.2, lx: torchAt.lx, lz: torchAt.lz, open: 0.3, sound: 0.12, held: true });
     }
+    burning.update(dt);
+    burning.emit(fires, F[TIME], [UB[76], UB[77]], UB[63] * UB[99]);
     fires.pack([sin(yw) * cp, sin(F[PIT]), -cos(yw) * cp], right);
     weatherSound.fire = fires.roar; weatherSound.firePan = fires.pan;
     UB[129] = fires.nLights; UB.set(fires.lights, 132);
@@ -897,6 +939,7 @@ async function boot() {
       buildings,
       explored: Array.from(explored),
       weather: weather.export(),
+      burnt: burning.export(),
     });
     if (toast) { player.showLoot('💾 Game Saved', 1.6); hudUI.sync(); }
   };
@@ -1036,6 +1079,11 @@ async function boot() {
     setTime: (hr) => { dayTime = (((hr / 24) % 1) + 1) % 1; },
     setWind: (deg, str) => {
       weather.lockWind(deg, str);
+    },
+    strikeTree: () => {
+      const me = [F[CX], F[CY], F[CZ]], d = 22, t = burning.target(chunksNear(me[0], me[2]), me[0] + sin(F[YAW]) * d, me[2] - cos(F[YAW]) * d, me, buildings);
+      if (t) strikeAt({ x: t.nd.x, z: t.nd.z, dist: d, ground: true, tree: t });
+      return t?.nd.name;
     },
     strike: () => { const a = F[YAW] + (Math.random() - 0.5), d = 500 + Math.random() * 1200; strikeAt({ x: F[CX] + sin(a) * d, z: F[CZ] - cos(a) * d, dist: d, ground: true }); },
     setWeather: (name) => weather.force(name),
@@ -1433,8 +1481,9 @@ async function boot() {
     return c;
   }
 
-  const addChunk = (c) => { chunks.set(c.key, c); chunkVer++; };
-  function dropChunk(c) { for (const b of c.bufs) b.destroy(); chunks.delete(c.key); chunkVer++; }
+  const addChunk = (c) => { chunks.set(c.key, c); burning.restore(c); chunkVer++; };
+  const chunksNear = (x, z) => [...chunks.values()].filter((c) => abs((c.ci + 0.5) * CHK - x) < CHK && abs((c.cj + 0.5) * CHK - z) < CHK);
+  function dropChunk(c) { burning.drop(c); for (const b of c.bufs) b.destroy(); chunks.delete(c.key); chunkVer++; }
   const chunkAt = (x, z) => chunks.get(ckey(floor(x / CHK), floor(z / CHK)));
 
   function wanted(x, z) {
@@ -2337,7 +2386,7 @@ async function boot() {
   function removeNodeFromChunk(ch, nd) {
     nd.dead = true;
     if (nd.type === 'dynMob') return;
-    markHarvested(nd.id);
+    markHarvested(nd.id); burning.forget(nd.id);
     if (nd.type === 'fauna') {
       const gpuBuf =
         nd.kind === 'rabbit' ? ch.rabbits?.buf :
@@ -3081,7 +3130,7 @@ async function boot() {
   $('btn-export').onclick = async () => {
     const rec = await writeSave({
       seed: WORLD_SEED, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
-      player: player.exportState(), buildings, explored: Array.from(explored), weather: weather.export(),
+      player: player.exportState(), buildings, explored: Array.from(explored), weather: weather.export(), burnt: burning.export(),
     });
     if (!rec) return;
     const blob = new Blob([JSON.stringify(rec, null, 2)], { type: 'application/json' });
@@ -3650,7 +3699,7 @@ async function boot() {
           windFactor: windYield(windStr),
         });
         lastGrid.daylight = sunFactor; lastGrid.windMph = round(5 + windStr * 17);
-        tickFires(dt);
+        tickFires(dt); tickBurns(dt);
         uploadBeltItems(lastGrid.beltItems);
         hudUI.syncPower(lastGrid);
         if (machOpen) hudUI.syncMachine(lastGrid);
@@ -4396,6 +4445,7 @@ async function boot() {
     F[WALK] = saved.walk ? 1 : 0; F[GND] = saved.gnd ?? (saved.pos[1] - EYE);
     if (typeof saved.dayTime === 'number') dayTime = saved.dayTime;
     if (saved.weather) { weather = createWeather(WORLD_SEED, saved.weather); weather.step(0.01, F[CX], F[CZ]); }
+    burning = startBurning(saved.burnt);
     player.loadState(saved.player);
     if (Array.isArray(saved.buildings)) {
       buildings = saved.buildings;

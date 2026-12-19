@@ -5,7 +5,8 @@ import { cos, hypot, max, min, sin, sstep } from '../engine/math.js';
 import { FIRE_FLOATS } from '../shaders/fire.js';
 
 export const MAX_FIRES = 64, MAX_LIGHTS = 8;
-const WARM = [4.6, 1.35, 0.28, 0.15], MANA = [1.4, 2.2, 2.6, 0.05]; // rgb, how fast it falls off
+export const WARM = [4.6, 1.35, 0.28, 0.15]; // rgb, how fast it falls off
+const MANA = [1.4, 2.2, 2.6, 0.05];
 
 // flame: foot (x, y, z in the piece's own frame), radius, height. flue: where the smoke leaves, if not from the flame.
 // light: place, reach in metres, colour
@@ -23,14 +24,21 @@ export const flicker = (t, seed) => 0.86 + 0.09 * sin(t * 11.3 + seed * 9) * cos
 export function createFires({ clearance }) {
   const data = new Float32Array(MAX_FIRES * FIRE_FLOATS), lights = new Float32Array(MAX_LIGHTS * 8);
   const mem = new WeakMap(), list = [], lamps = [];
-  const out = { data, lights, n: 0, nLights: 0, roar: 0, pan: 0, update, add, light };
+  const out = { data, lights, n: 0, nLights: 0, roar: 0, pan: 0, update, add, light, heat };
   let ex = 0, ey = 0, ez = 0;
 
-  // one more fire this frame. sound: how loud, against a campfire
+  // one more fire this frame. sound: how loud, against a campfire; far: how far off it is drawn; wild: not in a hearth or ring of stones
   function add(x, y, z, r, h, o = {}) {
-    list.push({ x, y, z, r, h, seed: o.seed || 0, on: o.on ?? 1, top: o.top ?? 30, lx: o.lx || 0, lz: o.lz || 0, smoke: o.smoke || 0, open: o.open ?? 1, sound: o.sound || 0, d: hypot(x - ex, y - ey, z - ez) });
+    list.push({ x, y, z, r, h, seed: o.seed || 0, on: o.on ?? 1, top: o.top ?? 30, lx: o.lx || 0, lz: o.lz || 0, smoke: o.smoke || 0, open: o.open ?? 1, sound: o.sound || 0, far: o.far || 150, wild: !!o.wild, held: !!o.held, d: hypot(x - ex, y - ey, z - ez) });
   }
   function light(x, y, z, reach, col, k) { lamps.push({ x, y, z, reach, col, k, d: hypot(x - ex, y - ey, z - ez) }); }
+
+  // how hot it is for a body of radius r standing at (x, y, z), 0..1. wild: only fires out of control count
+  function heat(x, y, z, r = 0.3, wild = false) {
+    let k = 0;
+    for (const f of list) if (!f.held && (f.wild || !wild) && y + 1.5 > f.y && y < f.y + f.h * 0.75 && hypot(f.x - x, f.z - z) < f.r * 0.95 + r) k = max(k, f.on);
+    return k;
+  }
 
   function update(dt, t, eye, buildings, wind, orbs, day = 0) {
     [ex, ey, ez] = eye; list.length = lamps.length = 0;
@@ -65,10 +73,10 @@ export function createFires({ clearance }) {
       roar += g; side += g * ((f.x - ex) * right[0] + (f.z - ez) * right[1]) / max(f.d, 1);
     }
     out.roar = min(1.3, roar); out.pan = roar > 0 ? side / roar : 0;
-    const seen = list.filter((f) => f.d < 150 && (f.x - ex) * fwd[0] + (f.y - ey) * fwd[1] + (f.z - ez) * fwd[2] > -9).sort((a, b) => a.d - b.d).slice(0, MAX_FIRES);
+    const seen = list.filter((f) => f.d < f.far && (f.x - ex) * fwd[0] + (f.y - ey) * fwd[1] + (f.z - ez) * fwd[2] > -9 - f.h).sort((a, b) => a.d - b.d).slice(0, MAX_FIRES);
     for (let i = seen.length - 1; i >= 0; i--) { // far to near
       const f = seen[i];
-      data.set([f.x, f.y, f.z, f.r, f.h, f.seed, f.on, f.top, f.lx, f.lz, f.smoke * (1 - sstep(90, 150, f.d)), f.open], FIRE_FLOATS * n++);
+      data.set([f.x, f.y, f.z, f.r, f.h, f.seed, f.on, f.top, f.lx, f.lz, f.smoke * (1 - sstep(f.far * 0.6, f.far, f.d)), f.open], FIRE_FLOATS * n++);
     }
     out.n = n;
     // the nearest lights, the last of them faded so that none pops in or out

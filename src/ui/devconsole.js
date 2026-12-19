@@ -67,7 +67,7 @@ export function createDevConsole(api) {
         case 'help':
           print('Movement: tp <x> <z> [y] | tp <N|S|E|W|NE|NW|SE|SW> [0..3] | fly | noclip | speed <mult>');
           print('Creative: creative | god | heal | give <item|mats|all> [qty] | clearinv [all]');
-          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | weather [clear|fair|cloudy|overcast|rain|snow|storm|fog|auto] | lightning | save | clearbuildings | resetworld [seed]');
+          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | weather [clear|fair|cloudy|overcast|rain|snow|storm|fog|auto] | lightning [tree] | save | clearbuildings | resetworld [seed]');
           print('Progress: research <all|t1..t4|reset> | upgrade <all|tunic|satchel|amulet|glider|reset>');
           print('Debug:    debug [on|off] | inspect | biome | spawn <mob|spawner> [0..2] | clear');
           break;
@@ -196,6 +196,11 @@ export function createDevConsole(api) {
         }
 
         case 'lightning':
+          if (args[0] === 'tree') {
+            const name = api.strikeTree();
+            if (name) print(`Struck: ${name}`, 'ok'); else print('No tree ahead that lightning would take (it spares what stands within 14 m of you or 9 m of a building).', 'err');
+            break;
+          }
           api.strike();
           print('A bolt strikes ahead of you.', 'ok');
           break;
