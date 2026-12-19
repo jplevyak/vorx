@@ -44,6 +44,7 @@ export function createPlayer() {
     selected: 0,
     hotbarPage: 0,
     spellIdx: 0,
+    water: 0, // splashes left in the bucket
     bag,
     hotbars,
     buildHotbars: [...DEFAULT_BUILD_HOTBARS],
@@ -899,6 +900,7 @@ export function createPlayer() {
       selected: state.selected,
       hotbarPage: state.hotbarPage,
       spellIdx: state.spellIdx,
+      water: state.water,
       upgrades: { ...state.upgrades },
       research: { ...state.research },
       capstones: { ...state.capstones },
@@ -1024,6 +1026,7 @@ export function createPlayer() {
     if (typeof data.mana === 'number') state.mana = clamp(data.mana, 0, state.maxMana);
     if (typeof data.selected === 'number') state.selected = ((data.selected % SLOTS_PER_BAR) + SLOTS_PER_BAR) % SLOTS_PER_BAR;
     if (typeof data.hotbarPage === 'number') state.hotbarPage = ((data.hotbarPage % HOTBAR_PAGES) + HOTBAR_PAGES) % HOTBAR_PAGES;
+    if (Number.isFinite(data.water)) state.water = clamp(data.water | 0, 0, 4);
     if (typeof data.bagTier === 'number') state.bagTier = clamp(data.bagTier | 0, 0, 4);
     if (Array.isArray(data.buildHotbars)) {
       for (let i = 0; i < BUILD_HOTBAR_PAGES * 9; i++) state.buildHotbars[i] = data.buildHotbars[i] || null;

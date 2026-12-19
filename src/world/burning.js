@@ -39,13 +39,25 @@ export function createBurning({ rain, paint, crown }, saved) {
 
   const api = {
     live,
+    crown: (nd) => 2.3 * scaleOf(nd), // how far its branches reach, about
+    // where the fire can spread from: r, how wide it is; k, how fierce; gen, how many trees it has come through
+    sources: () => live.filter((b) => !b.out).map((b) => ({ x: b.nd.x, y: b.nd.y + 3 * b.s, z: b.nd.z, r: 2.3 * b.s, k: sstep(0.04, 0.14, b.p) * (1 - sstep(0.6, 0.9, b.p)) * (1 - 0.4 * b.wet), gen: b.gen })),
+    // water thrown at one; a big tree takes more. Put out early, it keeps what had not yet burnt
+    douse(x, y, z, amount) {
+      let hit = false;
+      for (const b of live) if (!b.out && hypot(b.nd.x - x, b.nd.z - z) < 1 + b.s && y < b.nd.y + 6 * b.s) {
+        hit = true; b.poured += amount * 0.45 / b.s;
+        if (b.poured >= 1) { b.out = true; b.nd.alight = false; marks.set(b.nd.id, b.char); scorch(b.nd, b.char); }
+      }
+      return hit;
+    },
     // a tree that can be set alight
     fit: (nd) => nd.type === 'tree' && !nd.dead && !nd.scorched && !nd.alight && nd.bufKind in FORM,
-    ignite(chunk, nd) {
+    ignite(chunk, nd, gen = 0) {
       if (!api.fit(nd) || live.length >= MAX_BURNING) return false;
       const s = scaleOf(nd), form = FORM[nd.bufKind], top = form.crown ? crown(chunk, nd) : [nd.x, nd.y + form.top * s, nd.z];
       nd.alight = true; nd.whole = { name: nd.name, drops: nd.drops, maxHp: nd.maxHp }; nd.name = `Burning ${nd.name}`;
-      live.push({ chunk, nd, s, form, top, p: 0, char: 0, ember: 0, wet: 0, out: false, drawn: 0, seed: (Math.abs(nd.x * 7.3 + nd.z * 3.1) % 10) });
+      live.push({ chunk, nd, s, form, top, p: 0, char: 0, ember: 0, wet: 0, poured: 0, gen, out: false, drawn: 0, seed: (Math.abs(nd.x * 7.3 + nd.z * 3.1) % 10) });
       marks.set(nd.id, 0);
       return true;
     },
@@ -95,13 +107,13 @@ export function createBurning({ rain, paint, crown }, saved) {
     },
     // a chunk has come into view: show what burnt there before. One has gone: whatever was alight in it burns out unseen
     restore(chunk) {
-      if (marks.size) for (const nd of chunk.nodes || []) if (marks.has(nd.id) && nd.bufKind in FORM) { scorch(nd, 1); paint(chunk, nd, packBurn(1, 0)); }
+      if (marks.size) for (const nd of chunk.nodes || []) if (marks.has(nd.id) && nd.bufKind in FORM) { const c = marks.get(nd.id) || 1; scorch(nd, c); paint(chunk, nd, packBurn(c, 0)); }
     },
     drop(chunk) {
       for (let i = live.length - 1; i >= 0; i--) if (live[i].chunk === chunk) { if (!live[i].nd.dead) marks.set(live[i].nd.id, 1); live.splice(i, 1); }
     },
     forget: (id) => marks.delete(id),
-    export: () => [...marks.keys()].map((id) => [id, 1]),
+    export: () => [...marks].map(([id, c]) => [id, c || 1]),
   };
   return api;
 }

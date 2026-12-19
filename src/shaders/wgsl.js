@@ -878,6 +878,8 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       alb = vec3f(.14, .15, .17);
       gloss = .2; bump = .2;
     }
+  } else if (mat == 23) { // water in a bucket, or flung from one
+    alb = vec3f(.30, .42, .48); gloss = 1.; bump = .15; emi = g.skyH.rgb * .25;
   } else if (mat == 22) {
     // the player's hand (world/hand.js): torn sleeve (ao < .3), sun-tanned skin (darker in folds), nails (1)
     let lp = (i.op - sd * 37.) / .68; // place on the mesh, whose scale is .68
@@ -956,11 +958,12 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     alb = mix(alb, vec3f(1., .75, .6), ss(.8, 1., i.ao) * .35);
     emi = alb * .01; flu = .75; gloss = .25; bump = 1.5;
   }
-  if (i.m.w > .004 && (mat == 6 || mat == 12 || mat == 14)) { // a burnt tree: charcoal, spreading in patches, red in the cracks while it is hot
-    let br = burnOf(i.m.w); let cv = ss(.0, .3, br.x * 1.4 - B.h * .5 - .1);
+  let bw = select(i.m.w * f32(mat == 6 || mat == 12 || mat == 14), i.m.w - 100., mat == 15 && i.m.w > 50.);
+  if (bw > .004) { // a burnt tree, or timber (100 and up, see burnAux): charcoal, spreading in patches, red in the cracks while it is hot
+    let br = burnOf(bw); let cv = ss(.0, .3, br.x * 1.4 - B.h * .5 - .1);
     let crack = max(ss(.05, .0, abs(sk2.a - .5 + (B.h - .5) * .12)), .7 * ss(.035, .0, abs(sk.a - .48 + (C.h - .5) * .16))); // long wavering splits up the trunk
     alb = mix(alb, mix(vec3f(.022, .020, .019), vec3f(.20, .19, .18), ss(.42, .8, C.h) * .5 + .3 * crack + .3 * ss(.5, .8, A.h)), cv);
-    emi = emi * (1. - cv) + vec3f(2.6, .50, .05) * br.y * br.y * cv * (.02 + crack * .9) * ss(.36, .62, A.c * .6 + big2 * .55) * (.75 + .3 * sin(g.cam.w * 1.7 + i.wp.x * 3. + i.wp.y * 2.3) + .15 * sin(g.cam.w * 4.9 + i.wp.z * 5.));
+    emi = emi * (1. - cv) + vec3f(2.6, .50, .05) * br.y * br.y * select(1., .55, mat == 15) * cv * (.02 + crack * .9) * ss(.36, .62, A.c * .6 + big2 * .55) * (.75 + .3 * sin(g.cam.w * 1.7 + i.wp.x * 3. + i.wp.y * 2.3) + .15 * sin(g.cam.w * 4.9 + i.wp.z * 5.));
     flu *= 1. - cv; gloss = mix(gloss, .06, cv);
   }
   // rain darkens and polishes what it can reach, stands in hollows of level ground, and lies as snow higher up

@@ -7,6 +7,7 @@ import {
 import { MOB_DEFS, SPAWNER_DEFS } from '../src/game/encounters.js';
 import { createFires } from '../src/world/fire.js';
 import { createBurning, packBurn } from '../src/world/burning.js';
+import { FUEL, burnAux, cleanFire, createBlaze, fuelOf, refundPart } from '../src/world/blaze.js';
 import { BUILD_PIECES, BUILD_MATERIALS, computePowerLinks } from '../src/game/buildings.js';
 import {
   POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, tickFactory, windYield,
@@ -474,6 +475,61 @@ describe('Weather', () => {
     again.forget('a'); assert.deepEqual(again.export().map((m) => m[0]), ['c']);
     for (const bad of [null, 'x', [1, ['q'], ['q', NaN]]]) assert.deepEqual(createBurning(io, bad).export(), []);
     for (const [ch, em] of [[0, 0], [1, 1], [0.5, 0.3]]) { const v = packBurn(ch, em), e = Math.floor(v / 2); assert.ok(Math.abs(e / 10 - em) < 0.101 && Math.abs((v - 2 * e) / 0.98 - ch) < 1e-9); }
+  });
+
+  describe('spreading fire', () => {
+    const rng = (a) => () => { a = (a * 16807) % 2147483647; return a / 2147483647; };
+    const none = { ignite: () => false, fit: () => false, sources: () => [], douse: () => false, crown: () => 0, live: [] };
+    const house = (mat = 'wood') => {
+      const L = [], p = (type, x, y, z, m = mat) => L.push({ id: type + L.length, type, x, y, z, rot: 0, matTier: m });
+      for (const x of [0, 3]) for (const z of [0, 3]) { p('foundation', x, 0, z, 'stone'); p('roof', x, 3, z); }
+      for (const x of [0, 3]) { p('wall', x, 0, -1.5); p('wall', x, 0, 4.5); }
+      for (const z of [0, 3]) { p('wall', -1.5, 0, z); p('wall', 4.5, 0, z); }
+      return L;
+    };
+    const rig = (o = {}, seed = 7) => {
+      const log = { caught: 0, fell: 0 }, io = { rain: 0 };
+      const bz = createBlaze({ burning: () => o.burning || none, rainAt: () => io.rain, rainOn: () => io.rain, chunksNear: () => o.chunks || [], loaded: () => true, painted: () => {}, caught: () => log.caught++, fell: () => log.fell++, rnd: rng(seed) });
+      return { bz, log, io };
+    };
+
+    it('burns a wooden house down slowly, and leaves stone standing', () => {
+      const L = house(), { bz, log } = rig(), wall = L.find((b) => b.type === 'wall');
+      assert.ok(bz.light(wall, 0) && !bz.light(wall, 0) && !bz.light(L[0], 0));
+      const seen = []; let most = 0;
+      for (let t = 0; t < 900; t++) { bz.tick(1, L, [0.4, 0]); if (t % 30 === 29) seen.push(L.filter((b) => b.fire?.on).length); most = Math.max(most, L.filter((b) => b.fire?.on).length); }
+      assert.ok(seen[0] <= 2, `time to act: ${seen}`); assert.ok(most <= 14);
+      assert.ok(L.length <= 8 && log.fell === 16 - L.length, `most of it falls: ${L.length} left, ${seen}`); assert.equal(L.filter((b) => !fuelOf(b)).length, 4, 'the stone floor stands');
+      const S = house('stone'), r = rig(); for (const b of S) assert.ok(!r.bz.light(b, 0));
+    });
+    it('can be put out by water or rain, or turned off', () => {
+      const go = (f) => { const L = house(), r = rig(), w = L.find((b) => b.type === 'wall'); r.bz.light(w, 0); for (let t = 0; t < 30; t++) r.bz.tick(1, L, [0, 0]); f(r, L, w); return L; };
+      const W = go(({ bz }, L, w) => { let n = 0; while (w.fire.on && n < 30) { bz.douse(L, w.x, 1, w.z); n++; } assert.ok(n <= 7, `${n} splashes`); for (const b of L) if (b.fire?.on) for (let i = 0; i < 7; i++) bz.douse(L, b.x, b.y + 0.5, b.z); });
+      assert.equal(W.length, 16); assert.ok(W.every((b) => !b.fire?.on)); assert.ok(refundPart(W.find((b) => b.fire?.p > 0.1)) < 0.9);
+      const R = go(({ bz, io }, L) => { io.rain = 0.8; for (let t = 0; t < 120; t++) bz.tick(1, L, [0.5, 0]); }); assert.equal(R.length, 16); assert.ok(R.every((b) => !b.fire?.on));
+      const O = go(({ bz }, L) => { for (let t = 0; t < 200; t++) bz.tick(1, L, [0.5, 0], false); }); assert.ok(O.length === 16 && O.every((b) => !b.fire?.on));
+    });
+    it('runs through a wood downwind and dies out before it takes everything', () => {
+      const rows = [];
+      for (const [seed, wind, rain] of [[3, 0.2, 0], [5, 0.6, 0], [9, 0.6, 0], [11, 0.9, 0], [3, 0.6, 0.9]]) {
+        const rnd = rng(seed * 991), chunk = { nodes: [] };
+        for (let x = -60; x <= 60; x += 9) for (let z = -60; z <= 60; z += 9) chunk.nodes.push({ id: `${x},${z}`, name: 'Oak', type: 'tree', bufKind: 'oaks', x: x + rnd() * 6, y: 0, z: z + rnd() * 6, r: 0.4 + rnd() * 0.5, hp: 9, maxHp: 9, drops: { wood: 2 } });
+        const burning = createBurning({ rain: () => rain, paint: () => {}, crown: () => [0, 0, 0] }), { bz, io } = rig({ burning, chunks: [chunk] }, seed); io.rain = rain;
+        burning.ignite(chunk, chunk.nodes.find((n) => Math.hypot(n.x, n.z) < 8));
+        let t = 0; for (; t < 3000 && burning.live.length; t++) { burning.update(1); bz.tick(1, [], [wind, 0]); }
+        const B = burning.export().map(([id]) => chunk.nodes.find((n) => n.id === id));
+        rows.push([wind, rain, B.length, t, Math.round(B.reduce((a, n) => a + n.x, 0) / B.length)]);
+      }
+      if (process.env.SHOW) console.log(JSON.stringify(rows));
+      assert.ok(rows.every((r) => r[2] < 60 && r[3] < 1500), JSON.stringify(rows)); assert.ok(rows.slice(1, 4).some((r) => r[2] > 2), JSON.stringify(rows)); assert.ok(rows[4][2] <= 3);
+    });
+    it('keeps a fire in the save only if it is sound', () => {
+      const ok = { type: 'wall', matTier: 'wood', fire: { on: true, p: 0.4, heat: 0, soak: 0, age: 9, glow: 1, gen: 0 } };
+      assert.ok(cleanFire(structuredClone(ok)).fire && burnAux(ok) > 100);
+      for (const f of [null, 5, {}, { ...ok.fire, p: 'x' }]) assert.ok(!('fire' in cleanFire({ type: 'wall', fire: f })));
+      assert.ok(!('fire' in cleanFire({ ...structuredClone(ok), matTier: 'stone' }))); assert.equal(burnAux({ type: 'wall' }), 0);
+      for (const k of Object.keys(FUEL)) assert.ok(BUILD_PIECES.some((p) => p.id === k), k);
+    });
   });
 
   it('strikes only inside storms', () => {

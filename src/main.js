@@ -30,6 +30,7 @@ import { meshBird, meshTurkey } from './world/birds.js';
 import { meshHand } from './world/hand.js';
 import { MAX_FIRES, createFires, flicker } from './world/fire.js';
 import { createBurning } from './world/burning.js';
+import { burnAux, cleanFire, createBlaze, refundPart } from './world/blaze.js';
 import { FIRE_FLOATS, SMOKE_PUFFS, SPARKS, W_FIRE } from './shaders/fire.js';
 import { LEAF_ATLAS, LEAF_STRIDE, makeLeafAtlas } from './world/foliage.js';
 import { initAudio, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
@@ -485,6 +486,51 @@ async function boot() {
     crown: (c, nd) => { const [cell, o] = nd.capRefs[nd.capRefs.length - 1], a = c.propCol.cap[cell]; return [a[o + 3], a[o + 4], a[o + 5]]; },
   }, saved);
   burning = startBurning();
+  // fire in buildings, and fire on the move
+  let fireHarm = localStorage.vorxFire !== '0', alarmT = -1e9;
+  const blaze = createBlaze({
+    burning: () => burning, rainOn, loaded: (b) => !!chunkAt(b.x, b.z), painted: (b) => paintBuilding(b), chunksNear: (x, z) => chunksNear(x, z),
+    rainAt: (x, z) => { const w = weather.at(x, z); return isSnow(w, x, landH(x, z), z) ? w.rain * 0.5 : w.rain; },
+    caught: (b) => {
+      if (F[TIME] - alarmT < 40) return;
+      const dx = b.x - F[CX], dz = b.z - F[CZ], d = hypot(dx, dz);
+      player.showLoot(`🔥 Fire! Your ${PIECE_MAP[b.type].name} is burning${d > 12 ? `, ${round(d)} m ${COMPASS[round(((atan2(dx, -dz) * 180 / PI) + 360) % 360 / 45) % 8]}` : ''}`, 3.2);
+      alarmT = F[TIME]; scheduleSave();
+    },
+    fell: (b) => {
+      if (machOpen === b) toggleMach(null);
+      rebuildBuildingBuffers(); scheduleSave();
+      steam(b.x, b.y + 0.8, b.z, 5);
+      if (hypot(b.x - F[CX], b.z - F[CZ]) < 60) { playSfx('break'); player.setStatus(`🔥 ${PIECE_MAP[b.type].name} burnt down`, 2.2); }
+    },
+  });
+  const puffs = [];
+  const steam = (x, y, z, life = 2.5) => { if (puffs.length > 11) puffs.shift(); puffs.push({ x, y, z, life, t: life }); };
+  // the bucket: filled at the water's edge, four throws to a fill
+  function useBucket(def) {
+    const st = player.state;
+    let wet = F[CY] < 0;
+    for (let t = 0.5; t < 4.5 && !wet; t += 0.25) { const x = F[CX] + F[FX] * t, z = F[CZ] + F[FZ] * t; if (F[CY] + F[FY] * t < 0.1) { wet = landH(x, z) < 0; break; } }
+    if (st.actionCooldown > 0) return;
+    if (wet && st.water < 4) { st.water = 4; st.actionCooldown = 0.6; triggerVmSwing(def); playSfx('splash'); player.setStatus('🪣 Bucket filled', 1.2); scheduleSave(); return; }
+    if (!st.water) { st.actionCooldown = 0.4; player.setStatus('🪣 Empty. Look at the sea from the shore and click to fill it', 2); return; }
+    if (!player.consumeSwing(def.staCost, def.atkSpeed)) return;
+    st.water--; triggerVmSwing(def, true); playSfx('splash');
+    player.setStatus(`🪣 ${st.water} of 4 left`, 1.2);
+    for (let i = 0; i < 7; i++) {
+      const r = () => (Math.random() - 0.5) * 2, v = 9.5 + Math.random() * 3;
+      bolts.push({ x: F[CX] + F[FX] * 0.8, y: F[CY] + F[FY] * 0.8 - 0.25, z: F[CZ] + F[FZ] * 0.8, vx: F[FX] * v + r(), vy: F[FY] * v + 2 + r() * 0.8, vz: F[FZ] * v + r(), grav: 11, life: 1.6, dmg: 0, water: true, sz: 0.09 + Math.random() * 0.17, mat: 23 });
+    }
+    scheduleSave();
+  }
+  function moveWater(b, dt) { // true once it has landed
+    b.vy -= b.grav * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.life -= dt;
+    const onTree = burning.live.some((t) => !t.out && hypot(t.nd.x - b.x, t.nd.z - b.z) < 0.9 * t.s && b.y < t.nd.y + 6 * t.s);
+    if (b.life > 0 && b.y > 0 && !onTree && rockD(b.x, b.y, b.z) <= 0 && buildingsD(buildings, b.x, b.y, b.z) <= 0) return false;
+    if (blaze.douse(buildings, b.x, b.y, b.z)) { steam(b.x, b.y, b.z); if (Math.random() < 0.4) playSfx('douse'); }
+    for (const c of buildings) if (c.type === 'campfire' && !c.out && hypot(c.x - b.x, c.y - b.y, c.z - b.z) < 1) { c.soak = (c.soak || 0) + 0.3; }
+    return true;
+  }
   // fire hurts: you in any flame, animals and raiders in one that is out of control
   let burnT = 0;
   function tickBurns(dt) {
@@ -492,8 +538,8 @@ async function boot() {
     const step = burnT; burnT = 0;
     const me = F[CY] > 0 ? fires.heat(F[CX], F[CY] - 1.5, F[CZ]) : 0;
     if (me > 0.2) { player.takeDamage(11 * me * step, '🔥 You are burning! Get out of the fire'); playSfx('hurt'); }
-    if (!burning.live.length) return;
-    for (const c of new Set(burning.live.map((b) => b.chunk))) for (const f of c.fauna || []) {
+    if (!burning.live.length && !blaze.alight.length) return;
+    for (const c of new Set([...burning.live.map((b) => b.chunk), ...blaze.alight.map((b) => chunkAt(b.x, b.z)).filter(Boolean)])) for (const f of c.fauna || []) {
       if (f.dead) continue;
       const p = faunaPos(f, F[TIME]), k = fires.heat(p[0], p[1] - 0.3, p[2], 0.3, true);
       if (k > 0.2 && (f.hp -= 14 * k * step) <= 0) { f.hp = 0; removeNodeFromChunk(c, f); scheduleSave(); }
@@ -515,15 +561,21 @@ async function boot() {
     }
     burning.update(dt);
     burning.emit(fires, F[TIME], [UB[76], UB[77]], UB[63] * UB[99]);
+    blaze.emit(fires, F[TIME], [UB[76], UB[77]], UB[63] * UB[99], [F[CX], F[CY], F[CZ]]);
+    for (let i = puffs.length - 1; i >= 0; i--) {
+      const p = puffs[i];
+      if ((p.t -= dt) <= 0) puffs.splice(i, 1); else fires.add(p.x, p.y, p.z, 0.3, 0.3, { on: 0, seed: p.x % 10, smoke: 0.9 * p.t / p.life, top: 60 });
+    }
     fires.pack([sin(yw) * cp, sin(F[PIT]), -cos(yw) * cp], right);
     weatherSound.fire = fires.roar; weatherSound.firePan = fires.pan;
     UB[129] = fires.nLights; UB.set(fires.lights, 132);
     if (fires.n) Q.writeBuffer(fireBuf, 0, fires.data, 0, fires.n * FIRE_FLOATS);
   }
   let fireT = 0;
-  function tickFires(dt) {
+  function tickFires(dt, asleep = false) {
     if ((fireT += dt) < 1) return;
     const step = fireT; fireT = 0;
+    if (!asleep) blaze.tick(step, buildings, [UB[76], UB[77]], fireHarm);
     for (const b of buildings) {
       if (b.type !== 'campfire' || b.out || !chunkAt(b.x, b.z)) continue;
       const r = rainOn(b);
@@ -786,6 +838,7 @@ async function boot() {
       const shaftMat = id.includes('abyssal') || id.includes('obsidian') ? 16 : id === 'arcane_conduit' || id.includes('worldroot') ? 17 : 15;
       return { parts: [{ part: 'haft', mat: shaftMat, seed: 0.42 }, { part: 'staff_head', mat: gemMat, seed: id === 'arcane_conduit' || isHrt ? 0.88 : 0.42 }], style: 'recoil', scale: def?.tier >= 3 ? 0.60 : 0.54, off: [0.23, -0.22, -0.37], rot: [-0.18, 0.16, 0.06] };
     }
+    if (wc === 'bucket') return { parts: [{ part: 'bucket', mat: 15, seed: 0.42 }, ...(player.state.water ? [{ part: 'bucket_water', mat: 23, seed: 0.42 }] : [])], style: 'chop', scale: 0.80, off: [0.25, -0.12, -0.50], rot: [0.12, 0.5, 0] };
     if (wc === 'torch') return { parts: [{ part: 'haft', mat: 15, seed: 0.42 }, { part: 'torch_head', mat: 16, seed: 0.50 }], style: 'chop', scale: 0.52, off: [0.24, -0.22, -0.36], rot: [-0.20, 0.12, 0.08] };
     if (wc === 'bow') return { parts: [{ part: 'bow_body', mat: isHrt ? 17 : isObs ? 20 : 15, seed: isHrt ? 0.88 : 0.42 }], style: 'recoil', scale: id === 'crude_bow' ? 0.52 : 0.58, off: [0.21, -0.15, -0.38], rot: [-0.08, 0.18, 0.22] };
     if (wc === 'crossbow') return { parts: [{ part: 'crossbow_body', mat: headMat, seed: headSeed }], style: 'recoil', scale: id === 'light_crossbow' ? 0.56 : 0.64, off: [0.21, -0.16, -0.35], rot: [-0.02, 0.06, 0.02] };
@@ -804,6 +857,10 @@ async function boot() {
   }
 
   const vehScratch = new Float32Array(256 * 12);
+  // the instance's fourth number: a raft's sail, a campfire that is out, charred timber
+  const auxOf = (b) => (b.type === 'raft' ? (b.sailVis ?? ((b.sail || 0) / 3)) : b.type === 'campfire' ? (b.out ? -1 : 0) : burnAux(b));
+  const drawnAt = new WeakMap(); // building -> [its instance list, its place there]
+  const paintBuilding = (b) => { const [g, i] = drawnAt.get(b) || []; if (g?.buf && i < g.n) Q.writeBuffer(g.buf, i * 48 + 44, new Float32Array([auxOf(b)])); };
   function updateBuildingGroupInPlace(type) {
     const def = PIECE_MAP[type];
     if (!def) return;
@@ -816,7 +873,7 @@ async function boot() {
       if (count >= 256) break;
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
       const q = qAxis(0, 1, 0, rot);
-      const auxW = b.type === 'raft' ? (b.sailVis ?? ((b.sail || 0) / 3)) : b.type === 'campfire' && b.out ? -1 : 0;
+      const auxW = auxOf(b);
       const mt = b.matTier ? BUILD_MAT_MAP[b.matTier] : null;
       const o = count * 12;
       vehScratch[o] = b.x; vehScratch[o + 1] = b.y; vehScratch[o + 2] = b.z; vehScratch[o + 3] = 1;
@@ -845,10 +902,11 @@ async function boot() {
       }
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
       const q = qAxis(0, 1, 0, rot);
-      const auxW = b.type === 'raft' ? (b.sailVis ?? ((b.sail || 0) / 3)) : b.type === 'campfire' && b.out ? -1 : 0;
+      const auxW = auxOf(b);
       const matTierId = b.matTier || def.defaultMat || null;
       const mt = matTierId ? BUILD_MAT_MAP[matTierId] : null;
       const targetGroup = (matTierId === 'wood' && logGroups[b.type]) ? logGroups[b.type] : groups[def.idx];
+      drawnAt.set(b, [(matTierId === 'wood' && logBufs[b.type]) || bBufs[def.idx], targetGroup.length / 12]);
       targetGroup.push(b.x, b.y, b.z, 1, q[0], q[1], q[2], q[3], mt ? mt.mat : def.mat, mt ? mt.seed : 0.42, 1, auxW);
     }
     for (let i = 0; i < BUILD_PIECES.length; i++) {
@@ -1079,6 +1137,14 @@ async function boot() {
     setTime: (hr) => { dayTime = (((hr / 24) % 1) + 1) % 1; },
     setWind: (deg, str) => {
       weather.lockWind(deg, str);
+    },
+    burn: () => {
+      for (let t = 1; t < 12; t += 0.2) {
+        const x = F[CX] + F[FX] * t, y = F[CY] + F[FY] * t, z = F[CZ] + F[FZ] * t;
+        for (const b of buildings) if (buildingPieceD(b, x, y, z) > -0.15) return blaze.light(b, 0) ? `Set alight: ${PIECE_MAP[b.type].name}` : `${PIECE_MAP[b.type].name} does not burn, or burns already.`;
+        for (const c of chunksNear(x, z)) for (const nd of c.nodes) if (burning.fit(nd) && hypot(nd.x - x, nd.z - z) < nd.r && y < nd.y + nd.h && burning.ignite(c, nd)) return `Set alight: ${nd.whole.name}`;
+      }
+      return null;
     },
     strikeTree: () => {
       const me = [F[CX], F[CY], F[CZ]], d = 22, t = burning.target(chunksNear(me[0], me[2]), me[0] + sin(F[YAW]) * d, me[2] - cos(F[YAW]) * d, me, buildings);
@@ -2604,7 +2670,7 @@ async function boot() {
           if (machOpen && machOpen.id === removed.id) toggleMach(null);
           const def = PIECE_MAP[removed.type];
           if (def) {
-            const refund = removed.cost || def.cost;
+            const left = refundPart(removed), refund = Object.fromEntries(Object.entries(removed.cost || def.cost).map(([k, n]) => [k, left < 1 ? floor(n * left) : n]));
             const parts = [];
             for (const [id, qty] of Object.entries(refund)) {
               if (qty <= 0) continue;
@@ -2639,6 +2705,7 @@ async function boot() {
       return;
     }
     const def = player.getSelectedDef();
+    if (def.id === 'bucket') { useBucket(def); hudUI.sync(); return; }
     if (def.kind === 'build') {
       if (!buildPreview) return;
       if (buildPreview.piece.id === 'conveyor') {
@@ -3120,6 +3187,9 @@ async function boot() {
     if (i === 2 - LV) b.className = 'on';
     else b.onclick = () => { keep('vorx', 2 - i); location.reload(); };
   });
+  const fireBtns = $('fb').querySelectorAll('button'), showFire = () => fireBtns.forEach((b, i) => { b.className = fireHarm === !!i ? 'on' : ''; });
+  fireBtns.forEach((b, i) => { b.onclick = () => { fireHarm = !!i; keep('vorxFire', i); showFire(); }; });
+  showFire();
   document.addEventListener('pointerlockchange', () => {
     if (!document.pointerLockElement && !invOpen && !machOpen && !devOpen && performance.now() > suppressMenuUntil) ui(true);
     else if (document.pointerLockElement) ui(false);
@@ -3231,11 +3301,12 @@ async function boot() {
           if (!invOpen && aimTarget?.node?.type === 'campfire_out') { relight(aimTarget.node.building); break; }
           if (!invOpen && aimTarget?.node?.type === 'bed') {
             const bb = aimTarget.node.building;
+            if (blaze.near(bb.x, bb.z, 60)) { player.setStatus('🔥 You cannot sleep with a fire near by', 2); break; }
             player.state.spawnPos = [bb.x, bb.y + 0.6, bb.z];
             const isNight = dayTime < 0.25 || dayTime > 0.72;
             if (isNight) {
               // the sky moves on while you sleep
-              for (let left = ((0.27 - dayTime + 1) % 1) * DAY_LEN; left > 0; left--) { weather.step(min(left, 1), F[CX], F[CZ]); tickFires(1); }
+              for (let left = ((0.27 - dayTime + 1) % 1) * DAY_LEN; left > 0; left--) { weather.step(min(left, 1), F[CX], F[CZ]); tickFires(1, true); }
               clouds.redraw();
               dayTime = 0.27; // 06:30 dawn
               player.state.health = player.state.maxHealth;
@@ -3720,6 +3791,7 @@ async function boot() {
         };
         for (let i = bolts.length - 1; i >= 0; i--) {
           const b = bolts[i];
+          if (b.water) { if (moveWater(b, dt)) bolts.splice(i, 1); continue; }
           if (b.grav) b.vy -= b.grav * dt;
           b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
           b.life -= dt;
@@ -4448,7 +4520,7 @@ async function boot() {
     burning = startBurning(saved.burnt);
     player.loadState(saved.player);
     if (Array.isArray(saved.buildings)) {
-      buildings = saved.buildings;
+      buildings = saved.buildings; buildings.forEach(cleanFire);
       rebuildBuildingBuffers();
     }
     if (Array.isArray(saved.explored)) {

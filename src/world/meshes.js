@@ -1711,7 +1711,7 @@ export function meshLeopard() {
 export const VM_PARTS = [
   'hand', 'hand_half', 'hand_fist', 'haft', 'crude_haft', 'axe_head', 'crude_axe_head', 'pick_head', 'hammer_head',
   'sword_hilt', 'sword_blade', 'shortsword_blade', 'mace_head', 'spear_head',
-  'staff_head', 'wand_shaft', 'wand_gem', 'torch_head', 'gun_body', 'bow_body', 'crossbow_body',
+  'staff_head', 'wand_shaft', 'wand_gem', 'torch_head', 'bucket', 'bucket_water', 'gun_body', 'bow_body', 'crossbow_body',
 ];
 
 export function meshViewmodel(kind) {
@@ -1881,6 +1881,18 @@ export function meshViewmodel(kind) {
   } else if (kind === 'torch_head') {
     // pitch-soaked wrappings, charred; the flame itself is drawn by shaders/fire.js
     m.tube([[0, 0.27, 0], [0, 0.285, 0], [0, 0.32, 0], [0, 0.365, 0], [0, 0.385, 0]], (k) => [0.020, 0.032, 0.037, 0.034, 0.018][k], 9, true, () => -0.6);
+  } else if (kind === 'bucket' || kind === 'bucket_water') {
+    // a coopered pail hung from its handle; its water is a part of its own, shown while there is some
+    const N = 16, ring = (r, y, ao) => Array.from({ length: N }, (_, i) => m.v(sin(i / N * TAU) * r, y, cos(i / N * TAU) * r, ao));
+    const join = (a, b) => { for (let i = 0; i < N; i++) { const j = (i + 1) % N; m.quad(a[i], a[j], b[j], b[i]); } };
+    const cap = (r, y, ao) => { const a = ring(r, y, ao), c = m.v(0, y, 0, ao); for (let i = 0; i < N; i++) m.tri(c, a[i], a[(i + 1) % N]); };
+    if (kind === 'bucket_water') cap(0.122, -0.165, 0.5);
+    else {
+      join(ring(0.098, -0.36, 0.08), ring(0.136, -0.12, 0.08)); // staves outside, rim, inside, bottom
+      join(ring(0.136, -0.12, 0.2), ring(0.120, -0.12, 0.2)); join(ring(0.120, -0.12, 0.2), ring(0.086, -0.34, 0.2)); cap(0.087, -0.34, 0.2);
+      for (const [y, r] of [[-0.32, 0.1065], [-0.17, 0.1305]]) join(ring(r, y - 0.014, 0.5), ring(r + 0.004, y + 0.014, 0.5)); // iron hoops
+      m.tube(Array.from({ length: 9 }, (_, i) => { const a = i / 8 * Math.PI; return [cos(a) * 0.134, -0.13 + sin(a) * 0.135, 0]; }), () => 0.007, 6, true, () => 0.5);
+    }
   } else if (kind === 'gun_body') {
     // Stock + receiver + long forward barrel (-Z)
     box(-0.026, -0.04, 0.02, 0.026, 0.035, 0.16, 0.16);
