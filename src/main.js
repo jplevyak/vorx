@@ -9,12 +9,12 @@ import {
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, RAD, KS, NCHUNK,
   SURF_R, SURF_S, swellY,
 } from './engine/math.js';
-import { createWeather } from './world/weather.js';
+import { createWeather, snowLine, windMs } from './world/weather.js';
 import { createClouds } from './engine/clouds.js';
 import { biomeAt, biomeSpec, cardinalAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
 import {
   W_DENS, W_DETAIL, W_BLIT, W_WATER, W_SOLID, W_LEAF, W_ANIM, W_BIRD,
-  W_SURF, W_SPR, W_RAYS, W_RBLUR, W_POST, W_GHOST,
+  W_SURF, W_SPR, W_RAYS, W_RBLUR, W_POST, W_GHOST, RAIN,
 } from './shaders/wgsl.js';
 import {
   chunkPrims, buildTerrain, buildCollide, makeChunk, zoneP, BX, BY, SPAWN_XZ,
@@ -117,6 +117,7 @@ async function boot() {
   const sMap = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear' });
 
   const tShadow = [0, 1].map(() => tex(SHADOW, SHADOW, DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING));
+  const tRain = tex(RAIN.size, RAIN.size, DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
   const tDummy = tex(1, 1, DEPTH, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING);
   const tWater = tex(WATER, WATER, HDR, TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { mips: 5 });
   const tDetail = tex(1024, 1024, 'rgba8unorm', TU.RENDER_ATTACHMENT | TU.TEXTURE_BINDING, { mips: 11 });
@@ -126,9 +127,9 @@ async function boot() {
 
   const clouds = createClouds({ device, mod, format: HDR, sRep, sClamp });
 
-  const UB = new Float32Array(104), UBS = [new Float32Array(104), new Float32Array(104)];
+  const UB = new Float32Array(120), UBS = [new Float32Array(120), new Float32Array(120), new Float32Array(120)];
   const ubo = device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST });
-  const uboS = [0, 1].map(() => device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST }));
+  const uboS = [0, 1, 2].map(() => device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST }));
   const WT = new Float32Array(4);
   const uboW = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
 
@@ -150,9 +151,10 @@ async function boot() {
       { binding: 12, visibility: VF, texture: { viewDimension: '2d-array' } },
       { binding: 13, visibility: VF, texture: {} },
       { binding: 14, visibility: VF, texture: { viewDimension: '3d' } },
+      { binding: 15, visibility: VF, texture: { sampleType: 'depth' } },
     ],
   });
-  const mkBG0 = (u, sh) => device.createBindGroup({
+  const mkBG0 = (u, sh, rn) => device.createBindGroup({
     layout: bgl0,
     entries: [
       { binding: 0, resource: { buffer: u } },
@@ -170,10 +172,11 @@ async function boot() {
       { binding: 12, resource: clouds.vSky },
       { binding: 13, resource: clouds.vShadow },
       { binding: 14, resource: clouds.vNoise },
+      { binding: 15, resource: rn.createView() },
     ],
   });
-  const bg0 = [0, 1].map((k) => mkBG0(ubo, tShadow[k]));
-  const bg0s = [0, 1].map((k) => mkBG0(uboS[k], tDummy));
+  const bg0 = [0, 1].map((k) => mkBG0(ubo, tShadow[k], tRain));
+  const bg0s = [0, 1, 2].map((k) => mkBG0(uboS[k], tDummy, tDummy)); // two shadow maps, and the rain map
   const pl0 = device.createPipelineLayout({ bindGroupLayouts: [bgl0] });
 
   const bglBlit = device.createBindGroupLayout({
@@ -277,6 +280,9 @@ async function boot() {
   const pSurfA = scenePipe(mSurf, 'vs', 'fsA', [], { blend: PRE });
   const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
   const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD });
+  const pRain = scenePipe(mSpr, 'vsRain', 'fsRain', [ibSnow], { strip: true, blend: PRE });
+  const pFlake = scenePipe(mSpr, 'vsFlake', 'fsFlake', [ibSnow], { strip: true, blend: PRE });
+  const pSplash = scenePipe(mSpr, 'vsSplash', 'fsSplash', [ibSnow], { strip: true, blend: PRE });
   const pGl = scenePipe(mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, constants: { ROWS: 7 } });
   const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]);
   const pFolSh = shadowPipe(mSolid, 'vsFol', [vbFol, ibSolid], { layout: plFol, fsE: 'fsFolSh' });
@@ -338,7 +344,7 @@ async function boot() {
   function frameWeather() {
     const w = weather.here, st = weather.state;
     const lid = sstep(0.5, 0.95, w.cover), sheet = sstep(0.5, 0.95, w.mid);
-    const over = max(lid, sheet * 0.8), lum = 1 - 0.1 * over - 0.36 * w.dark * lid;
+    const over = max(lid, sheet * 0.8), lum = 1 - (0.1 * over + 0.28 * w.dark * lid) * mix(0.2, 1, UB[63]);
     // low sun through a still, damp morning raises mist
     const dawn = sstep(0.2, 0.26, dayTime) * sstep(0.36, 0.29, dayTime) * (1 - sstep(0.3, 0.6, st.str));
     const haze = 0.0018 * 9 ** min(1, w.fog + 0.35 * dawn);
@@ -360,6 +366,47 @@ async function boot() {
     cloudFrame.sun = SUN; cloudFrame.left = mix(0.25, 0.9, cov);
     for (let i = 0; i < 3; i++) { cloudFrame.sunC[i] = UB[100 + i] * (1 - 0.45 * sheet); cloudFrame.hor[i] = UB[60 + i]; }
   }
+  // rain and snow: how it falls, and the map of what stops it
+  const WRAP = 144, fall = new Float64Array(6), rain = { x: 0, z: 0, sx: 0, sz: 0, at: -1e9, on: false, n: 0 };
+  function frameRain(e, dt) {
+    const w = weather.here, st = weather.state, ms = windMs(st.str), wx = sin(st.ang) * ms, wz = -cos(st.ang) * ms;
+    const p = w.rain > 0.04 ? w.rain : 0, V = 10.5, sx = wx * 0.6 / V, sz = wz * 0.6 / V;
+    [wx * 0.6, -V, wz * 0.6, wx * 0.45, -1.5, wz * 0.45].forEach((v, i) => { fall[i] = ((fall[i] + v * dt) % WRAP + WRAP) % WRAP; });
+    const on = p > 0 || st.wet > 0.002 || st.snow > 0.002;
+    // redrawn when the player or the wind has moved on, and now and then for doors, rafts and new walls
+    const px = F[CX] + sx * F[CY], pz = F[CZ] + sz * F[CY];
+    if (on && F[CY] > -2 && (!rain.on || rain.n++ > 40 || hypot(px - rain.x, pz - rain.z) > 7 || hypot(sx - rain.sx, sz - rain.sz) > 0.03)) {
+      const m = UBS[2], k = 2 / RAIN.width, tx = RAIN.width / RAIN.size;
+      rain.x = round(px / tx) * tx; rain.z = round(pz / tx) * tx; rain.sx = sx; rain.sz = sz; rain.n = 0;
+      m.fill(0, 0, 16);
+      m[0] = k; m[4] = k * sx; m[12] = -k * rain.x; m[5] = k * sz; m[9] = k; m[13] = -k * rain.z; m[6] = -1 / RAIN.span; m[14] = RAIN.top / RAIN.span; m[15] = 1;
+      m[1] = 0; m[5] *= -1; m[9] *= -1; m[13] *= -1; // texture rows run down
+      Q.writeBuffer(uboS[2], 0, m);
+      bakeRain(e);
+    }
+    rain.on = on;
+    UB.set([rain.sx, rain.sz, snowLine(F[CX], F[CZ], w.cold), p, rain.x, rain.z, 1 / RAIN.width, st.wet, fall[0], fall[1], fall[2], st.snow, fall[3], fall[4], fall[5], 0], 104);
+    return p;
+  }
+  function bakeRain(e) {
+    const r = e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: vRain, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });
+    r.setBindGroup(0, bg0s[2]); r.setPipeline(pSolidSh);
+    const near = [], H = RAIN.width / 2 + 6;
+    for (const c of chunks.values()) if (abs((c.ci + 0.5) * CHK - F[CX]) < CHK / 2 + H && abs((c.cj + 0.5) * CHK - F[CZ]) < CHK / 2 + H) near.push(c);
+    for (const c of near) if (c.nv) { r.setVertexBuffer(0, c.vbT); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(c.ibT, 'uint32'); r.drawIndexed(c.nIdx, 1, 0, 0, c.nSolid); }
+    r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+    const put = (M, o) => { if (o?.n && o.buf) { r.setVertexBuffer(1, o.buf); r.drawIndexed(M.ib.length, o.n, M.i0, M.v0, 0); } };
+    for (const c of near) {
+      for (let k = 0; k < 5; k++) put(RUIN[k], c.ruins[k]);
+      for (let k = 0; k < 4; k++) put(SANCTUM_M[k], c.sanctumForges?.[k]);
+      put(DUNGEON_WALL_M, c.dungeonWalls); put(DUNGEON_PILLAR_M, c.dungeonPillars);
+    }
+    for (let k = 0; k < NB_PIECES; k++) put(BMESH[k], bBufs[k]);
+    for (const t of LOG_TYPES) put(LOG_MESH[t], logBufs[t]);
+    r.end();
+  }
+  const vRain = tRain.createView();
+  let raining = 0, rainT = 0;
   const cloudFrame = { x: 0, z: 0, sun: SUN, sunC: [0, 0, 0], top: [0, 0, 0], hor: [0, 0, 0], haze: 0, left: 1 };
   let weather = createWeather(WORLD_SEED);
   weather.step(0.01, 0, 0);
@@ -381,7 +428,7 @@ async function boot() {
     Q.writeBuffer(uboS[k], 0, m);
   }
   updateSunUniforms();
-  for (const k of [0, 1]) {
+  for (const k of [0, 1, 2]) {
     for (let i = 0; i < 3; i++) UBS[k][48 + i] = SUN[i];
     UBS[k][32] = 0; UBS[k][33] = -20; UBS[k][34] = 0; UBS[k][35] = 0; UBS[k][58] = 1;
   }
@@ -1157,6 +1204,7 @@ async function boot() {
 
   rseed(15);
   const ibSnowB = buf(Float32Array.from({ length: 9000 * 4 }, rnd), BU.VERTEX), nSnow = 9000;
+  const nFall = LV > 1 ? 7000 : LV ? 14000 : 22000, ibFall = buf(Float32Array.from({ length: nFall * 4 }, rnd), BU.VERTEX); // raindrops and flakes
 
   // ---------------------------------------------------------------- bake rock detail texture
   {
@@ -1630,6 +1678,7 @@ async function boot() {
     let r = e.beginRenderPass(waterPass[0]); r.setPipeline(pWater); r.setBindGroup(0, bgWater); r.draw(3); r.end();
     for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
     clouds.update(e, cloudFrame, weather, UB, 80);
+    raining = frameRain(e, min(F[TIME] - rainT, 0.1)); rainT = F[TIME];
     Q.writeBuffer(ubo, 0, UB);
 
     r = e.beginRenderPass(passScene);
@@ -1739,6 +1788,12 @@ async function boot() {
         r.drawIndexed(CABLE_SEG.ib.length, cableGhostCount, CABLE_SEG.i0, CABLE_SEG.v0, 0);
       }
       r.setPipeline(pSurfA); r.draw(SURF_R * SURF_S * 6);
+      if (raining) {
+        const n = (nFall * min(1, raining)) | 0, line = UB[106];
+        r.setVertexBuffer(0, ibFall);
+        if (cy > line - 26) { r.setPipeline(pFlake); r.draw(4, n); }
+        if (cy < line + 26) { r.setPipeline(pSplash); r.draw(4, n >> 3); r.setPipeline(pRain); r.draw(4, n); }
+      }
     } else {
       r.setPipeline(pSurf); r.draw(SURF_R * SURF_S * 6);
       r.setPipeline(pBack); r.draw(4);
@@ -4224,7 +4279,7 @@ async function boot() {
           `GPU: ${gpuName}  ·  Detail: ${['High', 'Medium', 'Low'][LV]}  ·  MSAA ${AA}x  ·  Shadow ${SHADOW}px\n` +
           `XYZ: ${F[CX].toFixed(1)}, ${F[CY].toFixed(1)}, ${F[CZ].toFixed(1)}  ·  Chunk (${ci}, ${cj})  ·  Facing ${dir} (${hd.toFixed(0)}° / ${(F[PIT] * 180 / PI).toFixed(0)}°)\n` +
           `Region: ${regionName(F[CX], F[CZ])}  ·  Ring ${card.ring} (${round(card.dist)}m)  ·  N:${round(card.wN * 100)} S:${round(card.wS * 100)} E:${round(card.wE * 100)} W:${round(card.wW * 100)} WZ:${round(card.warZone * 100)}\n` +
-          `World: ${fmtClock(dayTime)}  ·  ${weather.name()}  ·  Wind ${mph} mph  ·  Chunks ${chunks.size}  ·  Buildings ${buildings.length}  ·  ${fl}`;
+          `World: ${fmtClock(dayTime)}  ·  ${raining && F[CY] > UB[106] ? 'Snow' : weather.name()}  ·  Wind ${mph} mph  ·  Chunks ${chunks.size}  ·  Buildings ${buildings.length}  ·  ${fl}`;
         F[HUDT] = 0; hPer = hMin; hN = 0; hMax = 0; hMin = 1e9; hLate = 0;
       }
     }

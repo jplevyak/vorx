@@ -5,20 +5,21 @@
 // The systems, the clouds and the wind-blown layers all move by adding up wind x time, so a change of wind
 // bends their path and never makes them jump.
 import { cardinalAt } from './terrain.js';
-import { PI, TAU, clamp, cos, fbm, mix, sin, sstep, vnoise } from '../engine/math.js';
+import { PI, TAU, clamp, cos, fbm, max, min, mix, sin, sstep, vnoise } from '../engine/math.js';
 
 // cover: share of the sky the low clouds fill; type: 0 stratus, .5 cumulus, 1 cumulonimbus; dark: how much water they hold;
 // mid: altocumulus, thickening to altostratus; high: cirrus, thickening to cirrostratus
-const FIELDS = ['cover', 'type', 'dark', 'mid', 'high', 'rain', 'storm', 'fog', 'wind'];
-const row = (...v) => Object.fromEntries(FIELDS.map((f, i) => [f, v[i]]));
+const FIELDS = ['cover', 'type', 'dark', 'mid', 'high', 'rain', 'storm', 'fog', 'wind', 'cold'];
+const row = (...v) => Object.fromEntries(FIELDS.map((f, i) => [f, v[i] ?? 0]));
 export const PRESETS = {
-  //             cover type dark mid  high rain storm fog wind
+  //             cover type dark mid  high rain storm fog wind cold
   clear:    row(0.04, 0.40, 0.0, 0.00, 0.22, 0.0, 0, 0.00, 0.46),
   fair:     row(0.34, 0.50, 0.0, 0.12, 0.40, 0.0, 0, 0.00, 0.60),
   cloudy:   row(0.60, 0.60, 0.2, 0.40, 0.55, 0.0, 0, 0.04, 0.72),
   overcast: row(0.94, 0.22, 0.4, 0.75, 0.70, 0.0, 0, 0.10, 0.60),
   rain:     row(1.00, 0.36, 0.8, 0.90, 0.80, 0.6, 0, 0.24, 0.80),
   storm:    row(0.86, 1.00, 1.0, 0.70, 0.90, 1.0, 1, 0.20, 1.00),
+  snow:     row(0.96, 0.30, 0.3, 0.80, 0.70, 0.7, 0, 0.30, 0.40, 1), // rain, with the snow line brought down to the sea
   fog:      row(0.80, 0.05, 0.1, 0.30, 0.30, 0.0, 0, 1.00, 0.12),
 };
 const SCALE = [[0.12, 'clear'], [0.34, 'fair'], [0.55, 'cloudy'], [0.70, 'overcast'], [0.83, 'rain'], [0.96, 'storm']].map(([s, k]) => [s, PRESETS[k]]);
@@ -37,9 +38,15 @@ export function fromSeverity(s, out = {}) {
   return out;
 }
 
+// height above which rain falls as snow
+export function snowLine(x, z, cold = 0) {
+  const c = cardinalAt(x, z);
+  return mix(mix(34, 16.5, sstep(560, 860, c.dist)), 7, c.wN) + c.wS * 9 - cold * 60; // none in the tropical islands at the centre
+}
+
 export function createWeather(seed, saved) {
   const sx = (seed % 977) * 13.7, sz = (seed % 1009) * 7.9;
-  const st = { t: 0, ang: 0.75, str: 0.62 };
+  const st = { t: 0, ang: 0.75, str: 0.62, wet: 0, snow: 0 }; // wet, snow: how soaked the ground is, how thick the snow lies
   for (const [k] of LAYERS) st[k] = [0, 0];
   let windLock = false, forced = null, forceK = 0, forceTo = 0;
 
@@ -67,6 +74,9 @@ export function createWeather(seed, saved) {
     if (d) forceK = Math.abs(d) < dt / 6 ? forceTo : forceK + Math.sign(d) * dt / 6;
     const now = at(x, z), k = here.cover === undefined ? 1 : 1 - Math.exp(-dt / 3);
     for (const f of FIELDS) here[f] = mix(here[f] ?? 0, now[f], k);
+    const p = here.rain;
+    st.wet = clamp(st.wet + (p > 0.04 ? dt * p / 14 : -dt / 110), 0, p > 0.04 ? max(st.wet, min(1, 0.35 + p)) : 1);
+    st.snow = clamp(st.snow + (p > 0.04 ? dt * p / 40 : -dt / 260), 0, 1);
     if (!windLock) {
       st.ang = (st.ang + (sin(st.t * 0.027) * 0.045 + cos(st.t * 0.013) * 0.025) * dt + TAU) % TAU;
       const want = clamp(here.wind + 0.16 * sin(st.t * 0.038 + 0.9), 0.04, 1);
@@ -93,6 +103,7 @@ export function createWeather(seed, saved) {
     if (Number.isFinite(saved.ang)) st.ang = ((saved.ang % TAU) + TAU) % TAU;
     if (Number.isFinite(saved.str)) st.str = clamp(saved.str, 0, 1);
     for (const [k] of LAYERS) st[k] = [...saved[k]];
+    for (const k of ['wet', 'snow']) if (Number.isFinite(saved[k])) st[k] = clamp(saved[k], 0, 1);
   } else openFair(0, 0);
 
   return {
@@ -112,7 +123,7 @@ export function createWeather(seed, saved) {
     // the plain name of the weather overhead
     name() {
       const h = here;
-      return h.fog > 0.6 ? 'Fog' : h.storm > 0.5 ? 'Storm' : h.rain > 0.3 ? 'Rain clouds' : h.cover > 0.78 ? 'Overcast' : h.cover > 0.47 ? 'Cloudy' : h.cover > 0.16 ? 'Fair' : 'Clear';
+      return h.fog > 0.6 ? 'Fog' : h.storm > 0.5 ? 'Storm' : h.rain > 0.3 ? (h.cold > 0.5 ? 'Snow' : 'Rain') : h.cover > 0.78 ? 'Overcast' : h.cover > 0.47 ? 'Cloudy' : h.cover > 0.16 ? 'Fair' : 'Clear';
     },
     export: () => structuredClone(st),
   };

@@ -6,6 +6,8 @@ import { clawFrame } from "../world/crawlers.js";
 import { BIRDS } from "../world/birds.js";
 import { W_SKYCLOUDS } from "./clouds.js";
 
+export const RAIN = { size: LV > 1 ? 256 : 512, width: 64, top: 76, span: 82 }; // the rain map: texels, metres across, highest point, depth
+
 // ============================================================================
 // WGSL sources
 // ============================================================================
@@ -254,7 +256,10 @@ export const S_G = /*wgsl*/`
 struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, skyH: vec4f, sunC: vec4f, lamp: vec4f, baseL: vec4f,
   // weather (see frameWeather in main.js): wnd = wind xz x strength, distance the gusts have travelled xz; cA, cM = the two sky maps' offsets, layers,
   // blend, haze; cS = cloud shadow map; cO = offsets of cirrus and altocumulus; cV = their amounts, overcast, skylight left; sun0 = sunlight above the clouds
-  wnd: vec4f, cA: vec4f, cM: vec4f, cS: vec4f, cO: vec4f, cV: vec4f, sun0: vec4f };
+  wnd: vec4f, cA: vec4f, cM: vec4f, cS: vec4f, cO: vec4f, cV: vec4f, sun0: vec4f,
+  // rn = slant of the rain xz (metres sideways per metre fallen), snow line, how hard it falls; rc = centre of the rain map xz, 1 / its width, wetness;
+  // ro = distance the rain has fallen, snow on the ground; so = distance the snow has fallen
+  rn: vec4f, rc: vec4f, ro: vec4f, so: vec4f };
 const SIG = vec3f(.058, .0235, .0195);
 const KD = vec3f(.056, .0245, .0170);
 const WCOL = vec3f(.16, .58, .90);
@@ -314,6 +319,31 @@ export const S_B = S_G + /*wgsl*/`
 @group(0) @binding(10) var sM: sampler;
 @group(0) @binding(11) var tH: texture_2d<f32>; // land height, metres
 `+ W_SKYCLOUDS + /*wgsl*/`
+// the rain map: what the rain sees as it falls, as depth. Slanted with the wind, so a point and the drop that hits it share a texel.
+@group(0) @binding(15) var tRn: texture_depth_2d;
+const RTOP = ${RAIN.top}.; const RSPAN = ${RAIN.span}.;
+fn rainUV(p: vec3f) -> vec2f { return (p.xz + g.rn.xy * p.y - g.rc.xy) * g.rc.z; }
+// 1 where rain reaches p, 0 under a roof; open country beyond the map
+fn rainAt(p: vec3f) -> f32 {
+  let u = rainUV(p); let e = max(abs(u.x), abs(u.y));
+  if (e > .5) { return 1.; }
+  return mix(textureSampleCompareLevel(tRn, sS, u + .5, (RTOP - p.y - .16) / RSPAN), 1., ss(.44, .5, e));
+}
+fn h22(p: vec2f) -> vec2f { var q = fract(p.xyx * vec3f(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
+// slopes of the rings drops make on water
+fn rings(p: vec2f, rain: f32) -> vec2f {
+  var s = vec2f(0.);
+  for (var k = 0; k < 3; k++) {
+    let q = p * 2.6 + vec2f(f32(k) * 17.3, f32(k) * 5.1); let id = floor(q); let h = h22(id + f32(k) * 31.);
+    let tt = g.cam.w * 1.6 + h.x; let h2 = h22(id * 1.7 + floor(tt) * 13.1 + f32(k));
+    if (h2.x > rain * 1.1) { continue; }
+    let life = fract(tt); let d = q - id - .3 - .4 * vec2f(h.y, h2.y); let r = length(d) + 1e-4; let x = r - life * .5;
+    s += d / r * sin(x * 44.) * exp(-x * x * 160.) * (1. - life) * ss(.55, .4, r);
+  }
+  return s;
+}
+// snow lying at height y on ground facing n (n.y); lumpy at its lower edge
+fn snowAt(y: f32, ny: f32, lump: f32) -> f32 { return g.ro.w * ss(g.rn.z - 2., g.rn.z + 2., y + (lump - .5) * 6.) * ss(.35, .7, ny); }
 fn shUV(p: vec3f) -> vec3f { let s = g.sm * vec4f(p, 1.); return vec3f(s.x * .5 + .5, .5 - s.y * .5, s.z - .0007); }
 fn shadow1(p: vec3f) -> f32 { let s = shUV(p); return textureSampleCompareLevel(tSh, sS, s.xy, s.z) * cloudSh(p); }
 fn shadow4(p: vec3f) -> f32 {
@@ -328,6 +358,7 @@ fn shadow9(p: vec3f) -> f32 {
   return a / 9. * cloudSh(p);
 }
 const HAZE = vec3f(.64, .79, 1.) * 1.25;
+fn waterLit() -> f32 { return (.2 + .8 * g.skyH.w) * g.cV.w * (1. - .4 * g.cV.z); } // daylight that enters the sea
 const WUP = .55; // the light the water scatters back up, against the light it scatters sideways under water
 fn air() -> bool { return g.mis.w > .5; } // the camera is above the water
 fn wa(y: f32) -> f32 { return ss(-.3, .3, y); } // 0 under the water, 1 in the air
@@ -355,7 +386,7 @@ fn amb(p: vec3f, n: vec3f, sky: f32, z: f32) -> vec3f {
   // in the air: sky above, warm/cool bounce below, scaled by day-night factor
   // (under cloud it comes evenly from a grey lid, a little more of it than from a blue sky)
   let blue = mix(vec3f(.07, .12, .24), vec3f(.42, .58, .92) * .75, df);
-  let skyA0 = mix(blue, dot(blue, vec3f(.25, .6, .15)) * vec3f(2.3, 2.42, 2.58), g.cV.z) * g.cV.w;
+  let skyA0 = mix(blue, dot(blue, vec3f(.25, .6, .15)) * vec3f(2.3, 2.42, 2.58) * mix(1.25, 1., df), g.cV.z) * g.cV.w;
   let gndA0 = mix(vec3f(.04, .05, .08), vec3f(.30, .26, .20) * .45, df) * g.cV.w * (1. + .5 * g.cV.z);
   let a = mix(gndA0, skyA0, up) * (.35 + .65 * sky);
   return mix(w, a, wa(p.y));
@@ -393,7 +424,7 @@ fn skyA(rd: vec3f) -> vec3f {
   return mix(g.skyH.rgb, c, exp(-max(g.cM.w - .0018, 0.) * 130. / max(y, .004)));
 }
 // deep water seen from the air, along rd (pointing down)
-fn deepA(rd: vec3f, z: f32) -> vec3f { return fogIn(vec3f(0.), rd, 1e3, z, g.sun.xyz) * WUP * (.2 + .8 * g.skyH.w); }
+fn deepA(rd: vec3f, z: f32) -> vec3f { return fogIn(vec3f(0.), rd, 1e3, z, g.sun.xyz) * WUP * waterLit(); }
 // From the air: a point under the water is seen through the water below the surface; past draw distance fades to sky/deep water; then haze.
 fn fogA(c: vec3f, wp: vec3f, z: f32) -> vec3f {
   let v = wp - g.cam.xyz; let d = length(v); let rd = v / d;
@@ -404,7 +435,7 @@ fn fogA(c: vec3f, wp: vec3f, z: f32) -> vec3f {
     // Use exact ray-to-water-surface distance so drawn seabed cells match fsB & fsA with zero seam or flicker
     let dSurf = select(d, min(max(g.cam.y, 0.) / max(-rd.y, 1e-4), d), rd.y < -1e-4);
     let dw = max(d - dSurf, 0.);
-    col = c * exp(-sg(z) * dw) + fogIn(wp - rd * dw, rd, dw, z, g.sun.xyz) * WUP * (.2 + .8 * g.skyH.w);
+    col = c * exp(-sg(z) * dw) + fogIn(wp - rd * dw, rd, dw, z, g.sun.xyz) * WUP * waterLit();
     col = mix(deepA(rd, z), col, ss(172., 108., dh));
     dHaze = dSurf;
   } else if (dh > 112.) {
@@ -890,12 +921,23 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     alb = mix(alb, vec3f(1., .75, .6), ss(.8, 1., i.ao) * .35);
     emi = alb * .01; flu = .75; gloss = .25; bump = 1.5;
   }
+  // rain darkens and polishes what it can reach, stands in hollows of level ground, and lies as snow higher up
+  var pud = 0.; var lay = sand; // lay: smooth cover that hides the cracks
+  if (g.rc.w + g.ro.w > .002 && i.wp.y > -.2 && mat != 22) {
+    let ex = rainAt(i.wp + n0 * .12) * ss(.9, 1.5, dist);
+    let w = g.rc.w * ex * mix(.35, 1., ss(-.3, .5, n0.y)) * ss(-.2, .3, i.wp.y);
+    alb *= 1. - .32 * w * ss(.9, .4, gloss); gloss = mix(gloss, max(gloss, .62), w * .9);
+    if (mat == 0 || mat == 16) { pud = ss(.955, .985, n0.y) * ss(.55, .42, big2 * .65 + B.h * .35 + (1. - w) * .3) * w * (1. - sand); }
+    let sn = snowAt(i.wp.y, n0.y, big2) * ex;
+    alb = mix(alb, vec3f(.84, .89, .95) * (.88 + .18 * B.h), sn); emi *= 1. - sn; flu *= 1. - sn; bump = mix(bump, .28, sn); gloss = mix(gloss, .3, sn); pud *= 1. - sn;
+    alb *= 1. - .35 * pud; bump *= 1. - .9 * pud; lay = max(sn, pud);
+  }
   sgro *= 1. - sand;
   let rip = select(0., flt * sand * ss(2.8, 1.2, i.wp.y) * cos((i.wp.x * .8 + i.wp.z * .35) * 5. + A.c * 9.) * .65, mat == 0);
   let N = normalize(qrot(i.q, normalize(on + (A.n * .85 + B.n * .65 + C.n * .45 * ss(60., 12., dist) + F.n * .5 * fk) * bump + vec3f(.8, sgro, .35) * vec3f(rip, 1., rip))));
   let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
   let v1 = vol(i.wp + n0 * 1.5); let v2 = vol(i.wp + n0 * 4.5);
-  let ao = (sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45) * vao * mix(ss(.12, .6, hgt), 1., max(sand, f32(mat == 6 || mat >= 8)));
+  let ao = (sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45) * vao * mix(ss(.12, .6, hgt), 1., max(max(sand, lay), f32(mat == 6 || mat >= 8)));
   let z = zone(i.wp);
   let E = sunE(i.wp.y, z) * shadow9(i.wp + n0 * .35);
   let ndl = sat(dot(N, L));
@@ -906,6 +948,11 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   c += E * (.25 + ca) * pow(sat(dot(N, H)), mix(10., 70., gloss)) * gloss * ndl * 1.8;
   c += (amb(i.wp, reflect(-V, N), v1.g, z) + side(i.wp, reflect(-V, N), sat((v2.r - .5) * 2.7), z)) * ao * (.08 + gloss) * .6 * pow(1. - sat(dot(N, V)), 2.5);
   c += lamps(i.wp, N, V, alb, gloss);
+  if (pud > .02) {
+    let r = rings(i.wp.xz, g.rn.w) * ss(16., 6., dist) * .5; let pn = normalize(vec3f(r.x, 1., r.y));
+    var R = reflect(-V, pn); R.y = abs(R.y);
+    c = mix(c, skyA(R), pud * (.03 + .97 * pow(1. - sat(dot(pn, V)), 5.)) * (.3 + .7 * v1.g)) + E * pow(sat(dot(R, L)), 400.) * 8. * pud;
+  }
   return fin(fog(c, i.wp, z));
 }
 
@@ -970,8 +1017,9 @@ struct FO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   }
   let tone = .42 + .95 * t.g + .2 * t.b;
   let stem = t.a;
-  let alb = mix(mix(darkL, litL, ss(.1, .9, lit)) * tone, vec3f(.17, .13, .09), stem);
-  let gloss = select(.22, .36, mat == 6);
+  let snow = snowAt(i.wp.y, i.n.y * .6 + .35 * lit + .1, hue) * .8;
+  let alb = mix(mix(mix(darkL, litL, ss(.1, .9, lit)) * tone, vec3f(.17, .13, .09), stem) * (1. - .2 * g.rc.w), vec3f(.80, .86, .93), snow);
+  let gloss = select(.22, .36, mat == 6) + .5 * g.rc.w;
   let N = normalize(i.n); // crown-volume normal, deliberately the same on both faces
   let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
   let v1 = vol(i.wp + N * 1.5); let v2 = vol(i.wp + N * 4.5);
@@ -986,7 +1034,7 @@ struct FO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   var c = alb * (dl + am) + emi * (1. - stem) + alb * .45 * dot(dl + am, vec3f(.1, .5, .5));
   // light through the leaf: part of the shadowed sun term, so shaded crowns do not glow
   let thru = select(.22 * sat(-dot(N, L)), .3 * sat(dot(N, L)), under) + .55 * pow(sat(-dot(V, L)), 4.);
-  c += E * litL * tone * thru * (.35 + .65 * lit) * (1. - stem);
+  c += E * litL * tone * thru * (.35 + .65 * lit) * (1. - stem) * (1. - snow);
   c += E * pow(sat(dot(N, normalize(V + L))), 24.) * gloss * .35;
   c += lamps(i.wp, N, V, alb, gloss);
   return vec4f(fin(fog(c, i.wp, z)).rgb, cov);
@@ -1023,6 +1071,8 @@ fn r01(v: vec3u) -> vec3f { return vec3f(v >> vec3u(8u)) / 16777216.; }
   let sd = select(f32(corner & 1u) * 2. - 1., 0., corner == 6u);
   var hgt = mix(.15, .42, b.x * b.x * .6 + a.z * .4) * mix(.65, 1.35, ss(.3, .65, patch_)) * (.45 + .55 * cover) * stand;
   let thin = sqrt(keep);
+  var wet = 0.; var snow = 0.;
+  if (g.rc.w + g.ro.w > .002) { let ex = rainAt(root + vec3f(0., .3, 0.)); wet = g.rc.w * ex; snow = snowAt(p.y, n.y, textureSampleLevel(tD, sR, p.zx * .031, 2.).a) * ex; hgt *= 1. - .5 * snow; }
   let wid = .0078 * GWIDTH * (.75 + .5 * b.y) / max(thin, .16) * stand;
   // leaning its own way, pushed by travelling gusts, and parted around the player's feet
   let ya = b.z * 6.2832;
@@ -1047,7 +1097,7 @@ fn r01(v: vec3u) -> vec3f { return vec3f(v >> vec3u(8u)) / 16777216.; }
   let straw = ss(.90, 1.05, b.y + (1. - gm.a) * .16) * .6; // dead blades, more of them on dry ground
   let hue = mix(vec3f(1.), mix(vec3f(1.22, 1.06, .85), vec3f(.82, .98, 1.02), a.x), .8) * (.82 + .36 * b.z);
   let up = t * ss(0., .2, hgt);
-  let alb = mix(base * hue, vec3f(dot(base, vec3f(.5))) * vec3f(1.75, 1.45, .80), straw) * mix(.42, 1.38, up);
+  let alb = mix(mix(base * hue, vec3f(dot(base, vec3f(.5))) * vec3f(1.75, 1.45, .80), straw) * mix(.42, 1.38, up) * (1. - .12 * wet), vec3f(.80, .86, .93), snow * (.35 + .6 * t));
   let gn = normalize(vec3f(sdir.y, 0., -sdir.x)); // blade face
   let N = normalize(n + gn * sign(dot(gn, V)) * .35 + vec3f(ld.x, 0., ld.y) * bl * .25);
   let L = g.sun.xyz;
@@ -1058,7 +1108,7 @@ fn r01(v: vec3u) -> vec3f { return vec3f(v >> vec3u(8u)) / 16777216.; }
   let dl_ = E * sat(dot(N, L) * .82 + .18) * .93 + amb(w, N, v1.g, z) * ao;
   var c = alb * dl_ + alb * .45 * dot(dl_, vec3f(.1, .5, .5));
   c += E * alb * (.22 * sat(-dot(gn * sign(dot(gn, V)), L)) + .8 * pow(sat(-dot(V, L)), 4.)) * t; // light through the blade
-  c += E * pow(sat(dot(N, normalize(V + L))), 18.) * .05 * t;
+  c += E * pow(sat(dot(N, normalize(V + L))), 18.) * (.05 + .22 * wet) * t;
   c += lamps(w, N, V, alb, .1);
   o.cp = g.vp * vec4f(w, 1.); o.c = fin(fog(c, w, z)).rgb; o.x = sd;
   return o;
@@ -2323,7 +2373,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) r
 @fragment fn fsA(i: VO) -> @location(0) vec4f {
   let v = i.wp - g.cam.xyz; let d = length(v); let V = v / d;
   let fl = ss(260., 60., d);
-  let s = (textureSample(tW, sR, i.wp.xz / 13.).ba + textureSample(tW, sR, i.wp.zx / 4.7 + .2).ba * .7 + textureSample(tW, sR, i.wp.xz / 37. + .6).ba * .8) * fl;
+  let s = (textureSample(tW, sR, i.wp.xz / 13.).ba + textureSample(tW, sR, i.wp.zx / 4.7 + .2).ba * .7 + textureSample(tW, sR, i.wp.xz / 37. + .6).ba * .8) * fl + select(vec2f(0.), rings(i.wp.xz, g.rn.w) * ss(22., 8., d) * .45, g.rn.w > .02 && d < 22.);
   let sn = swell(i.rp, g.cam.w, length(i.rp - g.cam.xz)).n;
   let n = normalize(sn / sn.y + vec3f(s.x, 0., s.y));
   let ci = sat(dot(-V, n));
@@ -2366,6 +2416,59 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) r
 
 // ---------------------------------------------------------------- sprites: bubbles (alpha) and drifting particles (additive)
 export const W_SPR = S_B + /*wgsl*/`
+struct PO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) c: vec4f };
+// the light on a drop or flake in the air
+fn airLit(p: vec3f) -> vec3f { return g.skyH.rgb * .95 + vec3f(.10, .12, .16) * (1. - g.skyH.w) + g.sunC.rgb * cloudSh(p) * .30 + g.lamp.rgb * .25 * ss(g.lamp.w, 0., distance(p, g.cam.xyz)); }
+fn around(a: vec3f, off: vec3f, B: f32) -> vec3f { return g.cam.xyz + (fract((a * B + off - g.cam.xyz) / B) - .5) * B; }
+// falling rain: streaks along the slant, a near shower and a coarser one behind it
+@vertex fn vsRain(@builtin(vertex_index) vi: u32, @location(0) a: vec4f) -> PO {
+  var o: PO; o.cp = vec4f(0., 0., -1., 1.); let q = quad(vi);
+  let far = a.w > .55; let B = select(18., 36., far);
+  let p = around(a.xyz, g.ro.xyz, B); let v = p - g.cam.xyz; let d = length(v);
+  if (p.y < 0. || d > B * .5 || d < .5 || dot(v, g.fwd.xyz) < 0. || p.y > g.rn.z + (a.x - .5) * 3. || rainAt(p) < .5) { return o; }
+  let dir = normalize(vec3f(g.rn.x, -1., g.rn.y)); let len = select(.5, 1.0, far) * (.7 + .6 * fract(a.w * 37.));
+  let w0 = select(.0028, .0065, far); let w = max(w0, d * .0010);
+  let x = p - dir * len * (q.y * .5 + .5) + normalize(cross(dir, v)) * q.x * w;
+  o.cp = g.vp * vec4f(x, 1.); o.uv = q;
+  o.c = vec4f(airLit(p), .62 * w0 / w * ss(.5, 1.6, d) * ss(B * .5, B * .36, d));
+  return o;
+}
+@fragment fn fsRain(i: PO) -> @location(0) vec4f { let k = i.c.a * (1. - i.uv.x * i.uv.x) * ss(1., .1, abs(i.uv.y)); return vec4f(i.c.rgb * k, k); }
+// snowflakes: slow, wandering
+@vertex fn vsFlake(@builtin(vertex_index) vi: u32, @location(0) a: vec4f) -> PO {
+  var o: PO; o.cp = vec4f(0., 0., -1., 1.); let q = quad(vi); let t = g.cam.w;
+  let far = a.w > .5; let B = select(16., 36., far); let h = fract(a.w * 91.);
+  let p = around(a.xyz, g.so.xyz, B) + .22 * vec3f(sin(t * (1. + h) + a.x * 60.), 0., cos(t * (1.3 - h * .5) + a.z * 70.));
+  let d = distance(p, g.cam.xyz);
+  if (p.y < 0. || d > B * .5 || d < .4 || p.y < g.rn.z + (a.x - .5) * 3. || rainAt(p) < .5) { return o; }
+  let s0 = mix(.010, .024, h); let s = max(s0, d * .0012);
+  o.cp = g.vp * vec4f(p + (g.right.xyz * q.x + g.up.xyz * q.y) * s, 1.); o.uv = q;
+  o.c = vec4f(airLit(p) * 1.15, .9 * (s0 / s) * ss(.4, 1.2, d) * ss(B * .5, B * .36, d));
+  return o;
+}
+@fragment fn fsFlake(i: PO) -> @location(0) vec4f { let k = i.c.a * ss(1., .35, length(i.uv)); return vec4f(i.c.rgb * k, k); }
+// splashes: each lands wherever the rain map says the rain is stopped, be it ground, roof or sea
+@vertex fn vsSplash(@builtin(vertex_index) vi: u32, @location(0) a: vec4f) -> PO {
+  var o: PO; o.cp = vec4f(0., 0., -1., 1.); let q = quad(vi);
+  let tt = g.cam.w * 4.2 + a.z * 7.; let life = fract(tt); let h = h22(a.xy * 97. + floor(tt) * 3.7);
+  let R = select(9., 24., a.w > .5);
+  let U = g.cam.xz + g.fwd.xz * R * .45 + g.rn.xy * (g.cam.y - 1.6) + (h - .5) * R;
+  let uv = (U - g.rc.xy) * g.rc.z + .5; if (any(uv < vec2f(0.)) || any(uv >= vec2f(1.))) { return o; }
+  var y = RTOP - textureLoad(tRn, vec2i(uv * ${RAIN.size}.), 0) * RSPAN;
+  if (y < 1.) { y = max(y, swell(U, g.cam.w, 0.).o.y); }
+  if (y > g.rn.z) { return o; }
+  let p = vec3f(U.x - g.rn.x * y, y, U.y - g.rn.y * y); let d = distance(p, g.cam.xyz);
+  if (d < .6) { return o; }
+  let s = mix(.035, .075, a.w) * (.5 + .7 * life);
+  o.cp = g.vp * vec4f(p + (normalize(vec3f(g.right.x, 0., g.right.z)) * q.x + vec3f(0., q.y * .7 + .75, 0.)) * s, 1.); o.uv = vec2f(q.x, q.y);
+  o.c = vec4f(airLit(p), .5 * (1. - life) * ss(R, R * .6, d));
+  return o;
+}
+@fragment fn fsSplash(i: PO) -> @location(0) vec4f {
+  let r = length(vec2f(i.uv.x, (i.uv.y + 1.) * .62)); let an = atan2(i.uv.x, i.uv.y + 1.02);
+  let k = i.c.a * ss(1., .86, r) * (ss(.45, .9, r) * (.45 + .55 * ss(-.2, .6, sin(an * 9.))) + .5 * ss(.5, 0., r));
+  return vec4f(i.c.rgb * k, k);
+}
 struct VO { @builtin(position) cp: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) pr: vec4f, @location(2) wp: vec3f };
 fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
 @vertex fn vsBub(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> VO {

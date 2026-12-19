@@ -138,9 +138,17 @@ fn hg(mu: f32, k: f32) -> f32 { return (1. - k * k) / (12.566 * pow(1. + k * k -
     T *= 1. - a;
     if (T < .015) { T = 0.; break; }
   }
-  if (wA <= 0.) { return vec4f(0., 0., 0., 1.); }
-  let far = exp(-tA / wA * c.hor.w); // distant clouds pale into the horizon
-  L = mix(c.hor.rgb * (1. - T), L, far);
+  if (wA > 0.) { L = mix(c.hor.rgb * (1. - T), L, exp(-tA / wA * c.hor.w)); } // distant clouds pale into the horizon
+  // curtains of rain hanging under the clouds, seen from outside them
+  var rn = 0.; let r1 = min(t0, 14000.); let rt = (r1 - 500.) / 10.;
+  for (var i = 0; i < 10 && r1 > 500.; i++) {
+    let t = 500. + (f32(i) + j) * rt; let q = d.xz * t;
+    let w = textureSampleLevel(tWx, sC, (q + c.pos.xy - c.map.xy) * c.map.z + .5, 0.).a; if (w < .05) { continue; }
+    let s = textureSampleLevel(tN, sR, vec3f(q.x + c.pos.z, d.y * t * .12, q.y + c.pos.w) / CTILE * 1.7, 0.).a;
+    rn += w * ss(.3, .65, s) * rt * exp(-t * c.hor.w);
+  }
+  let R = exp(-rn * .0009);
+  L = L * R + c.hor.rgb * .62 * (1. - R); T *= R;
   return vec4f(min(L, vec3f(40.)), T);
 }
 // sunlight left under the clouds. The map lies in the plane at the reference height, so the sun can move without it smearing.
@@ -168,7 +176,8 @@ fn lowClouds(d: vec3f) -> vec4f { return mix(lowAt(d, g.cA.xy, g.cM.x), lowAt(d,
 fn cloudSh(p: vec3f) -> f32 {
   let q = (p.xz + g.sun.xz / max(g.sun.y, .1) * (${CLOUD.ref}. - p.y) - g.cS.xy) * g.cS.z;
   let e = max(abs(q.x), abs(q.y));
-  return mix(.2 + .8 * textureSampleLevel(tCs, sC, q + .5, 0.).r, g.cS.w, ss(.42, .5, e));
+  let least = mix(.6, .2, g.skyH.w); // keep nights under cloud dark, not black
+  return mix(least + (1. - least) * textureSampleLevel(tCs, sC, q + .5, 0.).r, g.cS.w, ss(.42, .5, e));
 }
 // cirrus and altocumulus: colour (premultiplied) and what they let through
 fn highClouds(d: vec3f, sunC: vec3f, mu: f32) -> vec4f {

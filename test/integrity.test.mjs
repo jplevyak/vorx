@@ -19,7 +19,7 @@ import { meshSwimmer } from '../src/world/fish.js';
 import { BIRDS, meshBird, meshTurkey } from '../src/world/birds.js';
 import { meshHand } from '../src/world/hand.js';
 import { PLANT_SHAPE, ROCK_R, buildTerrain, makeChunk } from '../src/world/world.js';
-import { CLOUD_SPEED, PRESETS, createWeather, windMs } from '../src/world/weather.js';
+import { CLOUD_SPEED, PRESETS, createWeather, snowLine, windMs } from '../src/world/weather.js';
 import { makeLeafAtlas, LEAF_ATLAS, LEAF_STRIDE, CELLS } from '../src/world/foliage.js';
 
 describe('Item, recipe, building, and drop reference integrity', () => {
@@ -374,7 +374,17 @@ describe('Weather', () => {
         last = { ...w.here }; str = w.state.str;
       }
     }
-    for (const n of ['Clear', 'Fair', 'Cloudy', 'Overcast', 'Rain clouds', 'Storm']) assert.ok(seen.has(n), n);
+    for (const n of ['Clear', 'Fair', 'Cloudy', 'Overcast', 'Rain', 'Storm']) assert.ok(seen.has(n), n);
+  });
+
+  it('soaks the ground in rain and lets it dry, and snow outlasts the shower', () => {
+    const w = createWeather(3); w.force('storm'); run(w, 60);
+    assert.ok(w.state.wet > 0.9 && w.state.snow > 0.9);
+    w.force('clear'); run(w, 130);
+    assert.equal(w.state.wet, 0); assert.ok(w.state.snow > 0.3);
+    run(w, 400); assert.equal(w.state.snow, 0);
+    assert.ok(snowLine(0, -2500) < snowLine(2500, 0) && snowLine(0, 2500) > snowLine(2500, 0), 'north colder, south warmer');
+    assert.ok(snowLine(0, 0) > 30, 'no snow on the palms of the starting islands'); assert.ok(snowLine(0, 0, 1) < 0, 'held snow reaches the sea');
   });
 
   it('can be held at a preset and let go, and survives a save', () => {

@@ -48,7 +48,7 @@ export function createClouds({ device, mod, format, sRep, sClamp }) {
       for (let i = 0; i < M; i++) {
         weather.at(wc[0] + (i + 0.5 - M / 2) * CELL, wc[1] + (wRow + 0.5 - M / 2) * CELL, cell);
         const o = (wRow * M + i) * 4;
-        wx[o] = cell.cover * 255; wx[o + 1] = cell.type * 255; wx[o + 2] = cell.dark * 255; wx[o + 3] = 255;
+        wx[o] = cell.cover * 255; wx[o + 1] = cell.type * 255; wx[o + 2] = cell.dark * 255; wx[o + 3] = cell.rain * 255;
         if (cell.cover > 0.02) wTop = max(wTop, depthOf(cell.type));
       }
     }
