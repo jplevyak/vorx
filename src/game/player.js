@@ -2,7 +2,7 @@
 // player state: vitals (health, stamina, mana), 27-slot inventory & crafting
 // ============================================================================
 import { clamp } from '../engine/math.js';
-import { ITEMS, RECIPES, WORKBENCH_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS, makeStack } from './items.js';
+import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS, makeStack } from './items.js';
 import { SANCTUM_RECIPES } from './sanctums.js';
 import { LORE_MAP } from './lore.js';
 import { AUGMENTS, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS, augmentFitsSlot, computeAugmentBonuses } from './augments.js';
@@ -338,10 +338,17 @@ export function createPlayer() {
     return true;
   }
 
+  let stationsHere = () => new Set(['hand']);
+  const atStation = (r) => state.creative || stationsHere().has(r.at || 'hand');
+
   function craft(recipeId, times = 1) {
     const r = RECIPES.find((x) => x.id === recipeId);
     const n = Math.max(1, times | 0);
     if (!r || !hasIngredients(r.cost, n)) return false;
+    if (!atStation(r)) {
+      setStatus(`Needs a ${STATIONS[r.at].name} close by${r.at === 'fire' ? ', alight' : ''}`, 1.8);
+      return false;
+    }
     const def = ITEMS[r.out];
     consumeIngredients(r.cost, n);
     let bonus = 0;
@@ -1110,6 +1117,8 @@ export function createPlayer() {
     consumeIngredients,
     craft,
     cookMeal,
+    atStation,
+    setStations: (fn) => { stationsHere = fn; },
     craftWorkbench,
     craftAtSanctum,
     discoverForge,

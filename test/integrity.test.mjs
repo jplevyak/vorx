@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  ITEMS, RECIPES, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES,
+  ITEMS, RECIPES, STATIONS, stationsNear, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES,
 } from '../src/game/items.js';
 import { MOB_DEFS, SPAWNER_DEFS } from '../src/game/encounters.js';
 import { createFires } from '../src/world/fire.js';
@@ -44,6 +44,25 @@ describe('Item, recipe, building, and drop reference integrity', () => {
         }
       }
     }
+  });
+
+  it('makes things at the right station, with no station out of reach', () => {
+    for (const r of RECIPES) assert.ok(STATIONS[r.at || 'hand'], r.id);
+    assert.equal(RECIPES.find((r) => r.id === 'r_cook_meat').at, 'fire');
+    const at = (b) => [...stationsNear([{ x: 0, y: 0, z: 0, ...b }], 3, 0, 0)].join();
+    assert.equal(at({ type: 'campfire' }), 'hand,fire'); assert.equal(at({ type: 'campfire', out: true }), 'hand');
+    assert.equal(at({ type: 'workbench' }), 'hand,bench'); assert.equal(at({ type: 'campfire', x: 20 }), 'hand');
+    // from bare hands, the fire and the bench can both be built, and then everything they make
+    const got = new Set(['frond', 'stone', 'fiber', 'feather', 'raw_meat', 'hide', 'sinew', 'bone', 'antler', 'berries']), up = new Set(['hand']);
+    const can = (cost) => Object.keys(cost).every((id) => got.has(id));
+    for (let i = 0; i < 12; i++) {
+      for (const r of RECIPES) if (up.has(r.at || 'hand') && can(r.cost)) got.add(r.out);
+      if (got.has('crude_axe')) for (const id of ['wood', 'resin']) got.add(id);
+      if (got.has('pickaxe')) for (const id of ['ore_copper', 'mana_shard']) got.add(id);
+      if (got.has('hammer')) for (const [k, s] of Object.entries(STATIONS)) if (BUILD_PIECES.some((p) => s.types.includes(p.id) && can(p.cost))) up.add(k);
+    }
+    assert.deepEqual([...up].sort(), ['bench', 'fire', 'hand']);
+    assert.deepEqual(RECIPES.filter((r) => !got.has(r.out)).map((r) => r.id), ['r_bag_grand']); // steel comes from a smelter
   });
 
   it('all machine recipes reference valid ITEMS', () => {

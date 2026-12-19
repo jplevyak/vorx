@@ -35,7 +35,7 @@ import { FIRE_FLOATS, SMOKE_PUFFS, SPARKS, W_FIRE } from './shaders/fire.js';
 import { LEAF_ATLAS, LEAF_STRIDE, makeLeafAtlas } from './world/foliage.js';
 import { initAudio, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
-import { ITEMS, MOB_RESIST, DMG_TYPE_META, UNIQUE_WEAPONS_BY_CIV } from './game/items.js';
+import { ITEMS, MOB_RESIST, DMG_TYPE_META, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
 import { SPAWNER_DEFS } from './game/encounters.js';
 import { getDungeonSites, findNearestDungeon } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
@@ -1237,6 +1237,7 @@ async function boot() {
       location.reload();
     },
   });
+  player.setStations(() => stationsNear(buildings, F[CX], F[CY] - EYE, F[CZ]));
   const hudUI = createHud(player, {
     onCraft: () => { playSfx('craft'); scheduleSave(); },
     onInventoryClose: () => toggleInv(false),

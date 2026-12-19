@@ -1,7 +1,7 @@
 // ============================================================================
 // first-person HUD, target prompt, inventory & crafting modal
 // ============================================================================
-import { ITEMS, RECIPES, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS, MOB_RESIST, DMG_TYPE_META } from '../game/items.js';
+import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS, MOB_RESIST, DMG_TYPE_META } from '../game/items.js';
 import { SANCTUM_FORGES, recipesForSanctum } from '../game/sanctums.js';
 import { CIV_META, LORE_ENTRIES } from '../game/lore.js';
 import { AUGMENTS, AUG_LIST, AUG_SLOT_META, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS } from '../game/augments.js';
@@ -258,8 +258,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     }
     const learned = [];
     const uses = [];
-    if (RECIPES.some((r) => r.cost[id])) uses.push('Hand-Craft');
-    if (WORKBENCH_RECIPES.some((r) => r.cost[id])) uses.push('Workbench');
+    if (RECIPES.some((r) => !r.at && r.cost[id])) uses.push('Hand-Craft');
+    if (RECIPES.some((r) => r.at === 'fire' && r.cost[id]) || COOKING_RECIPES.some((r) => r.cost[id])) uses.push('Fire');
+    if (RECIPES.some((r) => r.at === 'bench' && r.cost[id]) || WORKBENCH_RECIPES.some((r) => r.cost[id])) uses.push('Workbench');
     if (Object.values(MACHINE_RECIPES).some((arr) => arr.some((r) => r.in[id]))) uses.push('Machines');
     if (RESEARCH_TIERS.some((r) => r.cost[id])) uses.push('Research Hub');
     if (BUILD_PIECES.some((p) => p.cost[id])) uses.push('Building');
@@ -403,8 +404,13 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   invModal.addEventListener('pointerleave', hideTip);
 
   machModal?.addEventListener('pointermove', (e) => {
-    const row = e.target.closest('[data-wb-id], [data-cook-id], [data-res-id], [data-al-id]');
+    const row = e.target.closest('[data-make-id], [data-wb-id], [data-cook-id], [data-res-id], [data-al-id]');
     if (!row) { hideTip(); return; }
+    if (row.dataset.makeId) {
+      const r = RECIPES.find((x) => x.id === row.dataset.makeId);
+      showTip(`make:${r.id}:${Object.keys(r.cost).map((k) => player.countItem(k)).join(',')}`, itemTooltipHtml(r.out, r.cost), e.clientX, e.clientY);
+      return;
+    }
     if (row.dataset.wbId) {
       const r = WORKBENCH_RECIPES.find((x) => x.id === row.dataset.wbId);
       if (r) {
@@ -990,6 +996,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         <div class="cr-name">${def.name}${r.count > 1 ? ` ×${r.count}` : ''}</div>
         <div class="cr-desc">${r.desc}</div>
         <div class="cr-cost"></div>
+        <div class="cr-at"></div>
       </div>
       <div class="cr-btns">
         <button type="button" class="cr-btn">Craft</button>
@@ -1015,7 +1022,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       }
     });
     craftList.appendChild(row);
-    return { root: row, recipe: r, costEl: row.querySelector('.cr-cost'), btn, btn5 };
+    return { root: row, recipe: r, costEl: row.querySelector('.cr-cost'), atEl: row.querySelector('.cr-at'), btn, btn5 };
   });
 
   if (invCloseBtn) {
@@ -1083,8 +1090,11 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     for (const row of recipeRows) {
       const outDef = ITEMS[row.recipe.out];
       row.root.hidden = !player.hasSeenAll(row.recipe.cost) || !matchesCategory(outDef, craftFilter, craftQuery);
-      row.btn.disabled = !player.hasIngredients(row.recipe.cost, 1);
-      row.btn5.disabled = !player.hasIngredients(row.recipe.cost, 5);
+      const st = STATIONS[row.recipe.at || 'hand'], here = player.atStation(row.recipe);
+      row.atEl.textContent = `${st.icon} ${st.name}${here ? '' : ' · none close by'}`;
+      row.atEl.classList.toggle('no', !here);
+      row.btn.disabled = !here || !player.hasIngredients(row.recipe.cost, 1);
+      row.btn5.disabled = !here || !player.hasIngredients(row.recipe.cost, 5);
       row.costEl.innerHTML = Object.entries(row.recipe.cost)
         .map(([id, need]) => {
           const have = player.countItem(id);
@@ -1647,6 +1657,15 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       }
       return;
     }
+    if (btn.dataset.make) {
+      if (player.craft(btn.dataset.make, +btn.dataset.times)) {
+        onCraft?.();
+        lastMachHtml = '';
+        sync();
+        syncMachine(lastMachGrid);
+      }
+      return;
+    }
     if (btn.dataset.cookRecipe) {
       const sTier = b.type === 'culinary_forge' ? 3 : b.type === 'hearth' ? 2 : 1;
       if (player.cookMeal(btn.dataset.cookRecipe, sTier)) {
@@ -1855,6 +1874,17 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     }
   });
 
+  // the Craft tab's recipes that are made at a station, for its own panel
+  const makeRows = (at) => RECIPES.filter((r) => r.at === at && player.hasSeenAll(r.cost)).map((r) => {
+    const out = ITEMS[r.out];
+    const costs = Object.entries(r.cost).map(([id, need]) => {
+      const have = player.countItem(id);
+      return `<span class="${have >= need ? 'ok' : 'no'}">${ITEMS[id].icon} ${have}/${need}</span>`;
+    }).join('');
+    const btn = (n, label, cls) => `<button class="m-btn ${cls}" data-make="${r.id}" data-times="${n}" ${player.hasIngredients(r.cost, n) ? '' : 'disabled'}>${label}</button>`;
+    return `<div class="craft-row" data-make-id="${r.id}"><div class="cr-ico">${out.icon}</div><div><div class="cr-name">${out.name}${r.count > 1 ? ` ×${r.count}` : ''}</div><div class="cr-desc">${r.desc}</div><div class="cr-cost">${costs}</div></div><div class="cr-btns">${btn(1, 'Make', 'primary')}${btn(5, '×5', '')}</div></div>`;
+  }).join('');
+
   function syncMachine(grid) {
     if (!openMachine) return;
     lastMachGrid = grid || lastMachGrid;
@@ -1872,14 +1902,14 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
           const have = player.countItem(id);
           return `<span class="${have >= need ? 'ok' : 'no'}">${ITEMS[id].icon}${have}/${need}</span>`;
         }).join(' ');
-        return `<div class="wb-row" data-cook-id="${r.id}">
-          <div class="wb-ico">${out.icon}</div>
-          <div class="wb-info">
-            <div class="wb-name">T${r.tier} · ${out.name} ×${r.count} <span class="m-chip" style="font-size:9.5px;padding:1px 5px">${slotTag}</span></div>
-            <div class="wb-desc">${r.desc}</div>
-            <div class="wb-cost">${costHtml}</div>
+        return `<div class="craft-row" data-cook-id="${r.id}">
+          <div class="cr-ico">${out.icon}</div>
+          <div>
+            <div class="cr-name">T${r.tier} · ${out.name} ×${r.count} <span class="m-chip" style="font-size:9.5px;padding:1px 5px">${slotTag}</span></div>
+            <div class="cr-desc">${r.desc}</div>
+            <div class="cr-cost">${costHtml}</div>
           </div>
-          <button class="m-btn" data-cook-recipe="${r.id}" ${can ? '' : 'disabled'}>Cook</button>
+          <button class="m-btn primary" data-cook-recipe="${r.id}" ${can ? '' : 'disabled'}>Cook</button>
         </div>`;
       }).join('');
       const nextHint = sTier === 1
@@ -1887,7 +1917,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         : sTier === 2
           ? '<p class="inv-tip">Build a Tier-3 🍳 Arcane Culinary Forge to unlock 4–5 ingredient cardinal feasts & elixirs.</p>'
           : '';
-      const html = `<div class="wb-list">${rows}</div>${nextHint}`;
+      const html = `<div style="display:flex;flex-direction:column;gap:7px;max-height:56vh;overflow-y:auto;padding-right:4px">${makeRows('fire')}${rows}</div>${nextHint}`;
       if (html !== lastMachHtml) { lastMachHtml = html; machBody.innerHTML = html; }
       return;
     }
@@ -1972,7 +2002,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     const def = PIECE_MAP[b.type];
     machTitle.textContent = `${def.icon} ${def.name}`;
     if (b.type === 'workbench') {
-      machSub.textContent = 'Tier-2 Forging & Permanent Upgrades · E / Esc to close';
+      machSub.textContent = 'Gear, Forging & Permanent Upgrades · E / Esc to close';
       const rows = WORKBENCH_RECIPES.map((r) => {
         const owned = r.upgrade && player.state.upgrades[r.upgrade];
         const can = !owned && player.hasIngredients(r.cost);
@@ -1987,7 +2017,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
           : `<button class="m-btn primary" data-wb-craft="${r.id}" ${can ? '' : 'disabled'}>${r.upgrade ? 'Equip' : 'Craft'}</button>`;
         return `<div class="craft-row" data-wb-id="${r.id}"><div class="cr-ico">${ico}</div><div><div class="cr-name">${nm}</div><div class="cr-desc">${r.desc}</div><div class="cr-cost">${costs}</div></div>${actBtn}</div>`;
       }).join('');
-      const html = `<div style="display:flex;flex-direction:column;gap:7px;max-height:56vh;overflow-y:auto;padding-right:4px">${rows}</div>`;
+      const html = `<div style="display:flex;flex-direction:column;gap:7px;max-height:56vh;overflow-y:auto;padding-right:4px">${makeRows('bench')}${rows}</div>`;
       if (html !== lastMachHtml) {
         lastMachHtml = html;
         machBody.innerHTML = html;

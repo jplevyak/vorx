@@ -162,7 +162,7 @@ export const ITEMS = {
   quantum_cell:    { id: 'quantum_cell',    name: 'Quantum Plasma Cell',   icon: '⚡', kind: 'ammo', ammoType: 'cell',  ammoDmg: 64, dmgType: 'arcane', mat: 17, tier: 3, axis: 'tech',    load: 0, maxStack: 99, desc: 'Ring 3 South high-yield photonic cell (+64 Arcane) for Laser Rifles & Plasma Cannons.' },
 
   berries: { id: 'berries', name: 'Wild Berries', icon: '🫐', kind: 'food', axis: 'neutral', load: 0, maxStack: 50, healHp: 15, healSta: 25, healMp: 0, desc: 'Foraged snack restoring minor HP & Stamina.' },
-  raw_meat: { id: 'raw_meat', name: 'Raw Meat', icon: '🥩', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 12, healSta: 15, healMp: 0, desc: 'Fresh game; roast in a Smelter or by hand for 3× value.' },
+  raw_meat: { id: 'raw_meat', name: 'Raw Meat', icon: '🥩', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 12, healSta: 15, healMp: 0, desc: 'Fresh game; roast it over a fire or in a Smelter for 3× value.' },
   cooked_meat: { id: 'cooked_meat', name: 'Roasted Meat', icon: '🍖', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 45, healSta: 50, healMp: 0, desc: 'Hearty meal restoring HP & Stamina.' },
   poultice: { id: 'poultice', name: 'Hide Poultice', icon: '🩹', kind: 'food', axis: 'neutral', load: 0, maxStack: 20, healHp: 65, healSta: 15, healMp: 0, desc: 'Soothing bandage for rapid combat recovery.' },
   mana_elixir: { id: 'mana_elixir', name: 'Mana Elixir', icon: '🧪', kind: 'food', axis: 'magic', load: 1, maxStack: 20, healHp: 15, healSta: 10, healMp: 50, desc: 'Distilled tonic restoring Mana & minor HP.' },
@@ -193,37 +193,53 @@ export const ITEMS = {
   moth_wing:      { id: 'moth_wing',      name: 'Pale Moth Wing',        icon: '🦋', kind: 'oddity', axis: 'magic',   load: 0, maxStack: 40, desc: 'Delicate dusk-wing curiosity used in luminous tattoo ink & glider trims.' },
 };
 
+// what a recipe is made at. A campfire has to be alight
+export const STATIONS = {
+  hand: { name: 'By hand', icon: '✋', types: [] },
+  fire: { name: 'Campfire or Hearth', icon: '🔥', types: ['campfire', 'hearth', 'culinary_forge'] },
+  bench: { name: 'Workbench', icon: '🛠', types: ['workbench'] },
+};
+export const STATION_REACH = 6; // metres
+// the kinds of station that can be used from a place
+export function stationsNear(buildings, x, y, z) {
+  const near = new Set(['hand']);
+  for (const b of buildings) {
+    if (b.out || Math.hypot(b.x - x, b.y - y, b.z - z) > STATION_REACH) continue;
+    for (const k in STATIONS) if (STATIONS[k].types.includes(b.type)) near.add(k);
+  }
+  return near;
+}
+
+// at: the station it needs; none means by hand
 export const RECIPES = [
   { id: 'r_crude_axe', out: 'crude_axe', count: 1, cost: { frond: 2, stone: 2 }, desc: 'First tool: chop palm trees for timber & fiber' },
   { id: 'r_bag_crude', out: 'bag_crude', count: 1, cost: { frond: 4, fiber: 4, wood: 2 }, desc: 'Unlocks all 10 hotkey boxes (1–0)' },
   { id: 'r_bag_woven', out: 'bag_woven', count: 1, cost: { hide: 4, fiber: 6, wood: 4 }, desc: 'Unlocks 2 hotkey bars (↑/↓ switch)' },
-  { id: 'r_bag_satchel', out: 'bag_satchel', count: 1, cost: { hide: 6, sinew: 4, copper_ingot: 3 }, desc: 'Unlocks 4 hotkey bars' },
-  { id: 'r_bag_grand', out: 'bag_grand', count: 1, cost: { steel_plate: 4, mana_core: 1, hide: 6, copper_wire: 4 }, desc: 'Unlocks all 8 hotkey bars' },
+  { id: 'r_bag_satchel', at: 'bench', out: 'bag_satchel', count: 1, cost: { hide: 6, sinew: 4, copper_ingot: 3 }, desc: 'Unlocks 4 hotkey bars' },
+  { id: 'r_bag_grand', at: 'bench', out: 'bag_grand', count: 1, cost: { steel_plate: 4, mana_core: 1, hide: 6, copper_wire: 4 }, desc: 'Unlocks all 8 hotkey bars' },
   { id: 'r_axe', out: 'axe', count: 1, cost: { wood: 3, stone: 2 }, desc: 'Chops trees quickly' },
   { id: 'r_pickaxe', out: 'pickaxe', count: 1, cost: { wood: 3, stone: 3 }, desc: 'Mines boulders, ore & crystals' },
   { id: 'r_hammer', out: 'hammer', count: 1, cost: { wood: 4, stone: 3 }, desc: 'Base building tool' },
   { id: 'r_torch', out: 'torch', count: 1, cost: { wood: 2, fiber: 1, resin: 2 }, desc: 'Pine-resin torch for night light' },
   { id: 'r_bucket', out: 'bucket', count: 1, cost: { wood: 3, fiber: 2 }, desc: 'Carries water to put out fires' },
-  { id: 'r_cook_meat', out: 'cooked_meat', count: 1, cost: { raw_meat: 1, wood: 1 }, desc: '+45 HP, +50 STA' },
+  { id: 'r_cook_meat', at: 'fire', out: 'cooked_meat', count: 1, cost: { raw_meat: 1 }, desc: '+45 HP, +50 STA' },
   { id: 'r_crude_bow', out: 'crude_bow', count: 1, cost: { wood: 3, fiber: 3 }, desc: 'Starter 2H driftwood bow (uses Arrows)' },
   { id: 'r_flint_arrow', out: 'flint_arrow', count: 8, cost: { wood: 1, stone: 1, feather: 2 }, desc: '8× Flint Arrows (+12 Pierce dmg)' },
-  { id: 'r_light_crossbow', out: 'light_crossbow', count: 1, cost: { wood: 4, sinew: 2, stone: 2 }, desc: 'Ring 1 heavy timber crossbow (uses Bolts)' },
-  { id: 'r_copper_bolt', out: 'copper_bolt', count: 8, cost: { wood: 1, copper_ingot: 1, feather: 2 }, desc: '8× Copper Quarrel Bolts (+18 Pierce dmg)' },
+  { id: 'r_light_crossbow', at: 'bench', out: 'light_crossbow', count: 1, cost: { wood: 4, sinew: 2, stone: 2 }, desc: 'Ring 1 heavy timber crossbow (uses Bolts)' },
+  { id: 'r_copper_bolt', at: 'bench', out: 'copper_bolt', count: 8, cost: { wood: 1, copper_ingot: 1, feather: 2 }, desc: '8× Copper Quarrel Bolts (+18 Pierce dmg)' },
   { id: 'r_spear', out: 'bone_spear', count: 1, cost: { wood: 2, bone: 2, sinew: 1 }, desc: '1H Pierce spear (58 dmg, 8.5 m)' },
   { id: 'r_club', out: 'stone_club', count: 1, cost: { wood: 2, stone: 3 }, desc: '1H Blunt club (36 dmg, crushes crabs)' },
-  { id: 'r_copper_sword', out: 'copper_sword', count: 1, cost: { copper_ingot: 2, wood: 1, sinew: 1 }, desc: '1H Slash shortsword (48 dmg, fast)' },
-  { id: 'r_copper_mace', out: 'copper_mace', count: 1, cost: { copper_ingot: 3, wood: 2 }, desc: '1H Blunt flanged mace (60 dmg)' },
-  { id: 'r_copper_spear', out: 'copper_spear', count: 1, cost: { copper_ingot: 2, wood: 3, sinew: 1 }, desc: '1H Pierce war-pike (78 dmg, 9 m)' },
-  { id: 'r_battle_axe', out: 'battle_axe', count: 1, cost: { copper_ingot: 4, wood: 2, sinew: 1 }, desc: '2H Slash battleaxe (72 dmg)' },
-  { id: 'r_antler_pick', out: 'antler_pickaxe', count: 1, cost: { wood: 3, antler: 2, sinew: 1 }, desc: 'Strong antler mining pick' },
+  { id: 'r_copper_sword', at: 'bench', out: 'copper_sword', count: 1, cost: { copper_ingot: 2, wood: 1, sinew: 1 }, desc: '1H Slash shortsword (48 dmg, fast)' },
+  { id: 'r_copper_mace', at: 'bench', out: 'copper_mace', count: 1, cost: { copper_ingot: 3, wood: 2 }, desc: '1H Blunt flanged mace (60 dmg)' },
+  { id: 'r_copper_spear', at: 'bench', out: 'copper_spear', count: 1, cost: { copper_ingot: 2, wood: 3, sinew: 1 }, desc: '1H Pierce war-pike (78 dmg, 9 m)' },
+  { id: 'r_battle_axe', at: 'bench', out: 'battle_axe', count: 1, cost: { copper_ingot: 4, wood: 2, sinew: 1 }, desc: '2H Slash battleaxe (72 dmg)' },
+  { id: 'r_antler_pick', at: 'bench', out: 'antler_pickaxe', count: 1, cost: { wood: 3, antler: 2, sinew: 1 }, desc: 'Strong antler mining pick' },
   { id: 'r_poultice', out: 'poultice', count: 1, cost: { hide: 2, berries: 2 }, desc: '+65 HP healing wrap' },
-  { id: 'r_staff', out: 'staff', count: 1, cost: { wood: 3, mana_shard: 3 }, desc: 'Channels Mana & harvests crystals' },
-  { id: 'r_elixir', out: 'mana_elixir', count: 1, cost: { mana_shard: 2, berries: 2 }, desc: '+50 MP, +15 HP' },
-  { id: 'r_copper_axe', out: 'copper_axe', count: 1, cost: { wood: 4, ore_copper: 4 }, desc: '2× tree chopping power' },
-  { id: 'r_copper_pick', out: 'copper_pickaxe', count: 1, cost: { wood: 4, ore_copper: 5 }, desc: '2× rock & crystal mining' },
-  { id: 'r_ingot', out: 'copper_ingot', count: 1, cost: { ore_copper: 1, wood: 1 }, desc: 'Smelted copper bar' },
-  { id: 'r_wire', out: 'copper_wire', count: 2, cost: { copper_ingot: 1 }, desc: 'Conductive factory wiring' },
-  { id: 'r_mana_core', out: 'mana_core', count: 1, cost: { mana_shard: 2, copper_wire: 2 }, desc: 'High-tier energy core' },
+  { id: 'r_staff', at: 'bench', out: 'staff', count: 1, cost: { wood: 3, mana_shard: 3 }, desc: 'Channels Mana & harvests crystals' },
+  { id: 'r_elixir', at: 'fire', out: 'mana_elixir', count: 1, cost: { mana_shard: 2, berries: 2 }, desc: '+50 MP, +15 HP' },
+  { id: 'r_ingot', at: 'fire', out: 'copper_ingot', count: 1, cost: { ore_copper: 1, wood: 1 }, desc: 'Smelted copper bar' },
+  { id: 'r_wire', at: 'bench', out: 'copper_wire', count: 2, cost: { copper_ingot: 1 }, desc: 'Conductive factory wiring' },
+  { id: 'r_mana_core', at: 'bench', out: 'mana_core', count: 1, cost: { mana_shard: 2, copper_wire: 2 }, desc: 'High-tier energy core' },
 ];
 
 export const WORKBENCH_RECIPES = [
