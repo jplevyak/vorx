@@ -5,7 +5,7 @@
 // The systems, the clouds and the wind-blown layers all move by adding up wind x time, so a change of wind
 // bends their path and never makes them jump.
 import { cardinalAt } from './terrain.js';
-import { PI, SEA_MAX, TAU, clamp, cos, fbm, max, min, mix, sin, sstep, vnoise } from '../engine/math.js';
+import { PI, SEA_MAX, SWELL, TAU, clamp, cos, fbm, max, min, mix, seaGain, sin, sstep, vnoise } from '../engine/math.js';
 
 // cover: share of the sky the low clouds fill; type: 0 stratus, .5 cumulus, 1 cumulonimbus; dark: how much water they hold;
 // mid: altocumulus, thickening to altostratus; high: cirrus, thickening to cirrostratus
@@ -30,6 +30,14 @@ export const windMs = (str) => (5 + str * 17) * 0.447; // the speed the wind gau
 const SYSTEM = 5200; // metres across a pressure system
 const LAYERS = [['low', CLOUD_SPEED, 0], ['mid', CLOUD_SPEED * 1.6, 0.2], ['high', CLOUD_SPEED * 2.6, 0.38], ['ground', 1, 0]]; // speed against the wind, turned by
 
+// How high a wave of some length runs once a wind (0..1) has blown for long enough. A light wind raises only short waves; the
+// longest it can raise grows with the square of its speed, and with it the height of the sea
+export function waveHeight({ L, A }, str, storm = 0) {
+  const u = windMs(str) / windMs(1), full = A * seaGain(L, 1.35);
+  return mix(full * max(0.04, Math.exp(-0.625 * (L / (240 * u * u)) ** 2)), A * seaGain(L, SEA_MAX), storm);
+}
+const CALM = SWELL.reduce((s, w) => s + w.A, 0);
+
 // weather from a severity
 export function fromSeverity(s, out = {}) {
   let i = 0;
@@ -52,7 +60,8 @@ export function snowLine(x, z, cold = 0) {
 
 export function createWeather(seed, saved) {
   const sx = (seed % 977) * 13.7, sz = (seed % 1009) * 7.9;
-  const st = { t: 0, ang: 0.75, str: 0.62, wet: 0, snow: 0, sea: 1 }; // sea: height of the swell; wet, snow: how soaked the ground is, how thick the snow lies
+  const st = { t: 0, ang: 0.75, str: 0.62, wet: 0, snow: 0, sea: 1 }; // sea: how high it runs, 1 = a fresh breeze; wet, snow: how soaked the ground is, how thick the snow lies
+  st.waves = null; // of each wave: the way it runs, its height, its phase
   for (const [k] of LAYERS) st[k] = [0, 0];
   let windLock = false, forced = null, forceK = 0, forceTo = 0;
 
@@ -81,6 +90,26 @@ export function createWeather(seed, saved) {
     return out;
   }
 
+  // Short waves rise and turn with the wind within seconds; the long rollers need it to last, and run on after it has dropped.
+  // A wave turns about the viewer: its phase is shifted to stay put there, or the whole sea would slide sideways under them
+  function stepSea(dt, x, z) {
+    const to = st.ang - PI / 2;
+    let sum = 0;
+    SWELL.forEach((w, i) => {
+      const s = st.waves[i], want = waveHeight(w, st.str, here.storm ?? 0);
+      const tau = 3 * Math.sqrt(w.L) * (want < s[1] ? 2.5 : 1);
+      s[1] += (want - s[1]) * (1 - Math.exp(-dt / tau));
+      let d = (to + w.off - s[0]) % TAU;
+      if (d > PI) d -= TAU; else if (d < -PI) d += TAU;
+      const most = 0.25 * (w.w / w.k) / (6 * w.L) * dt; // as far off as it can be seen, a quarter of the speed it runs at
+      const a = s[0] + clamp(d, -most, most);
+      s[2] = (s[2] - w.k * ((cos(a) - cos(s[0])) * x + (sin(a) - sin(s[0])) * z)) % TAU;
+      s[0] = a % TAU;
+      sum += s[1];
+    });
+    st.sea = min(SEA_MAX, (sum / CALM) ** 0.74); // inverse of adding up seaGain
+  }
+
   const here = {};
   function step(dt, x, z) {
     st.t += dt;
@@ -96,9 +125,7 @@ export function createWeather(seed, saved) {
       const want = clamp(here.wind + 0.16 * sin(st.t * 0.038 + 0.9), 0.04, 1);
       st.str += (want - st.str) * (1 - Math.exp(-dt / 5));
     }
-    // waves take their time to build and to settle
-    const run = min(SEA_MAX, 0.55 + 0.75 * st.str + 0.4 * here.storm);
-    st.sea += (run - st.sea) * (1 - Math.exp(-dt / 18));
+    stepSea(dt, x, z);
     const v = windMs(st.str) * dt;
     for (const [name, sp, turn] of LAYERS) {
       st[name][0] += sin(st.ang + turn) * v * sp;
@@ -127,11 +154,20 @@ export function createWeather(seed, saved) {
     if (Number.isFinite(saved.ang)) st.ang = ((saved.ang % TAU) + TAU) % TAU;
     if (Number.isFinite(saved.str)) st.str = clamp(saved.str, 0, 1);
     for (const [k] of LAYERS) st[k] = [...saved[k]];
-    if (Number.isFinite(saved.sea)) st.sea = clamp(saved.sea, 0.5, SEA_MAX);
+    if (Array.isArray(saved.waves) && saved.waves.length === SWELL.length && saved.waves.every((w) => Array.isArray(w) && w.length === 3 && w.every(Number.isFinite))) {
+      st.waves = saved.waves.map(([a, h, ph], i) => [a % TAU, clamp(h, 0, SWELL[i].A * seaGain(SWELL[i].L, SEA_MAX)), ph % TAU]);
+    }
     for (const k of ['wet', 'snow']) if (Number.isFinite(saved[k])) st[k] = clamp(saved[k], 0, 1);
   } else openFair(0, 0);
+  st.waves ??= SWELL.map((w) => [st.ang - PI / 2 + w.off, waveHeight(w, st.str), w.ph]);
+  stepSea(0, 0, 0);
 
   return {
+    // hand the sea over to whatever draws it and floats on it
+    putSea(sea) {
+      sea.k = st.sea;
+      st.waves.forEach(([a, h, ph], i) => sea.waves.set([cos(a), sin(a), h, ph], i * 4));
+    },
     state: st, here, at, severity, step, strike,
     get forced() { return forceTo ? Object.keys(PRESETS).find((k) => PRESETS[k] === forced) : null; },
     // hold one kind of weather everywhere (null: let it change again)

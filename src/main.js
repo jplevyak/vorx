@@ -131,7 +131,7 @@ async function boot() {
 
   const clouds = createClouds({ device, mod, format: HDR, sRep, sClamp });
 
-  const UB = new Float32Array(196), UBS = [0, 1, 2].map(() => new Float32Array(196));
+  const UB = new Float32Array(228), UBS = [0, 1, 2].map(() => new Float32Array(228));
   const ubo = device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST });
   const uboS = [0, 1, 2].map(() => device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST }));
   const WT = new Float32Array(4);
@@ -352,6 +352,7 @@ async function boot() {
 
   // what the weather overhead does to the light, the haze and the wind-blown things
   function frameWeather() {
+    weather.putSea(sea);
     const w = weather.here, st = weather.state;
     const lid = sstep(0.5, 0.95, w.cover), sheet = sstep(0.5, 0.95, w.mid);
     const over = max(lid, sheet * 0.8), lum = 1 - (0.1 * over + 0.28 * w.dark * lid) * mix(0.2, 1, UB[63]);
@@ -395,7 +396,7 @@ async function boot() {
       bakeRain(e);
     }
     rain.on = on;
-    UB.set([rain.sx, rain.sz, snowLine(F[CX], F[CZ], w.cold), p, rain.x, rain.z, 1 / RAIN.width, st.wet, fall[0], fall[1], fall[2], st.snow, fall[3], fall[4], fall[5], sea.k], 104);
+    UB.set([rain.sx, rain.sz, snowLine(F[CX], F[CZ], w.cold), p, rain.x, rain.z, 1 / RAIN.width, st.wet, fall[0], fall[1], fall[2], st.snow, fall[3], fall[4], fall[5], sea.k], 104); UB.set(sea.waves, 196);
     return p;
   }
   function bakeRain(e) {
@@ -3589,7 +3590,7 @@ async function boot() {
       const moveMult = (player.state.research.t4 ? 1.2 : 1.0) * (player.state.augBonuses.moveMult || 1) * (skb.moveMult || 1) * dev.speed;
       weather.step(dt, F[CX], F[CZ]);
       UB[128] = (UB[128] + dt * (0.4 + 3.2 * weather.state.str)) % TAU;
-      windAngle = weather.state.ang; windStr = weather.state.str; sea.k = weather.state.sea;
+      windAngle = weather.state.ang; windStr = weather.state.str; weather.putSea(sea);
       const windX = sin(windAngle), windZ = -cos(windAngle);
       let sailWindLbl = '';
       if (dev.fly || dev.noclip) {

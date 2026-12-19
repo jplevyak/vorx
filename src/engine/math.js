@@ -106,7 +106,9 @@ export const RAD = 2, KS = 7;
 export const NCHUNK = 7;
 
 // ---------------------------------------------------------------- ocean swell
-export const SWELL_DIR = 0.55, SWELL_Q = 3;
+// the waves the sea is made of: wavelength, height in a fresh breeze, direction against the wind's, phase to start with.
+// How high each runs now, and which way, is worked out in weather.js
+export const SWELL_Q = 3;
 export const SWELL = [
   [150, 0.42, 0, 0],
   [96, 0.3, 0.22, 1.9],
@@ -116,26 +118,25 @@ export const SWELL = [
   [18, 0.055, 0.8, 5.3],
   [12.5, 0.035, -0.9, 3.6],
   [8.7, 0.022, 1.2, 0.4],
-].map(([L, A, a, ph]) => {
-  const k = TAU / L;
-  return [cos(SWELL_DIR + a), sin(SWELL_DIR + a), k, A, sqrt(9.81 * k), ph, L];
-});
+].map(([L, A, off, ph]) => ({ L, A, off, ph, k: TAU / L, w: sqrt(9.81 * TAU / L) }));
 export const SURF_R = LV > 1 ? 64 : 96;
 export const SURF_S = LV > 1 ? 96 : 128;
 
-// sea state: how high the swell runs, 1 = a fresh breeze. The shader multiplies by the same number (g.so.w), so what is
-// drawn and what floats always agree. Above about 2 the waves would fold over themselves.
-export const sea = { k: 1 };
+// the sea as it is now. waves: direction xz, height, phase of each wave; the shader gets the same numbers (g.sw), so what is
+// drawn and what floats always agree. k: sea state, 1 = a fresh breeze; above about 2 the waves would fold over themselves
+export const sea = { k: 1, waves: new Float32Array(SWELL.length * 4) };
 export const SEA_MAX = 1.65;
 export const seaGain = (L, k) => k * (L > 50 ? sqrt(k) : 1); // in a storm the long rollers grow more than the chop
 
 export function swellY(x, z, t) {
   let px = x, pz = z, y = 0;
+  const W = sea.waves;
   for (let it = 0, n = sea.k > 1.1 ? 9 : 5; it < n; it++) {
     let dx = 0, dz = 0;
     y = 0;
-    for (const [Dx, Dz, k, A0, w, ph, L] of SWELL) {
-      const A = A0 * seaGain(L, sea.k), th = k * (Dx * px + Dz * pz) - w * t + ph, c = cos(th);
+    for (let i = 0, j = 0; i < SWELL.length; i++, j += 4) {
+      const { k, w } = SWELL[i], Dx = W[j], Dz = W[j + 1], A = W[j + 2];
+      const th = k * (Dx * px + Dz * pz) - w * t + W[j + 3], c = cos(th);
       dx += SWELL_Q * A * Dx * c;
       dz += SWELL_Q * A * Dz * c;
       y += A * sin(th);

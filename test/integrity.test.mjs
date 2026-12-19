@@ -22,7 +22,7 @@ import { meshSwimmer } from '../src/world/fish.js';
 import { BIRDS, meshBird, meshTurkey } from '../src/world/birds.js';
 import { meshHand } from '../src/world/hand.js';
 import { PLANT_SHAPE, ROCK_R, buildTerrain, makeChunk } from '../src/world/world.js';
-import { CLOUD_SPEED, PRESETS, createWeather, snowLine, windMs } from '../src/world/weather.js';
+import { CLOUD_SPEED, PRESETS, createWeather, snowLine, waveHeight, windMs } from '../src/world/weather.js';
 import { makeLeafAtlas, LEAF_ATLAS, LEAF_STRIDE, CELLS } from '../src/world/foliage.js';
 
 describe('Item, recipe, building, and drop reference integrity', () => {
@@ -409,24 +409,46 @@ describe('Weather', () => {
     assert.ok(snowLine(0, 0) > 30, 'no snow on the palms of the starting islands'); assert.ok(snowLine(0, 0, 1) < 0, 'held snow reaches the sea');
   });
 
+  // significant height: the mean of the highest third
+  const high = (w) => 4 * Math.sqrt(w.state.waves.reduce((s, v) => s + v[1] ** 2 / 2, 0));
+  const blow = (str, secs = 900, name = 'fair') => { const w = createWeather(3); w.force(name); w.lockWind(0, str); return run(w, secs); };
   it('raises the sea with the wind, never past the height where waves fold', () => {
-    const w = createWeather(3); w.force('storm'); run(w, 120); const high = w.state.sea;
-    w.force('clear'); w.lockWind(0, 0.1); run(w, 200);
-    assert.ok(high > 1.55 && high <= SEA_MAX && w.state.sea < 0.75);
-    assert.ok(SWELL.reduce((s, [, , k, A, , , L]) => s + SWELL_Q * k * A * seaGain(L, SEA_MAX), 0) < 0.95, 'no folding');
+    const [calm, fair, gale, storm] = [blow(0.04), blow(0.6), blow(1), blow(1, 900, 'storm')];
+    if (process.env.SHOW) console.log('sea', [calm, fair, gale, storm].map((w) => [high(w).toFixed(2), w.state.sea.toFixed(2)]));
+    assert.ok(high(calm) < 0.3 && high(fair) > 0.9 && high(fair) < 1.6 && high(gale) > 1.9 && high(gale) < 2.7 && high(storm) > 3.2);
+    assert.ok(calm.state.sea < 0.4 && gale.state.sea < storm.state.sea && storm.state.sea <= SEA_MAX);
+    assert.ok(SWELL.reduce((s, { k, A, L }) => s + SWELL_Q * k * A * seaGain(L, SEA_MAX), 0) < 0.95, 'no folding');
+  });
+
+  it('raises chop before rollers, turns the sea after the wind, and never makes it jump', () => {
+    const w = blow(0.04), part = (i) => w.state.waves[i][1] / waveHeight(SWELL[i], 1), P = [700, -400];
+    const steps = (n, each) => { for (let i = 0; i < n; i++) { w.step(0.1, ...P); each?.(); } };
+    w.lockWind(0, 1); run(w, 25); assert.ok(part(7) > 0.85 && part(0) < 0.6, `${part(7)} ${part(0)}`);
+    const off = (i) => Math.abs(Math.sin(w.state.waves[i][0] - (w.state.ang - Math.PI / 2 + SWELL[i].off)));
+    steps(9000);
+    w.lockWind(60, 1); let last = null, worst = 0;
+    steps(600, () => { w.putSea(sea); const y = swellY(...P, 50); if (last !== null) worst = Math.max(worst, Math.abs(y - last)); last = y; });
+    if (process.env.SHOW) console.log('turning: most the sea moves in 0.1 s', worst);
+    assert.ok(worst < 0.03, `${worst}`); assert.ok(off(7) < off(0), 'chop turns first');
+    steps(6000); for (const i of [0, 4, 7]) assert.ok(off(i) < 0.02, 'in the end it all runs with the wind');
+    const again = createWeather(3, w.export()); again.putSea(sea); const y = swellY(...P, 9); w.putSea(sea);
+    assert.ok(Math.abs(y - swellY(...P, 9)) < 1e-3, 'saved');
   });
 
   it('floats things at the height the shader draws, in calm and storm', () => {
-    for (const k of [0.6, 1, SEA_MAX]) {
-      sea.k = k;
+    for (const w of [blow(0.04), blow(0.6), blow(1, 900, 'storm')]) {
+      w.putSea(sea);
       for (let i = 0; i < 400; i++) {
         const px = i * 3.7 - 700, pz = i * 8.3 - 900, t = i * 0.91; // swell() in wgsl.js, from a point at rest
         let x = px, y = 0, z = pz;
-        for (const [Dx, Dz, kw, A0, om, ph, L] of SWELL) { const A = A0 * seaGain(L, k), th = kw * (Dx * px + Dz * pz) - om * t + ph; x += SWELL_Q * A * Dx * Math.cos(th); y += A * Math.sin(th); z += SWELL_Q * A * Dz * Math.cos(th); }
-        assert.ok(Math.abs(swellY(x, z, t) - y) < 0.04, `${k} ${swellY(x, z, t) - y}`);
+        SWELL.forEach(({ k, w: om }, j) => {
+          const [Dx, Dz, A, ph] = sea.waves.subarray(j * 4), th = k * (Dx * px + Dz * pz) - om * t + ph;
+          x += SWELL_Q * A * Dx * Math.cos(th); y += A * Math.sin(th); z += SWELL_Q * A * Dz * Math.cos(th);
+        });
+        assert.ok(Math.abs(swellY(x, z, t) - y) < 0.04, `${swellY(x, z, t) - y}`);
       }
     }
-    sea.k = 1;
+    createWeather(3).putSea(sea);
   });
 
   it('powers factories as well on average as before the weather came', () => {

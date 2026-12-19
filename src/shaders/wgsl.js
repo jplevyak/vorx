@@ -260,8 +260,8 @@ struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: v
   // rn = slant of the rain xz (metres sideways per metre fallen), snow line, how hard it falls; rc = centre of the rain map xz, 1 / its width, wetness;
   // ro = distance the rain has fallen, snow on the ground; so = distance the snow has fallen, sea state (sea.k in math.js)
   // fl = lightning: place xz, seed, glow in the cloud; fc = brightness of the bolt, where it meets the ground xz, light on the land
-  rn: vec4f, rc: vec4f, ro: vec4f, so: vec4f, fl: vec4f, fc: vec4f, gp: vec4f, li: array<vec4f, 16> }; // gp.x = how far the wind has turned the turbines, gp.y = how many lights
-  // li: fires and lanterns, two each: place and reach, colour
+  rn: vec4f, rc: vec4f, ro: vec4f, so: vec4f, fl: vec4f, fc: vec4f, gp: vec4f, li: array<vec4f, 16>, sw: array<vec4f, 8> }; // gp.x = how far the wind has turned the turbines, gp.y = how many lights
+  // li: fires and lanterns, two each: place and reach, colour; sw: the waves, direction xz, height, phase (sea.waves in math.js)
 const SIG = vec3f(.058, .0235, .0195);
 const KD = vec3f(.056, .0245, .0170);
 const WCOL = vec3f(.16, .58, .90);
@@ -286,19 +286,18 @@ fn fogIn(ro: vec3f, rd: vec3f, d: f32, z: f32, sun: vec3f) -> vec3f {
   let m2 = mu * mu;
   return mix(WCOL, PCOL, z) * sg(z) * exp(k * ro.y) * I * (1.22 + .3 * m2 * m2);
 }
-// ocean swell (see SWELL in math.js): SW = direction, wavenumber, amplitude; SWB = angular speed, phase, wavelength
+// ocean swell (see SWELL in math.js): angular speed, wavenumber, wavelength
 const SWQ = ${SWELL_Q}.;
-const SW = array<vec4f, ${SWELL.length}>(${SWELL.map((w) => `vec4f(${w.slice(0, 4).map((v) => v.toFixed(6)).join(', ')})`).join(', ')});
-const SWB = array<vec3f, ${SWELL.length}>(${SWELL.map((w) => `vec3f(${w.slice(4, 7).map((v) => v.toFixed(6)).join(', ')})`).join(', ')});
+const SWB = array<vec3f, ${SWELL.length}>(${SWELL.map((w) => `vec3f(${[w.w, w.k, w.L].map((v) => v.toFixed(6)).join(', ')})`).join(', ')});
 struct Sw { o: vec3f, n: vec3f }
 // the water at rest point p (xz) at time t: o = where it has moved to (relative to p), n = the up-facing normal (not unit).
 // Waves too short for the mesh at distance d are faded out.
 fn swell(p: vec2f, t: f32, d: f32) -> Sw {
   var o = vec3f(0.); var tx = vec3f(1., 0., 0.); var tz = vec3f(0., 0., 1.);
   for (var i = 0; i < ${SWELL.length}; i++) {
-    let a = SW[i]; let b = SWB[i];
-    let A = a.w * g.so.w * select(1., sqrt(g.so.w), b.z > 50.) * ss(8. * b.z, 4. * b.z, d); let kA = a.z * A;
-    let th = a.z * dot(a.xy, p) - b.x * t + b.y; let c = cos(th); let s = sin(th);
+    let a = g.sw[i]; let b = SWB[i];
+    let A = a.z * ss(8. * b.z, 4. * b.z, d); let kA = b.y * A;
+    let th = b.y * dot(a.xy, p) - b.x * t + a.w; let c = cos(th); let s = sin(th);
     o += vec3f(SWQ * A * a.x * c, A * s, SWQ * A * a.y * c);
     tx += vec3f(-SWQ * kA * a.x * a.x * s, kA * a.x * c, -SWQ * kA * a.x * a.y * s);
     tz += vec3f(-SWQ * kA * a.x * a.y * s, kA * a.y * c, -SWQ * kA * a.y * a.y * s);
@@ -2428,7 +2427,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) r
 @fragment fn fsA(i: VO) -> @location(0) vec4f {
   let v = i.wp - g.cam.xyz; let d = length(v); let V = v / d;
   let fl = ss(260., 60., d);
-  let s = (textureSample(tW, sR, i.wp.xz / 13.).ba + textureSample(tW, sR, i.wp.zx / 4.7 + .2).ba * .7 + textureSample(tW, sR, i.wp.xz / 37. + .6).ba * .8) * fl * (.55 + .72 * length(g.wnd.xy)) + select(vec2f(0.), rings(i.wp.xz, g.rn.w) * ss(22., 8., d) * .45, g.rn.w > .02 && d < 22.); // the wind roughens it
+  let s = (textureSample(tW, sR, i.wp.xz / 13.).ba + textureSample(tW, sR, i.wp.zx / 4.7 + .2).ba * .7 + textureSample(tW, sR, i.wp.xz / 37. + .6).ba * .8) * fl * (.55 + .72 * length(g.wnd.xy)) * ss(-.25, .4, length(g.wnd.xy)) + select(vec2f(0.), rings(i.wp.xz, g.rn.w) * ss(22., 8., d) * .45, g.rn.w > .02 && d < 22.); // the wind roughens it
   let sn = swell(i.rp, g.cam.w, length(i.rp - g.cam.xz)).n;
   let n = normalize(sn / sn.y + vec3f(s.x, 0., s.y));
   let ci = sat(dot(-V, n));
