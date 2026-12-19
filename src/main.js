@@ -9,7 +9,7 @@ import {
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, RAD, KS, NCHUNK,
   SURF_R, SURF_S, swellY, sea,
 } from './engine/math.js';
-import { createWeather, snowLine, windMs } from './world/weather.js';
+import { createWeather, snowLine, windMs, isSnow } from './world/weather.js';
 import { createClouds } from './engine/clouds.js';
 import { biomeAt, biomeSpec, cardinalAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
 import {
@@ -36,7 +36,7 @@ import { SPAWNER_DEFS } from './game/encounters.js';
 import { getDungeonSites, findNearestDungeon } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, POWER_MAST_Y, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
-import { POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, tickFactory } from './game/factory.js';
+import { POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, skyYield, tickFactory, windYield } from './game/factory.js';
 import { createHud } from './ui/hud.js';
 import { createDevConsole } from './ui/devconsole.js';
 import { COMPASS, fmtClock, createMapHud } from './ui/minimap.js';
@@ -127,7 +127,7 @@ async function boot() {
 
   const clouds = createClouds({ device, mod, format: HDR, sRep, sClamp });
 
-  const UB = new Float32Array(128), UBS = [0, 1, 2].map(() => new Float32Array(128));
+  const UB = new Float32Array(132), UBS = [0, 1, 2].map(() => new Float32Array(132));
   const ubo = device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST });
   const uboS = [0, 1, 2].map(() => device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST }));
   const WT = new Float32Array(4);
@@ -438,7 +438,44 @@ async function boot() {
     weatherSound.wind = windStr * (snowy ? 0.85 : 1); weatherSound.sea = sea.k; weatherSound.under = F[CY] < 0 && !UB[59];
     if ((roofT -= dt) > 0) return;
     roofT = 0.3;
-    weatherSound.roof = +buildings.some((b) => ROOFS.has(b.type) && b.y > F[CY] - 0.2 && b.y < F[CY] + 14 && abs(b.x - F[CX]) < 1.7 && abs(b.z - F[CZ]) < 1.7);
+    weatherSound.roof = +roofOver(F[CX], F[CY], F[CZ]);
+  }
+  const roofOver = (x, y, z) => buildings.some((b) => ROOFS.has(b.type) && b.y > y - 0.2 && b.y < y + 14 && abs(b.x - x) < 1.7 && abs(b.z - z) < 1.7);
+  // rain on a campfire out in the open puts it out, in about a quarter of a minute when it is heavy; snow does not
+  const openToRain = (b) => {
+    if (roofOver(b.x, b.y + 0.5, b.z)) return false;
+    for (let y = b.y + 1.5; y < b.y + 20; y += 0.6) if (rockD(b.x, y, b.z) > 0) return false;
+    return true;
+  };
+  const rainOn = (b) => {
+    const w = weather.at(b.x, b.z);
+    return w.rain > 0.1 && !isSnow(w, b.x, b.y, b.z) && openToRain(b) ? w.rain : 0;
+  };
+  let fireT = 0;
+  function tickFires(dt) {
+    if ((fireT += dt) < 1) return;
+    const step = fireT; fireT = 0;
+    for (const b of buildings) {
+      if (b.type !== 'campfire' || b.out || !chunkAt(b.x, b.z)) continue;
+      const r = rainOn(b);
+      b.soak = r ? (b.soak || 0) + r * step / 15 : max(0, (b.soak || 0) - step / 20);
+      if (b.soak < 1) continue;
+      b.out = true; b.soak = 0;
+      updateBuildingGroupInPlace('campfire');
+      if (machOpen === b) toggleMach(null);
+      if (hypot(b.x - F[CX], b.y - F[CY], b.z - F[CZ]) < 40) { playSfx('splash'); player.setStatus('🌧 Rain put out your campfire', 2.4); }
+      scheduleSave();
+    }
+  }
+  function relight(b) {
+    if (rainOn(b)) player.setStatus('🌧 Too wet to light. It needs a roof, or a dry spell', 2.2);
+    else if (!player.hasIngredients({ wood: 1 })) player.setStatus('Needs 1 wood to light again', 1.8);
+    else {
+      player.consumeIngredients({ wood: 1 });
+      b.out = false; b.soak = 0;
+      updateBuildingGroupInPlace('campfire');
+      playSfx('craft'); player.setStatus('🔥 Campfire lit (-1 wood)', 1.6); hudUI.sync(); scheduleSave();
+    }
   }
   const ROOFS = new Set(['floor', 'foundation', 'roof']);
   let striking = false;
@@ -710,7 +747,7 @@ async function boot() {
       if (count >= 256) break;
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
       const q = qAxis(0, 1, 0, rot);
-      const auxW = b.type === 'raft' ? (b.sailVis ?? ((b.sail || 0) / 3)) : 0;
+      const auxW = b.type === 'raft' ? (b.sailVis ?? ((b.sail || 0) / 3)) : b.type === 'campfire' && b.out ? -1 : 0;
       const mt = b.matTier ? BUILD_MAT_MAP[b.matTier] : null;
       const o = count * 12;
       vehScratch[o] = b.x; vehScratch[o + 1] = b.y; vehScratch[o + 2] = b.z; vehScratch[o + 3] = 1;
@@ -739,7 +776,7 @@ async function boot() {
       }
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
       const q = qAxis(0, 1, 0, rot);
-      const auxW = b.type === 'raft' ? (b.sailVis ?? ((b.sail || 0) / 3)) : 0;
+      const auxW = b.type === 'raft' ? (b.sailVis ?? ((b.sail || 0) / 3)) : b.type === 'campfire' && b.out ? -1 : 0;
       const matTierId = b.matTier || def.defaultMat || null;
       const mt = matTierId ? BUILD_MAT_MAP[matTierId] : null;
       const targetGroup = (matTierId === 'wood' && logGroups[b.type]) ? logGroups[b.type] : groups[def.idx];
@@ -1670,6 +1707,7 @@ async function boot() {
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if (b.type !== 'lantern' && b.type !== 'spire' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge') continue;
+      if (b.out) continue;
       const ly = b.type === 'spire' ? b.y + 2.4 : b.type === 'lantern' ? b.y + 1.3 : b.y + 0.8;
       const rad = b.type === 'spire' ? 26.0 : b.type === 'lantern' || b.type === 'culinary_forge' ? 20.0 : b.type === 'hearth' ? 18.0 : 16.0;
       const d2 = (b.x - cx) ** 2 + (ly - cy) ** 2 + (b.z - cz) ** 2;
@@ -2134,6 +2172,7 @@ async function boot() {
   mapHud = createMapHud({
     getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, discoveredForges: player.state.discoveredForges }),
     fogVis,
+    sky: { at: (x, z, out) => weather.at(x, z, out), forecast: (times) => weather.forecast(F[CX], F[CY], F[CZ], times), day: DAY_LEN },
     onMoveReveal: (px, pz) => {
       if (hypot(px - lastFogX, pz - lastFogZ) > 16) {
         revealFogAt(px, pz);
@@ -2236,7 +2275,7 @@ async function boot() {
           bestT = s;
           const nt =
             b.type === 'workbench' ? 'workbench' :
-            b.type === 'campfire' ? 'campfire' :
+            b.type === 'campfire' ? (b.out ? 'campfire_out' : 'campfire') :
             b.type === 'hearth' ? 'hearth' :
             b.type === 'culinary_forge' ? 'culinary_forge' :
             b.type === 'hub' ? 'hub' :
@@ -2251,7 +2290,7 @@ async function boot() {
             b.type === 'sanctuary' ? 'sanctuary' :
             b.type === 'planar_altar' ? 'planar_altar' :
             'machine';
-          best = { chunk: null, node: { id: b.id + (b.open ? '_o' : ''), name: PIECE_MAP[b.type].name, type: nt, hp: 1, maxHp: 1, building: b }, dist: s };
+          best = { chunk: null, node: { id: b.id + (b.open || b.out ? '_o' : ''), name: PIECE_MAP[b.type].name, type: nt, hp: 1, maxHp: 1, building: b }, dist: s };
           break;
         }
       }
@@ -3125,11 +3164,15 @@ async function boot() {
             hudUI.sync();
             break;
           }
+          if (!invOpen && aimTarget?.node?.type === 'campfire_out') { relight(aimTarget.node.building); break; }
           if (!invOpen && aimTarget?.node?.type === 'bed') {
             const bb = aimTarget.node.building;
             player.state.spawnPos = [bb.x, bb.y + 0.6, bb.z];
             const isNight = dayTime < 0.25 || dayTime > 0.72;
             if (isNight) {
+              // the sky moves on while you sleep
+              for (let left = ((0.27 - dayTime + 1) % 1) * DAY_LEN; left > 0; left--) { weather.step(min(left, 1), F[CX], F[CZ]); tickFires(1); }
+              clouds.redraw();
               dayTime = 0.27; // 06:30 dawn
               player.state.health = player.state.maxHealth;
               player.state.stamina = player.state.maxStamina;
@@ -3407,6 +3450,7 @@ async function boot() {
       const skb = player.state.skillBonuses;
       const moveMult = (player.state.research.t4 ? 1.2 : 1.0) * (player.state.augBonuses.moveMult || 1) * (skb.moveMult || 1) * dev.speed;
       weather.step(dt, F[CX], F[CZ]);
+      UB[128] = (UB[128] + dt * (0.4 + 3.2 * weather.state.str)) % TAU;
       windAngle = weather.state.ang; windStr = weather.state.str; sea.k = weather.state.sea;
       const windX = sin(windAngle), windZ = -cos(windAngle);
       let sailWindLbl = '';
@@ -3587,9 +3631,11 @@ async function boot() {
         lastGrid = tickFactory(buildings, dt, {
           beltMult: player.state.research.t1 ? 1.45 : 1.0,
           genBonus: player.state.research.t2 ? 20 : 0,
-          sunFactor,
+          sunFactor: sunFactor * skyYield(weather.here),
+          windFactor: windYield(windStr),
         });
-        lastGrid.sunFactor = sunFactor;
+        lastGrid.daylight = sunFactor; lastGrid.windMph = round(5 + windStr * 17);
+        tickFires(dt);
         uploadBeltItems(lastGrid.beltItems);
         hudUI.syncPower(lastGrid);
         if (machOpen) hudUI.syncMachine(lastGrid);

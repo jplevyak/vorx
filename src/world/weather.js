@@ -38,6 +38,11 @@ export function fromSeverity(s, out = {}) {
   return out;
 }
 
+export const isSnow = (w, x, y, z) => y > snowLine(x, z, w.cold);
+// the plain name of some weather
+export const nameOf = (h, snow = h.cold > 0.5) => (h.fog > 0.6 ? 'Fog' : h.storm > 0.5 ? (snow ? 'Blizzard' : 'Storm') : h.rain > 0.3 ? (snow ? 'Snow' : 'Rain')
+  : h.cover > 0.78 ? 'Overcast' : h.cover > 0.47 ? 'Cloudy' : h.cover > 0.16 ? 'Fair' : 'Clear');
+
 // height above which rain falls as snow
 export function snowLine(x, z, cold = 0) {
   const c = cardinalAt(x, z);
@@ -132,9 +137,18 @@ export function createWeather(seed, saved) {
       st.ang = (((deg * PI) / 180) % TAU + TAU) % TAU; st.str = clamp(str, 0, 1);
     },
     // the plain name of the weather overhead
-    name() {
-      const h = here;
-      return h.fog > 0.6 ? 'Fog' : h.storm > 0.5 ? 'Storm' : h.rain > 0.3 ? (h.cold > 0.5 ? 'Snow' : 'Rain') : h.cover > 0.78 ? 'Overcast' : h.cover > 0.47 ? 'Cloudy' : h.cover > 0.16 ? 'Fair' : 'Clear';
+    name: () => nameOf(here),
+    // the weather at a place at each of the given times from now (seconds, rising): a copy of the sky is run on ahead
+    forecast(x, y, z, times) {
+      const w = createWeather(seed, structuredClone(st));
+      if (forceTo) { w.force(Object.keys(PRESETS).find((k) => PRESETS[k] === forced)); w.step(6, x, z); }
+      if (windLock) w.lockWind(st.ang * 180 / PI, st.str);
+      w.step(0.001, x, z);
+      let t = 0;
+      return times.map((to) => {
+        while (t < to) { const dt = min(2, to - t); w.step(dt, x, z); t += dt; }
+        return { name: nameOf(w.here, isSnow(w.here, x, y, z)), str: w.state.str, ang: w.state.ang, after: to };
+      });
     },
     export: () => structuredClone(st),
   };

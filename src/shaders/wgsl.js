@@ -260,7 +260,7 @@ struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: v
   // rn = slant of the rain xz (metres sideways per metre fallen), snow line, how hard it falls; rc = centre of the rain map xz, 1 / its width, wetness;
   // ro = distance the rain has fallen, snow on the ground; so = distance the snow has fallen, sea state (sea.k in math.js)
   // fl = lightning: place xz, seed, glow in the cloud; fc = brightness of the bolt, where it meets the ground xz, light on the land
-  rn: vec4f, rc: vec4f, ro: vec4f, so: vec4f, fl: vec4f, fc: vec4f };
+  rn: vec4f, rc: vec4f, ro: vec4f, so: vec4f, fl: vec4f, fc: vec4f, gp: vec4f }; // gp.x = how far the wind has turned the turbines
 const SIG = vec3f(.058, .0235, .0195);
 const KD = vec3f(.056, .0245, .0170);
 const WCOL = vec3f(.16, .58, .90);
@@ -491,10 +491,18 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   if (i.c.x < 1.5 && i.c.z > 1.5 && g.res.x > 0.) { sc *= 1. - ss(i.c.z * .7, i.c.z, distance(i.a.xyz, g.cam.xyz) / g.mis.z); }
   var lp_ = i.p;
   if (abs(i.c.x - 18.) < .5 && i.n.w < -.45 && i.n.w > -.72) { // spin wind generator turbine blades around hub (0, 4.15, 0.74)
-    let a = g.cam.w * 2.4 + i.c.y * 20.;
+    let a = g.gp.x + i.c.y * 20.;
     let ca = cos(a); let sa = sin(a);
     let dx = lp_.x; let dy = lp_.y - 4.15;
     lp_ = vec3f(dx * ca - dy * sa, dx * sa + dy * ca + 4.15, lp_.z);
+  }
+  if (abs(i.c.x - 16.) < .5 && i.n.w < -.85) { // campfire flames; c.w = -1: put out
+    if (i.c.w < -.5) { lp_ = vec3f(0., .1, 0.); } else {
+      let h = max(lp_.y - .18, 0.); let t = g.cam.w; let q = i.a.x * 3. + lp_.x * 9. + lp_.z * 7.;
+      lp_.y += h * (.22 * sin(t * 9. + q) + .14 * sin(t * 15.7 + q * 1.7));
+      let lean = vec2f(sin(t * 7.3 + q - h * 4.), cos(t * 6.1 + q * 1.3 - h * 5.)) * .10 + g.wnd.xy * .35;
+      lp_ += vec3f(lean.x, 0., lean.y) * h;
+    }
   }
   if (abs(i.c.x - 15.) < .5 && i.n.w < -.2 && i.n.w > -.5) { // raft canvas sail furling & wind billow (i.c.w = 0..1 sailOpen)
     let sail = clamp(i.c.w, .08, 1.);
@@ -792,6 +800,15 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     alb = mix(vec3f(.24, .25, .26), vec3f(.46, .45, .42), B.c) * (.72 + .45 * C.h) * (.65 + .35 * mort);
     if (i.ao > .2) { alb *= 1.12; }
     gloss = .12; bump = .85;
+    if (i.ao < -.7) { // fire
+      let h = sat((i.op.y - sd * 37. - .18) * 1.15); let f = .9 + .1 * sin(g.cam.w * 11. + i.wp.x * 3.);
+      alb = vec3f(.05); gloss = 0.; bump = 0.;
+      emi = mix(mix(vec3f(2.6, 1.7, .55), vec3f(2.3, .72, .10), ss(0., .45, h)), vec3f(1.3, .20, .03), ss(.4, 1., h)) * f;
+      if (i.ao > -.85) { emi = vec3f(1.9, .62, .12) * f; }
+    } else if (i.ao < -.5) { // its logs, charred once it is out
+      alb = mix(vec3f(.16, .09, .05), vec3f(.34, .21, .12), B.h) * select(1., .22, i.m.w < -.5);
+      if (i.m.w > -.5) { emi = vec3f(.9, .22, .03) * ss(.5, .8, C.c); }
+    }
   } else if (mat == 17) {
     // obsidian runestone / mana structures (sd <= .78) & living heartwood spirit timber (sd > .78)
     if (i.ao < .5) {

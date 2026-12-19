@@ -11,7 +11,7 @@ export const fmtClock = (t) => {
   return `${String(floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
 };
 
-export function createMapHud({ getState, fogVis, onMoveReveal }) {
+export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
   const $ = (id) => document.getElementById(id);
   const mmC = $('n'), mg = mmC.getContext('2d'), mmBox = $('nm'), mmTxt = $('nc'), MMR = 420;
   const wgC = $('wc'), wg = wgC.getContext('2d'), wgBox = $('wg'), wgTxt = $('wt');
@@ -26,6 +26,40 @@ export function createMapHud({ getState, fogVis, onMoveReveal }) {
   const bmOff = document.createElement('canvas');
   const bmF = ['', '', '', ''], gridL = [new Map(), new Map()];
   let bmPx = 0, bmCx = 1e9, bmCz = 1e9;
+  // rain and storms over the map, and what is coming
+  const RN = 44, rainC = document.createElement('canvas'), rainG = rainC.getContext('2d'), rainI = rainG.createImageData(rainC.width = rainC.height = RN, RN), rw = {};
+  const AHEAD = [0, 2, 4, 6, 9, 12]; // hours
+  const ICON = { Clear: '☀️', Fair: '🌤', Cloudy: '⛅', Overcast: '☁️', Rain: '🌧', Storm: '⛈', Snow: '🌨', Blizzard: '🌨', Fog: '🌫' };
+  let skyT = -1e9, rows = [], rainX = 0, rainZ = 0;
+  function readSky(st) {
+    if (performance.now() - skyT < 1500) return;
+    skyT = performance.now(); rainX = st.x; rainZ = st.z;
+    rows = sky.forecast(AHEAD.map((h) => h / 24 * sky.day));
+    for (let j = 0, o = 0; j < RN; j++) {
+      for (let i = 0; i < RN; i++, o += 4) {
+        const w = sky.at(st.x + ((i + 0.5) / RN * 2 - 1) * BMR, st.z + ((j + 0.5) / RN * 2 - 1) * BMR, rw), k = w.storm;
+        rainI.data[o] = 70 + 110 * k; rainI.data[o + 1] = 150 - 50 * k; rainI.data[o + 2] = 255; rainI.data[o + 3] = 95 * sstep(0.04, 0.6, w.rain);
+      }
+    }
+    rainG.putImageData(rainI, 0, 0);
+  }
+  function drawForecast(st, S, dp) {
+    const lh = 17 * dp, w = 214 * dp, h = lh * (rows.length + 1) + 10 * dp, x = 12 * dp, y = S - h - 22 * dp;
+    bg.fillStyle = '#031520d9'; bg.fillRect(x, y, w, h);
+    bg.textAlign = 'left'; bg.textBaseline = 'middle';
+    bg.font = bmF[3]; bg.fillStyle = '#7ff3ff'; bg.fillText('FORECAST HERE', x + 8 * dp, y + 5 * dp + lh / 2);
+    bg.fillStyle = '#6ba8ff'; bg.fillText('■ rain', x + 118 * dp, y + 5 * dp + lh / 2); bg.fillStyle = '#b48cff'; bg.fillText('■ storm', x + 160 * dp, y + 5 * dp + lh / 2);
+    rows.forEach((r, i) => {
+      const ry = y + 5 * dp + lh * (i + 1.5);
+      bg.fillStyle = i ? '#bfe6ef' : '#fff';
+      bg.fillText(i ? fmtClock(st.dayTime + r.after / sky.day) : 'Now', x + 8 * dp, ry);
+      bg.fillText(`${ICON[r.name]} ${r.name}`, x + 52 * dp, ry);
+      bg.fillText(`${round(5 + r.str * 17)} mph`, x + 142 * dp, ry);
+      bg.save(); bg.translate(x + 201 * dp, ry); bg.rotate(r.ang); // the way it blows
+      bg.beginPath(); bg.moveTo(0, -6 * dp); bg.lineTo(4 * dp, 5 * dp); bg.lineTo(0, 2.5 * dp); bg.lineTo(-4 * dp, 5 * dp); bg.fill();
+      bg.restore();
+    });
+  }
   const gridLabel = (axis, v) => {
     const m = gridL[axis];
     let t = m.get(v);
@@ -238,6 +272,8 @@ export function createMapHud({ getState, fogVis, onMoveReveal }) {
     bg.setTransform(1, 0, 0, 1, 0, 0);
     const ox = (bmCx - px) * s, oz = (bmCz - pz) * s, half = (BMR + 200) * s;
     bg.drawImage(bmOff, c + ox - half, c + oz - half, half * 2, half * 2);
+    readSky(st);
+    bg.drawImage(rainC, c + (rainX - px) * s - S / 2, c + (rainZ - pz) * s - S / 2, S, S);
     bg.lineWidth = dp; bg.strokeStyle = '#ffffff22'; bg.fillStyle = '#e8fbffcc'; bg.font = bmF[1];
     bg.textAlign = 'left'; bg.textBaseline = 'bottom';
     for (let v = ceil((px - BMR) / BMG) * BMG; v <= px + BMR; v += BMG) { const x = c + (v - px) * s; bg.beginPath(); bg.moveTo(x, 0); bg.lineTo(x, S); bg.stroke(); bg.fillText(gridLabel(0, v), x + 3 * dp, S - 3 * dp); }
@@ -294,6 +330,7 @@ export function createMapHud({ getState, fogVis, onMoveReveal }) {
     const bw = 500 * s, bx = S - 16 * dp - bw, by = S - 30 * dp;
     bg.fillStyle = '#e8fbff'; bg.fillRect(bx, by, bw, 2 * dp); bg.fillRect(bx, by - 4 * dp, dp, 6 * dp); bg.fillRect(bx + bw - dp, by - 4 * dp, dp, 6 * dp);
     bg.textAlign = 'center'; bg.textBaseline = 'bottom'; bg.fillText('500 m', bx + bw / 2, by - 4 * dp);
+    drawForecast(st, S, dp);
     arrow(bg, c, 1.6 * dp, st.yaw);
   }
 

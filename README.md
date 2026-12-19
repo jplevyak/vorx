@@ -53,7 +53,7 @@ npm run build      # single-file production bundle -> dist/index.html
 - [x] **Milestone 9 — Tech vs. Magic Resonance & Progressive UI**: Live Tech/Magic interference engine & HUD meter, rich item/build mouseover tooltips, search/axis filters, quick-stack, and Tech/Magic loadout presets.
 - [x] **Milestone 10 — 7-Layer Augment Stack & Rare Synergies**: Obscure oddity drops, 15 rare-combo augments across 7 layers (Weapon Socket, Ring, Piercing, Tattoo, Implant, Blessing, Relic), 4 named synergies, and Faraday Shield Walls (`🛡`).
 - [x] **Milestone 11 — North (Iron Dominion — Heavy Industry)**: Coal/steel/uranium chain, Heavy Greatsword, Autocannon, Fission Reactor (`☢️`), Gun Emplacement (`🎯`), drivable Armored Tank (`🚜`), and **Orbital Booster** (`🚀`) capstone.
-- [x] **Milestone 12 — South (Solaris Lattice — Precision High-Tech)**: Silicon/optic chips, Laser Rifle, daylight-scaled Solar Array (`☀️`), autonomous Drone Hub (`🛸`), and **Star-Drive Core** (`🌌`) capstone.
+- [x] **Milestone 12 — South (Solaris Lattice — Precision High-Tech)**: Silicon/optic chips, Laser Rifle, daylight- and cloud-scaled Solar Array (`☀️`), autonomous Drone Hub (`🛸`), and **Star-Drive Core** (`🌌`) capstone.
 - [x] **Milestone 13 — West & East (Magic Axis)**: Alchemical Alembic (`⚗️`) & potions, Bind Ash-Imp / Verdant Mend / Mind Sight spells, **Planetary Gate** (`🌀`) fast travel, Spirit Sanctuary (`🌳`), and **Planar Altar** (`✨`) capstone.
 - [x] **Milestone 14 — Dual Endgame Convergence & Victory**: Combine North + South capstones to launch the **Interstellar Starship**, or West + East capstones to cross the **Interplanar Gate**, with Victory & Ascension epilogue and New-Planet seed reset.
 

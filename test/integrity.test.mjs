@@ -7,7 +7,7 @@ import {
 import { MOB_DEFS, SPAWNER_DEFS } from '../src/game/encounters.js';
 import { BUILD_PIECES, BUILD_MATERIALS, computePowerLinks } from '../src/game/buildings.js';
 import {
-  POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, tickFactory,
+  POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, tickFactory, windYield,
 } from '../src/game/factory.js';
 import { validateSaveData } from '../src/engine/save.js';
 import { meshOak, meshPine, meshFern } from '../src/world/meshes.js';
@@ -405,6 +405,27 @@ describe('Weather', () => {
       }
     }
     sea.k = 1;
+  });
+
+  it('powers factories as well on average as before the weather came', () => {
+    let wind = 0, sun = 0, n = 0;
+    for (let seed = 1; seed < 9; seed++) {
+      const w = createWeather(seed * 7919);
+      for (let i = 0; i < 12000; i++) { w.step(1, 0, 0); wind += windYield(w.state.str); sun += skyYield(w.here); n++; }
+    }
+    assert.ok(Math.abs(wind / n - 1) < 0.08 && Math.abs(sun / n - 1) < 0.08, `wind ${wind / n} sun ${sun / n}`);
+    const w = createWeather(3); w.force('storm'); w.lockWind(0, 1); run(w, 60); const gale = tickFactory([{ id: 'g', type: 'generator', x: 0, y: 0, z: 0 }, { id: 's', type: 'solar', x: 5, y: 0, z: 0 }], 0.1, { windFactor: windYield(1), sunFactor: skyYield(w.here) });
+    assert.ok(gale.output.generator > 70 && gale.output.solar < 30);
+  });
+
+  it('forecasts what then happens, without disturbing the sky', () => {
+    const w = createWeather(11); run(w, 50);
+    const before = JSON.stringify(w.export()), f = w.forecast(0, 2, 0, [0, 120, 360]);
+    assert.equal(JSON.stringify(w.export()), before);
+    assert.equal(f[0].name, w.name());
+    run(w, 360);
+    assert.equal(f[2].name, w.name()); assert.ok(Math.abs(f[2].str - w.state.str) < 0.05);
+    w.force('storm'); run(w, 20); assert.deepEqual(w.forecast(0, 2, 0, [0, 60]).map((r) => r.name), ['Storm', 'Storm']);
   });
 
   it('strikes only inside storms', () => {

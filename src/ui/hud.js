@@ -291,7 +291,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     const costParts = formatCostNames(costObj);
     const learned = [];
     if (matObj) learned.push(`${matObj.icon} ${matObj.name}: ${matObj.hp} HP · ${Math.round(matObj.resist * 100)}% Dmg Resist${matObj.regen ? ` · +${matObj.regen} HP/s` : ''} ([T] switch)`);
-    if (p.id === 'generator' && player.state.research.t2) learned.push('⚡ Wind Mastery unlocked: +60 W output');
+    if (p.id === 'generator' && player.state.research.t2) learned.push('⚡ Wind Mastery unlocked: +60 W rated output');
     if (p.id === 'conveyor' && player.state.research.t1) learned.push('⚡ Belt Overclock unlocked: +45% belt speed');
     if (p.id === 'raft' && player.state.research.t4) learned.push('👑 Master Surveyor unlocked: +20% sailing speed');
     if (p.id === 'workbench') {
@@ -1398,6 +1398,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'sanctum_forge' ? `[E] Open ${node.name}` :
         node.type === 'workbench' ? '[E] Open Workbench' :
         node.type === 'campfire' ? '[E] Cook (Tier 1 Campfire)' :
+        node.type === 'campfire_out' ? '[E] Light Campfire (1 Wood)' :
         node.type === 'hearth' ? '[E] Cook (Tier 2 Iron Hearth)' :
         node.type === 'culinary_forge' ? '[E] Cook (Tier 3 Culinary Forge)' :
         node.type === 'hub' ? '[E] Open Research Hub' :
@@ -2023,8 +2024,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     let html = '';
     if (b.type === 'generator') {
       const sz = localGrid?.size || 1;
-      const outW = player.state.research.t2 ? 60 : 40;
-      html = `<div class="m-sec"><h4>Electrical Output</h4><div class="m-row"><span class="m-chip">⚡ Generating +${outW} W Clean Wind Electricity</span><span class="m-chip">🔌 ${sz} connected node${sz === 1 ? '' : 's'} (auto-links within 26 m)</span></div></div>`;
+      const rated = player.state.research.t2 ? 60 : 40, outW = grid?.output?.generator ?? rated;
+      html = `<div class="m-sec"><h4>Electrical Output</h4><div class="m-row"><span class="m-chip">⚡ Generating +${outW} W</span><span class="m-chip">🌬 Wind ${grid?.windMph ?? '–'} mph · averages ${rated} W</span><span class="m-chip">🔌 ${sz} connected node${sz === 1 ? '' : 's'} (auto-links within 26 m)</span></div></div>`;
     } else if (b.type === 'fission') {
       const sz = localGrid?.size || 1;
       html = `<div class="m-sec"><h4>Nuclear Fission Output</h4><div class="m-row"><span class="m-chip" style="color:#fbbf24">☢️ Generating +220 W Heavy Industrial Power</span><span class="m-chip">🔌 ${sz} connected node${sz === 1 ? '' : 's'} (auto-links ≤ 26 m)</span></div></div>`;
@@ -2032,8 +2033,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       html = `<div class="m-sec"><h4>Automated Gun Emplacement (-20 W)</h4><div class="m-row"><span class="m-chip">${localGrid && localGrid.eff > 0.2 ? '🎯 ARMED — Tracking predators within 28 m' : '⚠ OFFLINE — Connect ⚡ Power within 20 m'}</span></div></div>`;
     } else if (b.type === 'solar') {
       const sz = localGrid?.size || 1;
-      const curW = Math.round(85 * (grid?.sunFactor ?? 1));
-      html = `<div class="m-sec"><h4>Solaris Photovoltaic Array</h4><div class="m-row"><span class="m-chip" style="color:#38bdf8">☀️ Current Output: +${curW} / 85 W (${Math.round((grid?.sunFactor ?? 1) * 100)}% daylight)</span><span class="m-chip">🔌 ${sz} connected node${sz === 1 ? '' : 's'}</span></div></div>`;
+      const curW = grid?.output?.solar ?? 85, day = grid?.daylight ?? 1, clear = day > 0.01 ? Math.round(curW / 85 / day / 1.364 * 100) : null;
+      html = `<div class="m-sec"><h4>Solaris Photovoltaic Array</h4><div class="m-row"><span class="m-chip" style="color:#38bdf8">☀️ Generating +${curW} W</span><span class="m-chip">${clear === null ? '🌙 No sun until morning' : `Daylight ${Math.round(day * 100)}% · ${clear}% gets through the cloud`}</span><span class="m-chip">🔌 ${sz} connected node${sz === 1 ? '' : 's'}</span></div></div>`;
     } else if (b.type === 'drone_hub') {
       const outs = Object.entries(st.outBuf).filter(([, q]) => q > 0);
       const outHtml = outs.map(([id, q]) => `<span class="m-chip">${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id} ×${q}</span>`).join('');

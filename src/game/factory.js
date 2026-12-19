@@ -6,6 +6,10 @@ import { biomeAt } from '../world/terrain.js';
 import { computePowerLinks, findNearestPort } from './buildings.js';
 
 export const POWER_GEN = { generator: 40, fission: 220, solar: 85 };
+// How much of its rated power a wind generator or a solar array gives in this weather. Both average 1 over time
+// (the divisors are the averages of the curves over the natural weather), so calm or grey spells are paid back.
+export const windYield = (str) => (0.35 + 1.3 * str * str) / 0.891;
+export const skyYield = (w) => (1 - min(0.8, w.cover * (0.25 + 0.6 * w.dark) + 0.15 * w.mid)) / 0.733;
 export const POWER_USE = { miner: 10, smelter: 12, assembler: 15, turret: 20, drone_hub: 25 };
 
 export const MACHINE_RECIPES = {
@@ -146,7 +150,7 @@ export function tickFactory(buildings, dt, opts = {}) {
   const sunF = opts.sunFactor ?? 1;
   const genTable = {
     ...POWER_GEN,
-    generator: POWER_GEN.generator + (opts.genBonus || 0),
+    generator: Math.round((POWER_GEN.generator + (opts.genBonus || 0)) * (opts.windFactor ?? 1)),
     solar: Math.round(POWER_GEN.solar * sunF),
   };
   const net = computePowerLinks(buildings, genTable, POWER_USE);
@@ -154,7 +158,7 @@ export function tickFactory(buildings, dt, opts = {}) {
   const beltItems = [];
   const beltSpeed = 1.85 * (opts.beltMult || 1);
 
-  if (machineCount === 0) return { gen, demand, eff, machineCount, beltItems, nodeGrid, links };
+  if (machineCount === 0) return { gen, demand, eff, machineCount, beltItems, nodeGrid, links, output: genTable };
 
   const spires = [];
   for (let i = 0; i < buildings.length; i++) {
@@ -305,5 +309,5 @@ export function tickFactory(buildings, dt, opts = {}) {
     }
   }
 
-  return { gen, demand, eff, machineCount, beltItems, nodeGrid, links };
+  return { gen, demand, eff, machineCount, beltItems, nodeGrid, links, output: genTable };
 }
