@@ -29,7 +29,7 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
   // rain and storms over the map, and what is coming
   const RN = 44, rainC = document.createElement('canvas'), rainG = rainC.getContext('2d'), rainI = rainG.createImageData(rainC.width = rainC.height = RN, RN), rw = {};
   const AHEAD = [0, 2, 4, 6, 9, 12]; // hours
-  const ICON = { Clear: '☀️', Fair: '🌤', Cloudy: '⛅', Overcast: '☁️', Rain: '🌧', Storm: '⛈', Snow: '🌨', Blizzard: '🌨', Fog: '🌫' };
+  const ICON = { Clear: '☀️', Fair: '🌤', Cloudy: '⛅', Overcast: '☁️', Rain: '🌧', Storm: '⛈', 'Dry Storm': '🌩', Snow: '🌨', Blizzard: '🌨', Fog: '🌫' };
   let skyT = -1e9, rows = [], rainX = 0, rainZ = 0;
   function readSky(st) {
     if (performance.now() - skyT < 1500) return;

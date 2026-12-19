@@ -67,7 +67,7 @@ export function createDevConsole(api) {
         case 'help':
           print('Movement: tp <x> <z> [y] | tp <N|S|E|W|NE|NW|SE|SW> [0..3] | fly | noclip | speed <mult>');
           print('Creative: creative | god | heal | give <item|mats|all> [qty] | clearinv [all]');
-          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | weather [clear|fair|cloudy|overcast|rain|snow|storm|fog|auto] | lightning [tree] | burn | save | clearbuildings | resetworld [seed]');
+          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | weather [clear|fair|cloudy|overcast|rain|snow|storm|drystorm|fog|auto] | lightning [tree] | burn | save | clearbuildings | resetworld [seed]');
           print('Progress: research <all|t1..t4|reset> | upgrade <all|tunic|satchel|amulet|glider|reset>');
           print('Debug:    debug [on|off] | inspect | biome | spawn <mob|spawner> [0..2] | clear');
           break;
@@ -212,7 +212,7 @@ export function createDevConsole(api) {
         case 'weather': {
           const arg = (args[0] || '').toLowerCase();
           if (!arg) { print(api.getWeather()); break; }
-          if (!api.setWeather(arg === 'auto' ? null : arg)) { print('Usage: weather <clear|fair|cloudy|overcast|rain|snow|storm|fog|auto>', 'err'); break; }
+          if (!api.setWeather(arg === 'auto' ? null : arg)) { print('Usage: weather <clear|fair|cloudy|overcast|rain|snow|storm|drystorm|fog|auto>', 'err'); break; }
           print(arg === 'auto' ? 'Weather returned to its own course.' : `Weather held at: ${arg} (settles in within a few seconds)`, 'ok');
           break;
         }

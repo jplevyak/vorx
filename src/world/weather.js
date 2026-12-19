@@ -19,6 +19,7 @@ export const PRESETS = {
   overcast: row(0.94, 0.22, 0.4, 0.75, 0.70, 0.0, 0, 0.10, 0.60),
   rain:     row(1.00, 0.36, 0.8, 0.90, 0.80, 0.6, 0, 0.24, 0.80),
   storm:    row(0.86, 1.00, 1.0, 0.70, 0.90, 1.0, 1, 0.20, 1.00),
+  drystorm: row(0.80, 1.00, 0.8, 0.70, 0.90, 0.05, 1, 0.04, 1.00), // thunder, and rain that dries up before it lands
   snow:     row(0.96, 0.30, 0.3, 0.80, 0.70, 0.7, 0, 0.30, 0.40, 1), // rain, with the snow line brought down to the sea
   fog:      row(0.80, 0.05, 0.1, 0.30, 0.30, 0.0, 0, 1.00, 0.12),
 };
@@ -40,7 +41,7 @@ export function fromSeverity(s, out = {}) {
 
 export const isSnow = (w, x, y, z) => y > snowLine(x, z, w.cold);
 // the plain name of some weather
-export const nameOf = (h, snow = h.cold > 0.5) => (h.fog > 0.6 ? 'Fog' : h.storm > 0.5 ? (snow ? 'Blizzard' : 'Storm') : h.rain > 0.3 ? (snow ? 'Snow' : 'Rain')
+export const nameOf = (h, snow = h.cold > 0.5) => (h.fog > 0.6 ? 'Fog' : h.storm > 0.5 ? (h.rain < 0.3 ? 'Dry Storm' : snow ? 'Blizzard' : 'Storm') : h.rain > 0.3 ? (snow ? 'Snow' : 'Rain')
   : h.cover > 0.78 ? 'Overcast' : h.cover > 0.47 ? 'Cloudy' : h.cover > 0.16 ? 'Fair' : 'Clear');
 
 // height above which rain falls as snow
@@ -62,8 +63,16 @@ export function createWeather(seed, saved) {
     const c = cardinalAt(x, z);
     return clamp(0.45 + (n - 0.5) * 2.25 + c.wW * 0.12 + c.wE * 0.05 - c.wS * 0.18, 0, 1);
   }
+  // some systems bring hardly any rain, however dark they look (0 wet .. 1 dry): most often over the desert and the ash lands
+  function dryness(x, z) {
+    const n = vnoise((x - st.low[0]) / (SYSTEM * 1.6) + sz + 71, st.t / 900, (z - st.low[1]) / (SYSTEM * 1.6) + sx);
+    const c = cardinalAt(x, z);
+    return sstep(0.63, 0.70, n + c.wS * 0.10 + c.wW * 0.06);
+  }
   function at(x, z, out = {}) {
     fromSeverity(severity(x, z), out);
+    const dry = out.rain > 0.02 ? dryness(x, z) : 0;
+    if (dry) { out.rain *= 1 - 0.95 * dry; out.dark *= 1 - 0.2 * dry; out.fog *= 1 - 0.8 * dry; }
     const u = (x - st.low[0]) / 2600 + sz, v = (z - st.low[1]) / 2600 + sx; // no two fair days quite alike
     const q = vnoise(u, st.t / 300 + 40, v) - 0.5;
     out.cover = clamp(out.cover * (1 + q * 0.7), 0, 1);

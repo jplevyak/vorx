@@ -532,6 +532,19 @@ describe('Weather', () => {
     });
   });
 
+  it('brings a dry storm now and then, with lightning and hardly any rain', () => {
+    let dry = 0, all = 0;
+    for (let s = 1; s <= 12; s++) {
+      const w = createWeather(s * 7919);
+      for (let t = 0; t < 3600; t += 4) { w.step(4, 0, 0); if (w.here.storm > 0.5) { all++; if (w.here.rain < 0.3) { dry++; assert.equal(w.name(), 'Dry Storm'); } } }
+    }
+    assert.ok(all > 100 && dry / all > 0.1 && dry / all < 0.45, `${dry} of ${all}`);
+    const w = createWeather(3); assert.ok(w.force('drystorm')); run(w, 30);
+    assert.ok(w.here.rain < 0.1 && w.here.storm > 0.95); assert.equal(w.forecast(0, 2, 0, [0])[0].name, 'Dry Storm');
+    let n = 0; for (let i = 0; i < 50; i++) if (w.strike(0, 0, Math.random)) n++;
+    assert.ok(n > 40);
+  });
+
   it('strikes only inside storms', () => {
     const w = createWeather(3); w.force('fair'); run(w, 30);
     for (let i = 0; i < 300; i++) assert.equal(w.strike(0, 0, Math.random), null);

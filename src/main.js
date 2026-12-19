@@ -424,10 +424,12 @@ async function boot() {
     if ((bolt.next -= dt) <= 0) {
       bolt.next = 2.5 + Math.random() * 5;
       const s = weather.strike(F[CX], F[CZ], Math.random);
-      if (s && weather.here.storm > 0.5 && Math.random() < 0.05) { // now and then one comes down close, every two minutes or so under a storm
-        const a = Math.random() * TAU, r = 45 + Math.random() * 110, x = F[CX] + cos(a) * r, z = F[CZ] + sin(a) * r;
-        const tree = burning.target(chunksNear(x, z), x, z, [F[CX], F[CY], F[CZ]], buildings);
-        if (tree) { s.tree = tree; s.ground = true; }
+      if (s && weather.here.storm > 0.5 && Math.random() < (weather.here.rain < 0.3 ? 0.12 : 0.05)) { // now and then one comes down close: every two minutes or so under a storm, sooner in a dry one, as those are short and rare
+        for (let i = 0; i < 5 && !s.tree; i++) {
+          const a = Math.random() * TAU, r = 45 + Math.random() * 110, x = F[CX] + cos(a) * r, z = F[CZ] + sin(a) * r;
+          s.tree = burning.target(chunksNear(x, z), x, z, [F[CX], F[CY], F[CZ]], buildings);
+        }
+        if (s.tree) s.ground = true;
       }
       if (s) strikeAt(s);
     }
