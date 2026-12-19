@@ -2,12 +2,17 @@
 // procedural Web Audio ambience (no sample files)
 // ============================================================================
 import { keep } from './quality.js';
-import { clamp, exp, hypot, min, pow, rnd, round, rr } from './math.js';
+import { clamp, exp, hypot, max, min, pow, rnd, round, rr, sin } from './math.js';
 
 let AC = null;
 let OUT = null;
 let muted = false;
 let getPos = () => [0, 0, 0];
+let roll = null;
+// set by the game every frame: rain and wind 0..1, sea state, roof 1 under shelter, under = under water
+export const weatherSound = { rain: 0, wind: 0, sea: 1, roof: 0, under: false };
+// thunder from a strike dist metres away, heard when the sound gets here. pan -1 left .. 1 right
+export const thunder = (dist, pan, crack) => { if (roll && !muted && AC?.state === 'running') roll(dist, pan, crack); };
 
 const VOL = 0.78;
 let vol = 0.8;
@@ -61,6 +66,37 @@ function mkSound(ac) {
   lfo(0.09, 0.3, wave.gain);
   lfo(0.151, 0.25, wave.gain);
 
+  // weather: white noise shaped into hiss, patter and drumming; brown noise into wind
+  const wb = noise(7, (d, n) => { for (let i = 0; i < n; i++) d[i] = rnd() * 2 - 1; });
+  const white = (rate, ...to) => N(AudioBufferSourceNode, { buffer: wb, loop: true, playbackRate: rate }, ...to);
+  const skyF = BQ('lowpass', 9000, 0.3, out);
+  const hiss = G(0, skyF), patter = G(0, skyF), drum = G(0, out), gale = G(0, skyF), howl = G(0, skyF);
+  white(1, BQ('highpass', 1500, 0.4, BQ('lowpass', 7500, 0.3, hiss)));
+  white(0.71, BQ('bandpass', 620, 0.5, patter));
+  white(0.37, BQ('bandpass', 230, 0.9, drum));
+  const galeF = BQ('bandpass', 320, 0.5, gale), howlF = BQ('bandpass', 620, 11, howl);
+  src(1.31, galeF); white(0.53, howlF);
+
+  roll = (dist, pan, crack) => {
+    const t0 = ac.currentTime + dist / 343 + 0.02, near = exp(-dist / 1100), v = 2.6 * exp(-dist / 5200) * (weatherSound.under ? 0.25 : 1);
+    const len = 3 + min(dist / 1200, 4) + rnd() * 2, p = N(StereoPannerNode, { pan: clamp(pan, -1, 1) * 0.7 }, out, G(0.5, wet));
+    const g = G(0, p), f = BQ('lowpass', 140 + 2600 * near, 0.4, g), f2 = BQ('lowpass', 130, 0.6, g);
+    const a = N(AudioBufferSourceNode, { buffer: wb, loop: true, playbackRate: 0.6 }, G(0.16 + 0.34 * near, f)), b = N(AudioBufferSourceNode, { buffer: nb, loop: true, playbackRate: 1.4 }, G(2.2, f2));
+    const q = g.gain; q.setValueAtTime(0.0001, t0);
+    let t = t0;
+    if (crack && dist < 1800) { q.exponentialRampToValueAtTime(v * (0.6 + 0.6 * near), t + 0.012); q.exponentialRampToValueAtTime(v * 0.25, t + 0.22); t += 0.22; }
+    // it rumbles: peals from farther and farther up the channel, each fainter
+    while (t < t0 + len * 0.75) {
+      const k = 1 - (t - t0) / len;
+      q.exponentialRampToValueAtTime(max(v * k * rr(0.35, 1), 0.0002), t += rr(0.08, 0.3));
+      q.exponentialRampToValueAtTime(max(v * k * rr(0.12, 0.35), 0.0002), t += rr(0.15, 0.5));
+    }
+    q.exponentialRampToValueAtTime(0.0001, t0 + len + 0.6);
+    f.frequency.setValueAtTime(140 + 2600 * near, t0); f.frequency.exponentialRampToValueAtTime(110, t0 + len);
+    for (const s of [a, b]) s.stop(t0 + len + 0.7);
+    b.onended = () => p.disconnect();
+  };
+
   const pad = G(0.75, out, G(1.4, wet));
   [73.42, 110, 164.81, 246.94, 369.99].forEach((f, i) => {
     const g = G(0.018 - i * 0.0025, pad);
@@ -102,7 +138,18 @@ function mkSound(ac) {
     rush.gain.setTargetAtTime(0.45 * pow(min(v / 26, 1), 1.2), t, 0.3);
     rushF.frequency.setTargetAtTime(220 + v * 14, t, 0.3);
     const s = clamp(1 + cy / 30, 0, 1);
-    wash.gain.setTargetAtTime(0.2 + 0.45 * s * s, t, 0.5);
+    const W = weatherSound, in_ = 1 - 0.45 * W.roof, k = W.under ? 0.12 : 1;
+    wash.gain.setTargetAtTime((0.2 + 0.45 * s * s) * (0.55 + 0.45 * W.sea), t, 0.5);
+    // gusts: slow swells that never quite repeat
+    const gust = 0.72 + 0.28 * sin(now * 0.53) * sin(now * 0.23 + 1) + 0.18 * sin(now * 1.37 + 2);
+    skyF.frequency.setTargetAtTime(W.under ? 260 : W.roof ? 1100 : 9000, t, 0.25);
+    hiss.gain.setTargetAtTime(0.15 * pow(W.rain, 1.3) * in_ * k, t, 0.4);
+    patter.gain.setTargetAtTime(0.24 * W.rain * in_ * k, t, 0.4);
+    drum.gain.setTargetAtTime(0.42 * W.rain * W.roof * k, t, 0.3);
+    gale.gain.setTargetAtTime(1.5 * pow(W.wind, 2.2) * gust * in_ * k, t, 0.4);
+    galeF.frequency.setTargetAtTime(230 + 330 * W.wind * gust, t, 0.4);
+    howl.gain.setTargetAtTime(0.5 * pow(max(W.wind * gust - 0.62, 0), 1.3) * k, t, 0.5);
+    howlF.frequency.setTargetAtTime(430 + 420 * W.wind * gust, t, 0.6);
     if (t > tB && cy < -0.5) {
       let tt = t;
       for (let n = 1 + (rnd() * rnd() * 6 | 0); n--;) {

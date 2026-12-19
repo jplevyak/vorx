@@ -14,7 +14,7 @@ const RING_DIST = [0, 950, 1950, 3400];
 
 const COMMANDS = [
   'help', 'tp', 'fly', 'noclip', 'speed', 'creative', 'god', 'heal',
-  'give', 'clearinv', 'time', 'wind', 'weather', 'research', 'upgrade', 'augment', 'skill', 'reveal', 'capstones', 'resonance',
+  'give', 'clearinv', 'time', 'wind', 'weather', 'lightning', 'research', 'upgrade', 'augment', 'skill', 'reveal', 'capstones', 'resonance',
   'debug', 'inspect', 'biome', 'spawn', 'save', 'clearbuildings', 'resetworld', 'clear',
 ];
 
@@ -67,7 +67,7 @@ export function createDevConsole(api) {
         case 'help':
           print('Movement: tp <x> <z> [y] | tp <N|S|E|W|NE|NW|SE|SW> [0..3] | fly | noclip | speed <mult>');
           print('Creative: creative | god | heal | give <item|mats|all> [qty] | clearinv [all]');
-          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | weather [clear|fair|cloudy|overcast|rain|snow|storm|fog|auto] | save | clearbuildings | resetworld [seed]');
+          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | weather [clear|fair|cloudy|overcast|rain|snow|storm|fog|auto] | lightning | save | clearbuildings | resetworld [seed]');
           print('Progress: research <all|t1..t4|reset> | upgrade <all|tunic|satchel|amulet|glider|reset>');
           print('Debug:    debug [on|off] | inspect | biome | spawn <mob|spawner> [0..2] | clear');
           break;
@@ -194,6 +194,11 @@ export function createDevConsole(api) {
           print(`Wind locked to ${((deg % 360) + 360) % 360}° (${Math.round(str * 100)}% strength)`, 'ok');
           break;
         }
+
+        case 'lightning':
+          api.strike();
+          print('A bolt strikes ahead of you.', 'ok');
+          break;
 
         case 'weather': {
           const arg = (args[0] || '').toLowerCase();

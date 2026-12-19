@@ -123,13 +123,19 @@ export const SWELL = [
 export const SURF_R = LV > 1 ? 64 : 96;
 export const SURF_S = LV > 1 ? 96 : 128;
 
+// sea state: how high the swell runs, 1 = a fresh breeze. The shader multiplies by the same number (g.so.w), so what is
+// drawn and what floats always agree. Above about 2 the waves would fold over themselves.
+export const sea = { k: 1 };
+export const SEA_MAX = 1.65;
+export const seaGain = (L, k) => k * (L > 50 ? sqrt(k) : 1); // in a storm the long rollers grow more than the chop
+
 export function swellY(x, z, t) {
   let px = x, pz = z, y = 0;
-  for (let it = 0; it < 4; it++) {
+  for (let it = 0, n = sea.k > 1.1 ? 9 : 5; it < n; it++) {
     let dx = 0, dz = 0;
     y = 0;
-    for (const [Dx, Dz, k, A, w, ph] of SWELL) {
-      const th = k * (Dx * px + Dz * pz) - w * t + ph, c = cos(th);
+    for (const [Dx, Dz, k, A0, w, ph, L] of SWELL) {
+      const A = A0 * seaGain(L, sea.k), th = k * (Dx * px + Dz * pz) - w * t + ph, c = cos(th);
       dx += SWELL_Q * A * Dx * c;
       dz += SWELL_Q * A * Dz * c;
       y += A * sin(th);

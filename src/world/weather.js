@@ -5,7 +5,7 @@
 // The systems, the clouds and the wind-blown layers all move by adding up wind x time, so a change of wind
 // bends their path and never makes them jump.
 import { cardinalAt } from './terrain.js';
-import { PI, TAU, clamp, cos, fbm, max, min, mix, sin, sstep, vnoise } from '../engine/math.js';
+import { PI, SEA_MAX, TAU, clamp, cos, fbm, max, min, mix, sin, sstep, vnoise } from '../engine/math.js';
 
 // cover: share of the sky the low clouds fill; type: 0 stratus, .5 cumulus, 1 cumulonimbus; dark: how much water they hold;
 // mid: altocumulus, thickening to altostratus; high: cirrus, thickening to cirrostratus
@@ -46,7 +46,7 @@ export function snowLine(x, z, cold = 0) {
 
 export function createWeather(seed, saved) {
   const sx = (seed % 977) * 13.7, sz = (seed % 1009) * 7.9;
-  const st = { t: 0, ang: 0.75, str: 0.62, wet: 0, snow: 0 }; // wet, snow: how soaked the ground is, how thick the snow lies
+  const st = { t: 0, ang: 0.75, str: 0.62, wet: 0, snow: 0, sea: 1 }; // sea: height of the swell; wet, snow: how soaked the ground is, how thick the snow lies
   for (const [k] of LAYERS) st[k] = [0, 0];
   let windLock = false, forced = null, forceK = 0, forceTo = 0;
 
@@ -82,11 +82,21 @@ export function createWeather(seed, saved) {
       const want = clamp(here.wind + 0.16 * sin(st.t * 0.038 + 0.9), 0.04, 1);
       st.str += (want - st.str) * (1 - Math.exp(-dt / 5));
     }
+    // waves take their time to build and to settle
+    const run = min(SEA_MAX, 0.55 + 0.75 * st.str + 0.4 * here.storm);
+    st.sea += (run - st.sea) * (1 - Math.exp(-dt / 18));
     const v = windMs(st.str) * dt;
     for (const [name, sp, turn] of LAYERS) {
       st[name][0] += sin(st.ang + turn) * v * sp;
       st[name][1] -= cos(st.ang + turn) * v * sp;
     }
+  }
+
+  // one try at lightning somewhere within earshot: strikes only where a storm stands. ground: the bolt leaves the cloud
+  const spot = {};
+  function strike(x, z, rnd) {
+    const a = rnd() * TAU, r = 150 + 7500 * rnd() ** 1.25, sx_ = x + cos(a) * r, sz_ = z + sin(a) * r;
+    return rnd() < at(sx_, sz_, spot).storm ? { x: sx_, z: sz_, dist: r, ground: rnd() < 0.45 } : null;
   }
 
   // a new world opens on a fair day: slide the systems until one is overhead
@@ -103,11 +113,12 @@ export function createWeather(seed, saved) {
     if (Number.isFinite(saved.ang)) st.ang = ((saved.ang % TAU) + TAU) % TAU;
     if (Number.isFinite(saved.str)) st.str = clamp(saved.str, 0, 1);
     for (const [k] of LAYERS) st[k] = [...saved[k]];
+    if (Number.isFinite(saved.sea)) st.sea = clamp(saved.sea, 0.5, SEA_MAX);
     for (const k of ['wet', 'snow']) if (Number.isFinite(saved[k])) st[k] = clamp(saved[k], 0, 1);
   } else openFair(0, 0);
 
   return {
-    state: st, here, at, severity, step,
+    state: st, here, at, severity, step, strike,
     get forced() { return forceTo ? Object.keys(PRESETS).find((k) => PRESETS[k] === forced) : null; },
     // hold one kind of weather everywhere (null: let it change again)
     force(name) {

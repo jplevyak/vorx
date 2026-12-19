@@ -258,8 +258,9 @@ struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: v
   // blend, haze; cS = cloud shadow map; cO = offsets of cirrus and altocumulus; cV = their amounts, overcast, skylight left; sun0 = sunlight above the clouds
   wnd: vec4f, cA: vec4f, cM: vec4f, cS: vec4f, cO: vec4f, cV: vec4f, sun0: vec4f,
   // rn = slant of the rain xz (metres sideways per metre fallen), snow line, how hard it falls; rc = centre of the rain map xz, 1 / its width, wetness;
-  // ro = distance the rain has fallen, snow on the ground; so = distance the snow has fallen
-  rn: vec4f, rc: vec4f, ro: vec4f, so: vec4f };
+  // ro = distance the rain has fallen, snow on the ground; so = distance the snow has fallen, sea state (sea.k in math.js)
+  // fl = lightning: place xz, seed, glow in the cloud; fc = brightness of the bolt, where it meets the ground xz, light on the land
+  rn: vec4f, rc: vec4f, ro: vec4f, so: vec4f, fl: vec4f, fc: vec4f };
 const SIG = vec3f(.058, .0235, .0195);
 const KD = vec3f(.056, .0245, .0170);
 const WCOL = vec3f(.16, .58, .90);
@@ -295,7 +296,7 @@ fn swell(p: vec2f, t: f32, d: f32) -> Sw {
   var o = vec3f(0.); var tx = vec3f(1., 0., 0.); var tz = vec3f(0., 0., 1.);
   for (var i = 0; i < ${SWELL.length}; i++) {
     let a = SW[i]; let b = SWB[i];
-    let A = a.w * ss(8. * b.z, 4. * b.z, d); let kA = a.z * A;
+    let A = a.w * g.so.w * select(1., sqrt(g.so.w), b.z > 50.) * ss(8. * b.z, 4. * b.z, d); let kA = a.z * A;
     let th = a.z * dot(a.xy, p) - b.x * t + b.y; let c = cos(th); let s = sin(th);
     o += vec3f(SWQ * A * a.x * c, A * s, SWQ * A * a.y * c);
     tx += vec3f(-SWQ * kA * a.x * a.x * s, kA * a.x * c, -SWQ * kA * a.x * a.y * s);
@@ -361,7 +362,16 @@ const HAZE = vec3f(.64, .79, 1.) * 1.25;
 fn waterLit() -> f32 { return (.2 + .8 * g.skyH.w) * g.cV.w * (1. - .4 * g.cV.z); } // daylight that enters the sea
 const WUP = .55; // the light the water scatters back up, against the light it scatters sideways under water
 fn air() -> bool { return g.mis.w > .5; } // the camera is above the water
-fn wa(y: f32) -> f32 { return ss(-.3, .3, y); } // 0 under the water, 1 in the air
+// height of the water over this point: 0, or lower in the trough of a wave. What rides there (a raft's deck, the edge of
+// a beach) is out of the water although it lies below the mean sea level. Set by meshes that need it (trough).
+var<private> lev: f32 = 0.;
+fn trough(p: vec3f) {
+  let d = distance(p, g.cam.xyz);
+  if (!air() || p.y > 0.3 || p.y < -6. || d > 90.) { return; }
+  let q = p.xz - swell(p.xz, g.cam.w, d).o.xz;
+  lev = min(swell(q, g.cam.w, d).o.y, 0.) * ss(90., 45., d) * ss(-6., -3., p.y) * ss(.3, 0., p.y);
+}
+fn wa(y: f32) -> f32 { return ss(-.3, .3, y - lev); } // 0 under the water, 1 in the air
 fn cuv(p: vec3f) -> vec2f { return p.xz - g.sun.xz * (p.y / g.sun.y); }
 fn caus(p: vec3f, d: f32) -> vec3f {
   let q = cuv(p);
@@ -376,19 +386,19 @@ fn caus2(p: vec3f, d: f32) -> f32 {
   let c = min(pow(textureSample(tW, sR, q / 4.1).r, 1.4) * 2.6 * (.45 + textureSample(tW, sR, q.yx / 6.9 + .37).r * 1.3), 2.6);
   return mix(c, .33, max(ss(35., 100., d), ss(-2.5, .2, p.y)));
 }
-fn sunE(y: f32, z: f32) -> vec3f { return mix(g.sunC.rgb * exp(kd(z) * (min(y, 0.) / max(g.sun.y, .12))) * (.5 + .5 * sat(-y / 30.)), g.sunC.rgb, wa(y)); }
+fn sunE(y: f32, z: f32) -> vec3f { return mix(g.sunC.rgb * exp(kd(z) * (min(y - lev, 0.) / max(g.sun.y, .12))) * (.5 + .5 * sat(-y / 30.)), g.sunC.rgb, wa(y)); }
 // the volume and the ground map are windows of ${KS} x ${KS} chunks that wrap around: a chunk's slot is its index modulo ${KS}
 fn vol(p: vec3f) -> vec4f { return textureSampleLevel(tV, sV, vec3f(p.x, p.y + ${-OY}., p.z) / vec3f(${KS * CHK}., ${NY * VS}., ${KS * CHK}.), 0.); }
 fn amb(p: vec3f, n: vec3f, sky: f32, z: f32) -> vec3f {
   let up = n.y * .5 + .5;
   let df = g.skyH.w;
-  let w = mix(vec3f(.22, .60, .80), vec3f(.34, .56, .82), z) * exp(kd(z) * min(p.y, 0.) * 1.2) * (.3 + .7 * sky) * (.24 + .76 * up * up) * 1.3 * (.55 + .45 * sat(-p.y / 30.)) * (.22 + .78 * df) + vec3f(.004, .012, .020);
+  let w = mix(vec3f(.22, .60, .80), vec3f(.34, .56, .82), z) * exp(kd(z) * min(p.y - lev, 0.) * 1.2) * (.3 + .7 * sky) * (.24 + .76 * up * up) * 1.3 * (.55 + .45 * sat(-p.y / 30.)) * (.22 + .78 * df) + vec3f(.004, .012, .020);
   // in the air: sky above, warm/cool bounce below, scaled by day-night factor
   // (under cloud it comes evenly from a grey lid, a little more of it than from a blue sky)
   let blue = mix(vec3f(.07, .12, .24), vec3f(.42, .58, .92) * .75, df);
   let skyA0 = mix(blue, dot(blue, vec3f(.25, .6, .15)) * vec3f(2.3, 2.42, 2.58) * mix(1.25, 1., df), g.cV.z) * g.cV.w;
   let gndA0 = mix(vec3f(.04, .05, .08), vec3f(.30, .26, .20) * .45, df) * g.cV.w * (1. + .5 * g.cV.z);
-  let a = mix(gndA0, skyA0, up) * (.35 + .65 * sky);
+  let a = (mix(gndA0, skyA0, up) + vec3f(.62, .74, 1.) * g.fc.w * (.25 + .75 * up)) * (.35 + .65 * sky);
   return mix(w, a, wa(p.y));
 }
 fn zone(p: vec3f) -> f32 { return mix(g.sun.w, textureSampleLevel(tM, sM, p.xz / ${KS * CHK}., 0.).b, .2); }
@@ -420,6 +430,10 @@ fn skyA(rd: vec3f) -> vec3f {
   c += sunC * (pow(mu, 12.) * .35 + pow(mu, 180.) * 1.4) + sunC * mix(16., 45., df) * ss(.9995, .99985, mu);
   let d = vec3f(rd.x, y, rd.z); let hi = highClouds(d, sunC, mu); let lo = lowClouds(d);
   c = (c * hi.a + hi.rgb) * lo.a + lo.rgb;
+  if (g.fl.w > .002) { // lightning lights its cloud from inside
+    let r = length(d.xz * shell(y, 950.) - g.fl.xy + g.cam.xz);
+    c += vec3f(.66, .74, 1.) * (exp(-r / 650.) + .14 * exp(-r / 3200.)) * (1. - lo.a) * g.fl.w * (.4 + 2.2 * dot(lo.rgb, vec3f(.3)));
+  }
   // mist lies on the ground: a level look passes through much of it, a look overhead through little
   return mix(g.skyH.rgb, c, exp(-max(g.cM.w - .0018, 0.) * 130. / max(y, .004)));
 }
@@ -431,9 +445,9 @@ fn fogA(c: vec3f, wp: vec3f, z: f32) -> vec3f {
   let dh = length(v.xz);
   var col = c;
   var dHaze = d;
-  if (wp.y < 0.) {
+  if (wp.y < lev) {
     // Use exact ray-to-water-surface distance so drawn seabed cells match fsB & fsA with zero seam or flicker
-    let dSurf = select(d, min(max(g.cam.y, 0.) / max(-rd.y, 1e-4), d), rd.y < -1e-4);
+    let dSurf = select(d, min(max(g.cam.y - lev, 0.) / max(-rd.y, 1e-4), d), rd.y < -1e-4);
     let dw = max(d - dSurf, 0.);
     col = c * exp(-sg(z) * dw) + fogIn(wp - rd * dw, rd, dw, z, g.sun.xyz) * WUP * waterLit();
     col = mix(deepA(rd, z), col, ss(172., 108., dh));
@@ -594,6 +608,7 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   return o;
 }
 @fragment fn fs(i: VO, @builtin(front_facing) ff: bool) -> @location(0) vec4f {
+  trough(i.wp);
   let mat = i32(i.m.x + .5); let sd = i.m.y; let fl_ = select(-1., 1., ff);
   let on = normalize(i.on) * fl_; let n0 = normalize(i.n) * fl_;
   let dist = length(i.wp - g.cam.xyz);
@@ -923,9 +938,9 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   }
   // rain darkens and polishes what it can reach, stands in hollows of level ground, and lies as snow higher up
   var pud = 0.; var lay = sand; // lay: smooth cover that hides the cracks
-  if (g.rc.w + g.ro.w > .002 && i.wp.y > -.2 && mat != 22) {
+  if (g.rc.w + g.ro.w > .002 && i.wp.y > lev - .2 && mat != 22) {
     let ex = rainAt(i.wp + n0 * .12) * ss(.9, 1.5, dist);
-    let w = g.rc.w * ex * mix(.35, 1., ss(-.3, .5, n0.y)) * ss(-.2, .3, i.wp.y);
+    let w = g.rc.w * ex * mix(.35, 1., ss(-.3, .5, n0.y)) * ss(-.2, .3, i.wp.y - lev);
     alb *= 1. - .32 * w * ss(.9, .4, gloss); gloss = mix(gloss, max(gloss, .62), w * .9);
     if (mat == 0 || mat == 16) { pud = ss(.955, .985, n0.y) * ss(.55, .42, big2 * .65 + B.h * .35 + (1. - w) * .3) * w * (1. - sand); }
     let sn = snowAt(i.wp.y, n0.y, big2) * ex;
@@ -2373,7 +2388,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) r
 @fragment fn fsA(i: VO) -> @location(0) vec4f {
   let v = i.wp - g.cam.xyz; let d = length(v); let V = v / d;
   let fl = ss(260., 60., d);
-  let s = (textureSample(tW, sR, i.wp.xz / 13.).ba + textureSample(tW, sR, i.wp.zx / 4.7 + .2).ba * .7 + textureSample(tW, sR, i.wp.xz / 37. + .6).ba * .8) * fl + select(vec2f(0.), rings(i.wp.xz, g.rn.w) * ss(22., 8., d) * .45, g.rn.w > .02 && d < 22.);
+  let s = (textureSample(tW, sR, i.wp.xz / 13.).ba + textureSample(tW, sR, i.wp.zx / 4.7 + .2).ba * .7 + textureSample(tW, sR, i.wp.xz / 37. + .6).ba * .8) * fl * (.55 + .72 * length(g.wnd.xy)) + select(vec2f(0.), rings(i.wp.xz, g.rn.w) * ss(22., 8., d) * .45, g.rn.w > .02 && d < 22.); // the wind roughens it
   let sn = swell(i.rp, g.cam.w, length(i.rp - g.cam.xz)).n;
   let n = normalize(sn / sn.y + vec3f(s.x, 0., s.y));
   let ci = sat(dot(-V, n));
@@ -2388,7 +2403,9 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) r
   let dep = i.wp.y - (gm.g * 96. - 52.);
   let f0 = select(0., ss(.75, .05, dep), gm.g > .004) * ss(-.5, .05, dep) * ss(145., 95., d);
   let pat = textureSample(tW, sR, i.wp.xz / 4.3 + vec2f(g.cam.w * .02, 0.)).r + textureSample(tW, sR, i.wp.zx / 9.1).r * .6;
-  let fo = f0 * ss(.35, .75, pat * .8 + f0 * .45);
+  // white horses: where the water bunches up at the crests of a high sea
+  let cap = ss(.92, .62, sn.y + (.5 - pat * .5) * .25) * ss(1.1, 1.55, g.so.w) * ss(420., 120., d);
+  let fo = max(f0 * ss(.35, .75, pat * .8 + f0 * .45), cap * ss(.2, .6, pat) * .85);
   c = mix(c, (g.sunC.rgb * .9 * cs + vec3f(.25, .32, .45) * (.2 + .8 * g.skyH.w) * g.cV.w) * .9, fo); a = mix(a, 1., fo * .9);
   let T = exp(-d * g.cM.w);
   return vec4f(min(mix(g.skyH.rgb * a, c, T), vec3f(40.)), a);
@@ -2447,6 +2464,25 @@ fn around(a: vec3f, off: vec3f, B: f32) -> vec3f { return g.cam.xyz + (fract((a 
   return o;
 }
 @fragment fn fsFlake(i: PO) -> @location(0) vec4f { let k = i.c.a * ss(1., .35, length(i.uv)); return vec4f(i.c.rgb * k, k); }
+// a lightning bolt: instance 0 the main channel, 1..6 its branches, 7..13 the same again as a soft glow
+fn n1(x: f32, s: f32) -> vec2f { let i = floor(x); let f = x - i; let u = f * f * (3. - 2. * f); return mix(h22(vec2f(i, s)), h22(vec2f(i + 1., s)), u) - .5; }
+fn jag(u: f32, s: f32) -> vec2f { return n1(u * 4., s) * 190. + n1(u * 11., s + 3.) * 80. + n1(u * 27., s + 7.) * 34. + n1(u * 61., s + 9.) * 15.; }
+fn chan(u: f32) -> vec3f { let j = jag(u, g.fl.z) * min(1., min(u * 9., (1. - u) * 9.)); return mix(vec3f(g.fl.x, 780., g.fl.y), vec3f(g.fc.y, -3., g.fc.z), u) + vec3f(j.x, 0., j.y); }
+fn twig(b: f32, v: f32) -> vec3f {
+  if (b < .5) { return chan(v); }
+  let h = h22(vec2f(b, g.fl.z)); let k = h22(vec2f(g.fl.z, b * 3.1)); let j = jag(v * .5, g.fl.z + b * 13.) * v;
+  return chan(.08 + .11 * b) + (vec3f(h.x - .5, -.42, h.y - .5) * (260. + 320. * k.x) * v) + vec3f(j.x, 0., j.y) * .7;
+}
+@vertex fn vsBolt(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PO {
+  var o: PO; let halo = ii >= 7u; let b = f32(ii % 7u); let v = f32(vi >> 1u) / 60.; let q = f32(vi & 1u) * 2. - 1.;
+  let p = twig(b, v); let e = p - g.cam.xyz; let d = length(e);
+  let side = normalize(cross(twig(b, v + .008) - twig(b, v - .008), e));
+  let w = max(.8, d * .0012) * select(1., .6 * (1. - .8 * v), b > .5) * select(1., 11., halo);
+  o.cp = g.vp * vec4f(p + side * q * w, 1.); o.uv = vec2f(q, v);
+  o.c = vec4f(vec3f(.72, .80, 1.) * g.fc.x * exp(-d * ((g.cM.w - .0018) * .25 + .00012)) * select(22., 1.1, halo) * select(1., .5 * (1. - .7 * v), b > .5), f32(halo));
+  return o;
+}
+@fragment fn fsBolt(i: PO) -> @location(0) vec4f { let x = 1. - abs(i.uv.x); return vec4f(i.c.rgb * select(ss(0., .7, x), x * x, i.c.a > .5) * ss(0., .04, i.uv.y), 0.); }
 // splashes: each lands wherever the rain map says the rain is stopped, be it ground, roof or sea
 @vertex fn vsSplash(@builtin(vertex_index) vi: u32, @location(0) a: vec4f) -> PO {
   var o: PO; o.cp = vec4f(0., 0., -1., 1.); let q = quad(vi);

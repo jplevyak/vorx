@@ -7,7 +7,7 @@ import {
   sin, cos, sqrt, min, max, abs, floor, ceil, PI, atan2, hypot, exp, round,
   TAU, rnd, rseed, clamp, mix, sstep, hash1, qAxis, qMul,
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, RAD, KS, NCHUNK,
-  SURF_R, SURF_S, swellY,
+  SURF_R, SURF_S, swellY, sea,
 } from './engine/math.js';
 import { createWeather, snowLine, windMs } from './world/weather.js';
 import { createClouds } from './engine/clouds.js';
@@ -29,7 +29,7 @@ import { meshSwimmer, FISH as FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA as TUNA_K, 
 import { meshBird, meshTurkey } from './world/birds.js';
 import { meshHand } from './world/hand.js';
 import { LEAF_ATLAS, LEAF_STRIDE, makeLeafAtlas } from './world/foliage.js';
-import { initAudio, sound, mute, playSfx } from './engine/audio.js';
+import { initAudio, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
 import { ITEMS, MOB_RESIST, DMG_TYPE_META, UNIQUE_WEAPONS_BY_CIV } from './game/items.js';
 import { SPAWNER_DEFS } from './game/encounters.js';
@@ -127,7 +127,7 @@ async function boot() {
 
   const clouds = createClouds({ device, mod, format: HDR, sRep, sClamp });
 
-  const UB = new Float32Array(120), UBS = [new Float32Array(120), new Float32Array(120), new Float32Array(120)];
+  const UB = new Float32Array(128), UBS = [0, 1, 2].map(() => new Float32Array(128));
   const ubo = device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST });
   const uboS = [0, 1, 2].map(() => device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST }));
   const WT = new Float32Array(4);
@@ -283,6 +283,7 @@ async function boot() {
   const pRain = scenePipe(mSpr, 'vsRain', 'fsRain', [ibSnow], { strip: true, blend: PRE });
   const pFlake = scenePipe(mSpr, 'vsFlake', 'fsFlake', [ibSnow], { strip: true, blend: PRE });
   const pSplash = scenePipe(mSpr, 'vsSplash', 'fsSplash', [ibSnow], { strip: true, blend: PRE });
+  const pBolt = scenePipe(mSpr, 'vsBolt', 'fsBolt', [], { strip: true, blend: ADD });
   const pGl = scenePipe(mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, constants: { ROWS: 7 } });
   const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]);
   const pFolSh = shadowPipe(mSolid, 'vsFol', [vbFol, ibSolid], { layout: plFol, fsE: 'fsFolSh' });
@@ -385,7 +386,7 @@ async function boot() {
       bakeRain(e);
     }
     rain.on = on;
-    UB.set([rain.sx, rain.sz, snowLine(F[CX], F[CZ], w.cold), p, rain.x, rain.z, 1 / RAIN.width, st.wet, fall[0], fall[1], fall[2], st.snow, fall[3], fall[4], fall[5], 0], 104);
+    UB.set([rain.sx, rain.sz, snowLine(F[CX], F[CZ], w.cold), p, rain.x, rain.z, 1 / RAIN.width, st.wet, fall[0], fall[1], fall[2], st.snow, fall[3], fall[4], fall[5], sea.k], 104);
     return p;
   }
   function bakeRain(e) {
@@ -406,6 +407,41 @@ async function boot() {
     r.end();
   }
   const vRain = tRain.createView();
+  // lightning: at most two strokes a strike and one strike at a time, so it never strobes; gentler still if the system asks for less motion
+  const calmFlash = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const bolt = { t: 1e9, again: 0, next: 4, x: 0, z: 0, gx: 0, gz: 0, seed: 0, dist: 0, ground: false };
+  function frameStorm(dt) {
+    bolt.t += dt;
+    if ((bolt.next -= dt) <= 0) {
+      bolt.next = 2.5 + Math.random() * 5;
+      const s = weather.strike(F[CX], F[CZ], Math.random);
+      if (s) strikeAt(s);
+    }
+    const t = bolt.t, pulse = (a, k) => (a < 0 ? 0 : min(1, a / 0.02) * exp(-a / k));
+    const I = t > 2 ? 0 : calmFlash ? 0.35 * pulse(t, 0.35) : max(pulse(t, 0.09), 0.75 * pulse(t - bolt.again, 0.17));
+    const land = I * exp(-bolt.dist / 1900) * (bolt.ground ? 0.95 : 0.6) * (F[CY] < 0 ? 0.4 : 1);
+    UB.set([bolt.x, bolt.z, bolt.seed, I * 3.2, bolt.ground ? I : 0, bolt.gx, bolt.gz, land], 120);
+    UB[60] += land * 0.34; UB[61] += land * 0.41; UB[62] += land * 0.55;
+    return bolt.ground && I > 0.01;
+  }
+  function strikeAt(s) {
+    const a = Math.random() * TAU, r = Math.random() * 260;
+    Object.assign(bolt, { t: 0, again: 0.13 + Math.random() * 0.15, x: s.x, z: s.z, gx: s.x + cos(a) * r, gz: s.z + sin(a) * r, seed: floor(Math.random() * 900), dist: s.dist, ground: s.ground });
+    const dx = s.x - F[CX], dz = s.z - F[CZ], l = hypot(dx, dz) || 1;
+    thunder(s.dist, (dx * cos(F[YAW]) + dz * sin(F[YAW])) / l, s.ground);
+  }
+  // what the ears get: rain, wind and sea, muffled under a roof or under water
+  let roofT = 0;
+  function frameSound(dt) {
+    const w = weather.here, snowy = F[CY] > UB[106];
+    weatherSound.rain = w.rain > 0.04 && !snowy ? w.rain : 0;
+    weatherSound.wind = windStr * (snowy ? 0.85 : 1); weatherSound.sea = sea.k; weatherSound.under = F[CY] < 0 && !UB[59];
+    if ((roofT -= dt) > 0) return;
+    roofT = 0.3;
+    weatherSound.roof = +buildings.some((b) => ROOFS.has(b.type) && b.y > F[CY] - 0.2 && b.y < F[CY] + 14 && abs(b.x - F[CX]) < 1.7 && abs(b.z - F[CZ]) < 1.7);
+  }
+  const ROOFS = new Set(['floor', 'foundation', 'roof']);
+  let striking = false;
   let raining = 0, rainT = 0;
   const cloudFrame = { x: 0, z: 0, sun: SUN, sunC: [0, 0, 0], top: [0, 0, 0], hor: [0, 0, 0], haze: 0, left: 1 };
   let weather = createWeather(WORLD_SEED);
@@ -937,6 +973,7 @@ async function boot() {
     setWind: (deg, str) => {
       weather.lockWind(deg, str);
     },
+    strike: () => { const a = F[YAW] + (Math.random() - 0.5), d = 500 + Math.random() * 1200; strikeAt({ x: F[CX] + sin(a) * d, z: F[CZ] - cos(a) * d, dist: d, ground: true }); },
     setWeather: (name) => weather.force(name),
     getWeather: () => `${weather.name()}${weather.forced ? ` (held: ${weather.forced})` : ''} | ${Object.entries(weather.here).map(([k, v]) => `${k}=${v.toFixed(2)}`).join(' ')}`,
     setResearch: (arg) => {
@@ -1678,7 +1715,8 @@ async function boot() {
     let r = e.beginRenderPass(waterPass[0]); r.setPipeline(pWater); r.setBindGroup(0, bgWater); r.draw(3); r.end();
     for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
     clouds.update(e, cloudFrame, weather, UB, 80);
-    raining = frameRain(e, min(F[TIME] - rainT, 0.1)); rainT = F[TIME];
+    const wdt = min(F[TIME] - rainT, 0.1); rainT = F[TIME];
+    raining = frameRain(e, wdt); striking = frameStorm(wdt); frameSound(wdt);
     Q.writeBuffer(ubo, 0, UB);
 
     r = e.beginRenderPass(passScene);
@@ -1788,6 +1826,7 @@ async function boot() {
         r.drawIndexed(CABLE_SEG.ib.length, cableGhostCount, CABLE_SEG.i0, CABLE_SEG.v0, 0);
       }
       r.setPipeline(pSurfA); r.draw(SURF_R * SURF_S * 6);
+      if (striking) { r.setPipeline(pBolt); r.draw(122, 14); }
       if (raining) {
         const n = (nFall * min(1, raining)) | 0, line = UB[106];
         r.setVertexBuffer(0, ibFall);
@@ -3368,7 +3407,7 @@ async function boot() {
       const skb = player.state.skillBonuses;
       const moveMult = (player.state.research.t4 ? 1.2 : 1.0) * (player.state.augBonuses.moveMult || 1) * (skb.moveMult || 1) * dev.speed;
       weather.step(dt, F[CX], F[CZ]);
-      windAngle = weather.state.ang; windStr = weather.state.str;
+      windAngle = weather.state.ang; windStr = weather.state.str; sea.k = weather.state.sea;
       const windX = sin(windAngle), windZ = -cos(windAngle);
       let sailWindLbl = '';
       if (dev.fly || dev.noclip) {

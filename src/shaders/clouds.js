@@ -90,7 +90,7 @@ fn dens(p: vec3f, fine: f32) -> f32 {
   let tower = ss(0., .03, h) * (1. - .55 * ss(.1, .55, h) + .75 * ss(.62, .86, h)) * ss(1., .93, h);
   let prof = mix(mix(sheet, heap, ss(.15, .45, ty)), tower, ss(.72, .95, ty));
   let cov = clamp(w.r * prof * mix(.8, 1.25, n.a), 0., 1.);
-  let thr = mix(.86, .28, cov); // how high the noise must stand to be cloud
+  let thr = mix(.86, mix(.28, .10, w.b), cov); // how high the noise must stand to be cloud
   let firm = ss(.3, .5, ty); // sheets fray softly, heaps have hard edges
   var d = clamp((n.r - thr) / mix(.22, .15, firm), 0., 1.);
   if (d <= 0.) { return 0.; }

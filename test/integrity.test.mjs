@@ -11,7 +11,7 @@ import {
 } from '../src/game/factory.js';
 import { validateSaveData } from '../src/engine/save.js';
 import { meshOak, meshPine, meshFern } from '../src/world/meshes.js';
-import { GN, NY, CHK, MG, VS, OY, qRot } from '../src/engine/math.js';
+import { GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, sea, seaGain, swellY } from '../src/engine/math.js';
 import { landH } from '../src/world/terrain.js';
 import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
 import { meshCrawler } from '../src/world/crawlers.js';
@@ -385,6 +385,34 @@ describe('Weather', () => {
     run(w, 400); assert.equal(w.state.snow, 0);
     assert.ok(snowLine(0, -2500) < snowLine(2500, 0) && snowLine(0, 2500) > snowLine(2500, 0), 'north colder, south warmer');
     assert.ok(snowLine(0, 0) > 30, 'no snow on the palms of the starting islands'); assert.ok(snowLine(0, 0, 1) < 0, 'held snow reaches the sea');
+  });
+
+  it('raises the sea with the wind, never past the height where waves fold', () => {
+    const w = createWeather(3); w.force('storm'); run(w, 120); const high = w.state.sea;
+    w.force('clear'); w.lockWind(0, 0.1); run(w, 200);
+    assert.ok(high > 1.55 && high <= SEA_MAX && w.state.sea < 0.75);
+    assert.ok(SWELL.reduce((s, [, , k, A, , , L]) => s + SWELL_Q * k * A * seaGain(L, SEA_MAX), 0) < 0.95, 'no folding');
+  });
+
+  it('floats things at the height the shader draws, in calm and storm', () => {
+    for (const k of [0.6, 1, SEA_MAX]) {
+      sea.k = k;
+      for (let i = 0; i < 400; i++) {
+        const px = i * 3.7 - 700, pz = i * 8.3 - 900, t = i * 0.91; // swell() in wgsl.js, from a point at rest
+        let x = px, y = 0, z = pz;
+        for (const [Dx, Dz, kw, A0, om, ph, L] of SWELL) { const A = A0 * seaGain(L, k), th = kw * (Dx * px + Dz * pz) - om * t + ph; x += SWELL_Q * A * Dx * Math.cos(th); y += A * Math.sin(th); z += SWELL_Q * A * Dz * Math.cos(th); }
+        assert.ok(Math.abs(swellY(x, z, t) - y) < 0.04, `${k} ${swellY(x, z, t) - y}`);
+      }
+    }
+    sea.k = 1;
+  });
+
+  it('strikes only inside storms', () => {
+    const w = createWeather(3); w.force('fair'); run(w, 30);
+    for (let i = 0; i < 300; i++) assert.equal(w.strike(0, 0, Math.random), null);
+    w.force('storm'); run(w, 30); let n = 0;
+    for (let i = 0; i < 300; i++) { const s = w.strike(0, 0, Math.random); if (s) { n++; assert.ok(Math.abs(Math.hypot(s.x, s.z) - s.dist) < 1e-6 && s.dist < 8000); } }
+    assert.ok(n > 280);
   });
 
   it('can be held at a preset and let go, and survives a save', () => {
