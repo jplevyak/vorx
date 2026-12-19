@@ -877,6 +877,9 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       alb = vec3f(.14, .15, .17);
       gloss = .2; bump = .2;
     }
+  } else if (mat == 24) { // coconut: grey-brown fibres running from end to end
+    let lp = i.op - sd * 37.; let fib = .5 + .5 * sin(atan2(lp.z, lp.x) * 46. + B.h * 9.);
+    alb = mix(vec3f(.20, .13, .075), vec3f(.46, .34, .20), fib * .6 + B.c * .4) * (.75 + .35 * B.h); gloss = .06; bump = 1.1;
   } else if (mat == 23) { // water in a bucket, or flung from one
     alb = vec3f(.30, .42, .48); gloss = 1.; bump = .15; emi = g.skyH.rgb * .25;
   } else if (mat == 22) {
@@ -937,6 +940,7 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     if (i.ao < 0.) {
       let rg = fract(i.op.y * 2.1 + B.h * .4);
       alb = mix(vec3f(.33, .27, .20), vec3f(.15, .12, .09), ss(.7, .95, rg)) * (.7 + .45 * B.h);
+      if (i.ao < -.9) { alb = mix(vec3f(.30, .34, .10), vec3f(.36, .25, .12), fract(sd * 9.7)) * (.7 + .4 * B.h); } // nuts
       bump = .9; gloss = .05;
     } else {
       alb = mix(vec3f(.07, .22, .04), vec3f(.34, .36, .09), ss(.5, 1., i.ao)) * (.8 + .35 * fract(sd * 13.1)) * (.85 + .3 * C.h);

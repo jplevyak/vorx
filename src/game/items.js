@@ -163,7 +163,10 @@ export const ITEMS = {
 
   berries: { id: 'berries', name: 'Wild Berries', icon: '🫐', kind: 'food', axis: 'neutral', load: 0, maxStack: 50, healHp: 15, healSta: 25, healMp: 0, desc: 'Foraged snack restoring minor HP & Stamina.' },
   raw_meat: { id: 'raw_meat', name: 'Raw Meat', icon: '🥩', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 12, healSta: 15, healMp: 0, desc: 'Fresh game; roast it over a fire or in a Smelter for 3× value.' },
-  cooked_meat: { id: 'cooked_meat', name: 'Roasted Meat', icon: '🍖', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 45, healSta: 50, healMp: 0, desc: 'Hearty meal restoring HP & Stamina.' },
+  cooked_meat: { id: 'cooked_meat', name: 'Roasted Meat', icon: '🍖', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 45, healSta: 50, healMp: 0, buffSlot: 'meal', buffDur: 240, buff: { maxHp: 10 }, desc: 'Roasted over a fire: +45 HP, +50 STA & +10 Max HP (4m).' },
+  coconut: { id: 'coconut', name: 'Coconut', icon: '🥥', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 18, healSta: 35, healMp: 0, desc: 'Found under coconut palms, or felled with one. Cracked open by hand.' },
+  raw_fish: { id: 'raw_fish', name: 'Raw Fish', icon: '🐟', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 10, healSta: 15, healMp: 0, desc: 'Caught by swimming down to a school. Far better cooked over a fire.' },
+  cooked_fish: { id: 'cooked_fish', name: 'Grilled Fish', icon: '🍤', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 40, healSta: 55, healMp: 0, buffSlot: 'meal', buffDur: 240, buff: { maxHp: 10 }, desc: 'Grilled over a fire: +40 HP, +55 STA & +10 Max HP (4m).' },
   poultice: { id: 'poultice', name: 'Hide Poultice', icon: '🩹', kind: 'food', axis: 'neutral', load: 0, maxStack: 20, healHp: 65, healSta: 15, healMp: 0, desc: 'Soothing bandage for rapid combat recovery.' },
   mana_elixir: { id: 'mana_elixir', name: 'Mana Elixir', icon: '🧪', kind: 'food', axis: 'magic', load: 1, maxStack: 20, healHp: 15, healSta: 10, healMp: 50, desc: 'Distilled tonic restoring Mana & minor HP.' },
   pot_fury: { id: 'pot_fury', name: 'Demon-Blood Draught', icon: '🔴', kind: 'food', axis: 'magic', load: 1, maxStack: 20, healHp: 45, healSta: 70, healMp: 30, desc: 'Western alchemical brew: surges HP, Stamina & Mana.' },
@@ -171,15 +174,16 @@ export const ITEMS = {
   pot_ironbark: { id: 'pot_ironbark', name: 'Verdant Bark Tonic', icon: '🟢', kind: 'food', axis: 'magic', load: 1, maxStack: 20, healHp: 115, healSta: 50, healMp: 25, desc: 'Eastern living-sap draught restoring massive Health.' },
 
   // Tiered Cooked Meals (Max-Stat Buff Slot) & Infusions (Regen-Speed Buff Slot)
-  meal_skewer:   { id: 'meal_skewer',   name: 'Seared Skewer',            icon: '🍢', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 35,  healSta: 40,  healMp: 0,   buffSlot: 'meal',  buffDur: 180, buff: { maxHp: 20, maxSta: 15 }, desc: 'T1 Campfire meal: +35 HP, +40 STA & +20 Max HP / +15 Max STA (3m).' },
-  meal_broth:    { id: 'meal_broth',    name: 'Charred Bone Broth',       icon: '🥣', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 25,  healSta: 45,  healMp: 15,  buffSlot: 'meal',  buffDur: 180, buff: { maxSta: 25, maxMp: 15 }, desc: 'T1 Campfire broth: +25 HP, +45 STA & +25 Max STA / +15 Max MP (3m).' },
+  meal_skewer:   { id: 'meal_skewer',   name: 'Seared Skewer',            icon: '🍢', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 35,  healSta: 40,  healMp: 0,   buffSlot: 'meal',  buffDur: 360, buff: { maxHp: 20, maxSta: 15 }, desc: 'T1 Campfire meal: +35 HP, +40 STA & +20 Max HP / +15 Max STA (6m).' },
+  meal_broth:    { id: 'meal_broth',    name: 'Charred Bone Broth',       icon: '🥣', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 25,  healSta: 45,  healMp: 15,  buffSlot: 'meal',  buffDur: 360, buff: { maxHp: 10, maxSta: 25, maxMp: 15 }, desc: 'T1 Campfire broth: +25 HP, +45 STA & +10 Max HP / +25 Max STA / +15 Max MP (6m).' },
+  meal_chowder:  { id: 'meal_chowder',  name: 'Coconut Fish Chowder',     icon: '🥘', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 40,  healSta: 45,  healMp: 0,   buffSlot: 'meal',  buffDur: 360, buff: { maxHp: 25, maxSta: 10 }, desc: 'T1 Campfire chowder: +40 HP, +45 STA & +25 Max HP / +10 Max STA (6m).' },
   drink_tea:     { id: 'drink_tea',     name: 'Wild Berry Tea',           icon: '🍵', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 20,  healSta: 35,  healMp: 20,  buffSlot: 'drink', buffDur: 180, buff: { hpRegen: 1.5, staRegenMult: 0.35 }, desc: 'T1 Campfire tea: +1.5 HP/s & +35% Stamina regen (3m).' },
-  meal_stew:     { id: 'meal_stew',     name: "Hunter's Bone Stew",       icon: '🍲', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 65,  healSta: 65,  healMp: 15,  buffSlot: 'meal',  buffDur: 300, buff: { maxHp: 45, maxSta: 35 }, desc: 'T2 Hearth stew: +65 HP/STA & +45 Max HP / +35 Max STA (5m).' },
-  meal_roast:    { id: 'meal_roast',    name: 'Crystal-Glazed Roast',     icon: '🍖', kind: 'food', axis: 'magic',   load: 0, maxStack: 40, healHp: 55,  healSta: 45,  healMp: 55,  buffSlot: 'meal',  buffDur: 300, buff: { maxHp: 35, maxMp: 45 }, desc: 'T2 Hearth roast: +55 HP/MP & +35 Max HP / +45 Max MP (5m).' },
+  meal_stew:     { id: 'meal_stew',     name: "Hunter's Bone Stew",       icon: '🍲', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 65,  healSta: 65,  healMp: 15,  buffSlot: 'meal',  buffDur: 600, buff: { maxHp: 45, maxSta: 35 }, desc: 'T2 Hearth stew: +65 HP/STA & +45 Max HP / +35 Max STA (10m).' },
+  meal_roast:    { id: 'meal_roast',    name: 'Crystal-Glazed Roast',     icon: '🍖', kind: 'food', axis: 'magic',   load: 0, maxStack: 40, healHp: 55,  healSta: 45,  healMp: 55,  buffSlot: 'meal',  buffDur: 600, buff: { maxHp: 35, maxMp: 45 }, desc: 'T2 Hearth roast: +55 HP/MP & +35 Max HP / +45 Max MP (10m).' },
   drink_infuse:  { id: 'drink_infuse',  name: 'Arcane Herb Infusion',     icon: '🫖', kind: 'food', axis: 'magic',   load: 0, maxStack: 40, healHp: 25,  healSta: 40,  healMp: 65,  buffSlot: 'drink', buffDur: 300, buff: { mpRegenMult: 0.60, staRegenMult: 0.35 }, desc: 'T2 Hearth brew: +60% Mana regen & +35% Stamina regen (5m).' },
   drink_marrow:  { id: 'drink_marrow',  name: 'Spiced Marrow Tonic',      icon: '🍺', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 50,  healSta: 55,  healMp: 15,  buffSlot: 'drink', buffDur: 300, buff: { hpRegen: 4.0, staRegenMult: 0.55 }, desc: 'T2 Hearth tonic: +4.0 HP/s & +55% Stamina regen (5m).' },
-  meal_warfeast: { id: 'meal_warfeast', name: 'Dominion War-Feast',       icon: '🥩', kind: 'food', axis: 'tech',    load: 0, maxStack: 40, healHp: 110, healSta: 110, healMp: 30,  buffSlot: 'meal',  buffDur: 480, buff: { maxHp: 85, maxSta: 70 }, desc: 'T3 Forge feast: +110 HP/STA & +85 Max HP / +70 Max STA (8m).' },
-  meal_banquet:  { id: 'meal_banquet',  name: 'Astral Convergence Banquet',icon: '🍽️', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 120, healSta: 100, healMp: 120, buffSlot: 'meal',  buffDur: 480, buff: { maxHp: 70, maxSta: 60, maxMp: 80 }, desc: 'T3 Forge banquet: +70 Max HP, +60 Max STA & +80 Max MP (8m).' },
+  meal_warfeast: { id: 'meal_warfeast', name: 'Dominion War-Feast',       icon: '🥩', kind: 'food', axis: 'tech',    load: 0, maxStack: 40, healHp: 110, healSta: 110, healMp: 30,  buffSlot: 'meal',  buffDur: 960, buff: { maxHp: 85, maxSta: 70 }, desc: 'T3 Forge feast: +110 HP/STA & +85 Max HP / +70 Max STA (16m).' },
+  meal_banquet:  { id: 'meal_banquet',  name: 'Astral Convergence Banquet',icon: '🍽️', kind: 'food', axis: 'neutral', load: 0, maxStack: 40, healHp: 120, healSta: 100, healMp: 120, buffSlot: 'meal',  buffDur: 960, buff: { maxHp: 70, maxSta: 60, maxMp: 80 }, desc: 'T3 Forge banquet: +70 Max HP, +60 Max STA & +80 Max MP (16m).' },
   drink_consomme:{ id: 'drink_consomme',name: 'Verdant Dew Consommé',     icon: '🍸', kind: 'food', axis: 'magic',   load: 0, maxStack: 40, healHp: 90,  healSta: 90,  healMp: 90,  buffSlot: 'drink', buffDur: 480, buff: { hpRegen: 8.0, staRegenMult: 0.90, mpRegenMult: 0.90 }, desc: 'T3 Forge elixir: +8 HP/s, +90% STA regen & +90% MP regen (8m).' },
 
   // Milestone 10: Obscure / "Useless" Oddities (unlock rare augments & hidden synergies when paired)
@@ -222,7 +226,8 @@ export const RECIPES = [
   { id: 'r_hammer', out: 'hammer', count: 1, cost: { wood: 4, stone: 3 }, desc: 'Base building tool' },
   { id: 'r_torch', out: 'torch', count: 1, cost: { wood: 2, fiber: 1, resin: 2 }, desc: 'Pine-resin torch for night light' },
   { id: 'r_bucket', out: 'bucket', count: 1, cost: { wood: 3, fiber: 2 }, desc: 'Carries water to put out fires' },
-  { id: 'r_cook_meat', at: 'fire', out: 'cooked_meat', count: 1, cost: { raw_meat: 1 }, desc: '+45 HP, +50 STA' },
+  { id: 'r_cook_meat', at: 'fire', out: 'cooked_meat', count: 1, cost: { raw_meat: 1 }, desc: '+45 HP, +50 STA · +10 Max HP (4m)' },
+  { id: 'r_cook_fish', at: 'fire', out: 'cooked_fish', count: 1, cost: { raw_fish: 1 }, desc: '+40 HP, +55 STA · +10 Max HP (4m)' },
   { id: 'r_crude_bow', out: 'crude_bow', count: 1, cost: { wood: 3, fiber: 3 }, desc: 'Starter 2H driftwood bow (uses Arrows)' },
   { id: 'r_flint_arrow', out: 'flint_arrow', count: 8, cost: { wood: 1, stone: 1, feather: 2 }, desc: '8× Flint Arrows (+12 Pierce dmg)' },
   { id: 'r_light_crossbow', at: 'bench', out: 'light_crossbow', count: 1, cost: { wood: 4, sinew: 2, stone: 2 }, desc: 'Ring 1 heavy timber crossbow (uses Bolts)' },
@@ -292,17 +297,18 @@ export const ALCHEMY_RECIPES = [
 
 export const COOKING_RECIPES = [
   // Tier 1: Campfire (2 ingredients)
-  { id: 'ck_skewer',   tier: 1, out: 'meal_skewer',    count: 2, cost: { raw_meat: 1, berries: 2 }, desc: '+35 HP/40 STA · +20 Max HP, +15 Max STA (3m)' },
-  { id: 'ck_broth',    tier: 1, out: 'meal_broth',     count: 2, cost: { bone: 1, fiber: 2 }, desc: '+25 HP/45 STA · +25 Max STA, +15 Max MP (3m)' },
+  { id: 'ck_skewer',   tier: 1, out: 'meal_skewer',    count: 2, cost: { raw_meat: 1, berries: 2 }, desc: '+35 HP/40 STA · +20 Max HP, +15 Max STA (6m)' },
+  { id: 'ck_broth',    tier: 1, out: 'meal_broth',     count: 2, cost: { bone: 1, fiber: 2 }, desc: '+25 HP/45 STA · +10 Max HP, +25 Max STA, +15 Max MP (6m)' },
+  { id: 'ck_chowder',  tier: 1, out: 'meal_chowder',   count: 2, cost: { raw_fish: 2, coconut: 1 }, desc: '+40 HP/45 STA · +25 Max HP, +10 Max STA (6m)' },
   { id: 'ck_tea',      tier: 1, out: 'drink_tea',      count: 2, cost: { berries: 3, fiber: 2 }, desc: 'Regen Tonic: +1.5 HP/s & +35% STA Regen (3m)' },
   // Tier 2: Iron Hearth & Cauldron (3 ingredients)
-  { id: 'ck_stew',     tier: 2, out: 'meal_stew',      count: 2, cost: { raw_meat: 2, bone: 1, berries: 2 }, desc: '+65 HP/STA · +45 Max HP, +35 Max STA (5m)' },
-  { id: 'ck_roast',    tier: 2, out: 'meal_roast',     count: 2, cost: { raw_meat: 2, mana_shard: 2, fiber: 2 }, desc: '+55 HP/MP · +35 Max HP, +45 Max MP (5m)' },
+  { id: 'ck_stew',     tier: 2, out: 'meal_stew',      count: 2, cost: { raw_meat: 2, bone: 1, berries: 2 }, desc: '+65 HP/STA · +45 Max HP, +35 Max STA (10m)' },
+  { id: 'ck_roast',    tier: 2, out: 'meal_roast',     count: 2, cost: { raw_meat: 2, mana_shard: 2, fiber: 2 }, desc: '+55 HP/MP · +35 Max HP, +45 Max MP (10m)' },
   { id: 'ck_infuse',   tier: 2, out: 'drink_infuse',   count: 2, cost: { berries: 3, mana_shard: 2, fiber: 2 }, desc: 'Regen Tonic: +60% MP Regen & +35% STA Regen (5m)' },
   { id: 'ck_marrow',   tier: 2, out: 'drink_marrow',   count: 2, cost: { bone: 2, berries: 2, fiber: 2 }, desc: 'Regen Tonic: +4.0 HP/s & +55% STA Regen (5m)' },
   // Tier 3: Arcane Culinary Forge (4–5 cardinal ingredients)
-  { id: 'ck_warfeast', tier: 3, out: 'meal_warfeast',  count: 2, cost: { raw_meat: 3, bone: 2, void_salt: 1, berries: 3 }, desc: '+110 HP/STA · +85 Max HP, +70 Max STA (8m)' },
-  { id: 'ck_banquet',  tier: 3, out: 'meal_banquet',   count: 2, cost: { raw_meat: 2, spirit_dew: 1, void_salt: 1, mana_shard: 2, root_heart: 1 }, desc: '+120 HP/MP · +70 Max HP, +60 Max STA, +80 Max MP (8m)' },
+  { id: 'ck_warfeast', tier: 3, out: 'meal_warfeast',  count: 2, cost: { raw_meat: 3, bone: 2, void_salt: 1, berries: 3 }, desc: '+110 HP/STA · +85 Max HP, +70 Max STA (16m)' },
+  { id: 'ck_banquet',  tier: 3, out: 'meal_banquet',   count: 2, cost: { raw_meat: 2, spirit_dew: 1, void_salt: 1, mana_shard: 2, root_heart: 1 }, desc: '+120 HP/MP · +70 Max HP, +60 Max STA, +80 Max MP (16m)' },
   { id: 'ck_consomme', tier: 3, out: 'drink_consomme', count: 2, cost: { spirit_dew: 2, berries: 3, root_heart: 1, fiber: 2 }, desc: 'Regen Elixir: +8 HP/s, +90% STA & +90% MP Regen (8m)' },
 ];
 

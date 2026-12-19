@@ -4,6 +4,7 @@
 import { clamp } from '../engine/math.js';
 import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS, makeStack } from './items.js';
 import { SANCTUM_RECIPES } from './sanctums.js';
+import { FED, MEALS, bestFood, cleanHunger, tickHunger } from './hunger.js';
 import { LORE_MAP } from './lore.js';
 import { AUGMENTS, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS, augmentFitsSlot, computeAugmentBonuses } from './augments.js';
 import { SKILL_DEFS, SKILL_MAP, MAX_SKILL_LVL, xpForLevel, createSkillsState, computeSkillBonuses } from './skills.js';
@@ -61,6 +62,9 @@ export function createPlayer() {
     seenItems: ['hands'],
     bagTier: 0, // 0 = 2 slots, 1 = 10 slots (1 bar), 2 = 2 bars, 3 = 4 bars, 4 = 8 bars
     foodBuffs: { meal: null, drink: null },
+    fed: FED.start, // seconds until the last meal has worn off
+    starve: 0, // seconds gone without since
+    savedFood: [], // foods not to be eaten by itself
     spawnPos: null,
     ownedAugs: [],
     augBonuses: computeAugmentBonuses({}),
@@ -412,19 +416,8 @@ export function createPlayer() {
     }
 
     if (def.kind === 'food') {
-      const next = (state.bag[id] || 0) - 1;
-      if (next <= 0) delete state.bag[id];
-      else state.bag[id] = next;
-      if (def.buffSlot && def.buff) {
-        state.foodBuffs[def.buffSlot] = { id: def.id, rem: def.buffDur || 180, dur: def.buffDur || 180, buff: { ...def.buff } };
-        applyUpgrades();
-      }
-      if (def.healHp) state.health = clamp(state.health + def.healHp, 0, state.maxHealth);
-      if (def.healSta) state.stamina = clamp(state.stamina + def.healSta, 0, state.maxStamina);
-      if (def.healMp) state.mana = clamp(state.mana + def.healMp, 0, state.maxMana);
-      state.exhausted = false;
+      eat(def);
       state.actionCooldown = 0.4;
-      setStatus(def.buffSlot ? `${def.icon} Ate ${def.name} (${Math.round((def.buffDur || 180) / 60)}m buff!)` : `Used ${def.name}`, 1.8);
       return true;
     }
 
@@ -463,6 +456,43 @@ export function createPlayer() {
     }
   }
 
+  function eat(def) {
+    const id = def.id, next = (state.bag[id] || 0) - 1;
+    if (next <= 0) delete state.bag[id];
+    else state.bag[id] = next;
+    if (def.buffSlot && def.buff) {
+      const now = state.foodBuffs[def.buffSlot], rank = (m) => MEALS[m] || 0;
+      if (!now || rank(now.id) <= rank(id)) { // a snack does not undo a feast
+        state.foodBuffs[def.buffSlot] = { id, rem: def.buffDur || 180, dur: def.buffDur || 180, buff: { ...def.buff } };
+        applyUpgrades();
+      }
+    }
+    if (def.healHp) state.health = clamp(state.health + def.healHp, 0, state.maxHealth);
+    if (def.healSta) state.stamina = clamp(state.stamina + def.healSta, 0, state.maxStamina);
+    if (def.healMp) state.mana = clamp(state.mana + def.healMp, 0, state.maxMana);
+    if (MEALS[id]) state.fed = Math.min(FED.most, state.fed + MEALS[id]);
+    state.exhausted = false;
+    setStatus(def.buffSlot ? `${def.icon} Ate ${def.name} (${Math.round((def.buffDur || 180) / 60)}m buff!)` : MEALS[id] ? `${def.icon} Ate ${def.name}` : `Used ${def.name}`, 1.8);
+  }
+
+  function hunger(dt, working) {
+    const turn = tickHunger(state, dt, working);
+    if (state.fed > FED.low) return;
+    const id = bestFood(state.bag, state.savedFood, ITEMS);
+    if (id) eat(ITEMS[id]);
+    else if (turn) {
+      const put = Object.keys(MEALS).some((m) => state.bag[m] > 0) ? ' Only food you have put by is left.' : '';
+      showLoot(turn === 'hungry' ? `🍽 You are getting hungry, and have nothing to eat.${put}` : `🍽 You are starving! Wounds no longer heal.${put}`, 4);
+    }
+  }
+
+  function toggleSaved(id) {
+    if (!MEALS[id]) return;
+    const i = state.savedFood.indexOf(id);
+    if (i < 0) state.savedFood.push(id); else state.savedFood.splice(i, 1);
+    setStatus(i < 0 ? `🔒 ${ITEMS[id].name} put by: you will not eat it by yourself` : `${ITEMS[id].icon} ${ITEMS[id].name} can be eaten when you get hungry`, 2.2);
+  }
+
   function tick(dt, { sprinting, swimmingFast, moving, inWater }) {
     if (state.actionCooldown > 0) state.actionCooldown = max0(state.actionCooldown - dt);
     if (state.hitPulse > 0) state.hitPulse = max0(state.hitPulse - dt * 5.5);
@@ -499,6 +529,8 @@ export function createPlayer() {
     }
 
     const draining = (sprinting || swimmingFast) && moving;
+    if (!state.creative) hunger(dt, draining);
+    const starving = state.fed <= 0 && !state.creative;
     if (draining && canSprint()) {
       const sMult = state.skillBonuses.staDrainMult || 1;
       state.stamina = max0(state.stamina - (inWater ? 14 : 18) * sMult * dt);
@@ -507,7 +539,7 @@ export function createPlayer() {
     } else if (state.staminaDelay > 0) {
       state.staminaDelay = max0(state.staminaDelay - dt);
     } else {
-      const rate = (inWater ? 12 : moving ? 16 : 24) * (state.upgrades.satchel ? 1.35 : 1) * fStaMult;
+      const rate = (inWater ? 12 : moving ? 16 : 24) * (state.upgrades.satchel ? 1.35 : 1) * fStaMult * (starving ? 0.5 : 1);
       state.stamina = clamp(state.stamina + rate * dt, 0, state.maxStamina);
       if (state.exhausted && state.stamina >= 25) state.exhausted = false;
     }
@@ -530,7 +562,7 @@ export function createPlayer() {
       state.oxygen = clamp(state.oxygen + 38 * dt, 0, state.maxOxygen);
     }
 
-    const hpRate = (state.stamina > 50 && state.oxygen > 10 ? 1.2 : 0) + (state.augBonuses.hpRegen || 0) + fHpRegen;
+    const hpRate = (state.stamina > 50 && state.oxygen > 10 && !starving ? 1.2 : 0) + (state.augBonuses.hpRegen || 0) + fHpRegen;
     if (state.health < state.maxHealth && hpRate > 0) {
       state.health = clamp(state.health + hpRate * dt, 0, state.maxHealth);
     }
@@ -939,6 +971,9 @@ export function createPlayer() {
       unlockedBuildMats: [...state.unlockedBuildMats],
       seenItems: [...state.seenItems],
       bagTier: state.bagTier,
+      fed: Math.round(state.fed * 10) / 10,
+      starve: Math.round(state.starve),
+      savedFood: [...state.savedFood],
       foodBuffs: {
         meal: state.foodBuffs.meal ? { ...state.foodBuffs.meal } : null,
         drink: state.foodBuffs.drink ? { ...state.foodBuffs.drink } : null,
@@ -1012,6 +1047,7 @@ export function createPlayer() {
       }
       state.skillBonuses = computeSkillBonuses(state.skills);
     }
+    cleanHunger(state, data);
     if (data.foodBuffs && typeof data.foodBuffs === 'object') {
       for (const k of ['meal', 'drink']) {
         const fb = data.foodBuffs[k];
@@ -1117,6 +1153,7 @@ export function createPlayer() {
     consumeIngredients,
     craft,
     cookMeal,
+    toggleSaved,
     atStation,
     setStations: (fn) => { stationsHere = fn; },
     craftWorkbench,

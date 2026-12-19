@@ -180,7 +180,7 @@ p { margin: 0; }
 
 /* Health, Stamina, Mana bars */
 #vitals {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: min(520px, 92vw);
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: min(640px, 92vw);
 }
 .v-bar {
   position: relative; height: 22px; border-radius: 6px; overflow: hidden;
@@ -192,6 +192,10 @@ p { margin: 0; }
 #hp-fill { background: linear-gradient(90deg, #b8253a, #ef4758); }
 #sta-fill { background: linear-gradient(90deg, #c68314, #f5b935); }
 #mp-fill { background: linear-gradient(90deg, #2563eb, #38bdf8); }
+#food-fill { background: linear-gradient(90deg, #5d8a2a, #9bc53d); }
+#food-bar.low { border-color: #f97316; }
+#food-bar.low #food-fill { background: linear-gradient(90deg, #9a3412, #f97316); }
+#food-bar.none { border-color: #ef4444; background: #450a0ae0; }
 .v-bar.exhausted #sta-fill { background: linear-gradient(90deg, #7f1d1d, #dc2626); }
 
 .v-meta {
@@ -644,6 +648,8 @@ p { margin: 0; }
 .bag-item.ax-tech { border-color: #fbbf2466; }
 .bag-item.ax-magic { border-color: #c084fc66; }
 .bag-item .hb-ico { font-size: 24px; }
+.bag-item .bag-eat { position: absolute; top: 2px; left: 3px; padding: 1px 2px; font-size: 11px; line-height: 1; opacity: .75; border-radius: 4px; }
+.bag-item .bag-eat:hover { opacity: 1; background: #7ff3ff33; }
 .bag-item .bag-name {
   font-size: 9px; font-weight: 700; color: #cbd5e1; max-width: 100%;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.1;

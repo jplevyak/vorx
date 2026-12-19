@@ -9,6 +9,7 @@ import { SKILL_DEFS, MAX_SKILL_LVL, xpForLevel } from '../game/skills.js';
 import { SLOT_COUNT, SLOTS_PER_BAR, HOTBAR_PAGES, BUILD_HOTBAR_PAGES } from '../game/player.js';
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial } from '../game/buildings.js';
 import { MACHINE_RECIPES, ensureMachineState, getRecipe } from '../game/factory.js';
+import { FED, MEALS } from '../game/hunger.js';
 
 export const BUILD_PAGES = [
   { name: 'Structure', ids: ['foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar', 'bed'] },
@@ -29,6 +30,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   const staVal = document.getElementById('sta-val');
   const mpFill = document.getElementById('mp-fill');
   const mpVal = document.getElementById('mp-val');
+  const foodBar = document.getElementById('food-bar');
+  const foodFill = document.getElementById('food-fill');
+  const foodVal = document.getElementById('food-val');
   const o2Bar = document.getElementById('o2-bar');
   const o2Fill = document.getElementById('o2-fill');
   const o2Val = document.getElementById('o2-val');
@@ -255,6 +259,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       if (def.healHp) stats.push(`+${def.healHp} HP`);
       if (def.healSta) stats.push(`+${def.healSta} STA`);
       if (def.healMp) stats.push(`+${def.healMp} MP`);
+      if (MEALS[id]) stats.push(`Keeps you going ${MEALS[id] / 60} min`);
     }
     const learned = [];
     const uses = [];
@@ -948,6 +953,13 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     const btn = e.target.closest('.bag-item');
     if (!btn || !btn.dataset.itemId) return;
     const id = btn.dataset.itemId;
+    if (e.target.closest('.bag-eat')) {
+      player.toggleSaved(id);
+      sync();
+      syncInventory();
+      onMachineChanged?.();
+      return;
+    }
     if (pickSlot >= 0) {
       player.bindHotbar(pickSlot, id);
       pickSlot = -1;
@@ -1371,13 +1383,16 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       bagGrid.innerHTML = filtered.map(([id, cnt]) => {
         const def = ITEMS[id];
         const ax = def.axis === 'tech' ? 'ax-tech' : def.axis === 'magic' ? 'ax-magic' : '';
+        const put = s.savedFood.includes(id);
+        const eatHtml = MEALS[id] ? `<span class="bag-eat" data-eat="${id}" title="${put ? 'Put by. Click to let it be eaten when you are hungry' : 'Eaten by itself when you are hungry. Click to put it by'}">${put ? '🔒' : '🍽'}</span>` : '';
         const cntHtml = id === 'hands' ? '' : `<span class="hb-cnt">${fmtCnt(cnt)}</span>`;
-        return `<button type="button" class="bag-item ${ax}" draggable="true" data-item-id="${id}">${cntHtml}<span class="hb-ico">${def.icon}</span><span class="bag-name">${def.name}</span></button>`;
+        return `<button type="button" class="bag-item ${ax}" draggable="true" data-item-id="${id}">${eatHtml}${cntHtml}<span class="hb-ico">${def.icon}</span><span class="bag-name">${def.name}</span></button>`;
       }).join('') || '<p class="inv-tip">No matching items in inventory.</p>';
     }
   }
 
   let lastSel = -1, lastStatus = '', lastLoot = '', lastBuffKey = '', lastCrossSc = '1.00', lastDmgOp = '0';
+  let lastFed = '', lastFedW = -1;
   let lastHp = -1, lastMaxHp = -1, lastSta = -1, lastMaxSta = -1, lastMp = -1, lastMaxMp = -1, lastExh = false;
   let lastTargetId = '', lastTargetHp = -1;
 
@@ -1397,6 +1412,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       targetHint.textContent =
         node.type === 'tree' ? (player.getSelectedDef()?.id === 'hands' ? '[Need Axe] Craft Crude Frond Axe' : '[LMB] Chop') :
         node.type === 'pebble' ? '[LMB] Pick Up Small Stone' :
+        node.type === 'coconut' ? '[LMB] Pick Up Coconut' :
+        node.type === 'fish' ? (player.getSelectedDef()?.id === 'hands' ? '[LMB] Grab (slippery)' : '[LMB] Catch') :
         node.type === 'frond' ? '[LMB] Pick Up Palm Frond' :
         node.type === 'plant' ? '[LMB] Gather Plant' :
         node.type === 'skeleton' ? (node.scanned ? '[E] Read Castaway Journal' : '[E] Search Skeleton & Journal') :
@@ -1454,6 +1471,15 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       lastMp = mp; lastMaxMp = s.maxMana;
       mpFill.style.transform = `scaleX(${s.mana / s.maxMana})`;
       mpVal.textContent = `${mp}/${s.maxMana}`;
+    }
+    const fed = s.fed <= 0 ? 'starving' : s.fed < 60 ? `${Math.ceil(s.fed)} s` : `${Math.round(s.fed / 60)} min`;
+    const fedW = Math.round(Math.min(1, s.fed / FED.full) * 200);
+    if (fed !== lastFed || fedW !== lastFedW) {
+      lastFed = fed; lastFedW = fedW;
+      foodFill.style.transform = `scaleX(${fedW / 200})`;
+      foodVal.textContent = fed;
+      foodBar.classList.toggle('low', s.fed <= FED.low);
+      foodBar.classList.toggle('none', s.fed <= 0);
     }
 
     const cap = player.getHotbarSlots();

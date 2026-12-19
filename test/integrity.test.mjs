@@ -23,6 +23,9 @@ import { BIRDS, meshBird, meshTurkey } from '../src/world/birds.js';
 import { meshHand } from '../src/world/hand.js';
 import { PLANT_SHAPE, ROCK_R, buildTerrain, makeChunk } from '../src/world/world.js';
 import { CLOUD_SPEED, PRESETS, createWeather, snowLine, waveHeight, windMs } from '../src/world/weather.js';
+import { createPlayer } from '../src/game/player.js';
+import { FED, MEALS } from '../src/game/hunger.js';
+import { fishOnLine, fishPos } from '../src/world/shoal.js';
 import { makeLeafAtlas, LEAF_ATLAS, LEAF_STRIDE, CELLS } from '../src/world/foliage.js';
 
 describe('Item, recipe, building, and drop reference integrity', () => {
@@ -53,7 +56,7 @@ describe('Item, recipe, building, and drop reference integrity', () => {
     assert.equal(at({ type: 'campfire' }), 'hand,fire'); assert.equal(at({ type: 'campfire', out: true }), 'hand');
     assert.equal(at({ type: 'workbench' }), 'hand,bench'); assert.equal(at({ type: 'campfire', x: 20 }), 'hand');
     // from bare hands, the fire and the bench can both be built, and then everything they make
-    const got = new Set(['frond', 'stone', 'fiber', 'feather', 'raw_meat', 'hide', 'sinew', 'bone', 'antler', 'berries']), up = new Set(['hand']);
+    const got = new Set(['frond', 'stone', 'fiber', 'feather', 'raw_meat', 'hide', 'sinew', 'bone', 'antler', 'berries', 'raw_fish', 'coconut']), up = new Set(['hand']);
     const can = (cost) => Object.keys(cost).every((id) => got.has(id));
     for (let i = 0; i < 12; i++) {
       for (const r of RECIPES) if (up.has(r.at || 'hand') && can(r.cost)) got.add(r.out);
@@ -124,6 +127,48 @@ describe('Power grid and factory simulation', () => {
     assert.equal(STORAGE_CAP, 500);
     assert.equal(bufTotal({ stone: 12, coal: 8 }), 20);
     assert.equal(bufTotal({}), 0);
+  });
+});
+
+describe('hunger', () => {
+  const fresh = (bag = {}) => { const p = createPlayer(); for (const id in bag) p.addItem(id, bag[id]); p.state.staminaDelay = 0; return p; };
+  const live = (p, secs, o = {}) => { for (let t = 0; t < secs; t += 0.25) p.tick(0.25, { ...o }); return p.state; };
+
+  it('every meal fills, better ones for longer, and its bonus lasts as long as it does', () => {
+    for (const id in MEALS) {
+      assert.equal(ITEMS[id].kind, 'food', id);
+      if (ITEMS[id].buffSlot) { assert.equal(ITEMS[id].buffSlot, 'meal'); assert.equal(ITEMS[id].buffDur, MEALS[id], id); assert.ok(ITEMS[id].buff.maxHp > 0, id); }
+    }
+    for (const r of COOKING_RECIPES) if (ITEMS[r.out].buffSlot === 'meal') assert.equal(MEALS[r.out], [0, 360, 600, 960][r.tier], r.id);
+    for (const id of ['poultice', 'pot_fury', 'drink_tea']) assert.ok(!MEALS[id], 'kept for when it is wanted');
+  });
+
+  it('eats the best food when low, not before, and never what was put by', () => {
+    const p = fresh({ berries: 5, cooked_meat: 1, meal_stew: 1, poultice: 1 });
+    live(p, FED.start - FED.low - 2); assert.equal(p.countItem('meal_stew'), 1, 'not hungry yet');
+    live(p, 4); assert.equal(p.countItem('meal_stew'), 0); assert.ok(p.state.fed > 600); assert.equal(p.state.maxHealth, 145);
+    p.toggleSaved('cooked_meat'); p.state.fed = FED.low;
+    live(p, 1); assert.equal(p.countItem('cooked_meat'), 1); assert.equal(p.countItem('berries'), 4); assert.equal(p.state.maxHealth, 145, 'a snack leaves the better meal be');
+    live(p, 3000); assert.equal(p.countItem('cooked_meat'), 1); assert.equal(p.countItem('poultice'), 1); assert.equal(p.countItem('berries'), 0); assert.equal(p.state.fed, 0);
+    const q = createPlayer(); q.loadState(JSON.parse(JSON.stringify(p.exportState())));
+    assert.deepEqual([q.state.fed, q.state.savedFood], [0, ['cooked_meat']]); assert.ok(q.state.starve > 1000);
+    const old = createPlayer(), data = p.exportState(); delete data.fed; delete data.savedFood; old.loadState(data); assert.equal(old.state.fed, FED.full, 'older saves start full');
+  });
+
+  it('hurts after a while without food, but never kills', () => {
+    const p = fresh(); p.state.health = 60; live(p, FED.start - 10); assert.equal(p.state.health, 100, 'still heals');
+    p.state.health = 50; live(p, 10 + FED.grace - 5); const h = p.state.health; assert.ok(h < 70 && h >= 50);
+    live(p, 20); assert.ok(p.state.health < h); live(p, 1000); assert.equal(p.state.health, 20);
+    p.addItem('coconut', 1); live(p, 1); assert.ok(p.state.health > 35 && p.state.starve === 0, 'and a coconut sets it right');
+    const run = fresh(); live(run, 100, { sprinting: true, moving: true }); assert.ok(run.state.fed <= FED.start - 149, 'hard work makes hungry');
+  });
+
+  it('finds fish where the shader draws them, and only in front of you', () => {
+    const D = new Float32Array([50, -6, 50, 5, 0.3, 0.3, 0.24, 0.6, 50, -6, 50, 5, 0.8, 0.3, 0, 0.6]), c = { reef: [{ data: D }, null], barras: [null, null] };
+    const p = fishPos(D, 0, 12, null), o = [p[0] - 3, p[1], p[2]];
+    assert.ok(Math.hypot(p[0] - 50, p[2] - 50) < 9 && Math.abs(p[1] + 6) < 5);
+    assert.equal(fishOnLine([c], 12, o, [1, 0, 0], 6, 0.4)?.at, 0); assert.equal(fishOnLine([c], 12, o, [-1, 0, 0], 6, 0.4), null); assert.equal(fishOnLine([c], 12, o, [1, 0, 0], 2, 0.4), null);
+    D[6] = 0; assert.equal(fishOnLine([c], 12, o, [1, 0, 0], 6, 0.4), null, 'caught already');
   });
 });
 

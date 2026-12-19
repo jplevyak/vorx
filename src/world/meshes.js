@@ -220,9 +220,15 @@ export function meshPalm() {
       yaw: a, width: 1.55, sag: 0.3, roll: rr(-0.3, 0.3), cell: CELLS.palm[f & 1], segs: 8, aux: (u) => 0.05 + 0.9 * u,
     });
   }
+  for (let i = 0; i < 5; i++) { // nuts hanging under the crown
+    const a = i * 1.3 + 0.4, x = top[0] + cos(a) * 0.27, y = top[1] - 0.22 - 0.1 * (i & 1), z = top[2] + sin(a) * 0.27;
+    m.tube([[x, y - 0.17, z], [x, y - 0.12, z], [x, y, z], [x, y + 0.12, z], [x, y + 0.17, z]], (k) => [0.02, 0.10, 0.14, 0.10, 0.02][k], 7, true, () => -1);
+  }
   m.leaves = lm.build();
   return m;
 }
+// a fallen coconut in its husk, upright, half a metre to a side per unit of scale
+export const meshCoconut = () => meshLathe([[0, -0.5, 1], [0.2, -0.46, 1], [0.36, -0.3, 1], [0.42, 0, 1], [0.36, 0.28, 1], [0.2, 0.46, 1], [0.05, 0.54, 0.6], [0, 0.55, 0.5]], LV > 1 ? 9 : 14, 0.06, 5);
 // Sea turtles (0 green, 1 leatherback, 2 hawksbill), nose at +x, in metres. aux: 0 shell, 0.5..1 skin (0.5 + half the flap
 // weight: the flipper tips move most), -1 eyes, -0.5 the line of the mouth
 export function meshTurtle(sp) {

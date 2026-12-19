@@ -22,7 +22,7 @@ import {
 import {
   meshChunk, meshLathe, meshCoral, meshTubes, meshFluke, meshShip,
   meshManta,
-  meshTurtle, meshPalm, meshFanPalm, meshFern, meshElephantEar, meshFallenFrond, meshLizard, meshSkeleton, meshSpawner, meshMob, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshRuin, meshSanctumForge, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
+  meshTurtle, meshPalm, meshFanPalm, meshFern, meshElephantEar, meshFallenFrond, meshCoconut, meshLizard, meshSkeleton, meshSpawner, meshMob, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshRuin, meshSanctumForge, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
 } from './world/meshes.js';
 import { meshCrawler } from './world/crawlers.js';
 import { meshSwimmer, FISH as FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA as TUNA_K, BARRACUDA, CHEVRON, SHARK as SHARK_K, DOLPHIN as DOLPHIN_K } from './world/fish.js';
@@ -35,6 +35,8 @@ import { FIRE_FLOATS, SMOKE_PUFFS, SPARKS, W_FIRE } from './shaders/fire.js';
 import { LEAF_ATLAS, LEAF_STRIDE, makeLeafAtlas } from './world/foliage.js';
 import { initAudio, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
+import { FED } from './game/hunger.js';
+import { fishOnLine } from './world/shoal.js';
 import { ITEMS, MOB_RESIST, DMG_TYPE_META, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
 import { SPAWNER_DEFS } from './game/encounters.js';
 import { getDungeonSites, findNearestDungeon } from './world/dungeons.js';
@@ -1106,7 +1108,9 @@ async function boot() {
       F[GND] = max(gy, 0);
       return [bx, y, bz];
     },
+    setFed: (pct) => { player.state.fed = FED.full * pct / 100; player.state.starve = 0; hudUI.sync(); },
     heal: () => {
+      player.state.fed = max(player.state.fed, FED.full);
       player.state.health = player.state.maxHealth;
       player.state.stamina = player.state.maxStamina;
       player.state.mana = player.state.maxMana;
@@ -1365,6 +1369,7 @@ async function boot() {
   const FERN_M = meshFern().build(); meshes.push(FERN_M);
   const ELEPHANT_M = meshElephantEar().build(); meshes.push(ELEPHANT_M);
   const FROND_M = meshFallenFrond().build(); meshes.push(FROND_M);
+  const COCONUT_M = meshCoconut().build(); meshes.push(COCONUT_M);
   const LIZARD_M = meshLizard().build(); meshes.push(LIZARD_M);
   const SKELETON_M = meshSkeleton().build(); meshes.push(SKELETON_M);
   const LOG_MESH = {};
@@ -1589,7 +1594,7 @@ async function boot() {
     r.setBindGroup(0, bg0s[k]);
     if (c.nv) { r.setPipeline(pTerrSh); r.setVertexBuffer(0, c.vbT); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(c.ibT, 'uint32'); r.drawIndexed(c.nIdx, 1, 0, 0, c.nSolid); }
     r.setPipeline(pSolidSh); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(ibMesh, 'uint32');
-    for (let i = 0; i < 12; i++) { const g = c.solids[i]; if (g[1]) r.drawIndexed(meshes[i].ib.length, g[1], meshes[i].i0, meshes[i].v0, g[0]); }
+    for (let i = 0; i < 13; i++) { const g = c.solids[i], m = i < 12 ? meshes[i] : COCONUT_M; if (g[1]) r.drawIndexed(m.ib.length, g[1], m.i0, m.v0, g[0]); }
     if (c.palms.n) { r.setVertexBuffer(1, c.palms.buf); r.drawIndexed(PALM.ib.length, c.palms.n, PALM.i0, PALM.v0, 0); }
     if (c.fanPalms.n) { r.setVertexBuffer(1, c.fanPalms.buf); r.drawIndexed(FAN_PALM.ib.length, c.fanPalms.n, FAN_PALM.i0, FAN_PALM.v0, 0); }
     for (let k = 0; k < 3; k++) if (c.pines[k].n) { const m = PINE_LOD1[k]; r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(m.ib.length, c.pines[k].n, m.i0, m.v0, 0); }
@@ -1890,7 +1895,7 @@ async function boot() {
     r.setPipeline(pTerrain);
     for (const c of vis) if (c.nv) { r.setVertexBuffer(0, c.vbT); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(c.ibT, 'uint32'); drawCells(r, c, c.T.start, c.T.lo, c.T.hi, 1.5, 1, 0, 0, 200); }
     r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
-    for (const c of vis) { r.setVertexBuffer(1, c.ibS); for (let i = 0; i < 12; i++) { const g = c.solids[i]; if (g[1]) r.drawIndexed(meshes[i].ib.length, g[1], meshes[i].i0, meshes[i].v0, g[0]); } }
+    for (const c of vis) { r.setVertexBuffer(1, c.ibS); for (let i = 0; i < 13; i++) { const g = c.solids[i], m = i < 12 ? meshes[i] : COCONUT_M; if (g[1]) r.drawIndexed(m.ib.length, g[1], m.i0, m.v0, g[0]); } }
     for (const c of vis) if (c.palms.n) { r.setVertexBuffer(1, c.palms.buf); r.drawIndexed(PALM.ib.length, c.palms.n, PALM.i0, PALM.v0, 0); }
     for (const c of vis) if (c.fanPalms.n) { r.setVertexBuffer(1, c.fanPalms.buf); r.drawIndexed(FAN_PALM.ib.length, c.fanPalms.n, FAN_PALM.i0, FAN_PALM.v0, 0); }
     for (const c of vis) if (c.ferns.n) { r.setVertexBuffer(1, c.ferns.buf); r.drawIndexed(FERN_M.ib.length, c.ferns.n, FERN_M.i0, FERN_M.v0, 0); }
@@ -2381,6 +2386,12 @@ async function boot() {
         }
       }
     }
+    if (oy < 3) {
+      const near = [];
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ch = chunks.get(ckey(ci + di, cj + dj)); if (ch) near.push(ch); }
+      const f = fishOnLine(near, t, [ox, oy, oz], [dx, dy, dz], min(bestT, 6), 0.4);
+      if (f) { bestT = f.dist; best = { chunk: null, dist: f.dist, node: { id: `fish${f.at}`, type: 'fish', name: f.name, hp: 1, maxHp: 1, fish: f } }; }
+    }
     for (let i = 0; i < dynMobs.length; i++) {
       const m = dynMobs[i];
       if (m.dead) continue;
@@ -2456,7 +2467,8 @@ async function boot() {
   function removeNodeFromChunk(ch, nd) {
     nd.dead = true;
     if (nd.type === 'dynMob') return;
-    markHarvested(nd.id); burning.forget(nd.id);
+    if (nd.type !== 'coconut') markHarvested(nd.id); // new ones have fallen by the time you come back
+    burning.forget(nd.id);
     if (nd.type === 'fauna') {
       const gpuBuf =
         nd.kind === 'rabbit' ? ch.rabbits?.buf :
@@ -2486,6 +2498,23 @@ async function boot() {
       for (const [cell, off] of nd.sphRefs) ch.propCol.sph[cell][off + 3] = 0;
       for (const [cell, off] of nd.capRefs) ch.propCol.cap[cell][off + 6] = 0;
     }
+  }
+
+  function landFish(f) { // out of the school and into the bag
+    f.list.data[f.at + 6] = 0;
+    Q.writeBuffer(f.list.buf, f.at * 4, ZERO8);
+    player.addItem('raw_fish', f.meat);
+    player.gainSkillXp('combat', 6);
+    playSfx('splash');
+    player.showLoot(`${f.name}: +${f.meat} ${ITEMS.raw_fish.icon} ${ITEMS.raw_fish.name}`);
+    scheduleSave();
+  }
+  function catchFish(node, def) {
+    if (!player.consumeSwing(def.staCost ?? 7, def.atkSpeed ?? 0.30)) { hudUI.sync(); return; }
+    triggerVmSwing(def, true);
+    if (def.id === 'hands' && Math.random() > 0.3) player.setStatus('🐟 It slipped through your fingers. A spear would be surer', 1.6);
+    else { landFish(node.fish); aimTarget = null; hudUI.setTarget(null); }
+    hudUI.sync();
   }
 
   function updateBuildPreview() {
@@ -2890,6 +2919,7 @@ async function boot() {
       hudUI.sync();
       return;
     }
+    if (aimTarget?.node.type === 'fish') { catchFish(aimTarget.node, def); return; }
     if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'sanctum_forge' && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'campfire' && aimTarget.node.type !== 'hearth' && aimTarget.node.type !== 'culinary_forge' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'raft' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'door' && aimTarget.node.type !== 'bed' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin' && aimTarget.node.type !== 'skeleton') {
       const { chunk, node } = aimTarget;
       if (node.type === 'tree' && def.id === 'hands') {
@@ -2904,7 +2934,7 @@ async function boot() {
         hudUI.sync();
         return;
       }
-      const isPickup = node.type === 'pebble' || node.type === 'frond';
+      const isPickup = node.type === 'pebble' || node.type === 'frond' || node.type === 'coconut';
       const isManaHarvest = def.kind === 'mana' && node.type === 'crystal';
       if (isPickup) {
         player.state.actionCooldown = 0.16;
@@ -3312,12 +3342,15 @@ async function boot() {
               // the sky moves on while you sleep
               for (let left = ((0.27 - dayTime + 1) % 1) * DAY_LEN; left > 0; left--) { weather.step(min(left, 1), F[CX], F[CZ]); tickFires(1, true); }
               clouds.redraw();
+              const slept = dayTime;
               dayTime = 0.27; // 06:30 dawn
-              player.state.health = player.state.maxHealth;
+              const ate = player.state.fed > 0;
+              if (ate) player.state.health = player.state.maxHealth; // nobody heals on an empty stomach
+              player.state.fed = max(0, player.state.fed - ((0.27 - slept + 1) % 1) * DAY_LEN * 0.4);
               player.state.stamina = player.state.maxStamina;
               player.state.mana = player.state.maxMana;
               playSfx('mana');
-              player.showLoot('🛏️ Slept until dawn · Spawn point set & Vitals restored!', 2.8);
+              player.showLoot(ate ? '🛏️ Slept until dawn · Spawn point set & Vitals restored!' : '🛏️ Slept until dawn, but too hungry to heal', 2.8);
             } else {
               playSfx('craft');
               player.showLoot('🛏️ Respawn point set! (Rest here after dusk to sleep until dawn)', 2.4);
@@ -3876,6 +3909,11 @@ async function boot() {
                   }
                 }
               }
+              if (!hit && b.y < 1) {
+                const l = hypot(b.vx, b.vy, b.vz) || 1, step = l * dt;
+                const f = fishOnLine([ch], tNow, [b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt], [b.vx / l, b.vy / l, b.vz / l], step, 0.4);
+                if (f) { hit = true; landFish(f); }
+              }
               // 3) Flying Sky Birds (Gulls, Pelicans, Crows, Ravens, Condors, Hawks, Eagles, Ibis -> Feathers!)
               if (!hit && ch.birdData) {
                 for (let sp = 0; sp < ch.birdData.length && !hit; sp++) {
@@ -4275,6 +4313,7 @@ async function boot() {
         if (player.state.health <= 0) {
           sailingRaft = null; drivingTank = null; raftSpeed = 0; tankSpeed = 0;
           calmTimer = 3.5; // brief respawn grace while chunks settle
+          player.state.fed = max(player.state.fed, FED.respawn); player.state.starve = 0;
           player.state.health = player.state.maxHealth;
           player.state.stamina = player.state.maxStamina;
           player.state.mana = player.state.maxMana;

@@ -548,7 +548,7 @@ export function* makeChunk(D, T, ci, cj) {
         ...addCap(x + p1[0], py + p1[1], z + p1[2], x + p2[0], py + p2[1], z + p2[2], 0.22 * pSc),
       ];
       const hp = max(26, round(70 * pSc));
-      nodes.push({ id, name: `${pTag}Coconut Palm`, type: 'tree', x, y: py, z, r: 0.55 * pSc, h: 6.5 * pSc, hp, maxHp: hp, drops: { wood: max(1, round(4 * pSc)), fiber: max(1, round(2 * pSc)), frond: 1 }, bufKind: 'palms', variant: 0, instIdx, sphRefs: [], capRefs, dead: false });
+      nodes.push({ id, name: `${pTag}Coconut Palm`, type: 'tree', x, y: py, z, r: 0.55 * pSc, h: 6.5 * pSc, hp, maxHp: hp, drops: { wood: max(1, round(4 * pSc)), fiber: max(1, round(2 * pSc)), frond: 1, ...(pSc >= 0.68 ? { coconut: pSc >= 1.36 ? 3 : 2 } : {}) }, bufKind: 'palms', variant: 0, instIdx, sphRefs: [], capRefs, dead: false });
     }
     return true;
   };
@@ -583,6 +583,18 @@ export function* makeChunk(D, T, ci, cj) {
         placePalm(sx, sz, isFan, sSc, sTag, starter);
       }
     }
+  }
+
+  // coconuts lying under grown palms
+  cs(34);
+  let seqCn = 0;
+  for (const p of nodes.filter((n) => n.bufKind === 'palms' && n.drops.coconut)) {
+    const a = rnd() * TAU, d = rr(0.9, 2.6), x = p.x + cos(a) * d, z = p.z + sin(a) * d, sc = rr(0.30, 0.36), q = qRand(), sd = rnd();
+    if (rnd() > 0.4 || !inC(x, z)) continue;
+    const y = topSurf(x, z);
+    if (y === null || y < 0.9 || abs(y - p.y) > 1.5) continue;
+    nodes.push({ id: `cn:${ci}:${cj}:${seqCn++}`, name: 'Coconut', type: 'coconut', x, y: y + 0.12, z, r: 0.5, h: 0, hp: 1, maxHp: 1, drops: { coconut: 1 }, bufKind: 'solid', variant: 12, instIdx: (solids[12] || []).length / 12, sphRefs: [], capRefs: [], dead: false });
+    solid(12, x, y + 0.12, z, sc, q, 24, sd, 1, 0);
   }
 
   // How a plant with heading q sits on the ground at (x, z): [y, quaternion], or null off the land
@@ -1113,6 +1125,14 @@ export function* makeChunk(D, T, ci, cj) {
   if (rnd() < 0.5) { const R = rr(10, 22), c = place(R + 4, 0.7, 2, 5, -32, -12); if (c) crowd(barras[0], 1 + (rnd() < 0.35), R, c, rr(0.1, 0.15) * (rnd() < 0.5 ? 1 : -1), rr(1, 1.3)); }
   if (rnd() < 0.45) { const R = rr(12, 24), c = place(R + 4, 0.7, 2, 5, -34, -14); if (c) crowd(barras[1], 10 + (rnd() * 10 | 0), R, c, rr(0.12, 0.18) * (rnd() < 0.5 ? 1 : -1), rr(0.9, 1.1)); }
 
+  // small schools near the top, within reach of a breath
+  cs(35);
+  for (const k of [0, 1, 1]) {
+    if (rnd() > 0.6) continue;
+    const R = rr(3.5, 7), c = place(R, 0.6, 2.4, 1, -9, -5), dir = rnd() < 0.5 ? 1 : -1, sd = rnd();
+    if (c) for (let i = 0, n = 6 + (rnd() * 7 | 0); i < n; i++) reef[k].push(c[0], c[1], c[2], R, rnd(), dir * 1.5 / R, 0.24 * rr(0.9, 1.15), sd);
+  }
+
   cs(15);
   const crawl = [[], []], CR = [[0.5, 1.4, 0.2, 0.45, 0.6, 1.3], [0.8, 1.8, 0.14, 0.3, 0.8, 1.4]];
   const loopOk = (x, y, z, R) => {
@@ -1465,7 +1485,7 @@ export function* makeChunk(D, T, ci, cj) {
 
   const sol = { data: [], ranges: [] };
   let si = 0;
-  for (let m = 0; m < 12; m++) {
+  for (let m = 0; m < 13; m++) {
     const a = solids[m] || [];
     sol.ranges.push([si, a.length / 12]);
     si += a.length / 12;
