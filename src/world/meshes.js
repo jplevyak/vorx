@@ -752,6 +752,24 @@ function addBox(m, cx, cy, cz, w, h, d, aux = 0) {
   face([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]); // -X left
 }
 
+// a rounded field stone with half-axes rx, ry, rz, turned by rot
+function addStone(m, cx, cy, cz, rx, ry, rz, rot, seed) {
+  const c = cos(rot), s = sin(rot), NU = 9, NV = 5, rows = [];
+  for (let j = 0; j <= NV; j++) {
+    const b = -PI / 2 + PI * j / NV, row = [];
+    for (let i = 0; i < NU; i++) {
+      const a = (i / NU) * TAU, k = 1 + 0.10 * sin(a * 2 + seed * 2.3 + b * 2) + 0.07 * sin(a * 3 - seed * 1.7 + b * 3);
+      const x = cos(a) * cos(b) * rx * k, y = sin(b) * ry * k, z = sin(a) * cos(b) * rz * k;
+      row.push(m.v(cx + x * c + z * s, cy + y, cz - x * s + z * c, 0.15));
+    }
+    rows.push(row);
+  }
+  for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+    const k = (i + 1) % NU;
+    m.tri(rows[j][i], rows[j + 1][i], rows[j][k]); m.tri(rows[j][k], rows[j + 1][i], rows[j + 1][k]);
+  }
+}
+
 export function meshBuilding(type) {
   const m = new Mesh();
   const logSeg = (a, b, r, aux = 0, segs = 8) => m.tube([a, b], () => r, segs, true, () => aux);
@@ -1150,29 +1168,35 @@ export function meshBuilding(type) {
     }
     addBox(m, 0, 2.35, 0, 0.88, 1.45, 0.88, 1.0);     // central planar prism
   } else if (type === 'campfire') {
-    // Tier-1 Campfire: stone ring, crossed split logs & glowing central ember flame
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * TAU;
-      addBox(m, cos(a) * 0.62, 0.14, sin(a) * 0.62, 0.32, 0.28, 0.30, 0.15);
+    // Tier-1 Campfire: ring of field stones, a bed of coals and logs leant together (the flames: shaders/fire.js)
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * TAU + 0.13 * sin(i * 5.1), R = 0.66 + 0.03 * sin(i * 7.7);
+      addStone(m, cos(a) * R, 0.10, sin(a) * R, 0.19 + 0.03 * sin(i * 3.3), 0.15 + 0.035 * cos(i * 4.7), 0.16 + 0.025 * sin(i * 9.1), -a, i);
     }
-    addBox(m, 0, 0.16, 0, 0.82, 0.14, 0.18, -0.6); // logs
-    addBox(m, 0, 0.20, 0, 0.18, 0.14, 0.82, -0.6);
-    for (let i = 0; i < 7; i++) { // tongues of flame (aux -0.9: they lick and flicker, and vanish when the fire is out)
-      const a = i * 2.4, r = i ? 0.13 + 0.05 * (i % 3) : 0, h = i ? 0.42 + 0.13 * ((i * 5) % 4) : 1.02, w = i ? 0.10 : 0.16;
-      const x = cos(a) * r, z = sin(a) * r, ring = (y, k) => [0, 1, 2, 3, 4].map((j) => m.v(x + cos(a + j * TAU / 5) * w * k, y, z + sin(a + j * TAU / 5) * w * k, -0.9));
-      const lo = ring(0.18, 0.75), mid = ring(0.18 + h * 0.3, 1), hi = ring(0.18 + h * 0.65, 0.5), tip = m.v(x * 0.7, 0.18 + h, z * 0.7, -0.9);
-      for (let j = 0; j < 5; j++) {
-        const k = (j + 1) % 5;
-        for (const [p, q] of [[lo, mid], [mid, hi]]) { m.tri(p[j], q[j], p[k]); m.tri(p[k], q[j], q[k]); }
-        m.tri(hi[j], tip, hi[k]);
-      }
-    }
+    m.tube([[0, 0.02, 0], [0, 0.08, 0], [0, 0.13, 0]], (k) => [0.50, 0.40, 0.14][k], 14, true, () => -0.8);
+    for (const [x0, y0, z0, x1, y1, z1, r] of [
+      [-0.50, 0.13, -0.16, 0.46, 0.15, -0.22, 0.075], [-0.44, 0.13, 0.24, 0.50, 0.14, 0.14, 0.07],
+      [-0.42, 0.10, 0.10, 0.06, 0.60, -0.02, 0.06], [0.44, 0.10, 0.04, -0.05, 0.62, 0.03, 0.055],
+      [0.04, 0.10, 0.46, 0.0, 0.56, -0.05, 0.06], [-0.02, 0.10, -0.46, 0.03, 0.60, 0.05, 0.055],
+    ]) m.tube([[x0, y0, z0], [(x0 + x1) / 2 + r * 0.15, (y0 + y1) / 2, (z0 + z1) / 2 - r * 0.15], [x1, y1, z1]], (k) => r * [1, 1.04, 0.86][k], 8, true, () => -0.6);
   } else if (type === 'hearth') {
-    // Tier-2 Iron Hearth & Cauldron: masonry oven base, side chimney & simmering iron cauldron
-    addBox(m, 0, 0.46, 0, 1.85, 0.92, 1.35, 0.15);
-    addBox(m, -0.58, 1.55, -0.22, 0.52, 1.55, 0.52, 0.12); // stone chimney flue
-    addBox(m, 0.22, 1.15, 0.05, 0.78, 0.52, 0.78, 0.28);   // hanging iron cauldron
-    addBox(m, 0.22, 0.55, 0.66, 0.65, 0.38, 0.12, -0.8);   // glowing firebox grate
+    // Tier-2 Iron Hearth & Cauldron: masonry with an open firebox in front, side chimney & simmering iron cauldron
+    addBox(m, 0, 0.08, 0, 1.85, 0.16, 1.35, 0.15);          // floor
+    addBox(m, 0, 0.84, 0, 1.85, 0.16, 1.35, 0.15);          // top
+    addBox(m, 0, 0.46, -0.50, 1.85, 0.60, 0.35, 0.15);      // back
+    addBox(m, -0.59, 0.46, 0.175, 0.67, 0.60, 1.00, 0.15);  // left cheek
+    addBox(m, 0.805, 0.46, 0.175, 0.24, 0.60, 1.00, 0.15);  // right cheek
+    addBox(m, -0.58, 1.60, -0.22, 0.52, 1.40, 0.52, 0.12);  // chimney flue
+    addBox(m, -0.58, 2.28, -0.22, 0.64, 0.10, 0.64, 0.25);
+    m.tube([[0.22, 0.92, 0.05], [0.22, 1.00, 0.05], [0.22, 1.22, 0.05], [0.22, 1.38, 0.05], [0.22, 1.42, 0.05]], (k) => [0.24, 0.36, 0.41, 0.36, 0.39][k], 14, true, () => 0.95); // cauldron
+    m.tube([[0.22, 0.15, 0.22], [0.22, 0.20, 0.22], [0.22, 0.23, 0.22]], (k) => [0.40, 0.32, 0.10][k], 12, true, () => -0.8);
+    for (const [x0, y0, z0, x1, y1, z1, r] of [[-0.12, 0.24, 0.12, 0.58, 0.25, 0.22, 0.06], [-0.10, 0.24, 0.40, 0.56, 0.24, 0.34, 0.06], [0.06, 0.32, 0.46, 0.34, 0.36, 0.06, 0.055]])
+      m.tube([[x0, y0, z0], [x1, y1, z1]], () => r, 8, true, () => -0.6);
+  } else if (type === 'torch_post') {
+    // Standing torch: a stake with an iron basket of pitch-soaked rag
+    m.tube([[0, -0.3, 0], [0.015, 0.6, 0.01], [0, 1.36, 0]], (k) => [0.055, 0.048, 0.042][k], 8, true, () => 0.1);
+    m.tube([[0, 1.28, 0], [0, 1.34, 0], [0, 1.46, 0], [0, 1.52, 0]], (k) => [0.05, 0.085, 0.10, 0.105][k], 10, true, () => 0.5);
+    m.tube([[0, 1.46, 0], [0, 1.56, 0], [0, 1.61, 0]], (k) => [0.088, 0.085, 0.05][k], 9, true, () => 0.3);
   } else if (type === 'culinary_forge') {
     // Tier-3 Arcane Culinary Forge: sleek steel/arcane chef counter, twin glowing induction burners & hood
     addBox(m, 0, 0.50, 0, 2.25, 1.00, 1.40, 0.18);
@@ -1855,9 +1879,8 @@ export function meshViewmodel(kind) {
       m.tri(ring[k], ring[k2], top);
     }
   } else if (kind === 'torch_head') {
-    // Wrappings + glowing ember/flame cone
-    box(-0.032, 0.28, -0.032, 0.032, 0.34, 0.032, 0.85);
-    m.tube([[0, 0.33, 0], [0, 0.38, 0], [0, 0.44, 0]], (k) => [0.036, 0.026, 0.006][k], 7, true, () => 1.0);
+    // pitch-soaked wrappings, charred; the flame itself is drawn by shaders/fire.js
+    m.tube([[0, 0.27, 0], [0, 0.285, 0], [0, 0.32, 0], [0, 0.365, 0], [0, 0.385, 0]], (k) => [0.020, 0.032, 0.037, 0.034, 0.018][k], 9, true, () => -0.6);
   } else if (kind === 'gun_body') {
     // Stock + receiver + long forward barrel (-Z)
     box(-0.026, -0.04, 0.02, 0.026, 0.035, 0.16, 0.16);

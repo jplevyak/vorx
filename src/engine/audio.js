@@ -10,7 +10,7 @@ let muted = false;
 let getPos = () => [0, 0, 0];
 let roll = null;
 // set by the game every frame: rain and wind 0..1, sea state, roof 1 under shelter, under = under water
-export const weatherSound = { rain: 0, wind: 0, sea: 1, roof: 0, under: false };
+export const weatherSound = { rain: 0, wind: 0, sea: 1, roof: 0, under: false, fire: 0, firePan: 0 };
 // thunder from a strike dist metres away, heard when the sound gets here. pan -1 left .. 1 right
 export const thunder = (dist, pan, crack) => { if (roll && !muted && AC?.state === 'running') roll(dist, pan, crack); };
 
@@ -76,6 +76,18 @@ function mkSound(ac) {
   white(0.37, BQ('bandpass', 230, 0.9, drum));
   const galeF = BQ('bandpass', 320, 0.5, gale), howlF = BQ('bandpass', 620, 11, howl);
   src(1.31, galeF); white(0.53, howlF);
+
+  // fire: a soft roar, and crackles laid out beforehand: bursts of clicks, most faint and a few loud
+  const cb = noise(13, (d, n) => {
+    for (let t = 0; t < n - 4000;) {
+      t += (-Math.log(1 - rnd()) * sr * (rnd() < 0.45 ? 0.018 : 0.13)) | 0;
+      const amp = min(1, 0.05 * pow(1 - rnd(), -0.62)), tau = sr * (0.0005 + 0.0045 * rnd() * rnd() + 0.004 * amp), len = (tau * 6) | 0, f = rr(0.12, 0.7), w = rr(0.3, 0.8);
+      for (let i = 0, lp = 0; i < len && t + i < n; i++) { lp += ((rnd() * 2 - 1) - lp) * f; d[t + i] += (lp * (1 - w) * 2 + w * sin(i * f * 1.4)) * amp * exp(-i / tau); }
+    }
+  });
+  const fireP = N(StereoPannerNode, {}, out, G(0.10, wet)), crack = G(0, fireP), blaze = G(0, fireP);
+  for (const rate of [1, 0.71]) N(AudioBufferSourceNode, { buffer: cb, loop: true, playbackRate: rate }, crack);
+  src(1.9, BQ('lowpass', 420, 0.5, blaze)); white(0.6, BQ('bandpass', 900, 0.4, G(0.10, blaze)));
 
   roll = (dist, pan, crack) => {
     const t0 = ac.currentTime + dist / 343 + 0.02, near = exp(-dist / 1100), v = 2.6 * exp(-dist / 5200) * (weatherSound.under ? 0.25 : 1);
@@ -149,6 +161,9 @@ function mkSound(ac) {
     gale.gain.setTargetAtTime(1.5 * pow(W.wind, 2.2) * gust * in_ * k, t, 0.4);
     galeF.frequency.setTargetAtTime(230 + 330 * W.wind * gust, t, 0.4);
     howl.gain.setTargetAtTime(0.5 * pow(max(W.wind * gust - 0.62, 0), 1.3) * k, t, 0.5);
+    fireP.pan.setTargetAtTime(clamp(W.firePan, -1, 1) * 0.75, t, 0.1);
+    crack.gain.setTargetAtTime(1.6 * W.fire * k, t, 0.2);
+    blaze.gain.setTargetAtTime(0.5 * W.fire * k * (0.85 + 0.3 * sin(now * 7.3) * sin(now * 2.9)), t, 0.08);
     howlF.frequency.setTargetAtTime(430 + 420 * W.wind * gust, t, 0.6);
     if (t > tB && cy < -0.5) {
       let tt = t;
@@ -221,7 +236,12 @@ export function playSfx(kind) {
     o.start(t); o.stop(t + dur + 0.02);
   };
 
-  if (kind === 'chop') {
+  if (kind === 'douse') { // steam
+    const n = (AC.sampleRate * 1.6) | 0, b = new AudioBuffer({ length: n, sampleRate: AC.sampleRate }), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.min(1, i / 900) * Math.exp(-i / n * 4.5);
+    const s = new AudioBufferSourceNode(AC, { buffer: b }), f = new BiquadFilterNode(AC, { type: 'highpass', frequency: 2600 }), g = new GainNode(AC, { gain: 0.9 * v });
+    s.connect(f); f.connect(g); g.connect(OUT); s.start(now);
+  } else if (kind === 'chop') {
     tone('triangle', 175, 58, 0.11, 1.1);
     tone('square', 95, 42, 0.07, 0.35);
   } else if (kind === 'mine') {

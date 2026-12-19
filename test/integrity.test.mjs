@@ -5,6 +5,7 @@ import {
   ITEMS, RECIPES, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES,
 } from '../src/game/items.js';
 import { MOB_DEFS, SPAWNER_DEFS } from '../src/game/encounters.js';
+import { createFires } from '../src/world/fire.js';
 import { BUILD_PIECES, BUILD_MATERIALS, computePowerLinks } from '../src/game/buildings.js';
 import {
   POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, tickFactory, windYield,
@@ -426,6 +427,20 @@ describe('Weather', () => {
     run(w, 360);
     assert.equal(f[2].name, w.name()); assert.ok(Math.abs(f[2].str - w.state.str) < 0.05);
     w.force('storm'); run(w, 20); assert.deepEqual(w.forecast(0, 2, 0, [0, 60]).map((r) => r.name), ['Storm', 'Storm']);
+  });
+
+  it('keeps fires burning, dying and smoking, and lights the eight nearest', () => {
+    const fires = createFires({ clearance: () => 30 });
+    const list = Array.from({ length: 12 }, (_, i) => ({ id: `f${i}`, type: 'campfire', x: i * 5, y: 0, z: 0, rot: 0 }));
+    const frame = (dt) => { fires.update(dt, 1, [0, 1.7, 3], list, [0.5, 0], []); return fires.pack([0, 0, -1], [1, 0]); };
+    frame(0.1);
+    assert.equal(fires.n, 12); assert.equal(fires.nLights, 8); assert.ok(fires.data.every(Number.isFinite) && fires.roar > 0.3);
+    const near = () => fires.data[(fires.n - 1) * 12 + 6], smoke = () => fires.data[(fires.n - 1) * 12 + 10]; // far to near, so the nearest is last
+    assert.ok(near() > 0.9);
+    list[0].out = true; for (let i = 0; i < 60; i++) frame(0.1);
+    assert.ok(near() < 0.01 && smoke() > 0.5, 'out, but smouldering');
+    for (let i = 0; i < 600; i++) frame(0.1);
+    assert.ok(smoke() < 0.01);
   });
 
   it('strikes only inside storms', () => {

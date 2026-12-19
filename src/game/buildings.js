@@ -74,6 +74,7 @@ export const BUILD_PIECES = [
   { id: 'plan_gate', name: 'Planetary Gate', icon: '🌀', mat: 17, cost: { stone_brick: 6, mana_core: 2, void_salt: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'West Capstone: instant teleport between your placed Gates (pair with East Altar).' },
   { id: 'sanctuary', name: 'Spirit Sanctuary', icon: '🌳', mat: 17, cost: { wood: 8, mana_shard: 4, spirit_dew: 1 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Shrine: 20 m peace & renewal aura (+6 HP/s, +12 MP/s, repels predators).' },
   { id: 'planar_altar', name: 'Planar Altar', icon: '✨', mat: 17, cost: { stone_brick: 6, mana_core: 2, spirit_dew: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Capstone: communes with distant planes of existence (pair with West Gate).' },
+  { id: 'torch_post', name: 'Standing Torch', icon: '🔥', mat: 15, cost: { wood: 2, fiber: 1, resin: 1 }, snap: 'prop', cat: 'struct', desc: 'A pitch torch on a stake: warm light for 18 m. Burns on through rain.' },
 ].map((p, idx) => ({ ...p, idx }));
 
 export const PIECE_MAP = Object.fromEntries(BUILD_PIECES.map((p) => [p.id, p]));
@@ -474,6 +475,8 @@ export function buildingPieceD(b, px, py, pz) {
       return boxD(lx, ly, lz, 0, 0.95, 0, 1.0, 0.95, 0.75);
     case 'culinary_forge':
       return boxD(lx, ly, lz, 0, 1.15, 0, 1.18, 1.15, 0.75);
+    case 'torch_post':
+      return boxD(lx, ly, lz, 0, 0.8, 0, 0.1, 0.8, 0.1);
     case 'lantern':
       return boxD(lx, ly, lz, 0, 0.7, 0, 0.22, 0.7, 0.22);
     case 'generator':

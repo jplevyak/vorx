@@ -8,7 +8,7 @@ import {
   TAU, rnd, rseed, clamp, mix, sstep, hash1, qAxis, qMul,
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, RAD, KS, NCHUNK,
   SURF_R, SURF_S, swellY, sea,
-} from './engine/math.js';
+  qRot } from './engine/math.js';
 import { createWeather, snowLine, windMs, isSnow } from './world/weather.js';
 import { createClouds } from './engine/clouds.js';
 import { biomeAt, biomeSpec, cardinalAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
@@ -28,6 +28,8 @@ import { meshCrawler } from './world/crawlers.js';
 import { meshSwimmer, FISH as FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA as TUNA_K, BARRACUDA, CHEVRON, SHARK as SHARK_K, DOLPHIN as DOLPHIN_K } from './world/fish.js';
 import { meshBird, meshTurkey } from './world/birds.js';
 import { meshHand } from './world/hand.js';
+import { MAX_FIRES, createFires, flicker } from './world/fire.js';
+import { FIRE_FLOATS, SMOKE_PUFFS, SPARKS, W_FIRE } from './shaders/fire.js';
 import { LEAF_ATLAS, LEAF_STRIDE, makeLeafAtlas } from './world/foliage.js';
 import { initAudio, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
@@ -127,7 +129,7 @@ async function boot() {
 
   const clouds = createClouds({ device, mod, format: HDR, sRep, sClamp });
 
-  const UB = new Float32Array(132), UBS = [0, 1, 2].map(() => new Float32Array(132));
+  const UB = new Float32Array(196), UBS = [0, 1, 2].map(() => new Float32Array(196));
   const ubo = device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST });
   const uboS = [0, 1, 2].map(() => device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST }));
   const WT = new Float32Array(4);
@@ -238,7 +240,7 @@ async function boot() {
   });
 
   await say('Compiling WebGPU shaders…', 0.08, 300);
-  const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM + W_BIRD), mSurf = mod(W_SURF), mSpr = mod(W_SPR);
+  const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM + W_BIRD), mSurf = mod(W_SURF), mSpr = mod(W_SPR), mFire = mod(W_FIRE);
   const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back' });
   const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
   const pFol = scenePipe(mSolid, 'vsFol', 'fsFol', [vbFol, ibSolid], { layout: plFol, a2c: true });
@@ -283,6 +285,11 @@ async function boot() {
   const pRain = scenePipe(mSpr, 'vsRain', 'fsRain', [ibSnow], { strip: true, blend: PRE });
   const pFlake = scenePipe(mSpr, 'vsFlake', 'fsFlake', [ibSnow], { strip: true, blend: PRE });
   const pSplash = scenePipe(mSpr, 'vsSplash', 'fsSplash', [ibSnow], { strip: true, blend: PRE });
+  const ibFire = { arrayStride: FIRE_FLOATS * 4, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4'), A(2, 32, 'float32x4')] };
+  const pFlame = scenePipe(mFire, 'vsFlame', 'fsFlame', [ibFire], { strip: true, blend: PRE });
+  const pSmoke = scenePipe(mFire, 'vsSmoke', 'fsSmoke', [ibFire], { blend: PRE });
+  const pSpark = scenePipe(mFire, 'vsSpark', 'fsSpark', [ibFire], { blend: ADD });
+  const fireBuf = device.createBuffer({ size: MAX_FIRES * FIRE_FLOATS * 4, usage: BU.VERTEX | BU.COPY_DST });
   const pBolt = scenePipe(mSpr, 'vsBolt', 'fsBolt', [], { strip: true, blend: ADD });
   const pGl = scenePipe(mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, constants: { ROWS: 7 } });
   const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]);
@@ -451,6 +458,26 @@ async function boot() {
     const w = weather.at(b.x, b.z);
     return w.rain > 0.1 && !isSnow(w, b.x, b.y, b.z) && openToRain(b) ? w.rain : 0;
   };
+  // open air over a fire, for its smoke
+  const fires = createFires({ clearance: (x, y, z) => {
+    for (let h = 0; h < 9; h += 0.4) if (buildingsD(buildings, x, y + h, z) > 0 || rockD(x, y + h, z) > 0) return h;
+    return 30;
+  } });
+  const torchAt = { on: false, x: 0, y: 0, z: 0, s: 1, lx: 0, lz: 0 };
+  function frameFires(dt) {
+    const yw = F[YAW], cp = cos(F[PIT]), right = [cos(yw), sin(yw)];
+    fires.update(dt, F[TIME], [F[CX], F[CY], F[CZ]], buildings, [UB[76], UB[77]], lightOrbs, UB[63] * UB[99]);
+    if (torchAt.on && UB[59]) { // the flame trails behind a torch that is carried along
+      const k = 1 - exp(-dt * 7), open = weatherSound.roof ? 0.1 : 0.5;
+      torchAt.lx += (clamp(UB[76] * open - F[VX] * 0.13, -1.1, 1.1) - torchAt.lx) * k;
+      torchAt.lz += (clamp(UB[77] * open - F[VZ] * 0.13, -1.1, 1.1) - torchAt.lz) * k;
+      fires.add(torchAt.x, torchAt.y, torchAt.z, 0.036, 0.21, { seed: 4.2, lx: torchAt.lx, lz: torchAt.lz, open: 0.3, sound: 0.12 });
+    }
+    fires.pack([sin(yw) * cp, sin(F[PIT]), -cos(yw) * cp], right);
+    weatherSound.fire = fires.roar; weatherSound.firePan = fires.pan;
+    UB[129] = fires.nLights; UB.set(fires.lights, 132);
+    if (fires.n) Q.writeBuffer(fireBuf, 0, fires.data, 0, fires.n * FIRE_FLOATS);
+  }
   let fireT = 0;
   function tickFires(dt) {
     if ((fireT += dt) < 1) return;
@@ -463,7 +490,7 @@ async function boot() {
       b.out = true; b.soak = 0;
       updateBuildingGroupInPlace('campfire');
       if (machOpen === b) toggleMach(null);
-      if (hypot(b.x - F[CX], b.y - F[CY], b.z - F[CZ]) < 40) { playSfx('splash'); player.setStatus('🌧 Rain put out your campfire', 2.4); }
+      if (hypot(b.x - F[CX], b.y - F[CY], b.z - F[CZ]) < 40) { playSfx('douse'); player.setStatus('🌧 Rain put out your campfire', 2.4); }
       scheduleSave();
     }
   }
@@ -717,7 +744,7 @@ async function boot() {
       const shaftMat = id.includes('abyssal') || id.includes('obsidian') ? 16 : id === 'arcane_conduit' || id.includes('worldroot') ? 17 : 15;
       return { parts: [{ part: 'haft', mat: shaftMat, seed: 0.42 }, { part: 'staff_head', mat: gemMat, seed: id === 'arcane_conduit' || isHrt ? 0.88 : 0.42 }], style: 'recoil', scale: def?.tier >= 3 ? 0.60 : 0.54, off: [0.23, -0.22, -0.37], rot: [-0.18, 0.16, 0.06] };
     }
-    if (wc === 'torch') return { parts: [{ part: 'haft', mat: 15, seed: 0.42 }, { part: 'torch_head', mat: 20, seed: 0.50 }], style: 'chop', scale: 0.52, off: [0.24, -0.22, -0.36], rot: [-0.20, 0.12, 0.08] };
+    if (wc === 'torch') return { parts: [{ part: 'haft', mat: 15, seed: 0.42 }, { part: 'torch_head', mat: 16, seed: 0.50 }], style: 'chop', scale: 0.52, off: [0.24, -0.22, -0.36], rot: [-0.20, 0.12, 0.08] };
     if (wc === 'bow') return { parts: [{ part: 'bow_body', mat: isHrt ? 17 : isObs ? 20 : 15, seed: isHrt ? 0.88 : 0.42 }], style: 'recoil', scale: id === 'crude_bow' ? 0.52 : 0.58, off: [0.21, -0.15, -0.38], rot: [-0.08, 0.18, 0.22] };
     if (wc === 'crossbow') return { parts: [{ part: 'crossbow_body', mat: headMat, seed: headSeed }], style: 'recoil', scale: id === 'light_crossbow' ? 0.56 : 0.64, off: [0.21, -0.16, -0.35], rot: [-0.02, 0.06, 0.02] };
     if (wc === 'gun') return { parts: [{ part: 'gun_body', mat: isSol ? 17 : 18, seed: isSol ? 0.88 : 0.42 }], style: 'recoil', scale: id === 'rivet_revolver' ? 0.48 : (id === 'rail_rifle' || id === 'plasma_lance' ? 0.70 : 0.62), off: [0.21, -0.17, -0.35], rot: [-0.02, 0.06, 0.02] };
@@ -1693,7 +1720,7 @@ async function boot() {
     // Held light source (Torch emits warm flickering firelight above water; Mana Focus emits cool cyan glow anywhere)
     const heldId = player.getSelectedDef()?.id;
     if (heldId === 'torch' && air) {
-      const flk = 0.88 + 0.12 * sin(F[TIME] * 11.3) * cos(F[TIME] * 17.7) + 0.06 * sin(F[TIME] * 29.1);
+      const flk = flicker(F[TIME], 4.2);
       m[68] = 3.2 * flk; m[69] = 1.55 * flk; m[70] = 0.48 * flk; m[71] = 18.0;
     } else if (heldId === 'staff' || heldId === 'arcane_conduit') {
       const pls = 0.88 + 0.12 * sin(F[TIME] * 3.2);
@@ -1702,24 +1729,6 @@ async function boot() {
     } else {
       m[68] = 0; m[69] = 0; m[70] = 0; m[71] = 0;
     }
-    // Nearest placed Mana Lantern, Mana Spire, or player-cast Light Orb (baseL: xyz + radius)
-    let nearL = null, nearD2 = 34 * 34;
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      if (b.type !== 'lantern' && b.type !== 'spire' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge') continue;
-      if (b.out) continue;
-      const ly = b.type === 'spire' ? b.y + 2.4 : b.type === 'lantern' ? b.y + 1.3 : b.y + 0.8;
-      const rad = b.type === 'spire' ? 26.0 : b.type === 'lantern' || b.type === 'culinary_forge' ? 20.0 : b.type === 'hearth' ? 18.0 : 16.0;
-      const d2 = (b.x - cx) ** 2 + (ly - cy) ** 2 + (b.z - cz) ** 2;
-      if (d2 < nearD2) { nearD2 = d2; nearL = [b.x, ly, b.z, rad]; }
-    }
-    for (let i = 0; i < lightOrbs.length; i++) {
-      const o = lightOrbs[i];
-      const d2 = (o.x - cx) ** 2 + (o.y - cy) ** 2 + (o.z - cz) ** 2;
-      if (d2 < nearD2) { nearD2 = d2; nearL = [o.x, o.y, o.z, 24.0]; }
-    }
-    if (nearL) { m[72] = nearL[0]; m[73] = nearL[1]; m[74] = nearL[2]; m[75] = nearL[3]; }
-    else { m[72] = 0; m[73] = 0; m[74] = 0; m[75] = 0; }
     const act = shAct;
     UB.set(UBS[act].subarray(16, 32), 16);
     WT[0] = F[TIME]; Q.writeBuffer(uboW, 0, WT);
@@ -1754,7 +1763,7 @@ async function boot() {
     for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
     clouds.update(e, cloudFrame, weather, UB, 80);
     const wdt = min(F[TIME] - rainT, 0.1); rainT = F[TIME];
-    raining = frameRain(e, wdt); striking = frameStorm(wdt); frameSound(wdt);
+    raining = frameRain(e, wdt); striking = frameStorm(wdt); frameSound(wdt); frameFires(wdt);
     Q.writeBuffer(ubo, 0, UB);
 
     r = e.beginRenderPass(passScene);
@@ -1865,6 +1874,12 @@ async function boot() {
       }
       r.setPipeline(pSurfA); r.draw(SURF_R * SURF_S * 6);
       if (striking) { r.setPipeline(pBolt); r.draw(122, 14); }
+      if (fires.n) {
+        r.setVertexBuffer(0, fireBuf);
+        r.setPipeline(pSmoke); r.draw(6 * SMOKE_PUFFS, fires.n);
+        r.setPipeline(pFlame); r.draw(4, fires.n);
+        r.setPipeline(pSpark); r.draw(6 * SPARKS, fires.n);
+      }
       if (raining) {
         const n = (nFall * min(1, raining)) | 0, line = UB[106];
         r.setVertexBuffer(0, ibFall);
@@ -4219,7 +4234,7 @@ async function boot() {
       else { F[CX] = x; F[CY] = y; F[CZ] = z; }
 
       // Update first-person held tool / weapon viewmodel AFTER camera & collision (zero 1-frame lag)
-      vmDraw.length = 0;
+      vmDraw.length = 0; torchAt.on = false;
       if (!menu && !drivingTank && !sailingRaft) {
         const def = player.getSelectedDef();
         const hid = def?.id || 'hands';
@@ -4338,6 +4353,7 @@ async function boot() {
           vmData[o + 4] = qW[0]; vmData[o + 5] = qW[1]; vmData[o + 6] = qW[2]; vmData[o + 7] = qW[3];
           vmData[o + 8] = pt.mat; vmData[o + 9] = pt.seed; vmData[o + 10] = 1; vmData[o + 11] = -1;
           vmDraw.push(msh);
+          if (pt.part === 'torch_head') { const o2 = qRot(qW, 0, 0.36 * cfg.scale, 0); Object.assign(torchAt, { on: true, x: wx + o2[0], y: wy + o2[1], z: wz + o2[2] }); }
         }
         if (vmDraw.length > 0) Q.writeBuffer(vmBuf, 0, vmData.subarray(0, vmDraw.length * 12));
       }
