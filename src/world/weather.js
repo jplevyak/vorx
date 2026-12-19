@@ -1,0 +1,119 @@
+// ============================================================================
+// weather: pressure systems that ride the wind across the world
+// ============================================================================
+// One number per place, "s", runs from settled (0) to violent (1); everything else is read off it.
+// The systems, the clouds and the wind-blown layers all move by adding up wind x time, so a change of wind
+// bends their path and never makes them jump.
+import { cardinalAt } from './terrain.js';
+import { PI, TAU, clamp, cos, fbm, mix, sin, sstep, vnoise } from '../engine/math.js';
+
+// cover: share of the sky the low clouds fill; type: 0 stratus, .5 cumulus, 1 cumulonimbus; dark: how much water they hold;
+// mid: altocumulus, thickening to altostratus; high: cirrus, thickening to cirrostratus
+const FIELDS = ['cover', 'type', 'dark', 'mid', 'high', 'rain', 'storm', 'fog', 'wind'];
+const row = (...v) => Object.fromEntries(FIELDS.map((f, i) => [f, v[i]]));
+export const PRESETS = {
+  //             cover type dark mid  high rain storm fog wind
+  clear:    row(0.04, 0.40, 0.0, 0.00, 0.22, 0.0, 0, 0.00, 0.46),
+  fair:     row(0.34, 0.50, 0.0, 0.12, 0.40, 0.0, 0, 0.00, 0.60),
+  cloudy:   row(0.60, 0.60, 0.2, 0.40, 0.55, 0.0, 0, 0.04, 0.72),
+  overcast: row(0.94, 0.22, 0.4, 0.75, 0.70, 0.0, 0, 0.10, 0.60),
+  rain:     row(1.00, 0.36, 0.8, 0.90, 0.80, 0.6, 0, 0.24, 0.80),
+  storm:    row(0.86, 1.00, 1.0, 0.70, 0.90, 1.0, 1, 0.20, 1.00),
+  fog:      row(0.80, 0.05, 0.1, 0.30, 0.30, 0.0, 0, 1.00, 0.12),
+};
+const SCALE = [[0.12, 'clear'], [0.34, 'fair'], [0.55, 'cloudy'], [0.70, 'overcast'], [0.83, 'rain'], [0.96, 'storm']].map(([s, k]) => [s, PRESETS[k]]);
+
+export const CLOUD_SPEED = 3; // a day lasts 12 minutes, so the sky runs faster than the wind at the ground, by one fixed factor
+export const windMs = (str) => (5 + str * 17) * 0.447; // the speed the wind gauge shows, in m/s
+const SYSTEM = 5200; // metres across a pressure system
+const LAYERS = [['low', CLOUD_SPEED, 0], ['mid', CLOUD_SPEED * 1.6, 0.2], ['high', CLOUD_SPEED * 2.6, 0.38], ['ground', 1, 0]]; // speed against the wind, turned by
+
+// weather from a severity
+export function fromSeverity(s, out = {}) {
+  let i = 0;
+  while (i < SCALE.length - 2 && s > SCALE[i + 1][0]) i++;
+  const [a, A] = SCALE[i], [b, B] = SCALE[i + 1], k = sstep(a, b, s);
+  for (const f of FIELDS) out[f] = mix(A[f], B[f], k);
+  return out;
+}
+
+export function createWeather(seed, saved) {
+  const sx = (seed % 977) * 13.7, sz = (seed % 1009) * 7.9;
+  const st = { t: 0, ang: 0.75, str: 0.62 };
+  for (const [k] of LAYERS) st[k] = [0, 0];
+  let windLock = false, forced = null, forceK = 0, forceTo = 0;
+
+  // settled (0) .. violent (1), before any forcing
+  function severity(x, z) {
+    const u = (x - st.low[0]) / SYSTEM + sx, v = (z - st.low[1]) / SYSTEM + sz;
+    const n = fbm(u, st.t / 420, v, 3);
+    const c = cardinalAt(x, z);
+    return clamp(0.45 + (n - 0.5) * 2.25 + c.wW * 0.12 + c.wE * 0.05 - c.wS * 0.18, 0, 1);
+  }
+  function at(x, z, out = {}) {
+    fromSeverity(severity(x, z), out);
+    const u = (x - st.low[0]) / 2600 + sz, v = (z - st.low[1]) / 2600 + sx; // no two fair days quite alike
+    const q = vnoise(u, st.t / 300 + 40, v) - 0.5;
+    out.cover = clamp(out.cover * (1 + q * 0.7), 0, 1);
+    out.type = clamp(out.type + q * 0.22 * (1 - out.storm), 0, 1);
+    if (forceK > 0) for (const f of FIELDS) out[f] = mix(out[f], forced[f], forceK);
+    return out;
+  }
+
+  const here = {};
+  function step(dt, x, z) {
+    st.t += dt;
+    const d = forceTo - forceK;
+    if (d) forceK = Math.abs(d) < dt / 6 ? forceTo : forceK + Math.sign(d) * dt / 6;
+    const now = at(x, z), k = here.cover === undefined ? 1 : 1 - Math.exp(-dt / 3);
+    for (const f of FIELDS) here[f] = mix(here[f] ?? 0, now[f], k);
+    if (!windLock) {
+      st.ang = (st.ang + (sin(st.t * 0.027) * 0.045 + cos(st.t * 0.013) * 0.025) * dt + TAU) % TAU;
+      const want = clamp(here.wind + 0.16 * sin(st.t * 0.038 + 0.9), 0.04, 1);
+      st.str += (want - st.str) * (1 - Math.exp(-dt / 5));
+    }
+    const v = windMs(st.str) * dt;
+    for (const [name, sp, turn] of LAYERS) {
+      st[name][0] += sin(st.ang + turn) * v * sp;
+      st[name][1] -= cos(st.ang + turn) * v * sp;
+    }
+  }
+
+  // a new world opens on a fair day: slide the systems until one is overhead
+  function openFair(x, z) {
+    for (let i = 0; i < 400; i++) {
+      const s = severity(x, z);
+      if (s > 0.28 && s < 0.4) break;
+      st.low[0] += SYSTEM * 0.13; st.low[1] += SYSTEM * 0.05;
+    }
+  }
+
+  if (saved && Number.isFinite(saved.t) && LAYERS.every(([k]) => Array.isArray(saved[k]) && saved[k].length === 2 && saved[k].every(Number.isFinite))) {
+    st.t = saved.t;
+    if (Number.isFinite(saved.ang)) st.ang = ((saved.ang % TAU) + TAU) % TAU;
+    if (Number.isFinite(saved.str)) st.str = clamp(saved.str, 0, 1);
+    for (const [k] of LAYERS) st[k] = [...saved[k]];
+  } else openFair(0, 0);
+
+  return {
+    state: st, here, at, severity, step,
+    get forced() { return forceTo ? Object.keys(PRESETS).find((k) => PRESETS[k] === forced) : null; },
+    // hold one kind of weather everywhere (null: let it change again)
+    force(name) {
+      if (name === null) { forceTo = 0; return true; }
+      if (!Object.hasOwn(PRESETS, name)) return false;
+      forced = PRESETS[name]; forceTo = 1; return true;
+    },
+    lockWind(deg, str) {
+      windLock = deg !== null;
+      if (!windLock) return;
+      st.ang = (((deg * PI) / 180) % TAU + TAU) % TAU; st.str = clamp(str, 0, 1);
+    },
+    // the plain name of the weather overhead
+    name() {
+      const h = here;
+      return h.fog > 0.6 ? 'Fog' : h.storm > 0.5 ? 'Storm' : h.rain > 0.3 ? 'Rain clouds' : h.cover > 0.78 ? 'Overcast' : h.cover > 0.47 ? 'Cloudy' : h.cover > 0.16 ? 'Fair' : 'Clear';
+    },
+    export: () => structuredClone(st),
+  };
+}

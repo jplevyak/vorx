@@ -9,6 +9,8 @@ import {
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, RAD, KS, NCHUNK,
   SURF_R, SURF_S, swellY,
 } from './engine/math.js';
+import { createWeather } from './world/weather.js';
+import { createClouds } from './engine/clouds.js';
 import { biomeAt, biomeSpec, cardinalAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
 import {
   W_DENS, W_DETAIL, W_BLIT, W_WATER, W_SOLID, W_LEAF, W_ANIM, W_BIRD,
@@ -108,7 +110,7 @@ async function boot() {
     });
 
   // ---------------------------------------------------------------- static resources
-  const sRep = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: LV > 1 ? 1 : 8 });
+  const sRep = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: LV > 1 ? 1 : 8 });
   const sClamp = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   const sCmp = device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' });
   const sVol = device.createSampler({ addressModeU: 'repeat', addressModeW: 'repeat', magFilter: 'linear', minFilter: 'linear' });
@@ -122,9 +124,11 @@ async function boot() {
   const tMap = tex(KS * 128, KS * 128, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST);
   const tLand = tex(KS * 128, KS * 128, 'r32float', TU.TEXTURE_BINDING | TU.COPY_DST);
 
-  const UB = new Float32Array(76), UBS = [new Float32Array(76), new Float32Array(76)];
-  const ubo = device.createBuffer({ size: 304, usage: BU.UNIFORM | BU.COPY_DST });
-  const uboS = [0, 1].map(() => device.createBuffer({ size: 304, usage: BU.UNIFORM | BU.COPY_DST }));
+  const clouds = createClouds({ device, mod, format: HDR, sRep, sClamp });
+
+  const UB = new Float32Array(104), UBS = [new Float32Array(104), new Float32Array(104)];
+  const ubo = device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST });
+  const uboS = [0, 1].map(() => device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST }));
   const WT = new Float32Array(4);
   const uboW = device.createBuffer({ size: 16, usage: BU.UNIFORM | BU.COPY_DST });
 
@@ -143,6 +147,9 @@ async function boot() {
       { binding: 9, visibility: VF, sampler: {} },
       { binding: 10, visibility: VF, sampler: {} },
       { binding: 11, visibility: SS.VERTEX, texture: { sampleType: 'unfilterable-float' } },
+      { binding: 12, visibility: VF, texture: { viewDimension: '2d-array' } },
+      { binding: 13, visibility: VF, texture: {} },
+      { binding: 14, visibility: VF, texture: { viewDimension: '3d' } },
     ],
   });
   const mkBG0 = (u, sh) => device.createBindGroup({
@@ -160,6 +167,9 @@ async function boot() {
       { binding: 9, resource: sVol },
       { binding: 10, resource: sMap },
       { binding: 11, resource: tLand.createView() },
+      { binding: 12, resource: clouds.vSky },
+      { binding: 13, resource: clouds.vShadow },
+      { binding: 14, resource: clouds.vNoise },
     ],
   });
   const bg0 = [0, 1].map((k) => mkBG0(ubo, tShadow[k]));
@@ -319,9 +329,40 @@ async function boot() {
     const sg = mix(0.38, 1.60, dayF) - duskF * 0.22;
     const sb = mix(0.62, 1.45, dayF) - duskF * 0.55;
     UB[64] = max(sr, 0.12); UB[65] = max(sg, 0.14); UB[66] = max(sb, 0.20); UB[67] = starF;
+    for (let i = 0; i < 3; i++) UB[100 + i] = UB[64 + i]; // above the clouds
 
     for (let i = 0; i < 3; i++) UB[48 + i] = SUN[i];
   }
+
+  // what the weather overhead does to the light, the haze and the wind-blown things
+  function frameWeather() {
+    const w = weather.here, st = weather.state;
+    const lid = sstep(0.5, 0.95, w.cover), sheet = sstep(0.5, 0.95, w.mid);
+    const over = max(lid, sheet * 0.8), lum = 1 - 0.1 * over - 0.36 * w.dark * lid;
+    // low sun through a still, damp morning raises mist
+    const dawn = sstep(0.2, 0.26, dayTime) * sstep(0.36, 0.29, dayTime) * (1 - sstep(0.3, 0.6, st.str));
+    const haze = 0.0018 * 9 ** min(1, w.fog + 0.35 * dawn);
+    const g = UB[60] * 0.25 + UB[61] * 0.6 + UB[62] * 0.15, tint = [0.95, 1.0, 1.06], k = max(over * 0.85, min(1, w.fog * 1.2) * 0.8);
+    for (let i = 0; i < 3; i++) {
+      UB[60 + i] = mix(UB[60 + i], g * tint[i], k) * lum;
+      UB[64 + i] *= 1 - 0.6 * sheet; // altostratus veils the sun evenly; the low clouds cast shadows of their own
+    }
+    const day = UB[63], cov = 1 - lid;
+    const top = [0.10, 0.17, 0.30].map((v, i) => mix([0.012, 0.018, 0.034][i], mix(v, [0.26, 0.28, 0.31][i], over * 0.8) * 1.7, day) * (1 - 0.45 * w.dark * lid));
+    UB[76] = sin(st.ang) * st.str; UB[77] = -cos(st.ang) * st.str;
+    const gl = 1 / 0.011; // the gust pattern repeats after this many metres
+    UB[78] = ((st.ground[0] * 1.4) % gl + gl) % gl; UB[79] = ((st.ground[1] * 1.4) % gl + gl) % gl;
+    UB[87] = haze;
+    UB[92] = -((st.high[0] / 15000) % 1000); UB[93] = -((st.high[1] / 15000) % 1000);
+    UB[94] = -((st.mid[0] / 5200) % 1000); UB[95] = -((st.mid[1] / 5200) % 1000);
+    UB[96] = w.high; UB[97] = w.mid; UB[98] = over; UB[99] = lum;
+    cloudFrame.x = F[CX]; cloudFrame.z = F[CZ]; cloudFrame.top = top; cloudFrame.haze = 1 / 11000 + (haze - 0.0018) * 0.02;
+    cloudFrame.sun = SUN; cloudFrame.left = mix(0.25, 0.9, cov);
+    for (let i = 0; i < 3; i++) { cloudFrame.sunC[i] = UB[100 + i] * (1 - 0.45 * sheet); cloudFrame.hor[i] = UB[60 + i]; }
+  }
+  const cloudFrame = { x: 0, z: 0, sun: SUN, sunC: [0, 0, 0], top: [0, 0, 0], hor: [0, 0, 0], haze: 0, left: 1 };
+  let weather = createWeather(WORLD_SEED);
+  weather.step(0.01, 0, 0);
 
   function shadowMat(k, cx, cz) {
     const L = SUN;
@@ -335,6 +376,7 @@ async function boot() {
     m[18] = -L[0] / (d1 - d0); m[22] = -L[1] / (d1 - d0); m[26] = -L[2] / (d1 - d0); m[30] = (L[0] * cx + L[2] * cz + d1) / (d1 - d0);
     m[19] = 0; m[23] = 0; m[27] = 0; m[31] = 1;
     for (let i = 0; i < 3; i++) m[48 + i] = SUN[i];
+    for (let i = 76; i < 80; i++) m[i] = UB[i]; // trees cast their shadow leaning as they stand
     m.copyWithin(0, 16, 32); // the shadow pass projects with g.vp, so it must hold the light matrix too
     Q.writeBuffer(uboS[k], 0, m);
   }
@@ -490,9 +532,8 @@ async function boot() {
     { name: 'Red-Tailed Hawk', f: 3, m: 1 }, { name: 'Bald Eagle', f: 5, m: 2 }, { name: 'Scarlet Ibis', f: 3, m: 1 },
   ];
   const ZERO8 = new Float32Array(8);
-  let windAngle = 0.75; // direction wind blows toward (0 = N, PI/2 = E)
-  let windStr = 0.82;
-  let windLocked = false;
+  let windAngle = weather.state.ang; // direction wind blows toward (0 = N, PI/2 = E)
+  let windStr = weather.state.str;
   let sailPowerPct = 0;
   const PRED_INST = new Float32Array(8);
   const nearPreds = [];
@@ -708,6 +749,7 @@ async function boot() {
       player: player.exportState(),
       buildings,
       explored: Array.from(explored),
+      weather: weather.export(),
     });
     if (toast) { player.showLoot('💾 Game Saved', 1.6); hudUI.sync(); }
   };
@@ -846,11 +888,10 @@ async function boot() {
     },
     setTime: (hr) => { dayTime = (((hr / 24) % 1) + 1) % 1; },
     setWind: (deg, str) => {
-      if (deg === null) { windLocked = false; return; }
-      windLocked = true;
-      windAngle = (((deg * PI) / 180) % TAU + TAU) % TAU;
-      windStr = clamp(str, 0, 1);
+      weather.lockWind(deg, str);
     },
+    setWeather: (name) => weather.force(name),
+    getWeather: () => `${weather.name()}${weather.forced ? ` (held: ${weather.forced})` : ''} | ${Object.entries(weather.here).map(([k, v]) => `${k}=${v.toFixed(2)}`).join(' ')}`,
     setResearch: (arg) => {
       const r = player.state.research;
       if (arg === 'all') { r.t1 = r.t2 = r.t3 = r.t4 = true; player.applyUpgrades(); scheduleSave(); return 'Unlocked all Research Tiers (t1–t4).'; }
@@ -1526,6 +1567,7 @@ async function boot() {
     const air = cy > swellY(cx, cz, F[TIME]);
     m[56] = air ? EXPO_A : EXPO * (0.6 + 0.4 * ek); m[57] = RAYS; m[58] = det; m[59] = +air;
     updateSunUniforms();
+    frameWeather();
     // Held light source (Torch emits warm flickering firelight above water; Mana Focus emits cool cyan glow anywhere)
     const heldId = player.getSelectedDef()?.id;
     if (heldId === 'torch' && air) {
@@ -1557,7 +1599,6 @@ async function boot() {
     else { m[72] = 0; m[73] = 0; m[74] = 0; m[75] = 0; }
     const act = shAct;
     UB.set(UBS[act].subarray(16, 32), 16);
-    Q.writeBuffer(ubo, 0, UB);
     WT[0] = F[TIME]; Q.writeBuffer(uboW, 0, WT);
 
     vis.length = 0;
@@ -1588,6 +1629,8 @@ async function boot() {
 
     let r = e.beginRenderPass(waterPass[0]); r.setPipeline(pWater); r.setBindGroup(0, bgWater); r.draw(3); r.end();
     for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
+    clouds.update(e, cloudFrame, weather, UB, 80);
+    Q.writeBuffer(ubo, 0, UB);
 
     r = e.beginRenderPass(passScene);
     r.setBindGroup(0, bg0[act]);
@@ -2890,7 +2933,7 @@ async function boot() {
   $('btn-export').onclick = async () => {
     const rec = await writeSave({
       seed: WORLD_SEED, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
-      player: player.exportState(), buildings, explored: Array.from(explored),
+      player: player.exportState(), buildings, explored: Array.from(explored), weather: weather.export(),
     });
     if (!rec) return;
     const blob = new Blob([JSON.stringify(rec, null, 2)], { type: 'application/json' });
@@ -3269,11 +3312,8 @@ async function boot() {
       let gliding = false;
       const skb = player.state.skillBonuses;
       const moveMult = (player.state.research.t4 ? 1.2 : 1.0) * (player.state.augBonuses.moveMult || 1) * (skb.moveMult || 1) * dev.speed;
-      // Slowly shifting world wind direction & strength (unless locked via dev console)
-      if (!menu && !windLocked) {
-        windAngle = (windAngle + (sin(F[TIME] * 0.027) * 0.045 + cos(F[TIME] * 0.013) * 0.025) * dt + TAU) % TAU;
-        windStr = 0.65 + 0.35 * sin(F[TIME] * 0.038 + 0.9);
-      }
+      weather.step(dt, F[CX], F[CZ]);
+      windAngle = weather.state.ang; windStr = weather.state.str;
       const windX = sin(windAngle), windZ = -cos(windAngle);
       let sailWindLbl = '';
       if (dev.fly || dev.noclip) {
@@ -4184,7 +4224,7 @@ async function boot() {
           `GPU: ${gpuName}  ·  Detail: ${['High', 'Medium', 'Low'][LV]}  ·  MSAA ${AA}x  ·  Shadow ${SHADOW}px\n` +
           `XYZ: ${F[CX].toFixed(1)}, ${F[CY].toFixed(1)}, ${F[CZ].toFixed(1)}  ·  Chunk (${ci}, ${cj})  ·  Facing ${dir} (${hd.toFixed(0)}° / ${(F[PIT] * 180 / PI).toFixed(0)}°)\n` +
           `Region: ${regionName(F[CX], F[CZ])}  ·  Ring ${card.ring} (${round(card.dist)}m)  ·  N:${round(card.wN * 100)} S:${round(card.wS * 100)} E:${round(card.wE * 100)} W:${round(card.wW * 100)} WZ:${round(card.warZone * 100)}\n` +
-          `World: ${fmtClock(dayTime)}  ·  Wind ${mph} mph  ·  Chunks ${chunks.size}  ·  Buildings ${buildings.length}  ·  ${fl}`;
+          `World: ${fmtClock(dayTime)}  ·  ${weather.name()}  ·  Wind ${mph} mph  ·  Chunks ${chunks.size}  ·  Buildings ${buildings.length}  ·  ${fl}`;
         F[HUDT] = 0; hPer = hMin; hN = 0; hMax = 0; hMin = 1e9; hLate = 0;
       }
     }
@@ -4199,6 +4239,7 @@ async function boot() {
     F[YAW] = saved.yaw || 0; F[PIT] = saved.pitch || 0;
     F[WALK] = saved.walk ? 1 : 0; F[GND] = saved.gnd ?? (saved.pos[1] - EYE);
     if (typeof saved.dayTime === 'number') dayTime = saved.dayTime;
+    if (saved.weather) { weather = createWeather(WORLD_SEED, saved.weather); weather.step(0.01, F[CX], F[CZ]); }
     player.loadState(saved.player);
     if (Array.isArray(saved.buildings)) {
       buildings = saved.buildings;

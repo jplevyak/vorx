@@ -19,6 +19,7 @@ import { meshSwimmer } from '../src/world/fish.js';
 import { BIRDS, meshBird, meshTurkey } from '../src/world/birds.js';
 import { meshHand } from '../src/world/hand.js';
 import { PLANT_SHAPE, ROCK_R, buildTerrain, makeChunk } from '../src/world/world.js';
+import { CLOUD_SPEED, PRESETS, createWeather, windMs } from '../src/world/weather.js';
 import { makeLeafAtlas, LEAF_ATLAS, LEAF_STRIDE, CELLS } from '../src/world/foliage.js';
 
 describe('Item, recipe, building, and drop reference integrity', () => {
@@ -337,5 +338,53 @@ describe('Crabs, lobsters and the hand', () => {
       assert.ok(off / (b.ib.length / 3) < 0.06, // a few do, down in the folds of a fist
         `${off} of ${b.ib.length / 3} triangles disagree with their normal`);
     }
+  });
+});
+
+describe('Weather', () => {
+  const run = (w, secs, dt = 0.5) => { for (let t = 0; t < secs; t += dt) w.step(dt, 0, 0); return w; };
+
+  it('clouds travel with the wind, in its direction and in proportion to its speed', () => {
+    for (const [deg, str] of [[0, 0.2], [90, 0.5], [215, 1]]) {
+      const w = createWeather(7); w.lockWind(deg, str);
+      const a = [...w.state.low]; run(w, 10);
+      const dx = w.state.low[0] - a[0], dz = w.state.low[1] - a[1], r = deg * Math.PI / 180;
+      assert.ok(Math.abs(Math.hypot(dx, dz) - windMs(str) * CLOUD_SPEED * 10) < 1e-6);
+      assert.ok(Math.abs(dx - Math.sin(r) * Math.hypot(dx, dz)) < 1e-6 && Math.abs(dz + Math.cos(r) * Math.hypot(dx, dz)) < 1e-6);
+    }
+  });
+
+  it('carries its systems along: what is upwind now is overhead later', () => {
+    const w = createWeather(11); w.lockWind(90, 1);
+    const ahead = w.severity(-600, 0);
+    run(w, 600 / (windMs(1) * CLOUD_SPEED), 0.01);
+    assert.ok(Math.abs(w.severity(0, 0) - ahead) < 0.06);
+  });
+
+  it('changes smoothly, stays in range, opens fair, and visits every kind of weather', () => {
+    const seen = new Set();
+    for (let seed = 1; seed < 40; seed++) {
+      const w = createWeather(seed * 7919); w.step(0.1, 0, 0);
+      assert.ok(['Fair', 'Cloudy'].includes(w.name()), w.name());
+      let last = { ...w.here }, str = w.state.str;
+      for (let i = 0; i < 3000; i++) {
+        w.step(0.25, 0, 0); seen.add(w.name());
+        for (const k in last) { assert.ok(w.here[k] >= 0 && w.here[k] <= 1, k); assert.ok(Math.abs(w.here[k] - last[k]) < 0.05, `${k} jumped`); }
+        assert.ok(Math.abs(w.state.str - str) < 0.05);
+        last = { ...w.here }; str = w.state.str;
+      }
+    }
+    for (const n of ['Clear', 'Fair', 'Cloudy', 'Overcast', 'Rain clouds', 'Storm']) assert.ok(seen.has(n), n);
+  });
+
+  it('can be held at a preset and let go, and survives a save', () => {
+    const w = createWeather(3);
+    assert.equal(w.force('hail'), false);
+    for (const k of Object.keys(PRESETS)) { w.force(k); run(w, 40); assert.ok(Math.abs(w.here.cover - PRESETS[k].cover) < 0.01, k); }
+    w.force(null); run(w, 40);
+    assert.equal(w.forced, null);
+    const b = createWeather(3, JSON.parse(JSON.stringify(w.export())));
+    assert.deepEqual(b.state, w.state); assert.equal(b.severity(500, 900), w.severity(500, 900));
+    assert.ok(Number.isFinite(createWeather(3, { t: 'x' }).severity(0, 0)), 'a damaged save starts afresh');
   });
 });

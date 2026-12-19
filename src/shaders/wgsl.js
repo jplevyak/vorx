@@ -4,6 +4,7 @@ import { YTOP, SWELL_Q, SWELL, KS, CHK, NY, VS, OY, SURF_R, SURF_S } from "../en
 import { WORLD_SEED } from "../world/terrain.js";
 import { clawFrame } from "../world/crawlers.js";
 import { BIRDS } from "../world/birds.js";
+import { W_SKYCLOUDS } from "./clouds.js";
 
 // ============================================================================
 // WGSL sources
@@ -250,7 +251,10 @@ const WK = array<vec3f, 10>(vec3f(1., 2., 1.), vec3f(-2., 1., .9), vec3f(3., 1.,
 
 // ---------------------------------------------------------------- shared scene code
 export const S_G = /*wgsl*/`
-struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, skyH: vec4f, sunC: vec4f, lamp: vec4f, baseL: vec4f };
+struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: vec4f, sun: vec4f, res: vec4f, mis: vec4f, skyH: vec4f, sunC: vec4f, lamp: vec4f, baseL: vec4f,
+  // weather (see frameWeather in main.js): wnd = wind xz x strength, distance the gusts have travelled xz; cA, cM = the two sky maps' offsets, layers,
+  // blend, haze; cS = cloud shadow map; cO = offsets of cirrus and altocumulus; cV = their amounts, overcast, skylight left; sun0 = sunlight above the clouds
+  wnd: vec4f, cA: vec4f, cM: vec4f, cS: vec4f, cO: vec4f, cV: vec4f, sun0: vec4f };
 const SIG = vec3f(.058, .0235, .0195);
 const KD = vec3f(.056, .0245, .0170);
 const WCOL = vec3f(.16, .58, .90);
@@ -309,21 +313,21 @@ export const S_B = S_G + /*wgsl*/`
 @group(0) @binding(9) var sV: sampler;
 @group(0) @binding(10) var sM: sampler;
 @group(0) @binding(11) var tH: texture_2d<f32>; // land height, metres
+`+ W_SKYCLOUDS + /*wgsl*/`
 fn shUV(p: vec3f) -> vec3f { let s = g.sm * vec4f(p, 1.); return vec3f(s.x * .5 + .5, .5 - s.y * .5, s.z - .0007); }
-fn shadow1(p: vec3f) -> f32 { let s = shUV(p); return textureSampleCompareLevel(tSh, sS, s.xy, s.z); }
+fn shadow1(p: vec3f) -> f32 { let s = shUV(p); return textureSampleCompareLevel(tSh, sS, s.xy, s.z) * cloudSh(p); }
 fn shadow4(p: vec3f) -> f32 {
   let s = shUV(p); let e = 1.8 / ${SHADOW}.;
   return (textureSampleCompareLevel(tSh, sS, s.xy + vec2f(-e, -e), s.z) + textureSampleCompareLevel(tSh, sS, s.xy + vec2f(e, -e), s.z)
-        + textureSampleCompareLevel(tSh, sS, s.xy + vec2f(-e, e), s.z) + textureSampleCompareLevel(tSh, sS, s.xy + vec2f(e, e), s.z)) * .25;
+        + textureSampleCompareLevel(tSh, sS, s.xy + vec2f(-e, e), s.z) + textureSampleCompareLevel(tSh, sS, s.xy + vec2f(e, e), s.z)) * .25 * cloudSh(p);
 }
 fn shadow9(p: vec3f) -> f32 {
   if (LOW) { return shadow1(p); }
   let s = shUV(p); let e = 2.1 / ${SHADOW}.; var a = 0.;
   for (var x = -1; x <= 1; x++) { for (var y = -1; y <= 1; y++) { a += textureSampleCompareLevel(tSh, sS, s.xy + vec2f(f32(x), f32(y)) * e, s.z); } }
-  return a / 9.;
+  return a / 9. * cloudSh(p);
 }
 const HAZE = vec3f(.64, .79, 1.) * 1.25;
-const HAZEK = .0018;
 const WUP = .55; // the light the water scatters back up, against the light it scatters sideways under water
 fn air() -> bool { return g.mis.w > .5; } // the camera is above the water
 fn wa(y: f32) -> f32 { return ss(-.3, .3, y); } // 0 under the water, 1 in the air
@@ -349,8 +353,10 @@ fn amb(p: vec3f, n: vec3f, sky: f32, z: f32) -> vec3f {
   let df = g.skyH.w;
   let w = mix(vec3f(.22, .60, .80), vec3f(.34, .56, .82), z) * exp(kd(z) * min(p.y, 0.) * 1.2) * (.3 + .7 * sky) * (.24 + .76 * up * up) * 1.3 * (.55 + .45 * sat(-p.y / 30.)) * (.22 + .78 * df) + vec3f(.004, .012, .020);
   // in the air: sky above, warm/cool bounce below, scaled by day-night factor
-  let skyA0 = mix(vec3f(.07, .12, .24), vec3f(.42, .58, .92) * .75, df);
-  let gndA0 = mix(vec3f(.04, .05, .08), vec3f(.30, .26, .20) * .45, df);
+  // (under cloud it comes evenly from a grey lid, a little more of it than from a blue sky)
+  let blue = mix(vec3f(.07, .12, .24), vec3f(.42, .58, .92) * .75, df);
+  let skyA0 = mix(blue, dot(blue, vec3f(.25, .6, .15)) * vec3f(2.3, 2.42, 2.58), g.cV.z) * g.cV.w;
+  let gndA0 = mix(vec3f(.04, .05, .08), vec3f(.30, .26, .20) * .45, df) * g.cV.w * (1. + .5 * g.cV.z);
   let a = mix(gndA0, skyA0, up) * (.35 + .65 * sky);
   return mix(w, a, wa(p.y));
 }
@@ -363,18 +369,13 @@ fn fog(c: vec3f, wp: vec3f, z: f32) -> vec3f {
   return c * exp(-sg(z) * d) * ss(200., 160., d) + fogIn(g.cam.xyz, rd, d, z, g.sun.xyz) * (.58 + .42 * vol(g.cam.xyz + rd * min(d, 150.)).g);
 }
 // ---- above the water (g.mis.w = 1: the camera is in the air)
-// dynamic day-night sky: horizon haze, zenith gradient, drifting clouds, sun/moon disc, and starry night sky
+// dynamic day-night sky: horizon haze, zenith gradient, cirrus and altocumulus, low clouds, sun/moon disc, and starry night sky
 fn skyA(rd: vec3f) -> vec3f {
   let y = max(rd.y, 0.);
   let df = g.skyH.w;
   let zen = mix(vec3f(.012, .024, .062), vec3f(.10, .33, .95) * 1.2, df);
   var c = mix(g.skyH.rgb, zen, pow(y, .52));
-  let uv = rd.xz / max(rd.y, .03) * .045 + g.cam.w * vec2f(.0011, .0004);
-  let a = textureSampleLevel(tD, sR, uv, 1.).a; let b = textureSampleLevel(tD, sR, uv * 2.7 + .31, 0.).a;
-  let cl = ss(.56, .8, a * .72 + b * .38) * ss(0., .14, rd.y);
-  let mu = max(dot(rd, g.sun.xyz), 0.);
-  let clCol = mix(vec3f(.07, .10, .18), g.sunC.rgb * 1.08 + vec3f(.18, .20, .24), df) * (.72 + .35 * b);
-  c = mix(c, clCol, cl * .85);
+  let mu = max(dot(rd, g.sun.xyz), 0.); let sunC = g.sun0.rgb;
   // crisp twinkling stars at dusk & night
   if (g.sunC.w > .01 && rd.y > .02) {
     let sp = floor(rd * 260.);
@@ -382,11 +383,14 @@ fn skyA(rd: vec3f) -> vec3f {
     if (h1 > .9945) {
       let tw = .55 + .45 * sin(g.cam.w * (1.8 + fract(h1 * 91.) * 3.) + h1 * 100.);
       let stCol = mix(vec3f(.75, .88, 1.), vec3f(1., .92, .78), fract(h1 * 37.));
-      c += stCol * (h1 - .9945) * 420. * tw * g.sunC.w * ss(.02, .22, rd.y) * (1. - cl * .9);
+      c += stCol * (h1 - .9945) * 420. * tw * g.sunC.w * ss(.02, .22, rd.y);
     }
   }
-  c += g.sunC.rgb * (pow(mu, 12.) * .35 + pow(mu, 180.) * 1.4);
-  return c + g.sunC.rgb * mix(16., 45., df) * ss(.9995, .99985, mu) * (1. - cl);
+  c += sunC * (pow(mu, 12.) * .35 + pow(mu, 180.) * 1.4) + sunC * mix(16., 45., df) * ss(.9995, .99985, mu);
+  let d = vec3f(rd.x, y, rd.z); let hi = highClouds(d, sunC, mu); let lo = lowClouds(d);
+  c = (c * hi.a + hi.rgb) * lo.a + lo.rgb;
+  // mist lies on the ground: a level look passes through much of it, a look overhead through little
+  return mix(g.skyH.rgb, c, exp(-max(g.cM.w - .0018, 0.) * 130. / max(y, .004)));
 }
 // deep water seen from the air, along rd (pointing down)
 fn deepA(rd: vec3f, z: f32) -> vec3f { return fogIn(vec3f(0.), rd, 1e3, z, g.sun.xyz) * WUP * (.2 + .8 * g.skyH.w); }
@@ -415,7 +419,7 @@ fn fogA(c: vec3f, wp: vec3f, z: f32) -> vec3f {
     }
     col = mix(bg, col, ss(188., 112., dh));
   }
-  return mix(g.skyH.rgb, col, exp(-dHaze * HAZEK));
+  return mix(g.skyH.rgb, col, exp(-dHaze * g.cM.w));
 }
 fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 `;
@@ -427,9 +431,11 @@ const GBLADES = ${GRASS.blades}.; const GRANGE = ${GRASS.range}.; const GHALF = 
 fn treeSway(p: vec3f, aux: f32, sc: f32, mat: f32, sd: f32) -> vec3f {
   let t = g.cam.w; let ph = sd * 40.; let h = max(p.y, 0.) * sc;
   let sw = select(.0018, .00075, mat > 10.) * h * h;
-  return vec3f((sin(t * .7 + ph) * .6 + sin(t * 1.9 + ph * 1.3) * .25) * sw,
-    max(aux, 0.) * sin(t * 2.6 + ph + p.x * 1.3 + p.z * 1.1) * select(.14, .055, mat > 10.) * sc,
-    (cos(t * .55 + ph * .7) * .5 + sin(t * 1.7 + ph) * .2) * sw);
+  // swaying about its own stem, and leaning before the wind, further in each gust; leaves flutter harder as it rises
+  let str = length(g.wnd.xy); let push = g.wnd.xy * str * (1.1 + .5 * sin(t * .9 + ph) + .25 * sin(t * 2.3 + ph * 1.7)) * 5.; let a = .45 + .9 * str;
+  return vec3f((sin(t * .7 + ph) * .6 + sin(t * 1.9 + ph * 1.3) * .25) * a * sw + push.x * sw,
+    max(aux, 0.) * sin(t * 2.6 + ph + p.x * 1.3 + p.z * 1.1) * select(.14, .055, mat > 10.) * sc * (.35 + 1.1 * str),
+    (cos(t * .55 + ph * .7) * .5 + sin(t * 1.7 + ph) * .2) * a * sw + push.y * sw);
 }
 struct VI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f };
 struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) op: vec3f, @location(3) on: vec3f,
@@ -1021,9 +1027,9 @@ fn r01(v: vec3u) -> vec3f { return vec3f(v >> vec3u(8u)) / 16777216.; }
   // leaning its own way, pushed by travelling gusts, and parted around the player's feet
   let ya = b.z * 6.2832;
   let tm = g.cam.w;
-  let gust = textureSampleLevel(tD, sR, root.xz * .011 - tm * vec2f(.020, .009), 2.).a;
+  let gust = textureSampleLevel(tD, sR, (root.xz - g.wnd.zw) * .011, 2.).a; let str = length(g.wnd.xy);
   var lean = vec2f(cos(ya), sin(ya)) * mix(.12, .62, a.z)
-    + vec2f(.89, .45) * (ss(.35, .7, gust) * .55 + .07 * sin(tm * 3.1 + root.x * 2.3 + root.z * 1.7 + b.y * 4.));
+    + g.wnd.xy * (.12 + ss(.35, .7, gust) * .85 + .10 * sin(tm * (2.2 + 1.8 * str) + root.x * 2.3 + root.z * 1.7 + b.y * 4.));
   let dv = root.xz - g.cam.xz; let dl = max(length(dv), .01);
   let foot = ss(.95, .25, dl) * ss(2.6, 2., g.cam.y - root.y) * step(root.y, g.cam.y);
   lean += dv / dl * foot * 1.1; hgt *= 1. - .45 * foot;
@@ -2324,7 +2330,8 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) r
   let fr = .02 + .98 * pow(1. - ci, 5.);
   var R = reflect(V, n); R.y = abs(R.y);
   let mu = sat(dot(R, g.sun.xyz));
-  var c = skyA(R) * fr + g.sunC.rgb * (pow(mu, 900.) * 60. + pow(mu, 90.) * 1.2) * fl;
+  let cs = cloudSh(i.wp);
+  var c = skyA(R) * fr + g.sunC.rgb * (pow(mu, 900.) * 60. + pow(mu, 90.) * 1.2) * fl * cs;
   var a = fr;
   // foam: terrain height (ground map g) within a metre or so under the surface, faded out before chunk wrap distance
   let gm = textureSample(tM, sM, i.wp.xz / ${KS * CHK}.);
@@ -2332,8 +2339,8 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) r
   let f0 = select(0., ss(.75, .05, dep), gm.g > .004) * ss(-.5, .05, dep) * ss(145., 95., d);
   let pat = textureSample(tW, sR, i.wp.xz / 4.3 + vec2f(g.cam.w * .02, 0.)).r + textureSample(tW, sR, i.wp.zx / 9.1).r * .6;
   let fo = f0 * ss(.35, .75, pat * .8 + f0 * .45);
-  c = mix(c, (g.sunC.rgb * .9 + vec3f(.25, .32, .45) * (.2 + .8 * g.skyH.w)) * .9, fo); a = mix(a, 1., fo * .9);
-  let T = exp(-d * HAZEK);
+  c = mix(c, (g.sunC.rgb * .9 * cs + vec3f(.25, .32, .45) * (.2 + .8 * g.skyH.w) * g.cV.w) * .9, fo); a = mix(a, 1., fo * .9);
+  let T = exp(-d * g.cM.w);
   return vec4f(min(mix(g.skyH.rgb * a, c, T), vec3f(40.)), a);
 }
 // behind everything: where no terrain is drawn, use exact ray-to-sea distance so background matches fsA & fogA identically
@@ -2350,7 +2357,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) r
     if (rd.y >= 0.) { return fin(skyA(rd)); }
     let dSea = min(max(g.cam.y, 0.) / max(-rd.y, 1e-4), 1200.);
     let pSea = g.cam.xyz + rd * dSea;
-    return fin(mix(g.skyH.rgb, deepA(rd, zone(pSea)), exp(-dSea * HAZEK) * ss(0., -.02, rd.y)));
+    return fin(mix(g.skyH.rgb, deepA(rd, zone(pSea)), exp(-dSea * g.cM.w) * ss(0., -.02, rd.y)));
   }
   let p = g.cam.xyz + rd * 240.;
   return fin(fog(vec3f(0.), p, zone(p)));
@@ -2456,7 +2463,7 @@ export const W_RAYS = S_G + W_FS + /*wgsl*/`
   let mu = max(dot(rd, sx), 0.);
   let ph = mix(.2 + 2.0 * mu * mu * mu, .8, g.sun.w);
   let wc = mix(WCOL + vec3f(.04, .07, .05), PCOL + vec3f(.28, .16, .12), g.sun.w);
-  return vec4f(min(acc * dt * sgz * wc * g.sunC.rgb * ph * g.mis.y * (1. - .55 * g.sun.w), vec3f(20.)), zl);
+  return vec4f(min(acc * dt * sgz * wc * g.sunC.rgb * ph * g.mis.y * g.cS.w * (1. - .55 * g.sun.w), vec3f(20.)), zl);
 }
 `;
 // depth-aware 3x3 blur of the half-res shafts (hides the sampling dither)

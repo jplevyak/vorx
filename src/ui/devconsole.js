@@ -14,7 +14,7 @@ const RING_DIST = [0, 950, 1950, 3400];
 
 const COMMANDS = [
   'help', 'tp', 'fly', 'noclip', 'speed', 'creative', 'god', 'heal',
-  'give', 'clearinv', 'time', 'wind', 'research', 'upgrade', 'augment', 'skill', 'reveal', 'capstones', 'resonance',
+  'give', 'clearinv', 'time', 'wind', 'weather', 'research', 'upgrade', 'augment', 'skill', 'reveal', 'capstones', 'resonance',
   'debug', 'inspect', 'biome', 'spawn', 'save', 'clearbuildings', 'resetworld', 'clear',
 ];
 
@@ -67,7 +67,7 @@ export function createDevConsole(api) {
         case 'help':
           print('Movement: tp <x> <z> [y] | tp <N|S|E|W|NE|NW|SE|SW> [0..3] | fly | noclip | speed <mult>');
           print('Creative: creative | god | heal | give <item|mats|all> [qty] | clearinv [all]');
-          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | save | clearbuildings | resetworld [seed]');
+          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | weather [clear|fair|cloudy|overcast|rain|storm|fog|auto] | save | clearbuildings | resetworld [seed]');
           print('Progress: research <all|t1..t4|reset> | upgrade <all|tunic|satchel|amulet|glider|reset>');
           print('Debug:    debug [on|off] | inspect | biome | spawn <mob|spawner> [0..2] | clear');
           break;
@@ -192,6 +192,14 @@ export function createDevConsole(api) {
           if (!Number.isFinite(deg)) { print('Usage: wind <deg 0..360> [strength 0..1]  or  wind auto', 'err'); break; }
           api.setWind(deg, Math.max(0, Math.min(1, Number.isFinite(str) ? str : 0.85)));
           print(`Wind locked to ${((deg % 360) + 360) % 360}° (${Math.round(str * 100)}% strength)`, 'ok');
+          break;
+        }
+
+        case 'weather': {
+          const arg = (args[0] || '').toLowerCase();
+          if (!arg) { print(api.getWeather()); break; }
+          if (!api.setWeather(arg === 'auto' ? null : arg)) { print('Usage: weather <clear|fair|cloudy|overcast|rain|storm|fog|auto>', 'err'); break; }
+          print(arg === 'auto' ? 'Weather returned to its own course.' : `Weather held at: ${arg} (settles in within a few seconds)`, 'ok');
           break;
         }
 
