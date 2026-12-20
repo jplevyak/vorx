@@ -19,7 +19,7 @@ export const DEFAULT_BUILD_HOTBARS = [
   'bed', 'workbench', 'campfire', 'hearth', 'culinary_forge', 'lantern', 'generator', 'pole', 'miner',
   'smelter', 'assembler', 'storage', 'conveyor', 'splitter', 'hub', 'faraday_wall', 'raft', 'fission',
   'turret', 'tank', 'booster', 'solar', 'drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate',
-  'sanctuary', 'planar_altar', 'torch_post', null, null, null, null, null, null,
+  'sanctuary', 'planar_altar', 'torch_post', 'outrigger', 'longship', null, null, null, null,
   ...new Array(3 * 9).fill(null),
 ];
 

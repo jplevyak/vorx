@@ -2,8 +2,9 @@
 // grass: one clump of blades per terrain vertex on meadow ground. The blades themselves are shaped in the vertex
 // shader (W_SOLID vsGrass); here are the clump lists, the blade index buffer and the density settings.
 // ============================================================================
-import { CHK, abs, ceil, clamp, floor, max, min } from '../engine/math.js';
+import { CHK, abs, ceil, clamp, floor, hypot, max, min, round, sin } from '../engine/math.js';
 import { LV } from '../engine/quality.js';
+import { BOATS } from '../game/boats.js';
 import { buildingPieceD } from '../game/buildings.js';
 
 // blades per clump (a clump covers one 0.75 m terrain cell), draw distance, distance at which half the blades are left
@@ -63,7 +64,7 @@ export function clearGrass(g, ci, cj, buildings) {
   const f = new Float32Array(g.data.buffer), i8 = new Int8Array(g.data.buffer), X0 = ci * CHK, Z0 = cj * CHK, R = 5;
   const bare = new Set();
   for (const b of buildings) {
-    if (b.type === 'raft' || b.type === 'tank') continue; // vehicles move
+    if (BOATS[b.type] || b.type === 'tank') continue; // vehicles move
     for (const p of b.type === 'conveyor' && b.segs?.length ? b.segs : [b]) {
       if (p.x < X0 - R || p.x > X0 + CHK + R || p.z < Z0 - R || p.z > Z0 + CHK + R) continue;
       const c0 = max(0, floor((p.x - R - X0) / GCELLW)), c1 = min(GCELLS - 1, floor((p.x + R - X0) / GCELLW));
@@ -78,8 +79,44 @@ export function clearGrass(g, ci, cj, buildings) {
   }
   let changed = false;
   for (let i = 0; i < g.n; i++) {
-    const v = bare.has(i) ? 0 : 127;
-    if (i8[i * 16 + 15] !== v) { i8[i * 16 + 15] = v; changed = true; }
+    const v = bare.has(i) ? 0 : 127; // a clump that birds have cropped stays so
+    if ((i8[i * 16 + 15] < 64) !== (v === 0)) { i8[i * 16 + 15] = v; changed = true; }
   }
   return changed;
+}
+
+// Where birds feed, the grass is cropped short, and grows again once they have gone. A clump's presence says how far: 127 at
+// its full height, CROPPED at its shortest (see vsGrass). chunksNear(x, z): loaded chunks about a place; write(chunk, from, to): show those clumps
+const CROPPED = 70, CROP_STEPS = 8;
+export function createGrazing(chunksNear, write) {
+  const patches = new Map(); // place -> { x, z, r, k: 0 tall .. 1 cropped, shown }
+  function show(p, only) {
+    for (const c of only ? [only] : chunksNear(p.x, p.z)) {
+      const g = c.grass; if (!g?.n) continue;
+      const X0 = c.ci * CHK, Z0 = c.cj * CHK, at = (v) => floor(v / GCELLW), c0 = max(0, at(p.x - p.r - X0)), c1 = min(GCELLS - 1, at(p.x + p.r - X0)), r0 = max(0, at(p.z - p.r - Z0)), r1 = min(GCELLS - 1, at(p.z + p.r - Z0));
+      if (c0 > c1 || r0 > r1) continue;
+      const f = new Float32Array(g.data.buffer), i8 = new Int8Array(g.data.buffer); let from = 1e9, to = -1;
+      for (let r = r0; r <= r1; r++) for (let i = g.start[r * GCELLS + c0]; i < g.start[r * GCELLS + c1 + 1]; i++) {
+        const x = f[i * 4], z = f[i * 4 + 2], o = i * 16 + 15;
+        if (i8[o] < 64 || hypot(x - p.x, z - p.z) > p.r) continue; // under a building, or outside
+        let low = 0; // an uneven edge
+        for (const q of patches.values()) low = max(low, q.shown * clamp((q.r - hypot(x - q.x, z - q.z) - 1.2 * abs(sin(x * 1.7 + z * 2.3))) / 1.6, 0, 1));
+        const v = round(127 + (CROPPED - 127) * low);
+        if (i8[o] !== v) { i8[o] = v; from = min(from, i); to = max(to, i); }
+      }
+      if (to >= 0) write(c, from, to + 1);
+    }
+  }
+  return {
+    update(dt, wanted) { // wanted: [{ x, z, r }] where birds are, or are about to be
+      for (const w of wanted) { const key = `${w.x},${w.z}`; if (!patches.has(key)) patches.set(key, { x: w.x, z: w.z, r: w.r, k: 0, shown: 0 }); patches.get(key).wanted = true; }
+      for (const [key, p] of patches) {
+        p.k = clamp(p.k + (p.wanted ? dt / 1.5 : -dt / 40), 0, 1); p.wanted = false;
+        const s = round(p.k * CROP_STEPS) / CROP_STEPS;
+        if (s !== p.shown) { p.shown = s; show(p); }
+        if (p.k <= 0) patches.delete(key);
+      }
+    },
+    restore(c) { for (const p of patches.values()) show(p, c); },
+  };
 }

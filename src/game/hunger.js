@@ -11,10 +11,13 @@ export const FED = { full: 600, most: 1050, low: 90, start: 300, respawn: 300, g
 export const MEALS = {
   raw_meat: 60, raw_fish: 60, berries: 90, coconut: 120,
   frostroot: 90, prickly_pear: 90, ember_pepper: 60, glowcap: 60,
+  // fruit tides you over; nuts last longer
+  mango: 90, papaya: 105, macadamia: 150, orange: 80, pomegranate: 85, almond: 140, apricot: 75, apple: 90, plum: 80, cherry: 60, peach: 85, walnut: 150, hazelnut: 140, chestnut: 120,
   cooked_meat: 240, cooked_fish: 240,
   meal_skewer: 360, meal_broth: 360, meal_chowder: 360,
   meal_frost: 360, meal_cactus: 360, meal_ember: 360, meal_glow: 360,
-  meal_stew: 600, meal_roast: 600,
+  meal_mango: 360, meal_orchard: 360,
+  meal_stew: 600, meal_roast: 600, meal_chestnut: 600,
   meal_warfeast: 960, meal_banquet: 960,
 };
 

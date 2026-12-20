@@ -14,7 +14,7 @@ const RING_DIST = [0, 950, 1950, 3400];
 
 const COMMANDS = [
   'help', 'tp', 'fly', 'noclip', 'speed', 'creative', 'god', 'heal',
-  'give', 'clearinv', 'time', 'wind', 'weather', 'lightning', 'burn', 'research', 'upgrade', 'augment', 'skill', 'reveal', 'capstones', 'resonance',
+  'give', 'clearinv', 'time', 'wind', 'weather', 'lightning', 'burn', 'grow', 'birds', 'research', 'upgrade', 'augment', 'skill', 'reveal', 'capstones', 'resonance',
   'debug', 'inspect', 'biome', 'spawn', 'save', 'clearbuildings', 'resetworld', 'clear',
 ];
 
@@ -67,7 +67,7 @@ export function createDevConsole(api) {
         case 'help':
           print('Movement: tp <x> <z> [y] | tp <N|S|E|W|NE|NW|SE|SW> [0..3] | fly | noclip | speed <mult>');
           print('Creative: creative | god | heal | hunger <0..100> | give <item|mats|all> [qty] | clearinv [all]');
-          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | weather [clear|fair|cloudy|overcast|rain|snow|storm|drystorm|fog|auto] | lightning [tree] | burn | save | clearbuildings | resetworld [seed]');
+          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | weather [clear|fair|cloudy|overcast|rain|snow|storm|drystorm|fog|auto] | lightning [tree] | burn | grow [days] | birds <name> [metres] | crate [broken|find] | save | clearbuildings | resetworld [seed]');
           print('Progress: research <all|t1..t4|reset> | upgrade <all|tunic|satchel|amulet|glider|reset>');
           print('Debug:    debug [on|off] | inspect | biome | spawn <mob|spawner> [0..2] | clear');
           break;
@@ -81,7 +81,7 @@ export function createDevConsole(api) {
           const st = args[1] !== undefined ? parseInt(args[1], 10) : -1;
           const res = api.spawnMob?.(id, Number.isFinite(st) ? st : -1);
           if (res) print(res, 'ok');
-          else print(`Unknown mob/spawner "${id}". Try: goblin_grunt, goblin_slinger, goblin_brute, cinder_imp, brimstone_shaman, rootling, briar_brute, rivet_hound, scrap_jack, scout_skimmer, siege_walker, obsidian_golem, briar_warden, junk_totem`, 'err');
+          else print(`Unknown mob/spawner "${id}". Try: goblin_grunt, goblin_slinger, goblin_brute, cinder_imp, brimstone_shaman, rootling, briar_brute, rivet_hound, scrap_jack, scout_skimmer, siege_walker, obsidian_golem, briar_warden, gloom_moth, junk_totem`, 'err');
           break;
         }
 
@@ -205,6 +205,29 @@ export function createDevConsole(api) {
         case 'burn':
           print(api.burn() || 'Look at a tree or a wooden building within 12 m.', 'ok');
           break;
+
+        case 'birds': {
+          const n = api.birds(args[0] || 'gull', Math.max(2, Number(args[1]) || 14));
+          if (n) print(`${n} birds landed ahead of you.`, 'ok'); else print('Usage: birds <gull|sandpiper|ibis|dove|grouse|crow|raven> [metres ahead]  (needs clear ground there)', 'err');
+          break;
+        }
+
+        case 'crate':
+          if (args[0] === 'find') {
+            const near = api.crates().slice(0, 5);
+            print(near.length ? near.map((f) => `${f.whole ? 'Crate' : 'Broken crate'} ${f.d.toFixed(0)} m ${f.way} (${f.x.toFixed(1)}, ${f.z.toFixed(1)})`).join(' | ') : 'None on the beaches near here.', 'ok');
+            break;
+          }
+          api.crate(args[0] !== 'broken');
+          print('A crate lies in front of you.', 'ok');
+          break;
+
+        case 'grow': {
+          const days = args.length ? Number(args[0]) : 3;
+          if (!(days > 0 && days <= 100)) { print('Usage: grow [days]  (time passes for planted and picked trees, and for what the sea washes up)', 'err'); break; }
+          print(`${days} days pass for ${api.grow(days)} planted trees, and for picked ones`, 'ok');
+          break;
+        }
 
         case 'lightning':
           if (args[0] === 'tree') {

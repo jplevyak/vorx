@@ -49,16 +49,28 @@ const capsule = (x, y, z, c) => {
 };
 const smin = (a, b, k) => { const h = max(k - abs(a - b), 0) / k; return min(a, b) - h * h * k * 0.25; };
 
-const WRIST = [0.002, -0.002, 0.030], ELBOW = [0.048, -0.205, 0.300];
+const WRIST = [0.002, -0.002, 0.030], ELBOW = [0.052, -0.062, 0.300]; // the forearm carries on in line with the hand: a firm wrist
+const along = (t, d = [0, 0, 0]) => WRIST.map((c, j) => mix(c, ELBOW[j], t) + d[j]);
+const ARM_R = [0.0172, 0.0330];
 function field(S) {
   const palm = FINGERS.map((F, i) => ({ a: [-0.016 + 0.0105 * i, -0.004, 0.012], b: add(F.k, [0, -0.003, 0.004], 1), ra: 0.0150, rb: F.r[0] + 0.0012 }));
   const heel = [{ a: [0.019, -0.014, 0.010], b: [0.027, -0.010, -0.034], ra: 0.0130, rb: 0.0110 }, { a: [-0.018, -0.013, 0.008], b: [-0.034, -0.013, -0.020], ra: 0.0150, rb: 0.0140 }];
-  const arm = [-1, 1].map((s) => ({ a: [WRIST[0] + s * 0.0115, WRIST[1], WRIST[2] - 0.012], b: [ELBOW[0] + s * 0.016, ELBOW[1], ELBOW[2]], ra: 0.0172, rb: 0.0370 }));
+  const arm = [-1, 1].map((s) => ({ a: [WRIST[0] + s * 0.0115, WRIST[1], WRIST[2] - 0.012], b: [ELBOW[0] + s * 0.016, ELBOW[1], ELBOW[2]], ra: ARM_R[0], rb: ARM_R[1] }));
+  // the muscles that close the fist and lift the wrist: full below the elbow, all sinew by the wrist
+  const muscle = [
+    [0.16, 0.50, 0.95, [-0.027, 0.013, 0], 0.008, 0.028, 0.024], // thumb side, the one that stands out most
+    [0.20, 0.55, 0.95, [0.004, 0.021, 0], 0.007, 0.023, 0.022], // along the top
+    [0.18, 0.52, 0.95, [0.028, 0.006, 0], 0.008, 0.025, 0.023], // outer edge
+    [0.16, 0.50, 0.95, [0.000, -0.022, 0], 0.010, 0.028, 0.025], // underneath
+  ].flatMap(([s, m, t, d, r0, r1, r2]) => { const a = along(s, d.map((c) => c * 0.5)), b = along(m, d), c = along(t, d); return [{ a, b, ra: r0, rb: r1 }, { a: b, b: c, ra: r1, rb: r2 }]; });
   const ulna = { a: [0.0185, -0.0045, 0.045], b: [0.0195, -0.0085, 0.051], ra: 0.0082, rb: 0.0082 };
   return (x, y, z) => {
     let d = smin(capsule(x, y, z, arm[0]), capsule(x, y, z, arm[1]), 0.022);
+    if (z > 0.05) for (const c of muscle) d = smin(d, capsule(x, y, z, c), 0.0055);
     if (z > 0.06 && d > 0.02) return d;
     d = smin(d, capsule(x, y, z, ulna), 0.030);
+    // cords running up from the wrist between the muscles
+    if (z > 0.03 && z < 0.16) { const t = (z - 0.03) / 0.13, c = along(t * 0.48), w = sin(PI * t); if (y > c[1]) for (const u of [-0.010, 0.001, 0.011]) d -= 0.0013 * w * exp(-(((x - c[0] - u * (1 + 0.5 * t)) / 0.0030) ** 2)); }
     let p = 1;
     for (const c of palm) p = smin(p, capsule(x, y, z, c), 0.009);
     for (const c of heel) p = smin(p, capsule(x, y, z, c), 0.012);
@@ -90,7 +102,7 @@ export function meshHand(fist = 0, cell = 0.0027) {
   const x0 = -0.078, y0 = -0.098, z0 = -0.172, hz = 0.045, nx = Math.ceil(0.142 / cell), ny = Math.ceil(0.136 / cell);
   const nh = Math.ceil((hz - z0) / cell), na = 17, nz = nh + na;
   const zs = Array.from({ length: nz + 1 }, (_, k) => { if (k <= nh) return z0 + k * cell; const t = (k - nh) / (na - 1); return z0 + nh * cell + 0.235 * (0.25 * t + 0.75 * t * t); });
-  const skew = (z) => max((z - 0.045) / (ELBOW[2] - 0.045), 0), at = (x, y, z) => { const k = skew(z), w = 1 + 0.15 * k; return [(x0 + x * cell) * w + 0.048 * k, (y0 + y * cell + 0.030 * k) * w - 0.205 * k + 0.02 * k, z]; };
+  const skew = (z) => max((z - 0.045) / (ELBOW[2] - 0.045), 0), at = (x, y, z) => { const k = skew(z), w = 1 + 0.28 * k; return [(x0 + x * cell) * w + ELBOW[0] * k, (y0 + y * cell + 0.030 * k) * w + ELBOW[1] * k, z]; };
   const G = new Float32Array(nx * ny * nz);
   for (let k = 0, o = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, o++) {
     const p = at(i, j, zs[k]);
@@ -126,8 +138,8 @@ export function meshHand(fist = 0, cell = 0.0027) {
   // (its last ring lies far back, out of sight even in a punch)
   const ax = unit(add(ELBOW, WRIST, -1)), sx = unit(cross([0, 1, 0], ax)), sy = cross(ax, sx), R = 8, K = 40, rows = [];
   for (let i = 0; i < R; i++) rows.push(Array.from({ length: K }, (_, k) => {
-    const a = k / K * TAU, t = (i < R - 1 ? mix(0.60, 1.06, i / (R - 2)) : 2.6) + (i ? 0 : 0.035 * sin(a * 3 + 1) + 0.022 * sin(a * 7) + 0.016 * sin(a * 13 + 2));
-    const c = add(WRIST, add(ELBOW, WRIST, -1), t), r = mix(0.0172, 0.0370, min(t, 1.2)) + 0.0075 + 0.0016 * sin(a * 5 + i * 1.9) * sstep(0, 2, i);
+    const a = k / K * TAU, t = (i < R - 1 ? mix(0.76, 1.12, i / (R - 2)) : 2.6) + (i ? 0 : 0.035 * sin(a * 3 + 1) + 0.022 * sin(a * 7) + 0.016 * sin(a * 13 + 2));
+    const c = add(WRIST, add(ELBOW, WRIST, -1), t), r = mix(...ARM_R, min(t, 1.2)) + 0.0185 + 0.0016 * sin(a * 5 + i * 1.9) * sstep(0, 2, i);
     const p = add(add(c, sx, cos(a) * (r + mix(0.0115, 0.016, min(t, 1.2)))), sy, sin(a) * r); N.push(unit(add(add([0, 0, 0], sx, cos(a)), sy, sin(a) * 1.3)));
     return m.v(...p, 0.16);
   }));

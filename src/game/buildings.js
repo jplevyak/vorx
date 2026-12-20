@@ -1,6 +1,7 @@
 // ============================================================================
 // modular building pieces, snap-point solver & solid OBB/ramp SDF collision
 // ============================================================================
+import { BOATS, inBoat } from './boats.js';
 import { abs, atan2, ceil, clamp, cos, hypot, max, min, PI, qAxis, qMul, sin } from '../engine/math.js';
 
 export const BGRID = 3.0; // 3 m modular grid
@@ -59,7 +60,7 @@ export const BUILD_PIECES = [
   { id: 'hub', name: 'Research Hub', icon: '📡', mat: 18, cost: { stone: 4, wood: 4, mana_shard: 2 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Press [E] to unlock global Research Tiers (belt speed, wind, glider, vitals).' },
   { id: 'spire', name: 'Mana Spire (+35% Aura)', icon: '🔮', mat: 17, cost: { stone_brick: 3, mana_core: 1, mana_shard: 3 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Wireless 16 m aura: +35% machine overclock, +18 MP/s regen & 26 m light.' },
   { id: 'faraday_wall', name: 'Faraday Shield Wall', icon: '🛡', mat: 18, cost: { copper_ingot: 2, copper_wire: 2 }, snap: 'wall', cat: 'factory', desc: 'Blocks 65% of nearby Tech/Magic environmental interference within 10 m.' },
-  { id: 'raft', name: 'Log Raft', icon: '⛵', mat: 15, cost: { wood: 8, fiber: 4 }, snap: 'prop', cat: 'factory', desc: 'Lashed log raft — place on water & press [E] to sail out of the archipelago.' },
+  { id: 'raft', name: 'Log Raft', icon: '⛵', mat: 15, cost: { wood: 8, fiber: 4 }, snap: 'prop', cat: 'factory', desc: 'Lashed log raft — place on water & press [E] to sail out of the archipelago. Rides up and down every wave, and rough seas slow it.' },
   // Milestone 11: North — Iron Dominion (Heavy Industry, Tanks, Fission & Orbital Boosters)
   { id: 'fission', name: 'Fission Reactor (+220W)', icon: '☢️', mat: 18, cost: { steel_plate: 6, copper_wire: 4, uranium_rod: 1 }, snap: 'prop', cat: 'north', machine: true, desc: 'Heavy Northern nuclear reactor generating +220 W across your power grid.' },
   { id: 'turret', name: 'Gun Emplacement (-20W)', icon: '🎯', mat: 18, cost: { steel_plate: 4, copper_wire: 2 }, snap: 'prop', cat: 'north', machine: true, desc: 'Automated bunker autocannon (-20 W) engaging predators within 28 m.' },
@@ -75,6 +76,8 @@ export const BUILD_PIECES = [
   { id: 'sanctuary', name: 'Spirit Sanctuary', icon: '🌳', mat: 17, cost: { wood: 8, mana_shard: 4, spirit_dew: 1 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Shrine: 20 m peace & renewal aura (+6 HP/s, +12 MP/s, repels predators).' },
   { id: 'planar_altar', name: 'Planar Altar', icon: '✨', mat: 17, cost: { stone_brick: 6, mana_core: 2, spirit_dew: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Capstone: communes with distant planes of existence (pair with West Gate).' },
   { id: 'torch_post', name: 'Standing Torch', icon: '🔥', mat: 15, cost: { wood: 2, fiber: 1, resin: 1 }, snap: 'prop', cat: 'struct', desc: 'A pitch torch on a stake: warm light for 18 m. Burns on through rain.' },
+  { id: 'outrigger', name: 'Outrigger Canoe', icon: '🛶', mat: 15, cost: { wood: 12, fiber: 10, resin: 2 }, snap: 'prop', cat: 'factory', desc: 'Slim hull between two floats: quick to turn, the fastest to row, faster than a raft under sail and steadier too.' },
+  { id: 'longship', name: 'Longship', icon: '🚢', mat: 15, cost: { wood: 24, fiber: 16, hide: 6, copper_ingot: 4 }, snap: 'prop', cat: 'factory', desc: 'Long keeled hull under a tall sail: the fastest and steadiest boat, at home in a storm. Slow to turn and to row, and needs deeper water.' },
 ].map((p, idx) => ({ ...p, idx }));
 
 export const PIECE_MAP = Object.fromEntries(BUILD_PIECES.map((p) => [p.id, p]));
@@ -401,6 +404,16 @@ function boxD(lx, ly, lz, cx, cy, cz, hx, hy, hz) {
   return -(out + inn);
 }
 
+// a boat, from a point in its own frame: deck, mast, and what floats beside it
+function boatD(type, x, y, z) {
+  if (type === 'outrigger') {
+    const hull = max(boxD(x, y, z, 0, 0, 0, 0.42, 0.22, 2.3), boxD(x, y, z, 0, 2.05, -0.7, 0.2, 1.95, 0.2));
+    return max(hull, boxD(abs(x), y, z, 1.7, 0.06, 0, 0.16, 0.16, 1.8));
+  }
+  if (type === 'longship') return max(boxD(x, y, z, 0, 0, 0, 1.15, 0.54, 3.5), boxD(x, y, z, 0, 3.6, -0.5, 0.25, 3.2, 0.25));
+  return max(boxD(x, y, z, 0, 0.14, 0, 1.35, 0.22, 2.05), boxD(x, y, z, 0, 2.05, -0.65, 0.34, 1.95, 0.34));
+}
+
 // Signed distance (> 0 inside solid) for a single placed building piece { type, x, y, z, rot }
 export function buildingPieceD(b, px, py, pz) {
   if (b.type === 'conveyor' && Array.isArray(b.segs) && b.segs.length) {
@@ -420,6 +433,7 @@ export function buildingPieceD(b, px, py, pz) {
 
   // Quick bounding sphere reject
   const dx = px - b.x, dy = py - b.y, dz = pz - b.z;
+  if (BOATS[b.type]) return dx * dx + dy * dy + dz * dz > BOATS[b.type].reach ** 2 ? -1e3 : boatD(b.type, ...inBoat(b, dx, dy, dz));
   if (dx * dx + dy * dy + dz * dz > 20) return -1e3;
 
   // Transform world point into piece local space (inverse Y rotation by b.rot)
@@ -497,11 +511,6 @@ export function buildingPieceD(b, px, py, pz) {
       return boxD(lx, ly, lz, 0, 1.25, 0, 1.05, 1.25, 0.95);
     case 'spire':
       return boxD(lx, ly, lz, 0, 1.85, 0, 0.55, 1.85, 0.55);
-    case 'raft': {
-      const dDeck = boxD(lx, ly, lz, 0, 0.14, 0, 1.35, 0.22, 2.05);
-      const dMast = boxD(lx, ly, lz, 0, 2.05, -0.65, 0.34, 1.95, 0.34);
-      return max(dDeck, dMast);
-    }
     case 'fission':
       return boxD(lx, ly, lz, 0, 2.3, 0, 1.75, 2.3, 1.75);
     case 'turret':

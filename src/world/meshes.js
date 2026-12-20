@@ -5,6 +5,7 @@ import {
   Mesh, icosphere, surfaceNetsAll, sampler3,
 } from "../engine/math.js";
 import { CELLS, LeafMesh, buildLeafCards, leafCard, leafStrip, sprayCard } from "./foliage.js";
+import { OAK_TRUNK, SNAG_TRUNK, flareOf, trunkCurve } from "./trunks.js";
 
 // ---------------------------------------------------------------- procedural meshes
 export function meshChunk(sd, sub = 2, det = sub > 2) {
@@ -474,7 +475,7 @@ function flutedTube(m, pts, radFn, sides, auxFn, flare = 0, lobes = 0, lobeDepth
     const sl = hypot(sx, sy, sz) || 1;
     sx /= sl; sy /= sl; sz /= sl;
     ux = ty * sz - tz * sy; uy = tz * sx - tx * sz; uz = tx * sy - ty * sx;
-    const flareMul = flare > 0 ? 1 + flare * (pow(100, max(0, 1 - 8 * z)) - 1) / 100 : 1;
+    const flareMul = flareOf(flare, z);
     const baseR = radFn(k, z) * flareMul;
     const lobeFade = lobes > 0 ? max(0, 1 - z * 3.2) : 0;
     const aux = auxFn(k, z);
@@ -506,25 +507,13 @@ function flutedTube(m, pts, radFn, sides, auxFn, flare = 0, lobes = 0, lobeDepth
 export function buildWeberPennTree(P, lod = 0) {
   const m = new Mesh();
   rseed(P.seed);
-  const H = P.height;
   const baseR = P.baseRadius;
   const trunkSegs = lod === 0 ? (P.trunkSegs || 10) : lod === 1 ? 6 : 4;
   const trunkSides = lod === 0 ? (P.trunkSides || 9) : lod === 1 ? 6 : 5;
   const barkAux = P.barkAux || ((_, z) => -0.25 - 0.65 * z);
 
   // 1) Level-0 trunk spline with root embed (-0.18 m), curve/curveBack & gentle wander
-  const leanX = P.leanX ?? rr(-0.25, 0.25);
-  const leanZ = P.leanZ ?? rr(-0.25, 0.25);
-  const curve = P.trunkCurve || 0;
-  const curveBack = P.trunkCurveBack || 0;
-  const trunkAt = (t) => {
-    const cBend = curveBack ? mix(curve, curveBack, clamp((t - 0.4) / 0.2, 0, 1)) : curve;
-    return [
-      leanX * t * t + sin(t * PI) * (P.swayX ?? 0.14) + cBend * t * t,
-      H * t,
-      leanZ * t * t + (cos(t * PI) - 1) * (P.swayZ ?? 0.08),
-    ];
-  };
+  const trunkAt = trunkCurve(P);
   const sampleTrunk = (t) => trunkAt(clamp(t, 0, 1)); // exact curve, so branches attach at the same place at every LOD
   const tPts = [];
   for (let k = 0; k <= trunkSegs; k++) tPts.push(trunkAt(k / trunkSegs));
@@ -592,7 +581,7 @@ export function buildWeberPennTree(P, lod = 0) {
   const attract = P.attractionUp ?? 0.35;
   const barkA = P.branchAux ?? -0.5, subA = P.branchAux ?? -0.6;
   const limbSides = lod === 0 ? 6 : lod === 1 ? 4 : 3;
-  const cards = [];
+  const cards = [], twigEnds = [], leafSize = P.leafSize ?? 1;
   const unit = (v) => { const l = hypot(...v) || 1; return v.map((c) => c / l); };
   let az = rr(0, TAU);
   for (let i = 0; i < nLimbs; i++) {
@@ -642,18 +631,19 @@ export function buildWeberPennTree(P, lod = 0) {
         const u = mix(0.55, 1, ti / max(1, nTwigs - 1)); // the inner half stays bare, leaving gaps between clumps
         const g0 = q0.map((v, k) => mix(v, q1[k], u));
         const td = unit([dir[0] * 0.6 + rr(-1, 1), dir[1] * 0.6 + rr(-0.35, 0.5), dir[2] * 0.6 + rr(-1, 1)]); // wide, flat sprays
-        const tl = rr(0.45, 0.85);
+        const tl = rr(0.45, 0.85) * leafSize;
         const g1 = g0.map((v, k) => v + td[k] * tl);
         if (lod === 0) { // pointed 3-triangle sliver
           const e = [0, 1, 2].map((k) => m.v(g0[0] + cos(k * TAU / 3) * 0.02, g0[1] + (k === 1 ? 0.02 : -0.01), g0[2] + sin(k * TAU / 3) * 0.02, subA));
           const tp = m.v(...g1, subA);
           for (let k = 0; k < 3; k++) m.tri(e[k], e[(k + 1) % 3], tp);
         }
-        for (let ci = 0; ci < 3; ci++) cards.push(leafCard(g0.map((v, k) => mix(v, g1[k], 0.3 + 0.35 * ci)), td, rr(0.58, 0.82), i * nSub + si));
+        for (let ci = 0; ci < 3; ci++) cards.push(leafCard(g0.map((v, k) => mix(v, g1[k], 0.3 + 0.35 * ci)), td, rr(0.58, 0.82) * leafSize, i * nSub + si));
+        twigEnds.push(g1);
       }
     }
   }
-  if (leafy) m.leaves = buildLeafCards(cards, lod);
+  if (leafy) { m.leaves = buildLeafCards(cards, lod, P.cells); m.twigs = twigEnds; } // twigs: where fruit can hang
   return m;
 }
 
@@ -662,8 +652,7 @@ export function meshPine(variant = 0, lod = 0) {
   if (variant === 2) {
     // Bare dead pine snag: slightly leaning fluted trunk, jagged broken top, crooked skeletal limbs
     return buildWeberPennTree({
-      seed: 733, height: 9.4, baseRadius: 0.32, trunkTaper: 0.78, trunkSegs: 10, trunkSides: 7,
-      leanX: 0.48, leanZ: -0.22, swayX: 0.14, swayZ: 0.10, flare: 0.42, lobes: 4, lobeDepth: 0.10,
+      ...SNAG_TRUNK, trunkSides: 7, lobes: 4, lobeDepth: 0.10,
       barkAux: () => -0.92, branchAux: -0.92, snappedTip: true,
       foliage: 'none', shape: 0, baseSize: 0.24, branches: 10, branchLen: 2.3, branchRadRatio: 0.26,
       downAngle: 1.45, attractionUp: -0.15, subBranches: 1,
@@ -687,11 +676,7 @@ export function meshPine(variant = 0, lod = 0) {
 // The returned mesh is the wood; its .leaves holds the matching leaf-card buffers (see foliage.js)
 export function meshOak(variant = 0, lod = 0) {
   return buildWeberPennTree({
-    seed: variant ? 617 : 521,
-    height: variant ? 4.4 : 3.6,
-    baseRadius: variant ? 0.46 : 0.52,
-    trunkTaper: 0.36, trunkSegs: 8, trunkSides: 10,
-    flare: 0.75, lobes: 6, lobeDepth: 0.18,
+    ...OAK_TRUNK[variant], trunkSides: 10, lobes: 6, lobeDepth: 0.18,
     // shape 7 rather than 5 (flame): 5 is zero at both ends of the crown, which collapsed the first and last limbs
     foliage: 'cards', shape: variant ? 7 : 2,
     baseSize: variant ? 0.68 : 0.65,
@@ -774,6 +759,32 @@ function addStone(m, cx, cy, cz, rx, ry, rz, rot, seed) {
     const k = (i + 1) % NU;
     m.tri(rows[j][i], rows[j + 1][i], rows[j][k]); m.tri(rows[j][k], rows[j + 1][i], rows[j + 1][k]);
   }
+}
+
+// a planked hull, bow at -z: half-length len, half-width beam, from y keel up to y gun, both rising to the ends by sheer; decked over at y deck
+function addHull(m, { len, beam, keel, gun, sheer, deck }) {
+  const NU = 20, NS = 12, rows = [], floor = [], rails = [[], []];
+  for (let i = 0; i <= NU; i++) {
+    const u = i / NU * 2 - 1, au = abs(u), z = u * len, b = beam * max(0.03, (1 - au ** 2.4) ** 0.8);
+    const top = gun + sheer * au ** 3, bot = keel + (top - 0.04 - keel) * au ** 6, row = [];
+    const at = (t) => [b * sin(t * PI / 2) ** 0.8, bot + (top - bot) * (1 - cos(t * PI / 2))];
+    for (let s = -NS / 2; s <= NS / 2; s++) { const [x, y] = at(abs(s) / (NS / 2)); row.push(m.v(s < 0 ? -x : x, y, z, 0.05)); }
+    rows.push(row);
+    const w = deck > bot ? at(Math.acos(1 - min(1, (deck - bot) / (top - bot))) * 2 / PI)[0] : 0;
+    floor.push([m.v(-w, deck, z, 0.2), m.v(w, deck, z, 0.2)]);
+    rails[0].push([-b, top, z]); rails[1].push([b, top, z]);
+  }
+  for (let i = 0; i < NU; i++) {
+    for (let s = 0; s < NS; s++) m.quad(rows[i][s], rows[i][s + 1], rows[i + 1][s + 1], rows[i + 1][s]);
+    m.quad(floor[i][0], floor[i + 1][0], floor[i + 1][1], floor[i][1]);
+  }
+  for (const r of rails) m.tube(r, () => 0.045, 6, true, () => 0.2);
+}
+// a square sail hung from y top: a sheet the shader furls and fills with wind (aux -0.35: 1.75 m tall from 3.9; -0.45: 3.4 m from 6.5)
+function addSail(m, z, w, top, h, aux) {
+  const N = 8, g = [];
+  for (let j = 0; j <= N; j++) { g.push([]); for (let i = 0; i <= N; i++) g[j].push(m.v((i / N - 0.5) * w, top - h * j / N, z, aux)); }
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) m.quad(g[j][i], g[j + 1][i], g[j + 1][i + 1], g[j][i + 1]);
 }
 
 export function meshBuilding(type) {
@@ -1088,7 +1099,28 @@ export function meshBuilding(type) {
     addBox(m, 0, 2.15, -0.65, 0.16, 3.85, 0.16, 0.2);   // forward mast (clear of helm)
     addBox(m, 0, 3.92, -0.65, 2.45, 0.12, 0.12, 0.2);   // upper yardarm
     addBox(m, 0, 2.18, -0.65, 2.35, 0.10, 0.10, 0.2);   // high-cut lower boom (well above 1.65 m eye height)
-    addBox(m, 0, 3.05, -0.78, 2.25, 1.72, 0.08, -0.35); // billowing cream canvas sail above sightline
+    addSail(m, -0.78, 2.25, 3.9, 1.72, -0.35);          // billowing cream canvas sail above sightline
+  } else if (type === 'outrigger') {
+    // Outrigger Canoe: a slim hull held upright by a float on either side, with a small square sail
+    addHull(m, { len: 3, beam: 0.46, keel: -0.24, gun: 0.46, sheer: 0.34, deck: 0.18 });
+    for (const sx of [-1.7, 1.7]) m.tube([-1.95, -1.6, -0.9, 0, 0.9, 1.6, 1.95].map((z) => [sx, 0.02 + 0.05 * z * z * 0.6, z]), (k) => [0.03, 0.11, 0.15, 0.16, 0.15, 0.11, 0.03][k], 10, true, () => 0);
+    for (const z of [-1.0, 1.0]) m.tube([[-1.72, 0.2, z], [-1.2, 0.46, z], [0, 0.54, z], [1.2, 0.46, z], [1.72, 0.2, z]], () => 0.05, 7, true, () => 0.2);
+    m.tube([[0, 0.1, -0.7], [0, 4.1, -0.7]], (k) => [0.075, 0.05][k], 8, true, () => 0.2); // mast
+    for (const y of [2.15, 3.94]) m.tube([[-1.12, y, -0.76], [1.12, y, -0.76]], () => 0.04, 6, true, () => 0.2); // boom and yard
+    addSail(m, -0.82, 2.1, 3.9, 1.72, -0.35);
+    m.tube([[0.4, 0.75, 2.1], [0.55, -0.3, 2.75]], (k) => [0.035, 0.06][k], 6, true, () => 0.2); // steering paddle
+  } else if (type === 'longship') {
+    // Longship: a long keeled hull with high curled stems, rowing benches, a steering oar and a tall square sail
+    addHull(m, { len: 4.6, beam: 1.35, keel: -0.6, gun: 0.95, sheer: 0.75, deck: 0.5 });
+    for (const s of [-1, 1]) m.tube([[0, 1.4, s * 4.5], [0, 2.0, s * 4.72], [0, 2.45, s * 4.66], [0, 2.62, s * 4.42], [0, 2.45, s * 4.26]], (k) => [0.12, 0.11, 0.1, 0.08, 0.05][k], 8, true, () => 0.2);
+    for (const z of [-2.4, -1.4, 0.4, 1.4, 2.3]) addBox(m, 0, 0.76, z, 2.0, 0.07, 0.26, 0.1); // benches
+    for (const s of [-1, 1]) for (const z of [-1.9, -0.95, 0, 0.95, 1.9]) m.tube([[s * 1.32, 0.86, z], [s * 1.42, 0.86, z]], (k) => [0.34, 0.3][k], 12, true, () => (z === 0 || abs(z) > 1.5 ? 0.5 : 0.1)); // shields
+    addBox(m, 0, 0.6, -0.5, 0.5, 0.24, 0.7, 0.2); // mast step
+    m.tube([[0, 0.5, -0.5], [0, 6.9, -0.5]], (k) => [0.12, 0.07][k], 10, true, () => 0.2);
+    m.tube([[-2.15, 6.54, -0.62], [0, 6.58, -0.62], [2.15, 6.54, -0.62]], (k) => [0.05, 0.075, 0.05][k], 8, true, () => 0.2); // yard
+    addSail(m, -0.72, 4.1, 6.5, 3.4, -0.45);
+    for (const z of [-4.3, 4.3]) m.tube([[0, 6.8, -0.5], [0, 1.5, z]], () => 0.016, 4, true, () => 0.3); // stays
+    m.tube([[1.2, 1.5, 3.2], [1.42, 0.5, 3.5], [1.5, -0.75, 3.85]], (k) => [0.045, 0.05, 0.13][k], 8, true, () => 0.2); // steering oar
   } else if (type === 'fission') {
     // Iron Dominion Fission Reactor: heavy concrete/steel base, containment dome, twin cooling stacks & glowing amber-cyan core
     addBox(m, 0, 0.45, 0, 3.3, 0.9, 3.3, 0.12);
@@ -2316,6 +2348,35 @@ export function meshMob(kind = 'goblin') {
       const g0 = m.v(s * 0.30, 1.15, 0.28, 0.30), g1 = m.v(s * 1.45, 1.52, -0.10, 0.34);
       const g2 = m.v(s * 1.25, 1.05, -0.82, 0.28), g3 = m.v(s * 0.28, 0.98, -0.45, 0.24);
       m.quad(g0, g1, g2, g3); m.quad(g0, g3, g2, g1);
+    }
+  } else if (kind === 'moth') {
+    // Gloom moth: aux tells the shader (mat 21) the part: .1 fur, .2 legs and feelers, .3 fore wing, .4 hind wing, .95 eyes
+    m.tube([[0, 0.90, -1.02], [0, 0.94, -0.78], [0, 0.98, -0.50], [0, 1.00, -0.20], [0, 1.02, 0.02]], (k) => [0.03, 0.13, 0.19, 0.20, 0.17][k], 10, true, () => 0.1);
+    m.tube([[0, 1.02, -0.06], [0, 1.04, 0.10], [0, 1.05, 0.30], [0, 1.03, 0.50], [0, 1.01, 0.56]], (k) => [0.14, 0.26, 0.28, 0.20, 0.10][k], 12, true, () => 0.1);
+    m.tube([[0, 1.00, 0.50], [0, 1.00, 0.64], [0, 0.98, 0.76]], (k) => [0.13, 0.15, 0.05][k], 10, true, () => 0.1);
+    const W0 = 18, W1 = 5;
+    for (const s of [-1, 1]) {
+      m.tube([[s * 0.06, 1.02, 0.64], [s * 0.10, 1.02, 0.665], [s * 0.145, 1.02, 0.69], [s * 0.175, 1.02, 0.705], [s * 0.19, 1.02, 0.712]], (k) => [0.07, 0.088, 0.078, 0.048, 0.012][k], 10, true, () => 0.95); // bulging eyes
+      // feathered feelers, swept out and up
+      const feel = [0, 1, 2, 3, 4, 5, 6].map((k) => [s * (0.06 + 0.105 * k), 1.10 + 0.07 * k - 0.004 * k * k, 0.72 + 0.12 * k - 0.016 * k * k]);
+      m.tube(feel, (k) => 0.018 * (1 - k * 0.12), 4, true, () => 0.2);
+      for (let k = 1; k < 6; k++) for (const o of [0, 0.5]) for (const up of [-1, 1]) {
+        const a = feel[k], b = feel[k + 1], x = mix(a[0], b[0], o), y = mix(a[1], b[1], o), z = mix(a[2], b[2], o), l = 0.17 * sin((k + o) / 6.6 * PI);
+        m.tri(m.v(x, y, z - 0.012, 0.2), m.v(x, y, z + 0.012, 0.2), m.v(x + s * l * 0.5, y + up * l * 0.55, z + up * l * 0.7, 0.2));
+      }
+      for (const [lz, o] of [[0.40, 0.22], [0.20, 0.04], [0.02, -0.22]]) m.tube([[s * 0.15, 0.86, lz], [s * 0.40, 0.66, lz + o * 0.6], [s * 0.34, 0.34, lz + o], [s * 0.26, 0.14, lz + o * 1.5 + 0.06]], (k) => [0.035, 0.026, 0.018, 0.006][k], 5, true, () => 0.2);
+      // each wing is a sheet with a ragged trailing edge: [out to, leading edge, trailing edge, height, aux]
+      for (const [span, lead, trail, y0, aux] of [
+        [2.15, (u) => 0.36 + 0.80 * u - 0.46 * u * u * u, (u) => -0.04 + 0.60 * pow(u, 2.4) - 0.05 * abs(sin(u * 14)), 1.03, 0.3],
+        [1.50, (u) => 0.14 - 0.10 * u - 0.28 * u * u, (u) => -0.42 - 0.98 * sin(u * 2.6) * (1 - 0.5 * u) - 0.09 * abs(sin(u * 11)), 0.99, 0.4],
+      ]) {
+        const g = [];
+        for (let i = 0; i <= W0; i++) {
+          const u = i / W0, close = pow(u, 7) * 0.85, a = lead(u), b = trail(u), c = mix(a, b, 0.45);
+          g.push(Array.from({ length: W1 + 1 }, (_, j) => m.v(s * (0.12 + span * u), y0 + 0.05 * sin(j / W1 * PI) * sin(u * PI), mix(mix(a, b, j / W1), c, close), aux)));
+        }
+        for (let i = 0; i < W0; i++) for (let j = 0; j < W1; j++) { if (s > 0) m.quad(g[i][j], g[i + 1][j], g[i + 1][j + 1], g[i][j + 1]); else m.quad(g[i][j], g[i][j + 1], g[i + 1][j + 1], g[i + 1][j]); }
+      }
     }
   } else {
     // 'walker': Armored twin-legged industrial Scrap-Jack / Siege-Walker mech

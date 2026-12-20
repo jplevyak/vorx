@@ -1,17 +1,21 @@
 // ============================================================================
 // Vorx — Pure WebGPU First-Person Renderer, World Streamer & Game Loop
 // ============================================================================
-import { GCELLS, GCELLW, GRASS, GRASS_STRIDE, clearGrass, grassBlades, grassIndices } from './world/grass.js';
+import { GCELLS, GCELLW, GRASS, GRASS_STRIDE, clearGrass, createGrazing, grassBlades, grassIndices } from './world/grass.js';
 import { LV, SV, SHADOW, AA, WATER, mob, keep } from './engine/quality.js';
 import {
   sin, cos, sqrt, min, max, abs, floor, ceil, PI, atan2, hypot, exp, round,
   TAU, rnd, rseed, clamp, mix, sstep, hash1, qAxis, qMul,
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, RAD, KS, NCHUNK,
-  SURF_R, SURF_S, swellY, sea,
+  SURF_R, SURF_S, SEA_MAX, swellY, sea,
   qRot } from './engine/math.js';
 import { createWeather, snowLine, windMs, isSnow } from './world/weather.js';
 import { createClouds } from './engine/clouds.js';
 import { HERBS, meshHerb } from './world/herbs.js';
+import { FRUITS, TREE_SHAPES, canPick, createOrchard } from './world/fruits.js';
+import { meshFruit, meshFruitTree } from './world/fruitMeshes.js';
+import { createPlanting, homeOf, seedKind } from './world/planting.js';
+import { FLOWER_MESHES, MAX_SHOWN, clearFlowers, createShow, meshFlower } from './world/flowers.js';
 import { biomeAt, biomeSpec, cardinalAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
 import {
   W_DENS, W_DETAIL, W_BLIT, W_WATER, W_SOLID, W_LEAF, W_ANIM, W_BIRD,
@@ -27,13 +31,15 @@ import {
 } from './world/meshes.js';
 import { meshCrawler } from './world/crawlers.js';
 import { meshSwimmer, FISH as FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA as TUNA_K, BARRACUDA, CHEVRON, SHARK as SHARK_K, DOLPHIN as DOLPHIN_K } from './world/fish.js';
-import { meshBird, meshTurkey } from './world/birds.js';
+import { BIRDS, meshBird, meshTurkey } from './world/birds.js';
+import { createFlocks } from './world/flocks.js';
+import { createFlotsam, mapPiece, meshCrate, wayTo } from './world/flotsam.js';
 import { meshHand } from './world/hand.js';
 import { MAX_FIRES, createFires, flicker } from './world/fire.js';
 import { createBurning } from './world/burning.js';
 import { burnAux, cleanFire, createBlaze, refundPart } from './world/blaze.js';
 import { FIRE_FLOATS, SMOKE_PUFFS, SPARKS, W_FIRE } from './shaders/fire.js';
-import { LEAF_ATLAS, LEAF_STRIDE, makeLeafAtlas } from './world/foliage.js';
+import { LEAF_ATLAS, LEAF_HIGH, LEAF_STRIDE, makeLeafAtlas } from './world/foliage.js';
 import { initAudio, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
 import { FED } from './game/hunger.js';
@@ -42,6 +48,8 @@ import { ITEMS, MOB_RESIST, DMG_TYPE_META, UNIQUE_WEAPONS_BY_CIV, stationsNear }
 import { SPAWNER_DEFS } from './game/encounters.js';
 import { getDungeonSites, findNearestDungeon } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
+import { MAX_SWARMS, SWARMS, createInsects, insectMood } from './world/insects.js';
+import { BOATS, SAILS, boatQ, driveBoat, hullPoints, onBoat, stepBoat } from './game/boats.js';
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, POWER_MAST_Y, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
 import { POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, skyYield, tickFactory, windYield } from './game/factory.js';
 import { createHud } from './ui/hud.js';
@@ -211,8 +219,8 @@ async function boot() {
   const blitBG = (view) => device.createBindGroup({ layout: bglBlit, entries: [{ binding: 0, resource: view }, { binding: 1, resource: sClamp }] });
   // leaf-card atlas: generated once, with coverage-preserving mips
   const leafMips = makeLeafAtlas();
-  const tLeaf = tex(LEAF_ATLAS, LEAF_ATLAS, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST, { mips: leafMips.length });
-  leafMips.forEach(({ size, data }, mipLevel) => Q.writeTexture({ texture: tLeaf, mipLevel }, data, { bytesPerRow: size * 4 }, [size, size]));
+  const tLeaf = tex(LEAF_ATLAS, LEAF_HIGH, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST, { mips: leafMips.length });
+  leafMips.forEach(({ size, high, data }, mipLevel) => Q.writeTexture({ texture: tLeaf, mipLevel }, data, { bytesPerRow: size * 4 }, [size, high]));
   const bglFol = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: SS.FRAGMENT, texture: {} }] });
   const bgFol = device.createBindGroup({ layout: bglFol, entries: [{ binding: 0, resource: tLeaf.createView() }] });
   const plFol = device.createPipelineLayout({ bindGroupLayouts: [bgl0, bglFol] });
@@ -269,7 +277,8 @@ async function boot() {
     scenePipe(mAnim, 'vsBox', 'fsBoxBlue', [vbSolid, ibAnim]),
   ];
   const pTurtle = [0, 1, 2].map((sp) => scenePipe(mAnim, 'vsTurtle', 'fsTurtle', [vbSolid, ibAnim], { fc: { SP: sp } }));
-  const pBird = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((sp) => scenePipe(mAnim, 'vsBird', 'fsBird', [vbSolid, ibAnim], { constants: { SP: sp }, fc: { SP: sp } }));
+  const pBird = BIRDS.map((_, sp) => scenePipe(mAnim, 'vsBird', 'fsBird', [vbSolid, ibAnim], { constants: { SP: sp }, fc: { SP: sp } }));
+  const pStand = BIRDS.map((b, sp) => b.stand && scenePipe(mAnim, 'vsStand', 'fsBird', [vbSolid, ibAnim], { constants: { SP: sp }, fc: { SP: sp } }));
   const pTurkey = scenePipe(mAnim, 'vsTurkey', 'fsTurkey', [vbSolid, ibAnim]);
   const pRabbit = scenePipe(mAnim, 'vsRabbit', 'fsRabbit', [vbSolid, ibAnim]);
   const pLizard = scenePipe(mAnim, 'vsLizard', 'fsLizard', [vbSolid, ibAnim]);
@@ -295,6 +304,8 @@ async function boot() {
   const pSmoke = scenePipe(mFire, 'vsSmoke', 'fsSmoke', [ibFire], { blend: PRE });
   const pSpark = scenePipe(mFire, 'vsSpark', 'fsSpark', [ibFire], { blend: ADD });
   const fireBuf = device.createBuffer({ size: MAX_FIRES * FIRE_FLOATS * 4, usage: BU.VERTEX | BU.COPY_DST });
+  const pMidge = scenePipe(mSpr, 'vsMidge', 'fsFlake', [ibBub], { blend: PRE }), pFirefly = scenePipe(mSpr, 'vsFirefly', 'fsFirefly', [ibBub], { blend: ADD }), pFlutter = scenePipe(mSpr, 'vsFlutter', 'fsFlutter', [ibBub], { blend: PRE });
+  const bugs = createInsects({ landH, snowLine }), bugBuf = device.createBuffer({ size: bugs.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   const pBolt = scenePipe(mSpr, 'vsBolt', 'fsBolt', [], { strip: true, blend: ADD });
   const pGl = scenePipe(mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, constants: { ROWS: 7 } });
   const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]);
@@ -485,13 +496,36 @@ async function boot() {
   } });
   // trees struck by lightning
   let burning = null;
-  const TREE_BUF = { oaks: (c, v) => c.oaks[v]?.buf, pines: (c, v) => c.pines[v]?.buf, palms: (c) => c.palms.buf, fanPalms: (c) => c.fanPalms.buf };
+  const TREE_BUF = { oaks: (c, v) => c.oaks[v]?.buf, pines: (c, v) => c.pines[v]?.buf, palms: (c) => c.palms.buf, fanPalms: (c) => c.fanPalms.buf, fruitTrees: (c, v) => c.fruitTrees[v]?.buf };
   const startBurning = (saved) => createBurning({
     rain: (x, y, z) => { const w = weather.at(x, z); return isSnow(w, x, y, z) ? 0 : w.rain; },
-    paint: (c, nd, v) => { const b = TREE_BUF[nd.bufKind](c, nd.variant); if (b && !nd.dead) Q.writeBuffer(b, (nd.finalIdx ?? nd.instIdx) * 48 + 44, new Float32Array([v])); },
+    paint: (c, nd, v) => { if (v % 2 > 0.12) dropClimbers(c, nd.id); const b = TREE_BUF[nd.bufKind](c, nd.variant); if (b && !nd.dead) Q.writeBuffer(b, (nd.finalIdx ?? nd.instIdx) * 48 + 44, new Float32Array([v])); },
     crown: (c, nd) => { const [cell, o] = nd.capRefs[nd.capRefs.length - 1], a = c.propCol.cap[cell]; return [a[o + 3], a[o + 4], a[o + 5]]; },
   }, saved);
   burning = startBurning();
+  const startOrchard = (saved) => createOrchard((c, nd) => { const b = c.fruitTrees[nd.variant].buf; if (b && !nd.dead) Q.writeBuffer(b, nd.instIdx * 48 + 40, new Float32Array([+nd.ripe])); }, saved);
+  let orchard = startOrchard(), orchardT = 0;
+  const reshade = (c) => { for (const s of shS) s.set.delete(c.key); }; // its shadows are drawn again over the old ones
+  const startPlanting = (saved) => createPlanting({
+    chunkAt: (x, z) => chunkAt(x, z), burnt: (id) => burning.marked(id),
+    add: (c, k, inst) => {
+      const t = c.fruitTrees[k], cap = t.buf ? t.buf.size / 48 : 0;
+      if (t.n >= cap) { // a bigger buffer; the old one goes with the chunk
+        const b = buf(new Float32Array((cap + 8) * 12), BU.VERTEX | BU.COPY_SRC);
+        if (t.n) { const e = device.createCommandEncoder(); e.copyBufferToBuffer(t.buf, 0, b, 0, t.n * 48); Q.submit([e.finish()]); }
+        t.buf = b; c.bufs.push(b);
+      }
+      Q.writeBuffer(t.buf, t.n * 48, new Float32Array(inst));
+      reshade(c);
+      return t.n++;
+    },
+    resize: (c, nd, sc, bears) => {
+      const b = c.fruitTrees[nd.variant].buf;
+      Q.writeBuffer(b, nd.instIdx * 48 + 12, new Float32Array([sc])); Q.writeBuffer(b, nd.instIdx * 48 + 40, new Float32Array([+bears]));
+      reshade(c);
+    },
+  }, saved);
+  let planting = startPlanting();
   // fire in buildings, and fire on the move
   let fireHarm = localStorage.vorxFire !== '0', alarmT = -1e9;
   const blaze = createBlaze({
@@ -556,6 +590,7 @@ async function boot() {
     }
   }
   const torchAt = { on: false, x: 0, y: 0, z: 0, s: 1, lx: 0, lz: 0 };
+  const growTrees = (dt) => { orchard.tick(dt, () => chunks.values()); planting.tick(dt); flotsam.tick(dt); };
   function frameFires(dt) {
     const yw = F[YAW], cp = cos(F[PIT]), right = [cos(yw), sin(yw)];
     fires.update(dt, F[TIME], [F[CX], F[CY], F[CZ]], buildings, [UB[76], UB[77]], lightOrbs, UB[63] * UB[99]);
@@ -566,6 +601,7 @@ async function boot() {
       fires.add(torchAt.x, torchAt.y, torchAt.z, 0.036, 0.21, { seed: 4.2, lx: torchAt.lx, lz: torchAt.lz, open: 0.3, sound: 0.12, held: true });
     }
     burning.update(dt);
+    if ((orchardT += dt) > 1) { growTrees(orchardT); orchardT = 0; }
     burning.emit(fires, F[TIME], [UB[76], UB[77]], UB[63] * UB[99]);
     blaze.emit(fires, F[TIME], [UB[76], UB[77]], UB[63] * UB[99], [F[CX], F[CY], F[CZ]]);
     for (let i = puffs.length - 1; i >= 0; i--) {
@@ -576,6 +612,51 @@ async function boot() {
     weatherSound.fire = fires.roar; weatherSound.firePan = fires.pan;
     UB[129] = fires.nLights; UB.set(fires.lights, 132);
     if (fires.n) Q.writeBuffer(fireBuf, 0, fires.data, 0, fires.n * FIRE_FLOATS);
+  }
+  // birds that come down to feed. A spot is clear if nothing stands there
+  const flocks = createFlocks({ landH, clear: (x, y, z) => !!chunkAt(x, z) && standClear(x, y + 0.45, z) });
+  const flockBuf = device.createBuffer({ size: flocks.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
+  const grazing = createGrazing((x, z) => chunksNear(x, z), (c, from, to) => Q.writeBuffer(c.grass.buf, from * GRASS_STRIDE, c.grass.data, from * GRASS_STRIDE, (to - from) * GRASS_STRIDE));
+  // what the sea has left on the beaches
+  const startFlotsam = (saved) => createFlotsam({ landH, saved, clear: (x, y, z) => (chunkAt(x, z) ? standClear(x, y, z) : null) });
+  let flotsam = startFlotsam();
+  const flotsamBuf = device.createBuffer({ size: flotsam.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
+  function frameFlotsam() {
+    flotsam.update([F[CX], F[CY], F[CZ]]);
+    if (flotsam.pack()) Q.writeBuffer(flotsamBuf, 0, flotsam.data, 0, flotsam.count * 12);
+  }
+  function searchFlotsam(f) {
+    const { map, items } = flotsam.take(f), parts = [], from = f.whole ? 'Crate' : 'Broken Crate';
+    const piece = map && mapPiece({ x: f.x, z: f.z, landH, cell: FOG_CELL, known: (i, j) => fogAllRevealed || explored.has(`${i},${j}`), rnd: Math.random });
+    playSfx(map ? 'crystal' : 'chop');
+    if (piece) {
+      for (const k of piece.cells) explored.add(k);
+      mapHud?.markDirty();
+      player.showLoot(`🗺️ Piece of a Map! It shows country ${round(hypot(piece.x - f.x, piece.z - f.z) / 10) * 10} m to the ${wayTo(piece.x - f.x, piece.z - f.z)}`, 4);
+    } else {
+      for (const [id, n] of map ? [['pulped_book', 1]] : items) { const left = player.addItem(id, n); if (n > left) parts.push(`+${n - left} ${ITEMS[id].icon} ${ITEMS[id].name}`); }
+      player.showLoot(parts.length ? `${from}: ${parts.join(' · ')}` : `${from}: nothing but wet sand`, 2.4);
+    }
+    aimTarget = null; hudUI.setTarget(null); scheduleSave(); hudUI.sync();
+  }
+  function frameFlocks(dt) {
+    const eye = [F[CX], F[CY], F[CZ]], { here } = weather, quiet = F[CY] > 0 ? hypot(F[VX], F[VZ]) : 0;
+    flocks.update(min(dt, 0.1), F[TIME], eye, UB[63] > 0.2 && here.storm < 0.5 && here.rain < 0.6, quiet > 6.5 ? 1.5 : quiet > 0.5 ? 1 : 0.75);
+    grazing.update(dt, flocks.grounds());
+    if (flocks.pack(eye, (LV > 1 ? 10 : 22) / det)) Q.writeBuffer(flockBuf, 0, flocks.data, 0, flocks.count * 8);
+  }
+  function shotBird(hit) {
+    const { w } = hit.bird, parts = [];
+    for (const [id, n] of [['feather', w.f], ['raw_meat', w.m]]) { const got = n - player.addItem(id, n); if (got > 0) parts.push(`+${got} ${ITEMS[id].icon} ${ITEMS[id].name}`); }
+    flocks.take(hit, [F[CX], F[CY], F[CZ]]);
+    player.gainSkillXp('combat', 6); playSfx('break');
+    player.showLoot(parts.length ? `🪶 Hunted ${w.name}: ${parts.join(' · ')}` : 'Inventory full!');
+    hudUI.sync(); scheduleSave();
+  }
+  function frameInsects() {
+    const { n } = bugs;
+    bugs.update(F[TIME], F[CX], F[CZ], insectMood(UB[63], weather.here, weather.state.str), buildings, weather.here.cold);
+    if (n.day || n.night || n.wing) Q.writeBuffer(bugBuf, 0, bugs.data);
   }
   let fireT = 0;
   function tickFires(dt, asleep = false) {
@@ -849,7 +930,7 @@ async function boot() {
     if (wc === 'bow') return { parts: [{ part: 'bow_body', mat: isHrt ? 17 : isObs ? 20 : 15, seed: isHrt ? 0.88 : 0.42 }], style: 'recoil', scale: id === 'crude_bow' ? 0.52 : 0.58, off: [0.21, -0.15, -0.38], rot: [-0.08, 0.18, 0.22] };
     if (wc === 'crossbow') return { parts: [{ part: 'crossbow_body', mat: headMat, seed: headSeed }], style: 'recoil', scale: id === 'light_crossbow' ? 0.56 : 0.64, off: [0.21, -0.16, -0.35], rot: [-0.02, 0.06, 0.02] };
     if (wc === 'gun') return { parts: [{ part: 'gun_body', mat: isSol ? 17 : 18, seed: isSol ? 0.88 : 0.42 }], style: 'recoil', scale: id === 'rivet_revolver' ? 0.48 : (id === 'rail_rifle' || id === 'plasma_lance' ? 0.70 : 0.62), off: [0.21, -0.17, -0.35], rot: [-0.02, 0.06, 0.02] };
-    return { parts: [{ part: 'hand', mat: 22, seed: 0.42 }], style: 'punch', scale: 0.68, off: [0.175, -0.135, -0.30], rot: [0.10, 0.30, 0.16] };
+    return { parts: [{ part: 'hand', mat: 22, seed: 0.42 }], style: 'punch', scale: 0.68, off: [0.160, -0.105, -0.31], rot: [0.50, 0.36, 0.24] };
   }
 
   function triggerVmSwing(def, hit = false) {
@@ -864,7 +945,7 @@ async function boot() {
 
   const vehScratch = new Float32Array(256 * 12);
   // the instance's fourth number: a raft's sail, a campfire that is out, charred timber
-  const auxOf = (b) => (b.type === 'raft' ? (b.sailVis ?? ((b.sail || 0) / 3)) : b.type === 'campfire' ? (b.out ? -1 : 0) : burnAux(b));
+  const auxOf = (b) => (BOATS[b.type] ? (b.sailVis ?? ((b.sail || 0) / 3)) : b.type === 'campfire' ? (b.out ? -1 : 0) : burnAux(b));
   const drawnAt = new WeakMap(); // building -> [its instance list, its place there]
   const paintBuilding = (b) => { const [g, i] = drawnAt.get(b) || []; if (g?.buf && i < g.n) Q.writeBuffer(g.buf, i * 48 + 44, new Float32Array([auxOf(b)])); };
   function updateBuildingGroupInPlace(type) {
@@ -878,7 +959,7 @@ async function boot() {
       if (b.type !== type) continue;
       if (count >= 256) break;
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
-      const q = qAxis(0, 1, 0, rot);
+      const q = BOATS[b.type] ? boatQ(b) : qAxis(0, 1, 0, rot);
       const auxW = auxOf(b);
       const mt = b.matTier ? BUILD_MAT_MAP[b.matTier] : null;
       const o = count * 12;
@@ -892,6 +973,7 @@ async function boot() {
   }
 
   function rebuildBuildingBuffers() {
+    for (const c of chunks.values()) for (const f of c.flowers) if (f.n) clearFlowers(f, buildings);
     for (const c of chunks.values()) if (c.grass.n && clearGrass(c.grass, c.ci, c.cj, buildings)) Q.writeBuffer(c.grass.buf, 0, c.grass.data);
     const groups = BUILD_PIECES.map(() => []);
     const logGroups = Object.fromEntries(LOG_TYPES.map((t) => [t, []]));
@@ -907,7 +989,7 @@ async function boot() {
         continue;
       }
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
-      const q = qAxis(0, 1, 0, rot);
+      const q = BOATS[b.type] ? boatQ(b) : qAxis(0, 1, 0, rot);
       const auxW = auxOf(b);
       const matTierId = b.matTier || def.defaultMat || null;
       const mt = matTierId ? BUILD_MAT_MAP[matTierId] : null;
@@ -1003,7 +1085,7 @@ async function boot() {
       buildings,
       explored: Array.from(explored),
       weather: weather.export(),
-      burnt: burning.export(),
+      burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(),
     });
     if (toast) { player.showLoot('💾 Game Saved', 1.6); hudUI.sync(); }
   };
@@ -1154,6 +1236,10 @@ async function boot() {
       }
       return null;
     },
+    birds: (name, d) => flocks.call(name, F[CX] + sin(F[YAW]) * d, F[CZ] - cos(F[YAW]) * d, d * 0.3),
+    crates: () => [...flotsam.all.values()].filter((f) => !f.open).map((f) => ({ ...f, d: hypot(f.x - F[CX], f.z - F[CZ]), way: wayTo(f.x - F[CX], f.z - F[CZ]) })).sort((a, b) => a.d - b.d),
+    crate: (whole) => flotsam.call(F[CX] + sin(F[YAW]) * 2.6, F[CZ] - cos(F[YAW]) * 2.6, whole),
+    grow: (days) => { growTrees(days * DAY_LEN); scheduleSave(); return planting.count(); },
     strikeTree: () => {
       const me = [F[CX], F[CY], F[CZ]], d = 22, t = burning.target(chunksNear(me[0], me[2]), me[0] + sin(F[YAW]) * d, me[2] - cos(F[YAW]) * d, me, buildings);
       if (t) strikeAt({ x: t.nd.x, z: t.nd.z, dist: d, ground: true, tree: t });
@@ -1361,7 +1447,7 @@ async function boot() {
   const CRYSTAL = M_PRE[M_PRE.length - 6];
   const VM_MESH = {};
   for (const part of VM_PARTS) {
-    const m = part.startsWith('hand') ? meshHand({ hand: 0, hand_half: 0.5, hand_fist: 1 }[part]) : meshViewmodel(part).build();
+    const m = part.startsWith('hand') ? meshHand({ hand: 0.5, hand_half: 0.75, hand_fist: 1 }[part]) : meshViewmodel(part).build();
     VM_MESH[part] = m;
     meshes.push(m);
   }
@@ -1372,8 +1458,12 @@ async function boot() {
   const FROND_M = meshFallenFrond().build(); meshes.push(FROND_M);
   const COCONUT_M = meshCoconut().build(); meshes.push(COCONUT_M);
   const HERB_M = HERBS.map((_, k) => meshHerb(k).build()); meshes.push(...HERB_M);
+  const SHAPE_M = Object.fromEntries(Object.keys(TREE_SHAPES).map((s) => [s, (LV > 1 ? [1, 2, 2] : [0, 1, 2]).map((lod) => meshFruitTree(s, lod).build())]));
+  const FRUIT_TREE_M = FRUITS.map((f) => SHAPE_M[f.shape]), FRUIT_M = FRUITS.map((_, k) => [false, true].map((far) => meshFruit(k, far).build())); meshes.push(...Object.values(SHAPE_M).flat(), ...FRUIT_M.flat());
+  const FLOWER_M = [false, true].map((far) => FLOWER_MESHES.map((f) => meshFlower(f, far).build())); meshes.push(...FLOWER_M.flat()); // near, far
   const LIZARD_M = meshLizard().build(); meshes.push(LIZARD_M);
   const SKELETON_M = meshSkeleton().build(); meshes.push(SKELETON_M);
+  const CRATE_M = [0, 1, 2].map((k) => meshCrate(k).build()); meshes.push(...CRATE_M);
   const LOG_MESH = {};
   for (const t of LOG_TYPES) {
     const lm = meshBuilding('log_' + t).build();
@@ -1396,11 +1486,12 @@ async function boot() {
     mythic:  (() => { const mm = meshMob('mythic').build(); meshes.push(mm); return mm; })(),
     imp: IMP,
     drone: DRONE,
+    moth: (() => { const mm = meshMob('moth').build(); meshes.push(mm); return mm; })(),
   };
-  const BIRD_EXTRA = [3, 4, 5, 6, 7, 8].map((k) => { const bm = meshBird(k).build(); meshes.push(bm); return bm; });
+  const BIRD_EXTRA = [3, 4, 5, 6, 7, 8, 9, 10, 11].map((k) => { const bm = meshBird(k).build(); meshes.push(bm); return bm; });
   const far = (m) => { const b = m.build(); meshes.push(b); return b; }; // the same animals for a distance
   const FAR = new Map([FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA_K, BARRACUDA, CHEVRON, SHARK_K, DOLPHIN_K].map((k) => [k, far(meshSwimmer(k, true))]));
-  const BIRD_FAR = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((k) => far(meshBird(k, true)));
+  const BIRD_FAR = BIRDS.map((_, k) => far(meshBird(k, true))), STAND_M = BIRDS.map((b, k) => b.stand && [far(meshBird(k, false, true)), far(meshBird(k, true, true))]);
   const TURKEY_M = [far(meshTurkey()), far(meshTurkey(true))];
   const PINE_LOD1 = [0, 1, 2].map((k) => { const pm = meshPine(k, 1).build(); meshes.push(pm); return pm; });
   const PINE_LOD2 = [0, 1, 2].map((k) => { const pm = meshPine(k, 2).build(); meshes.push(pm); return pm; });
@@ -1506,7 +1597,7 @@ async function boot() {
   }
 
   function uploadChunk(ci, cj, col, T, Wd) {
-    const c = { ci, cj, key: ckey(ci, cj), col, propCol: Wd.propCol, nodes: Wd.nodes, fauna: Wd.fauna, bufs: [], nv: T.nv, nIdx: T.ib.length, T: { start: T.start, lo: T.lo, hi: T.hi }, dist: 0 };
+    const c = { ci, cj, key: ckey(ci, cj), col, propCol: Wd.propCol, nodes: Wd.nodes, fauna: Wd.fauna, bufs: [], nv: T.nv, nIdx: T.ib.length, size: CHK, T: { start: T.start, lo: T.lo, hi: T.hi }, dist: 0 };
     const mk = (data, usage) => { const b = buf(data, usage); c.bufs.push(b); return b; };
     if (T.nv) { c.vbT = mk(new Uint8Array(T.vb), BU.VERTEX); c.ibT = mk(T.ib, BU.INDEX); }
     const nSolid = Wd.solids.data.length / 12;
@@ -1533,7 +1624,12 @@ async function boot() {
     c.bubbles = list(Wd.bubbles, 8); c.palms = list(Wd.palms, 12);
     c.fanPalms = list(Wd.fanPalms || [], 12); c.ferns = list(Wd.ferns || [], 12);
     c.elephantEars = list(Wd.elephantEars || [], 12); c.fronds = list(Wd.fronds || [], 12);
-    c.herbs = Wd.herbs.map((h) => list(h, 12));
+    c.herbs = Wd.herbs.map((h) => list(h, 12)); c.flowerHosts = Wd.flowerHosts; c.fruitTrees = Wd.fruitTrees.map((t) => ({ n: t.length / 12, buf: t.length ? mk(t, BU.VERTEX | BU.COPY_SRC) : null })); // copied from, when one is planted
+    c.flowers = Wd.flowers.map((data) => {
+      const n = data.length / 12, f = { n, data, live: new Uint8Array(n).fill(1), sizes: Float32Array.from({ length: n }, (_, i) => data[i * 12 + 3]) };
+      if (n) clearFlowers(f, buildings);
+      return f;
+    });
     c.skeletons = list(Wd.skeletons || [], 12);
     c.pines = Wd.pines.map((p) => list(p, 12)); c.oaks = Wd.oaks.map((o) => list(o, 12)); c.crystals = list(Wd.crystals, 12);
     c.birds = Wd.birds.map(crawlers); c.glints = list(Wd.glints, 8);
@@ -1559,7 +1655,7 @@ async function boot() {
     return c;
   }
 
-  const addChunk = (c) => { chunks.set(c.key, c); burning.restore(c); chunkVer++; };
+  const addChunk = (c) => { chunks.set(c.key, c); grazing.restore(c); planting.restore(c); orchard.restore(c); burning.restore(c); chunkVer++; };
   const chunksNear = (x, z) => [...chunks.values()].filter((c) => abs((c.ci + 0.5) * CHK - x) < CHK && abs((c.cj + 0.5) * CHK - z) < CHK);
   function dropChunk(c) { burning.drop(c); for (const b of c.bufs) b.destroy(); chunks.delete(c.key); chunkVer++; }
   const chunkAt = (x, z) => chunks.get(ckey(floor(x / CHK), floor(z / CHK)));
@@ -1602,15 +1698,17 @@ async function boot() {
     if (c.fanPalms.n) { r.setVertexBuffer(1, c.fanPalms.buf); r.drawIndexed(FAN_PALM.ib.length, c.fanPalms.n, FAN_PALM.i0, FAN_PALM.v0, 0); }
     for (let k = 0; k < 3; k++) if (c.pines[k].n) { const m = PINE_LOD1[k]; r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(m.ib.length, c.pines[k].n, m.i0, m.v0, 0); }
     for (let k = 0; k < 2; k++) if (c.oaks[k].n) { const m = OAK_LOD[1][k]; r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(m.ib.length, c.oaks[k].n, m.i0, m.v0, 0); }
+    c.fruitTrees.forEach((t, k) => { if (t.n) { const m = FRUIT_TREE_M[k][1]; r.setVertexBuffer(1, t.buf); r.drawIndexed(m.ib.length, t.n, m.i0, m.v0, 0); } });
     if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
     for (let k = 0; k < 5; k++) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
     if (!LV) for (let i = 0; i < NCHUNK; i++) if (c.rk[i].n) { r.setVertexBuffer(1, c.rk[i].buf); r.drawIndexed(meshes[14 + i].ib.length, c.rk[i].n, meshes[14 + i].i0, meshes[14 + i].v0, 0); }
     if (!LV) for (let i = 0; i < 6; i++) if (c.pr[i].n) { r.setVertexBuffer(1, c.pr[i].buf); r.drawIndexed(meshes[4 + i].ib.length, c.pr[i].n, meshes[4 + i].i0, meshes[4 + i].v0, 0); }
-    if (c.palms.n || c.fanPalms.n || [...c.oaks, ...c.pines].some((o) => o.n)) {
+    if (c.palms.n || c.fanPalms.n || [...c.oaks, ...c.pines, ...c.fruitTrees].some((o) => o.n)) {
       r.setPipeline(pFolSh); r.setBindGroup(1, bgFol); r.setVertexBuffer(0, vbFolM); r.setIndexBuffer(ibFolM, 'uint32');
       for (let k = 0; k < 2; k++) drawLeaves(r, c.oaks[k], OAK_LOD[1][k]);
       for (let k = 0; k < 3; k++) drawLeaves(r, c.pines[k], PINE_LOD1[k]);
       drawLeaves(r, c.palms, PALM); drawLeaves(r, c.fanPalms, FAN_PALM);
+      c.fruitTrees.forEach((t, k) => drawLeaves(r, t, FRUIT_TREE_M[k][1]));
     }
     if (c.big.n) { r.setPipeline(pLeafSh); r.setVertexBuffer(0, c.big.buf); r.draw(6, c.big.n); }
     r.end();
@@ -1821,7 +1919,7 @@ async function boot() {
 
   // draws the leaf cards of one plant list; the foliage pipeline and buffers must be bound
   const drawLeaves = (r, list, mesh) => { const l = mesh.leaves; if (l && list.n) { r.setVertexBuffer(1, list.buf); r.drawIndexed(l.ib.length, list.n, l.i0, l.v0, 0); } };
-  const vis = [], HERB_FAR = 130 * 130; // food plants are too small to see beyond this
+  const vis = [], HERB_FAR = 130 * 130, flora = createShow(), floraBuf = device.createBuffer({ size: MAX_SHOWN * 48, usage: BU.VERTEX | BU.COPY_DST }); // food plants are too small to see beyond this
   const treeLod = (c) => (c.dist < 55 * 55 ? 0 : c.dist < 115 * 115 ? 1 : 2); // c.dist is squared
   function render() {
     const cx = F[CX], cy = F[CY], cz = F[CZ], pitch = F[PIT], yaw = F[YAW];
@@ -1890,9 +1988,11 @@ async function boot() {
     for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
     clouds.update(e, cloudFrame, weather, UB, 80);
     const wdt = min(F[TIME] - rainT, 0.1); rainT = F[TIME];
-    raining = frameRain(e, wdt); striking = frameStorm(wdt); frameSound(wdt); frameFires(wdt);
+    raining = frameRain(e, wdt); striking = frameStorm(wdt); frameSound(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameFlotsam();
     Q.writeBuffer(ubo, 0, UB);
 
+    flora.gather(vis.filter((c) => c.dist < 110 * 110), { x: cx, y: cy, z: cz, f: [fx, fy, fz], r: [rx, 0, rz], u: [ux, uy, uz], tx: TANH * asp, ty: TANH, det });
+    if (flora.n) Q.writeBuffer(floraBuf, 0, flora.data, 0, flora.n * 12);
     r = e.beginRenderPass(passScene);
     r.setBindGroup(0, bg0[act]);
     r.setPipeline(pTerrain);
@@ -1905,9 +2005,16 @@ async function boot() {
     for (const c of vis) if (c.elephantEars.n) { r.setVertexBuffer(1, c.elephantEars.buf); r.drawIndexed(ELEPHANT_M.ib.length, c.elephantEars.n, ELEPHANT_M.i0, ELEPHANT_M.v0, 0); }
     for (const c of vis) if (c.fronds.n) { r.setVertexBuffer(1, c.fronds.buf); r.drawIndexed(FROND_M.ib.length, c.fronds.n, FROND_M.i0, FROND_M.v0, 0); }
     for (const c of vis) if (c.dist < HERB_FAR) c.herbs.forEach((h, k) => { if (h.n) { r.setVertexBuffer(1, h.buf); r.drawIndexed(HERB_M[k].ib.length, h.n, HERB_M[k].i0, HERB_M[k].v0, 0); } });
+    if (flora.n) { r.setVertexBuffer(1, floraBuf); for (const [k, far, first, n] of flora.draws) { const m = FLOWER_M[far][k]; r.drawIndexed(m.ib.length, n, m.i0, m.v0, first); } }
     for (const c of vis) if (c.skeletons.n) { r.setVertexBuffer(1, c.skeletons.buf); r.drawIndexed(SKELETON_M.ib.length, c.skeletons.n, SKELETON_M.i0, SKELETON_M.v0, 0); }
+    if (flotsam.count) { r.setVertexBuffer(1, flotsamBuf); for (const [k, first, n] of flotsam.draws) r.drawIndexed(CRATE_M[k].ib.length, n, CRATE_M[k].i0, CRATE_M[k].v0, first); }
     for (let k = 0; k < 3; k++) for (const c of vis) if (c.pines[k].n) { const m = PINE_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(m.ib.length, c.pines[k].n, m.i0, m.v0, 0); }
     for (let k = 0; k < 2; k++) for (const c of vis) if (c.oaks[k].n) { const m = OAK_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(m.ib.length, c.oaks[k].n, m.i0, m.v0, 0); }
+    for (const c of vis) c.fruitTrees.forEach((t, k) => {
+      if (!t.n) return;
+      r.setVertexBuffer(1, t.buf);
+      for (const m of [FRUIT_TREE_M[k][treeLod(c)], c.dist < 120 * 120 && FRUIT_M[k][c.dist < 20 * 20 ? 0 : 1]]) if (m) r.drawIndexed(m.ib.length, t.n, m.i0, m.v0, 0);
+    });
     r.setPipeline(pFol); r.setBindGroup(1, bgFol); r.setVertexBuffer(0, vbFolM); r.setIndexBuffer(ibFolM, 'uint32');
     for (const c of vis) {
       const lod = treeLod(c);
@@ -1916,6 +2023,7 @@ async function boot() {
       drawLeaves(r, c.palms, PALM); drawLeaves(r, c.fanPalms, FAN_PALM); drawLeaves(r, c.ferns, FERN_M);
       drawLeaves(r, c.elephantEars, ELEPHANT_M); drawLeaves(r, c.fronds, FROND_M);
       if (c.dist < HERB_FAR) c.herbs.forEach((h, k) => drawLeaves(r, h, HERB_M[k]));
+      c.fruitTrees.forEach((t, k) => drawLeaves(r, t, FRUIT_TREE_M[k][lod]));
     }
     if (F[CY] > 0) { r.setPipeline(pGrass); r.setIndexBuffer(ibGrass, 'uint16'); for (const c of vis) if (c.dist < GRASS.range * GRASS.range) drawGrass(r, c); }
     r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
@@ -1970,6 +2078,7 @@ async function boot() {
     for (let k = 0; k < 4; k++) { r.setPipeline(pReef[k]); for (const c of vis) drawHerd(r, c.reef[k], HERD.reef[k], 0.6, 8, true); }
     if (air) {
       for (let k = 0; k < 9; k++) { r.setPipeline(pBird[k]); for (const c of vis) drawHerd(r, c.birds[k], HERD.bird[k], k === 0 || (k > 4 && k < 8) ? 0.8 : 1, 26); }
+      for (const [k, up, dist, first, n] of flocks.draws) { const m = (up ? HERD.bird : STAND_M)[k][dist]; r.setPipeline((up ? pBird : pStand)[k]); r.setVertexBuffer(1, flockBuf); r.drawIndexed(m.ib.length, n, m.i0, m.v0, first); }
       r.setPipeline(pRabbit); for (const c of vis) if (c.rabbits.n) { r.setVertexBuffer(1, c.rabbits.buf); r.drawIndexed(RABBIT.ib.length, c.rabbits.n, RABBIT.i0, RABBIT.v0, 0); }
       r.setPipeline(pLizard); for (const c of vis) if (c.lizards.n) { r.setVertexBuffer(1, c.lizards.buf); r.drawIndexed(LIZARD_M.ib.length, c.lizards.n, LIZARD_M.i0, LIZARD_M.v0, 0); }
       r.setPipeline(pTurkey); for (const c of vis) drawHerd(r, c.turkeys, TURKEY_M, 0, 22);
@@ -2008,6 +2117,12 @@ async function boot() {
         r.setPipeline(pSmoke); r.draw(6 * SMOKE_PUFFS, fires.n);
         r.setPipeline(pFlame); r.draw(4, fires.n);
         r.setPipeline(pSpark); r.draw(6 * SPARKS, fires.n);
+      }
+      if (bugs.n.day + bugs.n.night + bugs.n.wing) {
+        r.setVertexBuffer(0, bugBuf);
+        if (bugs.n.day) { r.setPipeline(pMidge); r.draw(6 * SWARMS.day.many, bugs.n.day); }
+        if (bugs.n.wing) { r.setPipeline(pFlutter); r.draw(18 * SWARMS.wing.many, bugs.n.wing, 0, MAX_SWARMS * 2); }
+        if (bugs.n.night) { r.setPipeline(pFirefly); r.draw(6 * SWARMS.night.many, bugs.n.night, 0, MAX_SWARMS); }
       }
       if (raining) {
         const n = (nFall * min(1, raining)) | 0, line = UB[106];
@@ -2145,6 +2260,7 @@ async function boot() {
     return FPOS;
   }
 
+  const standClear = (x, y, z) => { const c = chunkAt(x, z); return propDChunk(c, x, y, z) < -0.2 && buildingsD(buildings, x, y, z) < -0.3; };
   function faunaD(px, py, pz) {
     const ci = floor(px / CHK), cj = floor(pz / CHK);
     const t = F[TIME];
@@ -2190,6 +2306,7 @@ async function boot() {
       const bd = buildingsD(buildings, px, py, pz);
       if (bd > best) best = bd;
     }
+    best = max(best, flotsam.depth(px, py, pz));
     const fd = faunaD(px, py, pz);
     if (fd > best) best = fd;
     return best;
@@ -2219,36 +2336,20 @@ async function boot() {
     }
     return best;
   }
-  function raftHullClear(nx, nz, rfx, rfz, ry, selfRaft) {
+  // can a boat lie at nx, nz: deep enough, and clear of rocks, trees and walls? One that is aground may always move to deeper water
+  function boatClear(b, nx, nz) {
     if (!chunkAt(nx, nz)) return false;
-    const rrx = -rfz, rrz = rfx;
-    if (landH(nx, nz) >= -0.15) return false;
-    const pts = [
-      [nx + rfx * 1.95, nz + rfz * 1.95],
-      [nx + rfx * 1.45 + rrx * 1.15, nz + rfz * 1.45 + rrz * 1.15],
-      [nx + rfx * 1.45 - rrx * 1.15, nz + rfz * 1.45 - rrz * 1.15],
-      [nx - rfx * 1.65 + rrx * 1.15, nz - rfz * 1.65 + rrz * 1.15],
-      [nx - rfx * 1.65 - rrx * 1.15, nz - rfz * 1.65 - rrz * 1.15],
-    ];
+    const { draft } = BOATS[b.type], h = landH(nx, nz), rfx = -sin(b.rot), rfz = -cos(b.rot);
+    const off = h < 0.8 && h < landH(b.x, b.z) - 1e-5;
+    if (!off && h >= -draft) return false;
+    const pts = hullPoints(b.type);
     for (let i = 0; i < pts.length; i++) {
-      const [px, pz] = pts[i];
-      if (landH(px, pz) >= -0.22) return false;
-      if (raftObstacleD(px, ry + 0.35, pz, selfRaft) > -0.32) return false;
-      if (i < 3 && raftObstacleD(px, ry + 1.05, pz, selfRaft) > -0.25) return false;
+      const [lx, lz] = pts[i], px = nx - rfz * lx - rfx * lz, pz = nz + rfx * lx - rfz * lz;
+      if (!off && landH(px, pz) >= -draft - 0.07) return false;
+      if (raftObstacleD(px, b.y + 0.35, pz, b) > -0.32) return false;
+      if (i < 3 && raftObstacleD(px, b.y + 1.05, pz, b) > -0.25) return false;
     }
     return true;
-  }
-  function raftSurfaceY(rx, rz, rot, t) {
-    const rfx = -sin(rot), rfz = -cos(rot), rrx = -rfz, rrz = rfx;
-    const wC = swellY(rx, rz, t);
-    const wB = swellY(rx + rfx * 1.35, rz + rfz * 1.35, t);
-    const wS = swellY(rx - rfx * 1.35, rz - rfz * 1.35, t);
-    const wP = swellY(rx + rrx * 0.85, rz + rrz * 0.85, t);
-    const wR = swellY(rx - rrx * 0.85, rz - rrz * 0.85, t);
-    const avg = (wC * 2 + wB + wS + wP + wR) / 6;
-    const hi = max(wC, wB, wS, wP, wR);
-    const curH = landH(rx, rz);
-    return max(curH + 0.16, mix(avg, hi, 0.25) + 0.06);
   }
   let raftBumpCd = 0;
 
@@ -2391,6 +2492,14 @@ async function boot() {
         }
       }
     }
+    {
+      const far = min(bestT, faunaDist), f = flocks.onLine([ox, oy, oz], [ox + dx * far, oy + dy * far, oz + dz * far], 0.05);
+      if (f) { bestT = f.at * far; best = { chunk: null, dist: bestT, node: { id: `bird${f.bird.seed}`, type: 'bird', name: f.bird.w.name, hp: 1, maxHp: 1, bird: f } }; }
+    }
+    {
+      const f = flotsam.onRay([ox, oy, oz], [dx, dy, dz], min(bestT, 4.5));
+      if (f) { bestT = f.dist; best = { chunk: null, dist: f.dist, node: { id: `flotsam${f.f.key}`, type: 'flotsam', name: f.f.whole ? 'Washed-Up Crate' : 'Broken Crate', hp: 1, maxHp: 1, flotsam: f.f } }; }
+    }
     if (oy < 3) {
       const near = [];
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ch = chunks.get(ckey(ci + di, cj + dj)); if (ch) near.push(ch); }
@@ -2414,9 +2523,9 @@ async function boot() {
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if ((sailingRaft && b === sailingRaft) || (drivingTank && b === drivingTank)) continue;
-      if (!isMachineType(b.type) && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && b.type !== 'raft' && b.type !== 'tank' && b.type !== 'door' && b.type !== 'bed' && b.type !== 'crude_bed') continue;
+      if (!isMachineType(b.type) && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && !BOATS[b.type] && b.type !== 'tank' && b.type !== 'door' && b.type !== 'bed' && b.type !== 'crude_bed') continue;
       const bx = b.x - ox, bz = b.z - oz;
-      const reach = maxDist + 3 + (b.length || 0) * 0.6;
+      const reach = maxDist + (BOATS[b.type]?.reach || 3) + (b.length || 0) * 0.6;
       if (bx * bx + bz * bz > reach * reach) continue;
       const limT = min(bestT, maxDist);
       const testB = b.type === 'door' && b.open ? { ...b, rot: b.rot + PI * 0.5, open: false } : b;
@@ -2429,7 +2538,7 @@ async function boot() {
             b.type === 'hearth' ? 'hearth' :
             b.type === 'culinary_forge' ? 'culinary_forge' :
             b.type === 'hub' ? 'hub' :
-            b.type === 'raft' ? 'raft' :
+            BOATS[b.type] ? 'boat' :
             b.type === 'tank' ? 'tank' :
             b.type === 'door' ? 'door' :
             (b.type === 'bed' || b.type === 'crude_bed') ? 'bed' :
@@ -2446,7 +2555,7 @@ async function boot() {
       }
     }
     aimTarget = best;
-    hudUI.setTarget(best ? best.node : null);
+    hudUI.setTarget(best ? best.node : soilTarget());
   }
 
   function uploadBeltItems(items) {
@@ -2469,11 +2578,58 @@ async function boot() {
     Q.writeBuffer(beltItemBuf, 0, arr);
   }
 
+  // a felled or burnt tree takes what grew on it along
+  function dropClimbers(ch, id) {
+    for (const [k, i, host] of ch.flowerHosts) if (host === id && ch.flowers[k].live[i]) {
+      const f = ch.flowers[k]; f.live[i] = 0; f.data[i * 12 + 3] = 0;
+    }
+  }
+  // by hand, whatever is held; the tree stays, and bears again in time
+  function pickFruit(ch, nd) {
+    const n = orchard.pick(ch, nd), { item } = nd.fruit, got = n - player.addItem(item, n);
+    playSfx('chop'); player.state.hitPulse = 1;
+    player.showLoot(got ? `+${got} ${ITEMS[item].icon} ${ITEMS[item].name}` : 'Inventory full!');
+    hudUI.setTarget(null); hudUI.sync(); scheduleSave();
+  }
+  // where the fruit or nut in hand would be planted: { k, x, y, z }, or { why } it cannot be, or null if that is not what you are doing
+  function plantSpot() {
+    const def = player.getSelectedDef(), k = def?.kind === 'food' && F[CY] > 0 ? seedKind(def.id, homeOf(cardinalAt(F[CX], F[CZ]))) : -1;
+    if (k < 0) return null;
+    let hit = 0;
+    for (let t = 0.6; t < 5.5 && !hit; t += 0.2) if (rockD(F[CX] + F[FX] * t, F[CY] + F[FY] * t, F[CZ] + F[FZ] * t) > 0) hit = t;
+    if (!hit) return null;
+    const x = F[CX] + F[FX] * hit, z = F[CZ] + F[FZ] * hit, y = ground(x, F[CY] + F[FY] * hit + 0.8, z, 2.4), lh = landH(x, z), near = (d, hs) => hs.some((h) => d(x, lh + h, z) > -0.9);
+    if (near((a, b, c) => buildingsD(buildings, a, b, c), [0.3, 1.5, 3])) return { k, why: 'Too close to a building' };
+    if (abs(y - lh) > 1.2 || !chunkAt(x, z)) return { k, why: 'Needs open ground' };
+    if (y < 1.6) return { k, why: 'Too close to the sea' };
+    if (hypot(landH(x + 0.5, z) - landH(x - 0.5, z), landH(x, z + 0.5) - landH(x, z - 0.5)) > 0.75) return { k, why: 'Too steep' };
+    const nodes = chunksNear(x, z).flatMap((c) => c.nodes), tree = planting.crowded(k, x, z, nodes);
+    if (tree) return { k, why: `Too close to the ${tree.name}` };
+    if (propD(x, y + 0.6, z) > -0.35 || nodes.some((n) => !n.dead && n.type !== 'tree' && hypot(n.x - x, n.y - y, n.z - z) < (n.r || 0.5) + 0.3)) return { k, why: 'Something is in the way' };
+    return { k, x, y, z };
+  }
+  function soilTarget() {
+    const s = plantSpot();
+    return s && { id: `soil:${s.k}:${s.why || ''}`, type: 'soil', hp: 1, name: s.why || 'Open Ground', hint: s.why ? `No place for ${FRUITS[s.k].plural}` : `[E] Plant ${FRUITS[s.k].name}` };
+  }
+  function plantSeed() {
+    const s = plantSpot();
+    if (!s) return false;
+    if (s.why) { player.setStatus(`🌱 ${s.why}`, 1.6); hudUI.sync(); return true; }
+    const f = FRUITS[s.k];
+    if (!player.consumeIngredients({ [f.id]: 1 })) return true;
+    planting.plant(s.k, s.x, s.y, s.z);
+    triggerVmSwing(ITEMS[f.id], true); playSfx('chop');
+    player.showLoot(`🌱 Planted: ${f.name}. It bears fruit in three days`, 2.4);
+    hudUI.sync(); scheduleSave();
+    return true;
+  }
   function removeNodeFromChunk(ch, nd) {
     nd.dead = true;
     if (nd.type === 'dynMob') return;
-    if (nd.type !== 'coconut' && nd.type !== 'herb') markHarvested(nd.id); // these have grown back by the time you return
-    burning.forget(nd.id);
+    if (nd.type === 'tree') dropClimbers(ch, nd.id);
+    if (!planting.forget(nd.id) && nd.type !== 'coconut' && nd.type !== 'herb') markHarvested(nd.id); // these have grown back by the time you return
+    burning.forget(nd.id); orchard.forget(nd.id);
     if (nd.type === 'fauna') {
       const gpuBuf =
         nd.kind === 'rabbit' ? ch.rabbits?.buf :
@@ -2494,6 +2650,7 @@ async function boot() {
     else if (nd.bufKind === 'elephantEars') gpuBuf = ch.elephantEars.buf;
     else if (nd.bufKind === 'fronds') gpuBuf = ch.fronds.buf;
     else if (nd.bufKind === 'herbs') gpuBuf = ch.herbs[nd.variant].buf;
+    else if (nd.bufKind === 'fruitTrees') gpuBuf = ch.fruitTrees[nd.variant].buf;
     else if (nd.bufKind === 'pines') gpuBuf = ch.pines[nd.variant]?.buf;
     else if (nd.bufKind === 'oaks') gpuBuf = ch.oaks[nd.variant]?.buf;
     else if (nd.bufKind === 'crystals') gpuBuf = ch.crystals.buf;
@@ -2643,10 +2800,11 @@ async function boot() {
       const hx = ox + dx * hitT, hz = oz + dz * hitT;
       const hy = oy + dy * hitT;
       const pl = snapPlacement(piece.id, hx, hy, hz, buildRot, buildings, buildMode);
-      if (piece.id === 'raft') {
+      if (BOATS[piece.id]) {
         const wy = swellY(pl.x, pl.z, F[TIME]);
         const gy = ground(pl.x, hy + 4, pl.z, 18);
-        pl.y = gy > wy + 0.15 && gy < 1e8 ? gy + 0.15 : wy + 0.05;
+        const { draft, ride } = BOATS[piece.id];
+        pl.y = gy + draft > wy + ride && gy < 1e8 ? gy + draft : wy + ride;
       } else if (!pl.snapped && buildMode !== 'grid') {
         const gy = ground(pl.x, hy + 4, pl.z, 18);
         if (gy > -1e8 && gy < 1e8) pl.y = piece.id === 'foundation' ? gy + 0.55 : gy;
@@ -2704,7 +2862,7 @@ async function boot() {
     for (let t = 1.0; t <= 10.0; t += 0.2) {
       const px = ox + dx * t, py = oy + dy * t, pz = oz + dz * t;
       for (let i = buildings.length - 1; i >= 0; i--) {
-        if (buildingPieceD(buildings[i], px, py, pz) > -0.15) {
+        if (buildings[i] !== sailingRaft && buildingPieceD(buildings[i], px, py, pz) > -0.15) {
           const removed = buildings.splice(i, 1)[0];
           if (machOpen && machOpen.id === removed.id) toggleMach(null);
           const def = PIECE_MAP[removed.type];
@@ -2925,9 +3083,15 @@ async function boot() {
       hudUI.sync();
       return;
     }
+    if (aimTarget?.node.type === 'flotsam') { if (player.consumeSwing(2, 0.4)) { triggerVmSwing(def, true); searchFlotsam(aimTarget.node.flotsam); } return; }
     if (aimTarget?.node.type === 'fish') { catchFish(aimTarget.node, def); return; }
-    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'sanctum_forge' && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'campfire' && aimTarget.node.type !== 'hearth' && aimTarget.node.type !== 'culinary_forge' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'raft' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'door' && aimTarget.node.type !== 'bed' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin' && aimTarget.node.type !== 'skeleton') {
+    if (aimTarget?.node.type === 'bird' && def.kind !== 'wand') {
+      if (player.consumeSwing(def.staCost ?? 7, def.atkSpeed ?? 0.30)) { triggerVmSwing(def, true); shotBird(aimTarget.node.bird); aimTarget = null; hudUI.setTarget(null); }
+      hudUI.sync(); return;
+    }
+    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'sanctum_forge' && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'campfire' && aimTarget.node.type !== 'hearth' && aimTarget.node.type !== 'culinary_forge' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'boat' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'door' && aimTarget.node.type !== 'bed' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin' && aimTarget.node.type !== 'skeleton') {
       const { chunk, node } = aimTarget;
+      if (def.id === 'hands' && canPick(node)) { player.state.actionCooldown = 0.3; triggerVmSwing(def, true); pickFruit(chunk, node); return; }
       if (node.type === 'tree' && def.id === 'hands') {
         player.setStatus('🪓 Need an Axe — combine Fallen Fronds + Small Stones to craft a Crude Frond Axe', 2.2);
         triggerVmSwing(def, false);
@@ -3240,7 +3404,7 @@ async function boot() {
   $('btn-export').onclick = async () => {
     const rec = await writeSave({
       seed: WORLD_SEED, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
-      player: player.exportState(), buildings, explored: Array.from(explored), weather: weather.export(), burnt: burning.export(),
+      player: player.exportState(), buildings, explored: Array.from(explored), weather: weather.export(), burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(),
     });
     if (!rec) return;
     const blob = new Blob([JSON.stringify(rec, null, 2)], { type: 'application/json' });
@@ -3308,10 +3472,11 @@ async function boot() {
           if (sailingRaft) {
             sailingRaft.sail = 0;
             sailingRaft.sailVis = 0;
+            const left = PIECE_MAP[sailingRaft.type].name;
             sailingRaft = null; raftSpeed = 0;
             rebuildBuildingBuffers();
             playSfx('splash');
-            player.setStatus('Disembarked Raft (Sail Down)', 1.4);
+            player.setStatus(`Disembarked ${left} (Sail Down)`, 1.4);
             break;
           }
           if (drivingTank) {
@@ -3321,6 +3486,7 @@ async function boot() {
             break;
           }
           if (machOpen) { toggleMach(null); break; }
+          if (!invOpen && canPick(aimTarget?.node)) { pickFruit(aimTarget.chunk, aimTarget.node); break; }
           if (!invOpen && aimTarget?.node?.type === 'tank') {
             drivingTank = aimTarget.node.building;
             tankSpeed = 0;
@@ -3347,6 +3513,7 @@ async function boot() {
             if (isNight) {
               // the sky moves on while you sleep
               for (let left = ((0.27 - dayTime + 1) % 1) * DAY_LEN; left > 0; left--) { weather.step(min(left, 1), F[CX], F[CZ]); tickFires(1, true); }
+              growTrees(((0.27 - dayTime + 1) % 1) * DAY_LEN);
               clouds.redraw();
               const slept = dayTime;
               dayTime = 0.27; // 06:30 dawn
@@ -3365,13 +3532,14 @@ async function boot() {
             hudUI.sync();
             break;
           }
-          if (!invOpen && aimTarget?.node?.type === 'raft') {
+          if (!invOpen && aimTarget?.node?.type === 'boat') {
             sailingRaft = aimTarget.node.building;
             raftSpeed = 0;
             playSfx('splash');
-            player.setStatus('Boarded Sailing Raft · W/S Sail · A/D Steer · E Disembark', 2.2);
+            player.setStatus(`Boarded ${PIECE_MAP[sailingRaft.type].name} · Space Sail · W/S Row · A/D Steer · E Disembark`, 2.2);
             break;
           }
+          if (!invOpen && aimTarget?.node?.type === 'flotsam') { searchFlotsam(aimTarget.node.flotsam); break; }
           if (!invOpen && (aimTarget?.node?.type === 'ruin' || aimTarget?.node?.type === 'skeleton')) {
             const nd = aimTarget.node;
             const { isNew, entry } = player.discoverLore(nd.loreId);
@@ -3408,13 +3576,14 @@ async function boot() {
             break;
           }
           if (!invOpen && (aimTarget?.node?.type === 'machine' || aimTarget?.node?.type === 'workbench' || aimTarget?.node?.type === 'campfire' || aimTarget?.node?.type === 'hearth' || aimTarget?.node?.type === 'culinary_forge' || aimTarget?.node?.type === 'hub' || aimTarget?.node?.type === 'booster' || aimTarget?.node?.type === 'stardrive' || aimTarget?.node?.type === 'alembic' || aimTarget?.node?.type === 'plan_gate' || aimTarget?.node?.type === 'sanctuary' || aimTarget?.node?.type === 'planar_altar')) { toggleMach(aimTarget.node.building); break; }
+          if (!invOpen && plantSeed()) break;
         }
         ku = v;
         break;
       case 'Space':
         if (v && !e.repeat && sailingRaft) {
           sailingRaft.sail = ((sailingRaft.sail || 0) + 1) % 4;
-          const lbl = ['Reefed (Rowing)', 'Low Sail (1/3)', 'Half Sail (2/3)', 'Full Sail (3/3)'][sailingRaft.sail];
+          const lbl = SAILS[sailingRaft.sail];
           playSfx('splash');
           player.setStatus(`⛵ ${lbl}`, 1.4);
           break;
@@ -3487,7 +3656,7 @@ async function boot() {
           }
           else if (e.code === 'KeyR' && sailingRaft) {
             sailingRaft.sail = ((sailingRaft.sail || 0) + 1) % 4;
-            const lbl = ['Reefed (Rowing)', 'Low Sail (1/3)', 'Half Sail (2/3)', 'Full Sail (3/3)'][sailingRaft.sail];
+            const lbl = SAILS[sailingRaft.sail];
             playSfx('splash');
             player.setStatus(`⛵ ${lbl}`, 1.4);
           }
@@ -3662,59 +3831,38 @@ async function boot() {
         vx = tfx * tankSpeed; vy = 0; vz = tfz * tankSpeed;
         F[WALK] = 1; F[GND] = drivingTank.y;
       } else if (sailingRaft) {
-        const dRot = (kl - kr) * 1.45 * (skb.sailTurnMult || 1) * dt;
+        const boat = BOATS[sailingRaft.type];
+        const dRot = (kl - kr) * boat.turn * (skb.sailTurnMult || 1) * dt;
         sailingRaft.rot = (sailingRaft.rot + dRot) % TAU;
         yaw -= dRot; // rotate player view with the raft so mouse look is relative to the boat
-        const sailLvl = sailingRaft.sail || 0; // 0 = reefed, 1 = low, 2 = half, 3 = full
-        const targetVis = sailLvl / 3;
+        const targetVis = (sailingRaft.sail || 0) / 3; // 0 = reefed, 1 = low, 2 = half, 3 = full
         sailingRaft.sailVis = (sailingRaft.sailVis ?? targetVis) + (targetVis - (sailingRaft.sailVis ?? targetVis)) * (1 - exp(-dt * 6));
         const rfx = -sin(sailingRaft.rot), rfz = -cos(sailingRaft.rot);
-        const wDot = rfx * windX + rfz * windZ; // +1 tailwind, 0 crosswind, -1 headwind
-        let tgtSp = 0;
-        if (sailLvl === 0) {
-          // Reefed: W rows forward, S rows backward in any direction with a rhythmic oar stroke
-          const stroke = 0.86 + 0.14 * sin(F[TIME] * 5.2);
-          tgtSp = (kf > 0 ? 5.8 * stroke : kb > 0 ? -3.8 * stroke : 0) * moveMult;
-          sailPowerPct = 0;
-          sailWindLbl = kf > 0 ? 'Rowing Fwd' : kb > 0 ? 'Rowing Back' : 'Rowing';
-        } else {
-          const sailFrac = [0, 0.38, 0.70, 1.0][sailLvl];
-          if (wDot < -0.52) {
-            tgtSp = (0.7 + (kf > 0 ? 1.4 : 0)) * moveMult;
-            sailPowerPct = 0.08;
-            sailWindLbl = 'Headwind!';
-          } else {
-            const windFactor = clamp(0.45 + 0.55 * (wDot + 0.52) / 1.52, 0.35, 1.0);
-            sailPowerPct = clamp(sailFrac * windStr * windFactor, 0, 1);
-            tgtSp = 17.5 * sailPowerPct * moveMult;
-            if (kb > 0) tgtSp *= 0.35; // gentle brake
-            sailWindLbl = wDot > 0.45 ? 'Tailwind' : 'Crosswind';
-          }
-        }
-        raftSpeed += (tgtSp * (skb.sailSpeedMult || 1) - raftSpeed) * (1 - exp(-dt * 2.8));
-        if (abs(raftSpeed) > 1.2) player.gainSkillXp('sailing', dt * 2.2);
+        const dr = driveBoat(sailingRaft, [windX, windZ], windStr, kf > 0 ? 1 : kb > 0 ? -1 : 0, F[TIME], sea.k / SEA_MAX);
+        sailPowerPct = dr.power; sailWindLbl = dr.label;
+        raftSpeed += (dr.speed * moveMult * (skb.sailSpeedMult || 1) - raftSpeed) * (1 - exp(-dt * boat.gain));
+        if (abs(raftSpeed) > 1.2 && dr.speed) player.gainSkillXp('sailing', dt * 2.2);
         raftBumpCd = max(0, raftBumpCd - dt);
         const nx = sailingRaft.x + rfx * raftSpeed * dt;
         const nz = sailingRaft.z + rfz * raftSpeed * dt;
-        const ry = sailingRaft.y;
-        if (raftHullClear(nx, nz, rfx, rfz, ry, sailingRaft)) {
+        if (boatClear(sailingRaft, nx, nz)) {
           sailingRaft.x = nx; sailingRaft.z = nz;
-        } else if (abs(nx - sailingRaft.x) > 1e-4 && raftHullClear(nx, sailingRaft.z, rfx, rfz, ry, sailingRaft)) {
+        } else if (abs(nx - sailingRaft.x) > 1e-4 && boatClear(sailingRaft, nx, sailingRaft.z)) {
           sailingRaft.x = nx; raftSpeed *= 0.65;
-        } else if (abs(nz - sailingRaft.z) > 1e-4 && raftHullClear(sailingRaft.x, nz, rfx, rfz, ry, sailingRaft)) {
+        } else if (abs(nz - sailingRaft.z) > 1e-4 && boatClear(sailingRaft, sailingRaft.x, nz)) {
           sailingRaft.z = nz; raftSpeed *= 0.65;
         } else {
           if (abs(raftSpeed) > 1.8 && raftBumpCd <= 0) { playSfx('stone'); raftBumpCd = 0.55; }
           raftSpeed = 0;
         }
-        // Smooth 5-point hull buoyancy riding directly on the actual wave surface (resting cleanly on sand in shallows)
-        const tgtY = raftSurfaceY(sailingRaft.x, sailingRaft.z, sailingRaft.rot, F[TIME]);
-        sailingRaft.y += (tgtY - sailingRaft.y) * (1 - exp(-dt * 12));
-        updateBuildingGroupInPlace('raft');
-        // Helm position at stern (+0.95 m local z), eye height 1.65 m looking cleanly under the high-cut sail
-        x = sailingRaft.x - rfx * 0.95; y = sailingRaft.y + 1.65; z = sailingRaft.z - rfz * 0.95;
+        // The hull rides the waves as they are drawn, or rests on the sand; running down the face of one speeds it up
+        const lie = stepBoat(sailingRaft, dt, F[TIME], landH, dr.heel);
+        if (!lie.touch) raftSpeed -= 9.81 * lie.slope * boat.surf * dt;
+        updateBuildingGroupInPlace(sailingRaft.type);
+        // The view goes where the helm goes, but stays level: a horizon that rolls makes people ill
+        [x, y, z] = onBoat(sailingRaft, 0, boat.eye, boat.helm);
         vx = rfx * raftSpeed; vy = 0; vz = rfz * raftSpeed;
-        F[WALK] = 1; F[GND] = sailingRaft.y + 0.25;
+        F[WALK] = 1; F[GND] = sailingRaft.y + boat.deck;
       } else if (F[WALK] && !chunkAt(F[CX], F[CZ])) {
         vx = vy = vz = 0; x = F[CX]; y = F[CY]; z = F[CZ];
       } else if (F[WALK]) {
@@ -3794,16 +3942,12 @@ async function boot() {
       }
 
       if (!menu) {
-        let parkedRaftMoved = false;
-        for (let i = 0; i < buildings.length; i++) {
-          const rb = buildings[i];
-          if (rb.type !== 'raft' || rb === sailingRaft) continue;
-          if (hypot(rb.x - F[CX], rb.z - F[CZ]) > 140) continue;
-          const ty = raftSurfaceY(rb.x, rb.z, rb.rot, F[TIME]);
-          const ny = rb.y + (ty - rb.y) * (1 - exp(-dt * 10));
-          if (abs(ny - rb.y) > 0.002) { rb.y = ny; parkedRaftMoved = true; }
+        const moored = new Set();
+        for (const b of buildings) {
+          if (!BOATS[b.type] || b === sailingRaft || hypot(b.x - F[CX], b.z - F[CZ]) > 140) continue;
+          stepBoat(b, dt, F[TIME], landH); moored.add(b.type);
         }
-        if (parkedRaftMoved && !sailingRaft) updateBuildingGroupInPlace('raft');
+        for (const type of moored) updateBuildingGroupInPlace(type);
 
         const sunFactor = clamp(sin((dayTime - 0.25) * TAU) * 1.4, 0, 1);
         lastGrid = tickFactory(buildings, dt, {
@@ -3838,7 +3982,10 @@ async function boot() {
           if (b.grav) b.vy -= b.grav * dt;
           b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
           b.life -= dt;
+          const bird = flocks.onLine([b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt], [b.x, b.y, b.z], 0.34);
+          if (bird) { shotBird(bird); bolts.splice(i, 1); continue; }
           let hit = b.life <= 0 || rockD(b.x, b.y, b.z) > 0;
+          if (hit) flocks.startle(b.x, b.y, b.z, 5);
           const bType = b.dmgType || 'pierce';
           // 1) Dynamic Mobs (Ring 1–3 raiders, giants, serpents, dragons, bosses)
           if (!hit) {
@@ -4144,7 +4291,8 @@ async function boot() {
         const ciP = floor(F[CX] / CHK), cjP = floor(F[CZ] / CHK);
         const isNightPred = dayTime < 0.25 || dayTime > 0.73;
         // Dynamic Spawners, Solitary Roamers, Mob Subtype AI & Enemy Bolts
-        combatAI.tick({ dt, tNow, px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], canAggro, ciP, cjP, chunks, ckey });
+        combatAI.tick({ dt, tNow, px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], canAggro, ciP, cjP, chunks, ckey,
+          dark: isNightPred, lit: torchAt.on, lures: [...lightOrbs, ...buildings.filter((b) => b.type === 'campfire' && !b.out)] });
         nearPreds.length = 0;
         for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
           const ch = chunks.get(ckey(ciP + di, cjP + dj));
@@ -4370,7 +4518,7 @@ async function boot() {
           let wDeg = (windAngle * 180 / PI) % 360; if (wDeg < 0) wDeg += 360;
           const wDir = COMPASS[round(wDeg / 45) % 8];
           const ctrl = (sailingRaft.sail || 0) === 0 ? '[W/S] Row Fwd/Back · [SPACE] Raise Sail' : '[SPACE] Sail · [A/D] Steer';
-          hudUI.syncActionHint(`⛵ ${sName} · ${abs(raftSpeed).toFixed(1)} m/s · 🌬 Wind ${wDir} (${sailWindLbl}) · ${ctrl} · [E] Disembark`);
+          hudUI.syncActionHint(`${PIECE_MAP[sailingRaft.type].icon} ${sName} · ${abs(raftSpeed).toFixed(1)} m/s · 🌬 Wind ${wDir} (${sailWindLbl}) · ${ctrl} · [E] Disembark`);
         } else if (gliding) {
           hudUI.syncActionHint('🪂 Mana Gliding · Release [SPACE] to drop');
         } else if (selDef?.ammoType) {
@@ -4515,7 +4663,7 @@ async function boot() {
         const qW = qMul(qCam, qLoc);
         for (let k = 0; k < cfg.parts.length && k < 2; k++) {
           const pt = cfg.parts[k];
-          // a hanging hand closes to a fist for a punch, and opens again
+          // the half-closed hand clenches for a punch, and eases again
           const msh = VM_MESH[pt.part !== 'hand' || vmSwing <= 0 ? pt.part : vmSwing < 0.10 || vmSwing > 0.86 ? 'hand_half' : 'hand_fist'];
           if (!msh) continue;
           const o = vmDraw.length * 12;
@@ -4566,7 +4714,7 @@ async function boot() {
     F[WALK] = saved.walk ? 1 : 0; F[GND] = saved.gnd ?? (saved.pos[1] - EYE);
     if (typeof saved.dayTime === 'number') dayTime = saved.dayTime;
     if (saved.weather) { weather = createWeather(WORLD_SEED, saved.weather); weather.step(0.01, F[CX], F[CZ]); }
-    burning = startBurning(saved.burnt);
+    burning = startBurning(saved.burnt); orchard = startOrchard(saved.picked); planting = startPlanting(saved.planted); flotsam = startFlotsam(saved.flotsam);
     player.loadState(saved.player);
     if (Array.isArray(saved.buildings)) {
       buildings = saved.buildings; buildings.forEach(cleanFire);

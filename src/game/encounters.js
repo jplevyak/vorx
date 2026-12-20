@@ -93,6 +93,8 @@ export const MOB_DEFS = {
   cinder_cobra:       { name: 'Spitting Cinder-Cobra',role: 'ranged',   mesh: 'serpent', mat: 17, seed: 0.42, scale: 0.96, hp: 115,  dmg: 18, speed: 6.2, atkRange: 19,  aggroR: 32, cd: 1.8, weakTo: 'pierce', drops: { void_salt: 2, hide: 2, raw_meat: 2 } },
   giant_basilisk:     { name: 'Giant Basilisk',       role: 'solitary', special: 'barrage',  mesh: 'serpent', mat: 17, seed: 0.88, scale: 2.10, hp: 460,  dmg: 36, speed: 5.4, atkRange: 4.2, aggroR: 36, cd: 2.0, weakTo: 'pierce', drops: { spirit_dew: 4, hide: 6, bone: 6, mana_core: 1 } },
 
+  // Gloom Moth: night hunter of the western woods (flight in moth.js)
+  gloom_moth:         { name: 'Gloom Moth',           role: 'swoop',    nocturnal: true,     mesh: 'moth',    mat: 21, seed: 0.42, scale: 1.35, hp: 130,  dmg: 20, speed: 7.0, atkRange: 2.1, aggroR: 28, cd: 1.5, weakTo: 'pierce', drops: { void_salt: 2, mana_shard: 2, fiber: 6, sinew: 2 } },
   // Dragons & Wyverns (aerial predators & Ring 3 mountain apex boss)
   ash_wyvern:         { name: 'Ash-Wing Wyvern',      role: 'ranged',   special: 'tribeam',  mesh: 'dragon',  mat: 17, seed: 0.42, scale: 1.45, hp: 420,  dmg: 34, speed: 7.2, atkRange: 28,  aggroR: 42, cd: 2.1, weakTo: 'pierce', hoverY: 3.4, drops: { void_salt: 4, hide: 6, bone: 5, mana_shard: 4 } },
   elder_dragon:       { name: '👑 Elder Dragon',       role: 'solitary', special: 'barrage5', mesh: 'dragon',  mat: 17, seed: 0.42, scale: 2.35, hp: 1150, dmg: 52, speed: 6.8, atkRange: 5.2, aggroR: 50, cd: 2.0, weakTo: 'pierce', hoverY: 4.4, drops: { mana_core: 4, void_salt: 8, steel_plate: 6, spirit_dew: 6 } },
@@ -150,6 +152,7 @@ export function pickSolitaryMob(card, subBiome, r) {
     if (subBiome === 'mountains' && r < 0.42) return 'crag_griffin';
     if (card.dominant === 'north') return subBiome === 'forest' && r < 0.45 ? 'alpha_wolf' : 'scrap_hulk';
     if (card.dominant === 'south') return subBiome === 'plains' ? (r < 0.45 ? 'dread_scorpion' : 'sand_viper') : 'mirror_strider';
+    if (card.dominant === 'west' && subBiome === 'forest' && r < 0.6) return 'gloom_moth';
     if (card.dominant === 'west') return r < 0.48 ? 'cinder_cobra' : 'ash_hound';
     return subBiome === 'coast' || r < 0.35 ? 'moss_adder' : 'moss_stag';
   }
@@ -164,6 +167,7 @@ export function pickSolitaryMob(card, subBiome, r) {
   if (subBiome === 'mountains' && r < 0.38) return 'ash_wyvern';
   if (card.dominant === 'north') return subBiome === 'mountains' || r < 0.70 ? 'siege_walker' : 'crag_griffin';
   if (card.dominant === 'south') return subBiome === 'plains' && r < 0.42 ? 'dread_scorpion' : 'prism_sentinel';
+  if (card.dominant === 'west' && subBiome === 'forest' && r >= 0.42 && r < 0.8) return 'gloom_moth';
   if (card.dominant === 'west') return subBiome === 'forest' && r < 0.42 ? 'broodmother' : 'obsidian_golem';
   return (subBiome === 'coast' || subBiome === 'forest') && r < 0.42 ? 'giant_basilisk' : 'briar_warden';
 }

@@ -1,6 +1,8 @@
 // ============================================================================
 // first-person HUD, target prompt, inventory & crafting modal
 // ============================================================================
+import { canPick } from '../world/fruits.js';
+import { seedKind } from '../world/planting.js';
 import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS, MOB_RESIST, DMG_TYPE_META } from '../game/items.js';
 import { SANCTUM_FORGES, recipesForSanctum } from '../game/sanctums.js';
 import { CIV_META, LORE_ENTRIES } from '../game/lore.js';
@@ -10,11 +12,12 @@ import { SLOT_COUNT, SLOTS_PER_BAR, HOTBAR_PAGES, BUILD_HOTBAR_PAGES } from '../
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial } from '../game/buildings.js';
 import { MACHINE_RECIPES, ensureMachineState, getRecipe } from '../game/factory.js';
 import { FED, MEALS } from '../game/hunger.js';
+import { BOATS } from '../game/boats.js';
 
 export const BUILD_PAGES = [
   { name: 'Structure', ids: ['foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar', 'bed'] },
   { name: 'Factory', ids: ['workbench', 'lantern', 'generator', 'pole', 'miner', 'smelter', 'assembler', 'storage', 'conveyor'] },
-  { name: 'Tech & Craft', ids: ['splitter', 'hub', 'faraday_wall', 'raft', 'fission', 'turret', 'tank', 'booster', 'solar'] },
+  { name: 'Tech & Craft', ids: ['splitter', 'hub', 'faraday_wall', 'raft', 'outrigger', 'longship', 'fission', 'turret', 'tank', 'booster', 'solar'] },
   { name: 'Magic', ids: ['drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate', 'sanctuary', 'planar_altar'] },
 ].map((pg) => ({ ...pg, idxs: pg.ids.map((id) => PIECE_MAP[id].idx) }));
 
@@ -260,6 +263,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       if (def.healSta) stats.push(`+${def.healSta} STA`);
       if (def.healMp) stats.push(`+${def.healMp} MP`);
       if (MEALS[id]) stats.push(`Keeps you going ${MEALS[id] / 60} min`);
+      if (seedKind(id) >= 0) stats.push('🌱 Can be planted [E]');
     }
     const learned = [];
     const uses = [];
@@ -299,7 +303,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     if (matObj) learned.push(`${matObj.icon} ${matObj.name}: ${matObj.hp} HP · ${Math.round(matObj.resist * 100)}% Dmg Resist${matObj.regen ? ` · +${matObj.regen} HP/s` : ''} ([T] switch)`);
     if (p.id === 'generator' && player.state.research.t2) learned.push('⚡ Wind Mastery unlocked: +60 W rated output');
     if (p.id === 'conveyor' && player.state.research.t1) learned.push('⚡ Belt Overclock unlocked: +45% belt speed');
-    if (p.id === 'raft' && player.state.research.t4) learned.push('👑 Master Surveyor unlocked: +20% sailing speed');
+    if (BOATS[p.id] && player.state.research.t4) learned.push('👑 Master Surveyor unlocked: +20% sailing speed');
     if (p.id === 'workbench') {
       const eq = Object.values(player.state.upgrades).filter(Boolean).length;
       learned.push(`🛠 Upgrades equipped: ${eq}/4`);
@@ -1371,12 +1375,12 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     }
     // Render Full Unlimited Bag on the right
     if (bagGrid) {
-      const ordKind = { tool: 0, mana: 1, build: 2, food: 3, mat: 4 };
+      const ordKind = { tool: 0, mana: 1, build: 2, food: 3, mat: 4, junk: 6 };
       const entries = Object.entries(s.bag)
         .filter(([id, cnt]) => (id === 'hands' || cnt > 0) && ITEMS[id])
         .sort(([a], [b]) => {
           const da = ITEMS[a], db = ITEMS[b];
-          return (ordKind[da.kind] - ordKind[db.kind]) || da.name.localeCompare(db.name);
+          return ((ordKind[da.kind] ?? 5) - (ordKind[db.kind] ?? 5)) || da.name.localeCompare(db.name);
         });
       if (bagCountLbl) bagCountLbl.textContent = `${entries.length} item types · ∞ stack`;
       const filtered = entries.filter(([id]) => matchesCategory(ITEMS[id], packFilter, packQuery));
@@ -1410,10 +1414,14 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       targetBox.hidden = false;
       targetName.textContent = node.name;
       targetHint.textContent =
-        node.type === 'tree' ? (player.getSelectedDef()?.id === 'hands' ? '[Need Axe] Craft Crude Frond Axe' : '[LMB] Chop') :
+        canPick(node) ? `[E] Pick ${node.fruit.plural}${player.getSelectedDef()?.id === 'hands' ? '' : ' · [LMB] Chop'}` :
+        node.type === 'soil' ? node.hint :
+        node.type === 'tree' ? (node.minutes && !node.scorched && !node.alight ? `Bears fruit in about ${node.minutes} min · ` : '') + (player.getSelectedDef()?.id === 'hands' ? '[Need Axe] Craft Crude Frond Axe' : '[LMB] Chop') :
         node.type === 'pebble' ? '[LMB] Pick Up Small Stone' :
         node.type === 'coconut' ? '[LMB] Pick Up Coconut' :
         node.type === 'herb' ? '[LMB] Pick' :
+        node.type === 'bird' ? `[LMB] ${player.getSelectedDef()?.ammoType ? 'Shoot' : 'Strike'}` :
+        node.type === 'flotsam' ? (node.flotsam.whole ? '[E] Open' : '[E] Search') :
         node.type === 'fish' ? (player.getSelectedDef()?.id === 'hands' ? '[LMB] Grab (slippery)' : '[LMB] Catch') :
         node.type === 'frond' ? '[LMB] Pick Up Palm Frond' :
         node.type === 'plant' ? '[LMB] Gather Plant' :
@@ -1423,6 +1431,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
           const mr = MOB_RESIST[node.kind];
           return mr ? `[LMB] Hunt · Weak: ${mr.weak} · Resist: ${mr.resist}` : '[LMB] Hunt';
         })() :
+        node.type === 'dynMob' ? `[LMB] Attack · Weak: ${node.weakTo}` :
         node.type === 'sanctum_forge' ? `[E] Open ${node.name}` :
         node.type === 'workbench' ? '[E] Open Workbench' :
         node.type === 'campfire' ? '[E] Cook (Tier 1 Campfire)' :
@@ -1430,7 +1439,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'hearth' ? '[E] Cook (Tier 2 Iron Hearth)' :
         node.type === 'culinary_forge' ? '[E] Cook (Tier 3 Culinary Forge)' :
         node.type === 'hub' ? '[E] Open Research Hub' :
-        node.type === 'raft' ? '[E] Board Sailing Raft' :
+        node.type === 'boat' ? `[E] Board ${node.name}` :
         node.type === 'tank' ? '[E] Drive Armored Tank' :
         node.type === 'door' ? (node.building?.open ? '[E] Close Door' : '[E] Open Door') :
         node.type === 'bed' ? '[E] Set Spawn / Sleep at Night' :

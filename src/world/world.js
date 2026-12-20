@@ -16,6 +16,9 @@ import { SPAWNER_DEFS, pickSpawnerKind, pickSolitaryMob } from '../game/encounte
 import { buildDungeonInChunk, isInsideDungeon } from './dungeons.js';
 import { packGrass } from './grass.js';
 import { HERBS } from './herbs.js';
+import { FLOWERS, FLOWER_FAR, FLOWER_MESHES, bloomOdds, bloomsAt, meshIndex, pickBloom, seedOf } from './flowers.js';
+import { trunkOf } from './trunks.js';
+import { FRUITS, TREE_SHAPES, YOUNG, fruitSeed, fruitsAt } from './fruits.js';
 
 // Mystic/crystal region intensity (both on land and underwater)
 export const zoneP = (x, z) => biomeAt(x, z).mystic;
@@ -1636,6 +1639,32 @@ export function* makeChunk(D, T, ci, cj) {
     X0, Z0, X1, Z1, dungeonWalls, dungeonPillars, sanctumForges, nodes, solitarySpawns, addBox: addBoxCol,
   });
 
+  // fruit and nut trees, in small groves. After all the other trees and rocks, which keep the places (and ids) they had
+  const fruitTrees = FRUITS.map(() => []);
+  cs(38);
+  for (let p = 0; p < 7; p++) {
+    const px = X0 + rr(4, CHK - 4), pz = Z0 + rr(4, CHK - 4), r = rnd(), sp = biomeSpec(px, pz), all = fruitsAt(sp.card, sp.subBiome), k = pickBloom(all, rnd());
+    if (k < 0 || r > bloomOdds(all) || (p > 3 && sp.card.ring > 0)) continue; // more tries on the islands, which are mostly water
+    const f = FRUITS[k], S = TREE_SHAPES[f.shape], count = round(rr(f.grove[0] - 0.49, f.grove[1] + 0.49));
+    for (let i = 0; i < count; i++) {
+      const a = i * 2.39996 + rr(-0.35, 0.35), d = i ? S.reach * 1.9 * sqrt(i + 0.4) * rr(0.95, 1.2) : 0, x = px + cos(a) * d, z = pz + sin(a) * d, age = rnd(), yaw = rnd() * TAU, lean = rr(-0.05, 0.05), tint = rnd();
+      const sc = age < 0.18 ? rr(0.4, 0.58) : age < 0.9 ? rr(0.85, 1.2) : rr(1.25, 1.5), lh = landH(x, z), room = S.reach * max(0.7, sc), id = `ft:${ci}:${cj}:${p}:${i}`;
+      if (lh < 2.4 || lh > 21 || x < X0 + 1 || x > X1 - 1 || z < Z0 + 1 || z > Z1 - 1 || nearSpawn(x, z, 8) || isInsideDungeon(x, z, 3) || !treeFits(x, z, room)) continue;
+      const y = topSurf(x, z);
+      if (y === null || abs(y - lh) > 1.2 || grad(x, y, z)[1] < 0.8) continue;
+      let clear = !nodes.some((n) => n.type !== 'tree' && hypot(n.x - x, n.z - z) < 0.5 * sc + (n.r || 0.5));
+      for (let b = 0; b < boulders.length && clear; b += 4) clear = hypot(x - boulders[b], z - boulders[b + 2]) > boulders[b + 3] + 0.5 * sc;
+      if (!clear) continue;
+      recordTree(x, z, room);
+      if (isHarvested(id)) continue;
+      const ring = sp.card.ring, q = qMul(qAxis(0, 1, 0, yaw), qAxis(0, 0, 1, lean)), py = y - 0.12, list = fruitTrees[k], bears = sc >= YOUNG, n = max(1, round(f.qty * min(1.3, sc)));
+      const hp = max(16, round(S.hp * sc * (1 + ring * 0.55))), wood = max(1, round(S.wood * sc));
+      const capRefs = addCap(x, py, z, x, py + S.trunk[0] * sc, z, S.trunk[1] * sc);
+      nodes.push({ id, name: `${bears ? '' : 'Young '}${f.name}`, type: 'tree', x, y: py, z, r: S.r * sc, h: S.tall * sc, hp, maxHp: hp, ...(ring ? { minTier: ring } : {}), drops: { wood, ...(bears ? { [f.id]: n } : {}) }, ...(bears ? { fruit: { item: f.id, n, plural: f.plural }, ripe: true } : {}), bufKind: 'fruitTrees', variant: k, instIdx: list.length / 12, sphRefs: [], capRefs, dead: false });
+      list.push(x, py, z, sc, q[0], q[1], q[2], q[3], 27, fruitSeed(k, tint), bears ? 1 : 0, 0); // the 1: in fruit; then how burnt, like any tree
+    }
+  }
+
   // food plants, each kind in its own region, in small patches on open ground
   const herbs = HERBS.map(() => []);
   cs(36);
@@ -1655,6 +1684,42 @@ export function* makeChunk(D, T, ci, cj) {
       const q = qAxis(0, 1, 0, yaw), list = herbs[k];
       nodes.push({ id: `hb:${ci}:${cj}:${seqHb++}`, name: H.name, type: 'herb', x, y: y + H.mid * sc, z, r: H.r * sc, h: 0, hp: 1, maxHp: 1, drops: { [H.item]: H.qty }, bufKind: 'herbs', variant: k, instIdx: list.length / 12, sphRefs: [], capRefs: [], dead: false });
       list.push(x, y - 0.02, z, sc, q[0], q[1], q[2], q[3], 25, sd, 1, -1); // -1: too stiff and low for the wind
+    }
+  }
+
+  // flowers: drifts in the ground, and climbers and orchids on the trees (see flowers.js for what grows where)
+  const flowers = FLOWER_MESHES.map(() => []), flowerHosts = []; // [mesh, instance, the id of the tree it is on]
+  cs(37);
+  for (let p = 0; p < 44; p++) {
+    const px = X0 + rr(3, CHK - 3), pz = Z0 + rr(3, CHK - 3), r = rnd(), sp = biomeSpec(px, pz), all = bloomsAt(sp.card, sp.subBiome), k = pickBloom(all, rnd());
+    if (k < 0 || r > bloomOdds(all) || (p >= 26 && sp.card.ring > 0)) continue; // more on the islands, which are mostly water
+    const f = FLOWERS[k], n = round(rr(f.drift[0], f.drift[1])), list = flowers[meshIndex(k)], hue = rnd();
+    for (let i = 0; i < n; i++) {
+      const a = i * 2.39996 + rr(-0.5, 0.5), d = f.spread * sqrt((i + rnd() * 0.6) / n), x = px + cos(a) * d, z = pz + sin(a) * d, sc = rr(0.8, 1.25), yaw = rnd() * TAU, tint = rnd() < 0.8 ? hue : rnd(), lh = landH(x, z);
+      if (lh < 1.9 || lh > 27 || x < X0 || x > X1 || z < Z0 || z > Z1 || isInsideDungeon(x, z, 1) || !treeFits(x, z, 0.15 - 0.55 * (lh > 3))) continue;
+      const y = topSurf(x, z);
+      if (y === null || abs(y - lh) > 1.2 || grad(x, y, z)[1] < 0.76) continue;
+      let clear = !nodes.some((q) => q.type !== 'tree' && hypot(q.x - x, q.z - z) < 0.25 + min(q.r || 0.5, 1.6));
+      for (let b = 0; b < boulders.length && clear; b += 4) clear = hypot(x - boulders[b], z - boulders[b + 2]) > boulders[b + 3] + 0.15;
+      if (!clear) continue;
+      const q = qAxis(0, 1, 0, yaw);
+      list.push(x, y - 0.02, z, sc, q[0], q[1], q[2], q[3], 26, seedOf(k, tint), f.far || FLOWER_FAR, 0);
+    }
+  }
+  const treeList = { palms: () => palms, fanPalms: () => fanPalms, oaks: (v) => oaks[v], pines: (v) => pines[v] };
+  for (const nd of nodes) {
+    if (nd.type !== 'tree' || !treeList[nd.bufKind]) continue;
+    const r = rnd(), r2 = rnd(), tint = rnd(), a = rnd() * TAU, up = rr(1.2, 2.3), sp = biomeSpec(nd.x, nd.z);
+    const all = bloomsAt(sp.card, sp.subBiome, true).filter((e) => FLOWERS[e.k].on.includes(nd.bufKind)), k = pickBloom(all, r2);
+    if (k < 0 || r > min(0.3, 0.022 * all.reduce((s, e) => s + e.w, 0))) continue;
+    const mi = meshIndex(k, nd.bufKind, nd.variant), t = treeList[nd.bufKind](nd.variant), o = nd.instIdx * 12, sc = t[o + 3], q = t.slice(o + 4, o + 8);
+    if (mi < 0 || sc < 0.6) continue;
+    const list = flowers[mi], far = FLOWERS[k].far || 100;
+    flowerHosts.push([mi, list.length / 12, nd.id]);
+    if (FLOWER_MESHES[mi].host) list.push(nd.x, nd.y, nd.z, sc, ...q, 26, seedOf(k, tint), far, -1);
+    else { // sits on the side of the trunk at about eye level, its front (+x) outwards
+      const y = up / sc, c = trunkOf(nd.bufKind, nd.variant)(y), w = qRot(q, (c[0] + cos(a) * c[2]) * sc, y * sc, (c[1] + sin(a) * c[2]) * sc), q2 = qMul(q, qAxis(0, 1, 0, -a));
+      list.push(nd.x + w[0], nd.y + w[1], nd.z + w[2], rr(0.85, 1.2), q2[0], q2[1], q2[2], q2[3], 26, seedOf(k, tint), far, -1);
     }
   }
 
@@ -1691,6 +1756,9 @@ export function* makeChunk(D, T, ci, cj) {
     elephantEars: new Float32Array(elephantEars),
     fronds: new Float32Array(fronds),
     herbs: herbs.map((h) => new Float32Array(h)),
+    fruitTrees: fruitTrees.map((t) => new Float32Array(t)),
+    flowers: flowers.map((f) => new Float32Array(f)),
+    flowerHosts,
     skeletons: new Float32Array(skeletons),
     pines: pines.map((p) => new Float32Array(p)),
     oaks: oaks.map((o) => new Float32Array(o)),

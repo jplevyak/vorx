@@ -17,6 +17,8 @@ const FORM = {
     [0, 8.2, 0, 0.94, 5.25, 0, 0.55], [0.3, 5.2, 0.2, 1.31, 4.75, 0.06, 0.64], [-0.5, 2.7, -0.5, 1.38, 4.12, 0.13, 0.74], [0, 0.1, 0, 0.69, 2.75, 0.2, 1]] },
   palms: { r: 0.55, top: 8, crown: true, flames: [[0, 7.4, 0, 1.35, 3.6, 0, 0.7], [0.9, 7.0, 0.8, 0.8, 2.4, 0.05, 0.5], [-0.9, 7.0, -0.9, 0.8, 2.4, 0.08, 0.54], [0, 3.4, 0, 0.45, 2.6, 0.16, 0.85], [0, 0.1, 0, 0.6, 2.1, 0.24, 1]] },
   fanPalms: { r: 0.55, top: 6, crown: true, flames: [[0, 5.1, 0, 1.25, 3.3, 0, 0.7], [0.8, 4.7, -0.8, 0.75, 2.2, 0.06, 0.52], [0, 2.3, 0, 0.42, 2.2, 0.16, 0.85], [0, 0.1, 0, 0.55, 1.9, 0.24, 1]] },
+  // the trunk and crown of an orchard tree; the others are drawn to its scale
+  fruitTrees: { r: 0.84, top: 4.2, flames: [[0.1, 2.5, 0, 0.8, 2.6, 0, 0.6], [0.8, 2.1, 0.4, 0.6, 1.9, 0.07, 0.56], [-0.7, 2.1, -0.5, 0.6, 1.9, 0.1, 0.62], [0, 0.1, 0, 0.4, 1.8, 0.18, 1]] },
 };
 const WOODY = /^(wood|.*_(timber|wood|log|bough))$/; // what fire leaves
 
@@ -113,6 +115,7 @@ export function createBurning({ rain, paint, crown }, saved) {
       for (let i = live.length - 1; i >= 0; i--) if (live[i].chunk === chunk) { if (!live[i].nd.dead) marks.set(live[i].nd.id, 1); live.splice(i, 1); }
     },
     forget: (id) => marks.delete(id),
+    marked: (id) => marks.has(id), // alight, or burnt before
     export: () => [...marks].map(([id, c]) => [id, c || 1]),
   };
   return api;

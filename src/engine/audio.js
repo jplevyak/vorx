@@ -215,12 +215,12 @@ export function mute() {
 }
 
 // Procedural one-shot SFX for harvesting, breaking, crafting & mana pulses
-export function playSfx(kind) {
+export function playSfx(kind, loud = 1) {
   if (muted) return;
   sound();
   if (!AC || !OUT) return;
   const now = AC.currentTime;
-  const v = 0.28 * level();
+  const v = 0.28 * level() * loud;
   if (v <= 0.001) return;
 
   const tone = (type, f0, f1, dur, gainAmt, delay = 0) => {
@@ -280,6 +280,14 @@ export function playSfx(kind) {
     tone('sawtooth', 112, 68, 0.32, 0.72);
     tone('triangle', 84, 54, 0.28, 0.55, 0.04);
     tone('sawtooth', 142, 82, 0.18, 0.40, 0.12);
+  } else if (kind === 'shriek') { // the gloom moth, about to dive
+    tone('sawtooth', 1350, 2500, 0.22, 0.28);
+    tone('sawtooth', 2480, 620, 0.62, 0.34, 0.18);
+    tone('square', 2610, 590, 0.60, 0.14, 0.20);
+    tone('sine', 78, 40, 0.70, 0.70);
+  } else if (kind === 'wingthrum') {
+    tone('sine', 74, 38, 0.24, 0.55);
+    tone('triangle', 112, 52, 0.16, 0.20, 0.03);
   } else if (kind === 'bite') {
     tone('sawtooth', 260, 74, 0.14, 0.95);
     tone('square', 165, 48, 0.10, 0.55, 0.02);

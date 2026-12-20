@@ -4,29 +4,38 @@ import assert from 'node:assert/strict';
 import {
   ITEMS, RECIPES, STATIONS, stationsNear, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES,
 } from '../src/game/items.js';
-import { MOB_DEFS, SPAWNER_DEFS } from '../src/game/encounters.js';
+import { MOB_DEFS, SPAWNER_DEFS, pickSolitaryMob } from '../src/game/encounters.js';
+import { stepMoth } from '../src/game/moth.js';
 import { createFires } from '../src/world/fire.js';
 import { createBurning, packBurn } from '../src/world/burning.js';
 import { FUEL, burnAux, cleanFire, createBlaze, fuelOf, refundPart } from '../src/world/blaze.js';
-import { BUILD_PIECES, BUILD_MATERIALS, computePowerLinks } from '../src/game/buildings.js';
+import { BUILD_PIECES, BUILD_MATERIALS, PIECE_MAP, buildingPieceD, computePowerLinks } from '../src/game/buildings.js';
+import { BOATS, boatQ, driveBoat, onBoat, stepBoat } from '../src/game/boats.js';
 import {
   POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, tickFactory, windYield,
 } from '../src/game/factory.js';
 import { validateSaveData } from '../src/engine/save.js';
 import { meshOak, meshPine, meshFern } from '../src/world/meshes.js';
 import { GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, sea, seaGain, swellY } from '../src/engine/math.js';
-import { landH } from '../src/world/terrain.js';
+import { cardinalAt, landH } from '../src/world/terrain.js';
 import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
 import { meshCrawler } from '../src/world/crawlers.js';
 import { meshSwimmer } from '../src/world/fish.js';
-import { BIRDS, meshBird, meshTurkey } from '../src/world/birds.js';
+import { BIRDS, hipOf, meshBird, meshTurkey } from '../src/world/birds.js';
+import { MAX_BIRDS, WALKERS, createFlocks, walkersAt } from '../src/world/flocks.js';
+import { CHANCES, GOOD, JUNK, MAX_FLOTSAM, TIDE, createFlotsam, mapPiece, meshCrate, unpack, wayTo } from '../src/world/flotsam.js';
 import { meshHand } from '../src/world/hand.js';
 import { HERBS, meshHerb } from '../src/world/herbs.js';
+import { FLOWERS, FLOWER_MESHES, bloomsAt, clearFlowers, createShow, meshFlower, pickBloom } from '../src/world/flowers.js';
 import { PLANT_SHAPE, ROCK_R, buildTerrain, makeChunk } from '../src/world/world.js';
 import { CLOUD_SPEED, PRESETS, createWeather, snowLine, waveHeight, windMs } from '../src/world/weather.js';
+import { MAX_SWARMS, SWARMS, createInsects, insectHome, insectMood } from '../src/world/insects.js';
 import { createPlayer } from '../src/game/player.js';
 import { FED, MEALS } from '../src/game/hunger.js';
 import { fishOnLine, fishPos } from '../src/world/shoal.js';
+import { FRUITS, REGROW, TREE_SHAPES, canPick, createOrchard, fruitsAt } from '../src/world/fruits.js';
+import { meshFruit, meshFruitTree } from '../src/world/fruitMeshes.js';
+import { GROW, createPlanting, seedKind } from '../src/world/planting.js';
 import { makeLeafAtlas, LEAF_ATLAS, LEAF_STRIDE, CELLS } from '../src/world/foliage.js';
 
 describe('Item, recipe, building, and drop reference integrity', () => {
@@ -421,7 +430,7 @@ describe('Crabs, lobsters and the hand', () => {
     }
   });
   it('builds the birds the same on both sides, feathers with their upper side up', () => {
-    for (let kind = 0; kind < 9; kind++) for (const far of [false, true]) {
+    for (let kind = 0; kind < BIRDS.length; kind++) for (const far of [false, true]) {
       const m = meshBird(kind, far), b = m.build(), q = new Int8Array(b.vb), xs = m.p.filter((_, i) => i % 3 === 0);
       assert.ok(m.p.every(Number.isFinite) && b.ib.length / 3 < (far ? 900 : 5500));
       assert.ok(Math.abs(Math.max(...xs) + Math.min(...xs)) < 1e-6);
@@ -516,6 +525,48 @@ describe('Weather', () => {
     steps(6000); for (const i of [0, 4, 7]) assert.ok(off(i) < 0.02, 'in the end it all runs with the wind');
     const again = createWeather(3, w.export()); again.putSea(sea); const y = swellY(...P, 9); w.putSea(sea);
     assert.ok(Math.abs(y - swellY(...P, 9)) < 1e-3, 'saved');
+  });
+
+  // a boat left to itself, or under full sail, for five minutes: how far it tilts (rms, degrees), how near the sea comes to its deck
+  const ride = (type, w, sailing) => {
+    w.putSea(sea);
+    const c = BOATS[type], b = { type, x: 0, y: 0, z: 0, rot: 1, sail: 3 }, wind = [Math.sin(w.state.ang), -Math.cos(w.state.ang)];
+    let v = 0, tilt = 0, heave = 0, over = -9, n = 0;
+    for (let i = 0; i < 9000; i++) {
+      const t = i / 30, d = driveBoat(b, wind, w.state.str, 0, t, sea.k / SEA_MAX), s = stepBoat(b, 1 / 30, t, () => -30, sailing ? d.heel : 0);
+      if (sailing) { b.rot += 0.0004; v += (d.speed - v) * (1 - Math.exp(-c.gain / 30)) - 9.81 * s.slope * c.surf / 30; b.x -= Math.sin(b.rot) * v / 30; b.z -= Math.cos(b.rot) * v / 30; }
+      const up = qRot(boatQ(b), 0, 1, 0)[1];
+      tilt += Math.acos(Math.min(1, up)) ** 2; heave += (b.y - c.ride) ** 2; n++;
+      for (const z of [-0.8, 0, 0.8]) for (const x of [-0.3, 0.3]) { const p = onBoat(b, x, c.deck, z * c.len); over = Math.max(over, swellY(p[0], p[2], t) - p[1]); }
+    }
+    return { tilt: Math.sqrt(tilt / n) * 57.3, heave: Math.sqrt(heave / n), over };
+  };
+  it('rides every boat up and down the waves, harder in worse weather, with a dry deck', () => {
+    const seas = [blow(0.04), blow(0.6), blow(1, 900, 'storm')];
+    for (const type of Object.keys(BOATS)) {
+      assert.ok(PIECE_MAP[type], type);
+      const still = seas.map((w) => ride(type, w, false)), under = seas.map((w) => ride(type, w, true));
+      if (process.env.SHOW) console.log(type, still, under);
+      for (const r of [still, under]) { assert.ok(r[0].heave < r[1].heave && r[1].heave < r[2].heave, type); assert.ok(r[0].tilt > 0.1 && r[0].tilt < r[2].tilt, type); for (const { over } of r) assert.ok(over < 0, `${type} swamped ${over}`); }
+    }
+    const [raft, canoe, ship] = ['raft', 'outrigger', 'longship'].map((t) => ride(t, seas[2], false).tilt);
+    assert.ok(ship < canoe && canoe < raft, `${raft} ${canoe} ${ship}`);
+    createWeather(3).putSea(sea);
+  });
+
+  it('makes the better boats faster, most of all in a storm', () => {
+    const run = (type, k) => driveBoat({ type, rot: 0, sail: 3 }, [0, -1], 1, 0, 0, k).speed;
+    assert.ok(run('raft', 0.3) < run('outrigger', 0.3) && run('outrigger', 0.3) < run('longship', 0.3));
+    assert.ok(run('longship', 1) / run('longship', 0.3) > run('raft', 1) / run('raft', 0.3) + 0.2);
+    assert.ok(driveBoat({ type: 'raft', rot: 0, sail: 3 }, [1, 0], 1, 0, 0, 0).heel > 0, 'wind to the right leans it right');
+  });
+
+  it('tilts with the beach it rests on, and is solid where it is drawn', () => {
+    const b = { type: 'longship', x: 0, y: 0, z: 0, rot: 0.6 }, c = BOATS.longship, beach = (x) => 2 + 0.1 * x;
+    for (let i = 0; i < 300; i++) stepBoat(b, 1 / 60, i / 60, beach);
+    assert.ok(Math.abs(b.y - 2 - c.draft) < 0.05);
+    for (const z of [-3, 0, 3]) { const p = onBoat(b, 0, 0, z); assert.ok(Math.abs(p[1] - beach(p[0]) - c.draft) < 0.05); }
+    assert.ok(buildingPieceD(b, ...onBoat(b, 0, c.deck - 0.1, 3)) > 0 && buildingPieceD(b, ...onBoat(b, 0, c.deck + 0.5, 3)) < 0);
   });
 
   it('floats things at the height the shader draws, in calm and storm', () => {
@@ -686,5 +737,295 @@ describe('Weather', () => {
     const b = createWeather(3, JSON.parse(JSON.stringify(w.export())));
     assert.deepEqual(b.state, w.state); assert.equal(b.severity(500, 900), w.severity(500, 900));
     assert.ok(Number.isFinite(createWeather(3, { t: 'x' }).severity(0, 0)), 'a damaged save starts afresh');
+  });
+});
+
+describe('flowers', () => {
+  const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
+  const chunk = (ci, cj) => {
+    const D = new Float32Array(GN * NY * GN);
+    for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS);
+    return drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj));
+  };
+
+  it('has something common and something rarer in every region and tier, and none out of place', () => {
+    for (const home of ['isles', 'north', 'south', 'west', 'east', 'warzone']) for (const ring of home === 'isles' ? [0] : [1, 2, 3]) {
+      const kinds = FLOWERS.filter((f) => f.home === home && f.tiers.includes(ring));
+      assert.ok(kinds.some((f) => f.rarity === 'common') && kinds.some((f) => f.rarity !== 'common'), `${home} ${ring}`);
+      for (const sub of ['plains', 'forest', 'mountains']) assert.ok(bloomsAt({ ring, dominant: home }, sub).length, `${home} ${ring} ${sub}`);
+    }
+    const list = bloomsAt({ ring: 3, dominant: 'north' }, 'plains'), n = {};
+    for (let r = 0; r < 1; r += 0.001) { const id = FLOWERS[pickBloom(list, r)].id; n[id] = (n[id] || 0) + 1; }
+    assert.ok(n.calluna > 8 * n.fission_lily && n.fission_lily > 0);
+  });
+
+  it('builds sound meshes, of a size to grow in numbers', () => {
+    let worst = 0;
+    for (const f of FLOWER_MESHES) {
+      const m = meshFlower(f), tris = m.i.length / 3, { form, on } = FLOWERS[f.k];
+      assert.ok(m.p.every(Number.isFinite) && m.aux.every((a) => a >= -1 && a <= 1) && m.i.every((i) => i < m.aux.length), form);
+      assert.ok(m.aux.some((a) => a >= 0 && a <= 0.81) && m.aux.some((a) => a < 0), form);
+      assert.ok(tris < (f.host ? 16000 : 4300), `${form} ${f.host}: ${tris} triangles`); if (!on) worst = Math.max(worst, tris);
+      if (process.env.SHOW) console.log(form, f.host, f.v, tris);
+    }
+  });
+
+  it('plants them on the ground in their own regions, and on trees that are there', () => {
+    const seen = {}, fruitHomes = new Set();
+    for (const at of Object.values({ isles: [[0, 0], [1, 0], [0, -1], [-1, 0]], north: [[12, -23], [0, -12]], south: [[6, 13], [0, 14]], west: [[-24, 9], [-24, 1]], east: [[22, 11], [14, 0]] })) for (const [ci, cj] of at) {
+      const w = chunk(ci, cj);
+      for (const n of w.nodes) if (n.bufKind === 'fruitTrees') {
+        const f = FRUITS[n.variant], d = w.fruitTrees[n.variant], o = n.instIdx * 12, card = cardinalAt(n.x, n.z);
+        assert.ok(Math.abs(d[o] - n.x) < 0.01 && d[o + 10] === +!!n.fruit && n.drops[f.id] === n.fruit?.n && n.y > 1, n.name);
+        fruitHomes.add(f.home); if (card.ring) assert.notEqual(f.home, 'isles');
+      }
+      w.flowers.forEach((f, mi) => {
+        const F = FLOWERS[FLOWER_MESHES[mi].k];
+        for (let i = 0; i < f.length; i += 12) {
+          assert.equal(Math.floor(f[i + 9] * FLOWERS.length), FLOWER_MESHES[mi].k, 'the seed names the kind');
+          if (!F.on) { assert.ok(Math.abs(f[i + 1] - landH(f[i], f[i + 2])) < 1.3); const near = cardinalAt(f[i], f[i + 2]); assert.ok(near.ring === 0 ? F.home === 'isles' : F.home !== 'isles'); }
+          seen[F.id] = (seen[F.id] || 0) + 1;
+        }
+      });
+      const trees = new Set(w.nodes.filter((n) => n.type === 'tree').map((n) => n.id));
+      for (const [mi, i, id] of w.flowerHosts) assert.ok(trees.has(id) && w.flowers[mi].length > i * 12);
+    }
+    if (process.env.SHOW) console.log(seen);
+    assert.ok(Object.keys(seen).length >= 12, Object.keys(seen).join()); assert.ok(seen.moth_orchid > 10);
+    assert.deepEqual([...fruitHomes].sort(), ['east', 'isles', 'north', 'south', 'west']);
+  });
+
+  it('draws only what is in view, and the plain version from a distance', () => {
+    for (const f of FLOWER_MESHES) { const near = meshFlower(f), far = meshFlower(f, true); assert.ok(far.p.every(Number.isFinite) && far.i.length < near.i.length * 0.6, `${FLOWERS[f.k].form}: ${near.i.length / 3} and ${far.i.length / 3} triangles`); }
+    const at = (x, z) => [x, 0, z, 1, 0, 0, 0, 1, 26, 0, 75, 0], lists = FLOWER_MESHES.map(() => ({ data: new Float32Array(0) }));
+    lists[1] = { data: new Float32Array([...at(0, -5), ...at(0, -40), ...at(0, 5), ...at(60, -5), ...at(0, -90)]) };
+    const show = createShow(); show.gather([{ flowers: lists }], { x: 0, y: 1.7, z: 0, f: [0, 0, -1], r: [1, 0, 0], u: [0, 1, 0], tx: 1, ty: 0.6, det: 1 });
+    assert.deepEqual(show.draws, [[1, 0, 0, 1], [1, 1, 1, 1]]); assert.equal(show.data[2], -5); assert.equal(show.data[14], -40);
+  });
+
+  it('gives way to a floor laid over it, and comes back when that is taken up', () => {
+    const data = new Float32Array([0, 5, 0, 1, 0, 0, 0, 1, 26, 0, 75, 0, 30, 5, 0, 0.9, 0, 0, 0, 1, 26, 0, 75, 0]), f = { n: 2, data, live: [1, 1], sizes: new Float32Array([1, 0.9]) };
+    assert.equal(clearFlowers(f, [{ type: 'foundation', x: 0, y: 5, z: 0, rot: 0 }]), true); assert.equal(data[3], 0); assert.ok(data[15] > 0.8);
+    assert.equal(clearFlowers(f, []), true); assert.equal(data[3], 1);
+  });
+});
+
+describe('gloom moth', () => {
+  const flat = () => 5, base = { dt: 1 / 60, px: 0, py: 6.7, pz: 0, dark: true, lit: false, canAggro: true, landH: flat, lures: [], sfx: () => {} };
+  const moth = (x = 20) => ({ x, y: 11, z: 0, yaw: 0, hp: 130, scale: 1.35, speed: 7, aggroR: 28, strafeDir: 1 });
+  const run = (m, secs, o = {}, each = () => {}) => { const did = []; for (let i = 0; i < secs * 60; i++) { const e = { ...base, ...o }; const r = stepMoth(m, e); if (r) did.push(r); each(m, i / 60, e); } return did; };
+
+  it('lives only in the western woods', () => {
+    const where = new Set();
+    for (const dominant of ['north', 'south', 'east', 'west', 'warzone']) for (const ring of [1, 2, 3]) for (const sub of ['coast', 'plains', 'forest', 'mountains']) for (let r = 0; r < 1; r += 0.02) if (pickSolitaryMob({ dominant, ring, marginName: 'NE' }, sub, r) === 'gloom_moth') where.add(`${dominant} ${sub} ${ring}`);
+    assert.deepEqual([...where].sort(), ['west forest 1', 'west forest 2', 'west forest 3']);
+  });
+
+  it('shrieks before it dives, and flies smoothly above the ground', () => {
+    const heard = []; let t = 0, hits = 0, last = null;
+    const m = moth();
+    for (; t < 60; t += 1 / 60) {
+      if (stepMoth(m, { ...base, sfx: (k) => { if (k === 'shriek') heard.push(t); } }) === 'hit') { hits++; assert.ok(t - heard.at(-1) > 0.75, `warned ${t - heard.at(-1)} s ahead`); }
+      assert.ok(m.y >= 5 && [m.x, m.y, m.z, m.yaw, m.bank, m.tilt, m.pose].every(Number.isFinite));
+      if (last) assert.ok(Math.hypot(m.x - last[0], m.y - last[1], m.z - last[2]) * 60 < 32); last = [m.x, m.y, m.z];
+    }
+    assert.ok(hits >= 4 && hits <= 15, `${hits} hits in a minute`);
+  });
+
+  it('misses someone who steps aside', () => {
+    let hits = 0, dives = 0;
+    for (let n = 0; n < 12; n++) {
+      const m = moth(); let px = 0, pz = 0, was = '', dir = [0, 0];
+      for (let i = 0; i < 1800; i++) {
+        if (m.mode === 'dive' && was !== 'dive') { dives++; const v = Math.hypot(m.mvx, m.mvz); dir = [-m.mvz / v, m.mvx / v]; }
+        was = m.mode; if (was === 'dive') { px += dir[0] * 7 / 60; pz += dir[1] * 7 / 60; }
+        if (stepMoth(m, { ...base, px, pz }) === 'hit') hits++;
+      }
+    }
+    if (process.env.SHOW) console.log('moth dives', dives, 'hits on a dodger', hits);
+    assert.ok(dives > 20 && hits < dives * 0.35, `${hits} of ${dives}`);
+  });
+
+  it('goes to a fire rather than to you, until it is hurt, and leaves at dawn', () => {
+    const m = moth(), fire = { x: 14, y: 5, z: 8 };
+    assert.deepEqual(run(m, 40, { lures: [fire] }), []); assert.ok(Math.hypot(m.x - fire.x, m.z - fire.z) < 7);
+    m.hp -= 20; assert.ok(run(m, 14, { lures: [fire] }).includes('hit'));
+    m.nest = {}; assert.equal(run(m, 12, { dark: false })[0], 'gone');
+    const far = moth(40); run(far, 1); assert.equal(far.aggro, false); run(far, 1, { lit: true }); assert.equal(far.aggro, true);
+  });
+});
+
+describe('insects', () => {
+  it('has butterflies now and then, most of them alone and the others in threes and fours', () => {
+    const bugs = createInsects({ landH, snowLine: () => 30 }), groups = { 1: 0, 3: 0, 4: 0 }, mood = insectMood(1, PRESETS.fair, 0.6); let sum = 0, none = 0, count = 0;
+    assert.ok(mood.wing > 0.9 && insectMood(0, PRESETS.fair, 0.6).wing === 0 && insectMood(1, PRESETS.rain, 0.6).wing < 0.01);
+    for (let x = -300; x <= 300; x += 25) for (let z = -300; z <= 300; z += 25) if (insectHome(x, z, 30) > 0.9) for (let t = 0; t < 600; t += 20) {
+      bugs.update(t, x, z, mood, []); count++; sum += bugs.n.wing; if (!bugs.n.wing) none++;
+      for (let i = 0; i < bugs.n.wing; i++) { const w = bugs.data[(MAX_SWARMS * 2 + i) * 8 + 7]; assert.ok(Math.floor(w) in groups, `${w}`); groups[Math.floor(w)]++; }
+    }
+    if (process.env.SHOW) console.log('butterflies', sum / count, 'none', none / count, groups);
+    assert.ok(sum / count > 0.5 && sum / count < 2.5 && none / count > 0.15);
+    assert.ok(groups[1] > groups[3] + groups[4] && groups[3] > 0 && groups[4] > 0);
+  });
+
+  const here = (name) => PRESETS[name], snowAt = () => 30;
+  it('brings flies out by day and fireflies by night, and neither in bad weather', () => {
+    const noon = insectMood(1, here('fair'), 0.6), night = insectMood(0, here('fair'), 0.6);
+    assert.ok(noon.day > 0.9 && noon.night === 0 && night.night > 0.9 && night.day === 0);
+    for (const w of ['rain', 'storm', 'drystorm', 'snow']) for (const d of [0, 1]) { const m = insectMood(d, here(w), here(w).wind); assert.ok(m.day + m.night < 0.01, w); }
+  });
+
+  it('keeps swarms few, on green land clear of buildings, and fades them in and out', () => {
+    const bugs = createInsects({ landH, snowLine: snowAt }), mood = { day: 1, night: 1 }, land = [];
+    for (let x = -300; x <= 300; x += 25) for (let z = -300; z <= 300; z += 25) if (insectHome(x, z, 30) > 0.9) land.push([x, z]);
+    assert.ok(land.length > 5, `${land.length}`);
+    const sum = { day: 0, night: 0 }, most = { day: 0, night: 0 }; let none = 0, count = 0;
+    for (const [x, z] of land) for (let t = 0; t < 600; t += 20) {
+      bugs.update(t, x, z, mood, []); count++;
+      for (const k of ['day', 'night']) { sum[k] += bugs.n[k]; most[k] = Math.max(most[k], bugs.n[k]); }
+      if (!bugs.n.day) none++;
+      for (let i = 0; i < bugs.n.day; i++) { const [sx, sy, sz, out] = bugs.data.subarray(i * 8); assert.ok(sy > 2 && Math.abs(sy - landH(sx, sz)) < 0.01 && out > 0 && out <= 1 && Math.hypot(sx - x, sz - z) < SWARMS.day.far); }
+    }
+    if (process.env.SHOW) console.log('swarms in view', sum.day / count, sum.night / count, most, 'none', none / count);
+    assert.ok(sum.day / count > 0.3 && sum.day / count < 1.5 && sum.night / count > 0.8 && sum.night / count < 4 && none / count > 0.25);
+    const [x, z] = land[0]; let last = new Map(), worst = 0;
+    for (let t = 0; t < 400; t += 0.25) {
+      bugs.update(t, x, z, mood, []); const now = new Map();
+      for (let i = 0; i < bugs.n.day; i++) now.set(bugs.data[i * 8], bugs.data[i * 8 + 3]);
+      if (t) for (const k of new Set([...now.keys(), ...last.keys()])) worst = Math.max(worst, Math.abs((now.get(k) || 0) - (last.get(k) || 0)));
+      last = now;
+    }
+    assert.ok(worst < 0.06, `${worst}`);
+    for (let t = 0; t < 600; t += 20) { bugs.update(t, x, z, mood, []); if (bugs.n.day) { const b = { x: bugs.data[0], z: bugs.data[2] }, n = bugs.n.day; bugs.update(t, x, z, mood, [b]); assert.ok(bugs.n.day < n); return; } }
+  });
+});
+
+describe('fruit trees', () => {
+  it('each has its fruit, and every region something to pick', () => {
+    for (const f of FRUITS) { assert.equal(ITEMS[f.id]?.kind, 'food', f.id); assert.ok(MEALS[f.id] > 0 && TREE_SHAPES[f.shape], f.id); }
+    for (const ring of [1, 2, 3]) for (const dominant of ['north', 'south', 'east', 'west', 'warzone']) assert.ok(fruitsAt({ ring, dominant }, 'plains').length, `${dominant} ${ring}`);
+    assert.ok(fruitsAt({ ring: 0, dominant: 'east' }, 'plains').some((e) => FRUITS[e.k].id === 'mango'));
+  });
+
+  it('builds trees, and fruit that hangs within them', () => {
+    const size = {};
+    for (const s in TREE_SHAPES) for (const lod of [0, 1, 2]) {
+      const m = meshFruitTree(s, lod), top = m.twigs.reduce((t, p) => Math.max(t, p[1]), 0); size[s] = top;
+      assert.ok(m.p.every(Number.isFinite) && m.leaves.nv > 0 && m.aux.every((a) => a < 0), s); // above 0 would count as fruit
+      assert.ok(Math.abs(top / TREE_SHAPES[s].tall - 1) < 0.3, `${s}: ${top.toFixed(1)} m`);
+    }
+    FRUITS.forEach((f, k) => { for (const far of [false, true]) {
+      const m = meshFruit(k, far); if (process.env.SHOW) console.log(f.name, far, m.i.length / 3);
+      assert.ok(m.p.every(Number.isFinite) && m.aux.every((a) => a > 0.01) && m.i.length / 3 < (far ? 5000 : 9000), `${f.name}: ${m.i.length / 3}`);
+      for (let i = 1; i < m.p.length; i += 3) assert.ok(m.p[i] > 0.3 && m.p[i] < size[f.shape] + 0.2, f.name);
+    } });
+  });
+
+  it('can be picked once, is bare until it bears again, and the save remembers', () => {
+    const tree = () => ({ id: 'ft:0:0:0:0', type: 'tree', fruit: { item: 'apple', n: 4 }, ripe: true, drops: { wood: 4, apple: 4 } });
+    const nd = tree(), c = { nodes: [nd] }, o = createOrchard(() => {});
+    assert.equal(o.pick(c, nd), 4); assert.deepEqual(nd.drops, { wood: 4 }); assert.equal(o.pick(c, nd), 0);
+    o.tick(REGROW - 10, () => [c]); assert.ok(!canPick(nd));
+    const later = tree(), o2 = createOrchard(() => {}, JSON.parse(JSON.stringify(o.export()))); o2.restore({ nodes: [later] }); assert.ok(!canPick(later) && !later.drops.apple);
+    o.tick(11, () => [c]); assert.ok(canPick(nd)); assert.equal(nd.drops.apple, 4); assert.equal(o.export().length, 0);
+    nd.scorched = true; assert.ok(!canPick(nd));
+  });
+
+  it('a planted seed grows, bears, is felled for good, and the save remembers it', () => {
+    assert.equal(seedKind('cooked_fish'), -1); assert.equal(FRUITS[seedKind('apple', 'north')].name, 'Hardy Apple Tree');
+    for (const home of ['isles', 'warzone', undefined]) assert.equal(FRUITS[seedKind('apple', home)].name, 'Apple Tree');
+    const chunk = () => ({ ci: -1, cj: 0, size: 64, nodes: [], propCol: { cap: Array.from({ length: 256 }, () => new Float32Array(0)) }, drawn: [] });
+    let c = chunk(); const fire = new Set(), drawn = [];
+    const deps = { chunkAt: () => c, burnt: (id) => fire.has(id), add: (ch, k, inst) => ch.drawn.push(inst) - 1, resize: (_, nd, sc, bears) => drawn.push([sc, bears]) };
+    const g = createPlanting(deps), k = seedKind('apple'), nd = g.plant(k, -8, 5, 8), old = nd.h;
+    assert.equal(nd.capRefs.length, 4); assert.match(nd.name, /Seedling/); assert.equal(nd.drops.apple, 1); assert.ok(!canPick(nd));
+    assert.ok(g.crowded(k, -7, 8, c.nodes) && !g.crowded(k, -4, 8, c.nodes)); assert.equal(g.plant(k, -8, 5, 8), null);
+    g.tick(GROW / 2); assert.ok(nd.h > old * 2 && !canPick(nd) && !nd.drops.apple);
+    const [cell, o] = nd.capRefs[0]; assert.ok(c.propCol.cap[cell][o + 4] > nd.y + 0.5);
+    const saved = JSON.parse(JSON.stringify(g.export()));
+    fire.add(nd.id); g.tick(GROW); assert.ok(!canPick(nd)); fire.clear();
+    g.tick(GROW); assert.ok(canPick(nd) && nd.drops.apple === nd.fruit.n && nd.hp === nd.maxHp); assert.equal(drawn.at(-1)[1], true);
+    c = chunk(); const g2 = createPlanting(deps, saved); g2.restore({ ...chunk(), ci: 0 }); g2.restore(c);
+    assert.ok(c.nodes.length === 1 && c.nodes[0].id === nd.id && /Young/.test(c.nodes[0].name)); assert.ok(Math.abs(c.drawn[0][3] - drawn[0][0]) < 0.01);
+    assert.equal(createPlanting(deps, [null, ['apple'], ['rock', 1, 1, 1, 1, 1, 1, 1]]).count(), 0);
+    assert.ok(g2.forget(nd.id) && !g2.forget('ft:0:0:0:0')); assert.equal(g2.export().length, 0);
+  });
+});
+
+describe('birds that land', () => {
+  it('stand on feet level with the ground, and every one has a pose', () => {
+    for (const w of WALKERS) for (const far of [false, true]) {
+      const K = BIRDS[w.kind], m = meshBird(w.kind, far, true), b = m.build(), ys = m.p.filter((_, i) => i % 3 === 1), low = hipOf(K)[0] - K.stand[0];
+      assert.ok(m.p.every(Number.isFinite) && b.ib.length / 3 < (far ? 1100 : 5500)); assert.ok(Math.abs(Math.min(...ys) - low) < 0.015, `${w.name} ${Math.min(...ys)} ${low}`);
+      assert.ok(Math.max(...m.p.filter((_, i) => i % 3 === 0)) < 0.2, 'wings folded');
+    }
+  });
+  it('every region has some, on the beach and inland', () => {
+    for (const [x, z] of [[0, 0], [0, -1500], [0, 1500], [1500, 0], [-1500, 0], [1100, 1100]]) { assert.ok(walkersAt(x, z, 1).length >= 2); assert.ok(walkersAt(x, z, 7).length >= 1, `${x},${z}`); }
+  });
+  it('feed, fly up when you come close, settle again, and can be shot', () => {
+    let k = 1; const rnd = () => (k = (k * 16807) % 2147483647) / 2147483647, h = (x) => 5 + 0.02 * x;
+    const F = createFlocks({ landH: h, clear: () => true, rnd }), far = [0, 7, -50], run = (secs, eye, t0 = 0) => { for (let t = 0; t < secs; t += 0.05) F.update(0.05, t0 + t, eye, false); };
+    assert.equal(F.call('penguin', 0, 0), 0); const n = F.call('dove', 0, 0); assert.ok(n > 3);
+    // out = false sends every flock home, so keep this one by hand
+    const f = [...F.flocks.values()][0], live = (secs, eye) => { for (let t = 0; t < secs; t += 0.05) F.update(0.05, 1e-3 * t, eye, true); };
+    const start = f.birds.map((b) => b.walked); live(20, far);
+    assert.ok(f.birds.every((b) => !b.air && Math.abs(b.y - h(b.x)) < 1e-6)); assert.ok(f.birds.filter((b, i) => b.walked > start[i] + 0.2).length > n / 2);
+    F.pack(far); assert.ok(F.count >= n && F.count <= MAX_BIRDS && F.data.every(Number.isFinite)); assert.equal(F.draws.reduce((s, d) => s + d[4], 0), F.count);
+    const at = [f.x, f.z]; live(0.1, [f.birds[0].x + 3, 7, f.birds[0].z]); assert.ok(f.birds.every((b) => b.air)); live(1.5, far); assert.ok(f.birds.every((b) => b.y > h(b.x) + 0.5));
+    live(12, far); assert.ok(f.birds.every((b) => !b.air)); assert.ok(Math.hypot(f.x - at[0], f.z - at[1]) > 20);
+    const b = f.birds[0], y = b.y + 0.12, hit = F.onLine([b.x, y, b.z - 1], [b.x, y, b.z + 1], 0.16); assert.ok(hit && hit.flock === f);
+    assert.equal(F.onLine([b.x, y + 4, b.z - 1], [b.x, y + 4, b.z + 1], 0.16), null);
+    F.take(hit, far); assert.equal(f.birds.length, n - 1); assert.ok(f.birds.every((q) => q.air));
+    run(40, far, 100); assert.equal(F.flocks.size, 0);
+  });
+});
+
+describe('crates washed up on the beach', () => {
+  const beach = (x) => 1 + 0.01 * (x % 20); // all of it shore
+  const gen = (k) => () => (k = (k * 16807) % 2147483647) / 2147483647;
+
+  it('are whole, opened or broken, outward-facing and standing on the ground', () => {
+    for (const k of [0, 1, 2]) {
+      const m = meshCrate(k), b = m.build(), ys = m.p.filter((_, i) => i % 3 === 1);
+      assert.ok(m.p.every(Number.isFinite) && b.ib.length / 3 < 600); assert.ok(Math.min(...ys) > -0.08 && Math.min(...ys) < 0.05 && Math.max(...ys) < 0.7, `${k} ${Math.min(...ys)}`);
+      let vol = 0; // signed volume: positive when faces look outward
+      for (let i = 0; i < m.i.length; i += 3) { const [a, c, d] = [0, 1, 2].map((j) => m.p.slice(m.i[i + j] * 3, m.i[i + j] * 3 + 3)); vol += a[0] * (c[1] * d[2] - c[2] * d[1]) + a[1] * (c[2] * d[0] - c[0] * d[2]) + a[2] * (c[0] * d[1] - c[1] * d[0]); }
+      assert.ok(vol > 0, `${k} inside out`);
+    }
+  });
+
+  it('hold real items: mostly junk or nothing, rarely something useful or a piece of a map', () => {
+    for (const id of [...JUNK, ...GOOD.map((g) => g[0])]) assert.ok(ITEMS[id], id);
+    for (const id of JUNK) { assert.equal(ITEMS[id].kind, 'junk'); assert.ok(!RECIPES.some((r) => r.cost[id])); }
+    const rnd = gen(7);
+    for (const whole of [true, false]) {
+      let map = 0, good = 0; const N = 6000;
+      for (let i = 0; i < N; i++) { const u = unpack(whole, rnd); map += +u.map; good += +u.items.some(([id]) => !JUNK.includes(id)); assert.ok(u.items.every(([, n]) => n >= 1)); }
+      const c = CHANCES[whole ? 'whole' : 'broken']; assert.ok(Math.abs(map / N - c.map) < 0.02 && Math.abs(good / N - c.good) < 0.02); assert.ok((map + good) / N < 0.3);
+    }
+  });
+
+  it('lie on the shore only, stay searched, and are followed by others later', () => {
+    const eye = [0, 3, 0], F = createFlotsam({ landH: beach, clear: () => true }); F.update(eye);
+    const n = F.all.size; assert.ok(n > 3 && n <= MAX_FLOTSAM); F.pack(); assert.equal(F.count, n); assert.ok(F.data.every(Number.isFinite));
+    const dry = createFlotsam({ landH: () => 8, clear: () => true }); dry.update(eye); assert.equal(dry.all.size, 0);
+    const f = [...F.all.values()].find((q) => q.whole), ray = [[f.x, f.y + 3, f.z], [0, -1, 0], 4.5]; assert.equal(F.onRay(...ray).f, f);
+    assert.ok(F.depth(f.x, f.y + 0.3, f.z) > 0 && F.depth(f.x, f.y + 1.2, f.z) < 0);
+    const found = F.take(f); assert.equal(F.onRay(...ray), null);
+    const G = createFlotsam({ landH: beach, clear: () => true, saved: JSON.parse(JSON.stringify(F.export())) }); G.update(eye);
+    assert.ok(G.all.get(f.key).open); assert.deepEqual(G.take(G.all.get(f.key)), found);
+    G.tick(TIDE); G.update([9000, 3, 0]); G.update(eye); assert.ok(G.all.size && [...G.all.values()].every((q) => !q.open)); assert.equal(G.export().got.length, 0);
+    let ready = false; const L = createFlotsam({ landH: beach, clear: () => (ready ? true : null) }); L.update(eye); assert.equal(L.all.size, 0); ready = true; L.update(eye); assert.equal(L.all.size, n);
+  });
+
+  it('a piece of a map shows unknown land some way off, and nothing once all is known', () => {
+    for (let s = 1; s < 12; s++) {
+      const known = (i, j) => Math.hypot(i, j) < 8, p = mapPiece({ x: 0, z: 0, landH: () => 5, known, cell: 24, rnd: gen(s * 991) });
+      assert.ok(p.cells.length > 60 && p.cells.length < 260, `${p.cells.length}`); assert.ok(Math.hypot(p.x, p.z) > 250 && Math.hypot(p.x, p.z) < 1010);
+      assert.ok(p.cells.filter((c) => !known(...c.split(',').map(Number))).length > p.cells.length * 0.7);
+    }
+    assert.equal(mapPiece({ x: 0, z: 0, landH: () => 5, known: () => true, cell: 24, rnd: gen(3) }), null);
+    assert.equal(wayTo(0, -5), 'north'); assert.equal(wayTo(5, 0), 'east'); assert.equal(wayTo(-5, 5), 'south-west');
   });
 });

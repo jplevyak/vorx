@@ -23,7 +23,7 @@ npm run build      # single-file production bundle -> dist/index.html
 | `W A S D` / `Space` / `Shift` | Move / Jump (or swim up) / Sprint |
 | `1–9` / Scroll | Select hotbar slot (`4` = Build Hammer) |
 | `LMB` / `F` | Harvest, hunt, eat, place building, or anchor/connect belt |
-| `E` | Open machine config, Storage Crate, or Tier-2 Workbench |
+| `E` | Open machine config, Storage Crate, or Tier-2 Workbench; pick fruit; plant the fruit or nut in hand |
 | `Tab` / `I` / `J` | Inventory & Augments / Lore Codex |
 | `` ` `` / `F1` | Developer Console (`creative`, `tp`, `give`, `capstones`, `fly`, …) |
 | `G` / `Z C` / `R` (`Shift+R`) | Build mode (`SNAP`/`GRID`/`FREE`) / Cycle piece / Rotate `90°` (`15°`) |
@@ -33,9 +33,11 @@ npm run build      # single-file production bundle -> dist/index.html
 ## Architecture
 
 - `src/shaders/wgsl.js` — Custom WGSL compute/render shaders (voxel terrain density, triplanar PBR, ocean swell & underwater rays, animated fauna, Fresnel build hologram, power cables, conveyor chevrons, bloom & ACES post).
-- `src/world/` — Deterministic seeded macro-terrain (`terrain.js`), Surface Nets chunking & biome fauna/flora (`world.js`), and procedural meshes (`meshes.js`).
+- `src/world/` — Deterministic seeded macro-terrain (`terrain.js`), Surface Nets chunking & biome fauna/flora (`world.js`), the flowers of each region, tier and sub-biome (`flowers.js`), fruit and nut trees (`fruits.js`, `fruitMeshes.js`) and the orchards you plant (`planting.js`), drifting insect swarms, butterflies & fireflies (`insects.js`), flocks that land to walk and feed, and fly up when you come close (`flocks.js`), crates washed up on the beaches with junk, the odd useful thing and pieces of a map (`flotsam.js`), and procedural meshes (`meshes.js`).
 - `src/game/` — Player vitals/inventory (`player.js`), items & Tier-1/Tier-2 recipes (`items.js`), modular buildings, machine IN/OUT ports, spline belts & power graph (`buildings.js`), and chunk-independent factory simulation (`factory.js`).
 - `src/engine/` & `src/ui/` — Math, quality tiers, procedural Web Audio SFX, IndexedDB persistence, and HUD/modals.
+
+- `src/game/moth.js` — The Gloom Moth, a giant night hunter of the western forests: it circles, shrieks, dives, and is drawn to fires and light orbs.
 
 ## Roadmap
 
@@ -45,7 +47,7 @@ npm run build      # single-file production bundle -> dist/index.html
 - [x] **Milestone 4 — Base Building & Biome Fauna**: Modular structures with `SNAP`/`GRID`/`FREE` modes, hologram lock & nudge, OBB/ramp collision, Mana Lanterns, and huntable land & ocean fauna (rabbits, deer, shore crabs, snow hares, wolves, snow leopards, jellyfish, turtles, fish).
 - [x] **Milestone 5 — Factory Automation, Power & Logistics**: Wind Generators, Power Poles with auto-connecting sagging catenary power lines and connected grid simulation, Auto-Miners, Smelters, Constructors, Storage Crates, color-coded IN/OUT machine ports, rubberband spline conveyor belts with live moving cargo, and Tier-2 Workbench forging & permanent upgrades.
 - [x] **Milestone 6 — Exploration, Combat/Magic & Polish**:
-  - Craftable **Sailing Raft** (`⛵`) with dynamic wind gauge, 4-level sails, and rowing; **Mana Glider** (`🪂`) for highland gliding.
+  - Three craftable boats — **Log Raft** (`⛵`), nimble **Outrigger Canoe** (`🛶`), fast and steady **Longship** (`🚢`) — that heave, pitch, roll and heel on the wind-driven sea, with a wind gauge, 4-level sails, and rowing; **Mana Glider** (`🪂`) for highland gliding.
   - Active Mana spells (**Arcane Bolt**, **Light Orb**, **Harvest Pulse**), territorial predators (Timber Wolves & Snow Leopards), underwater breath bar (`O₂`), and safe shore respawn.
   - **Research Hub** (`📡`) 4-tier progression terminal, **Conveyor Splitter** (`🔀`) round-robin routing, **Mana Spire** (`🔮`), and expanded procedural Web Audio SFX.
 - [x] **Milestone 7 — Developer Console & Creative Mode**: In-game console (`` ` `` / `F1`) with history, autocomplete, `creative` mode, `tp`/`fly`/`noclip`/`give`/`capstones`, and live telemetry overlay.

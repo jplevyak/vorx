@@ -1,11 +1,12 @@
 // ============================================================================
 // Dynamic Spawners, Solitary Roamers, Anti-Kite Mob Subtype AI & Enemy Bolts
 // ============================================================================
-import { abs, atan2, clamp, cos, floor, hypot, max, min, qAxis, round, sin, TAU } from '../engine/math.js';
+import { abs, atan2, clamp, cos, floor, hypot, max, min, qAxis, qMul, round, sin, TAU } from '../engine/math.js';
 import { cardinalAt, landH } from '../world/terrain.js';
+import { stepMoth } from './moth.js';
 import { SPAWNER_DEFS, MOB_DEFS, rollStars, starStats } from './encounters.js';
 
-export const DYN_MOB_KEYS = ['goblin', 'golem', 'walker', 'strider', 'beast', 'serpent', 'insect', 'dragon', 'mythic', 'imp', 'drone'];
+export const DYN_MOB_KEYS = ['goblin', 'golem', 'walker', 'strider', 'beast', 'serpent', 'insect', 'dragon', 'mythic', 'imp', 'drone', 'moth'];
 export const MAX_DYN_MOBS = 24;
 
 export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash }) {
@@ -82,17 +83,18 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     for (const dm of dynMobs) if (!dm.dead && dm.spawnerId === spawnerId) dm.aggro = true;
   }
 
-  function tick({ dt, tNow, px, py, pz, vx, vz, canAggro, ciP, cjP, chunks, ckey }) {
+  function tick({ dt, tNow, px, py, pz, vx, vz, canAggro, ciP, cjP, chunks, ckey, dark = true, lit = false, lures = [] }) {
     // 1) Spawner wave ticks & Solitary Roamer activation in nearby chunks
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       const ch = chunks.get(ckey(ciP + di, cjP + dj));
       if (!ch) continue;
       if (ch.solitarySpawns) {
         for (const ss of ch.solitarySpawns) {
-          if (ss.spawned) continue;
+          if (ss.spawned || (MOB_DEFS[ss.mobId]?.nocturnal && !dark)) continue;
           if (hypot(ss.x - px, ss.z - pz) < 68 && dynMobs.length < 28) {
             ss.spawned = true;
-            spawnDynMob(ss.mobId, ss.x, ss.z, ss.ring || 1, ss.id);
+            const m = spawnDynMob(ss.mobId, ss.x, ss.z, ss.ring || 1, ss.id);
+            if (m && MOB_DEFS[ss.mobId].nocturnal) m.nest = ss; // goes at dawn, and is back the next night
           }
         }
       }
@@ -127,7 +129,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       if (m.dead) { dynMobs.splice(i, 1); continue; }
       const dxP = px - m.x, dzP = pz - m.z;
       const dP = hypot(dxP, dzP);
-      if (dP > 125) { dynMobs.splice(i, 1); continue; }
+      if (dP > 125) { if (m.nest) m.nest.spawned = false; dynMobs.splice(i, 1); continue; }
       if (canAggro && dP < m.aggroR) m.aggro = true;
       if (!canAggro) m.aggro = false;
       if (m.atkT > 0) m.atkT = max(0, m.atkT - dt);
@@ -147,7 +149,15 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         if (m.jumpY <= 0) { m.jumpY = 0; m.jumpVy = 0; }
       }
       const oxM = m.x, ozM = m.z;
-      if (m.aggro && dP > 0.1) {
+      if (m.role === 'swoop') {
+        const did = stepMoth(m, { dt, px, py, pz, dark, lit, canAggro, landH, lures, sfx: playSfx });
+        if (did === 'gone') { m.nest.spawned = false; dynMobs.splice(i, 1); continue; }
+        if (did === 'hit') {
+          const taken = max(2, round(m.dmg * (1 - min(0.65, (player.state.augBonuses?.armor || 0) * 0.025))));
+          player.takeDamage(taken, `${m.name} swept down on you! (-${taken} HP)`);
+          onDamageFlash(1.0); playSfx('bite');
+        }
+      } else if (m.aggro && dP > 0.1) {
         const nx = dxP / dP, nz = dzP / dP;
         const tx = -nz * (m.strafeDir || 1), tz = nx * (m.strafeDir || 1);
         m.yaw = atan2(nx, nz);
@@ -249,15 +259,16 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         }
       }
       const moved = hypot(m.x - oxM, m.z - ozM) > 0.005;
-      m.y = landH(m.x, m.z) + m.hoverY + (m.jumpY || 0) + (m.hoverY > 0 ? sin(tNow * 2.6 + i) * 0.18 : 0);
+      if (m.role !== 'swoop') m.y = landH(m.x, m.z) + m.hoverY + (m.jumpY || 0) + (m.hoverY > 0 ? sin(tNow * 2.6 + i) * 0.18 : 0);
       const bSlot = dynMobBufs[m.mesh];
       if (bSlot && bSlot.n < MAX_DYN_MOBS) {
         const o = bSlot.n * 12;
-        const q = qAxis(0, 1, 0, m.yaw);
-        const animCode = (m.swingT || 0) > 0 ? -4.0 : (moved ? -3.0 : -2.0);
+        let q = qAxis(0, 1, 0, m.yaw);
+        if (m.role === 'swoop') q = qMul(q, qMul(qAxis(0, 0, 1, m.bank), qAxis(1, 0, 0, m.tilt)));
+        const animCode = m.role === 'swoop' ? -2 - m.pose : (m.swingT || 0) > 0 ? -4.0 : (moved ? -3.0 : -2.0);
         bSlot.data[o] = m.x; bSlot.data[o + 1] = m.y; bSlot.data[o + 2] = m.z; bSlot.data[o + 3] = m.scale;
         bSlot.data[o + 4] = q[0]; bSlot.data[o + 5] = q[1]; bSlot.data[o + 6] = q[2]; bSlot.data[o + 7] = q[3];
-        bSlot.data[o + 8] = m.mat; bSlot.data[o + 9] = m.seed; bSlot.data[o + 10] = 1; bSlot.data[o + 11] = animCode;
+        bSlot.data[o + 8] = m.mat; bSlot.data[o + 9] = m.seed; bSlot.data[o + 10] = m.mat === 21 ? m.scale : 1; bSlot.data[o + 11] = animCode;
         bSlot.n++;
       }
     }

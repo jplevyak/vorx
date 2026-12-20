@@ -43,7 +43,7 @@ export const SKILL_DEFS = [
   },
   {
     id: 'sailing', name: 'Sailing', icon: '⛵', cat: 'mobility',
-    desc: 'Earned by sailing and rowing rafts. Increases top sailing speed and rudder responsiveness.',
+    desc: 'Earned by sailing and rowing boats. Increases top sailing speed and rudder responsiveness.',
     bonusText: (lvl) => `+${Math.floor(lvl * 0.8)}% Sail Spd · +${Math.floor(lvl * 0.6)}% Turn Rate`,
     perks: [[10, 'Trim Sails (+8% speed)'], [25, 'Nimble Tiller (+20% turn)'], [50, 'Sea Captain (+18% speed)']],
   },

@@ -3,7 +3,7 @@ import { sin, cos, min, max, abs, floor, ceil, PI, pow, hypot, round, TAU, rr, r
 // ---------------------------------------------------------------- leaf-card foliage
 // Alpha-tested leaf cards: one generated atlas for every plant, and mesh builders that carry UVs.
 
-export const LEAF_ATLAS = 1024; // px
+export const LEAF_ATLAS = 1024, LEAF_HIGH = 1536; // px
 const LEAF_MIPS = 7; // stop at 16 px (4 px per 256 px cell) so neighbouring cells never blend into each other
 // Atlas cells [x, y, w, h] in px. v runs from a leaf's base (y) to its tip (y + h).
 export const CELLS = {
@@ -13,6 +13,9 @@ export const CELLS = {
   fern: [[256, 512, 256, 512]],
   fan: [[512, 512, 256, 256]],
   ear: [[512, 768, 256, 256]],
+  oval: [[0, 1024, 256, 256], [256, 1024, 256, 256], [256, 1280, 256, 256]], // fruit trees
+  long: [[512, 1024, 256, 256], [768, 1024, 256, 256], [512, 1280, 256, 256]],
+  papaya: [[0, 1280, 256, 256]],
 };
 
 // Blade outlines: half-width at u (0 = stalk, 1 = tip) as a fraction of blade length
@@ -131,11 +134,31 @@ function paintEar({ W, blade }) {
   blade(W * 0.5, W * 0.02, PI / 2, W * 0.95, heart, { tone: 0.5, ribs: 8, pad: 0.5 });
 }
 
-// Returns [{ size, data }] rgba8 mips. Each cell's alpha is rescaled per mip so the fraction of texels passing
+// leaves along a twig: w, how broad; from and to, their length
+function paintSprig({ W, line, blade }, { n, w, from, to, spread, top }) {
+  const bow = rr(-0.08, 0.08), stem = (t) => [W * (0.5 + bow * sin(t * PI)), W * top * t];
+  for (let k = 0; k < 8; k++) line(...stem(k / 8), ...stem((k + 1) / 8), 2.4 - k * 0.2, 2.2 - k * 0.2);
+  for (let k = 0; k < n; k++) {
+    const t = mix(0.12, 0.96, k / (n - 1)), s = k & 1 ? 1 : -1;
+    blade(...stem(t), PI / 2 + s * mix(spread, spread * 0.55, t) * rr(0.85, 1.15), W * rr(from, to), lance(w * rr(0.9, 1.1)), { ribs: 6 });
+  }
+  blade(...stem(1), PI / 2 + rr(-0.15, 0.15), W * mix(from, to, 0.4), lance(w), { ribs: 6 });
+}
+
+function paintPapaya({ W, blade }) { // deep lobes around the stalk, each with lesser ones
+  const c = [W * 0.5, W * 0.35];
+  for (let i = 0; i < 9; i++) {
+    const k = (i * 4) % 9, off = (k / 8 - 0.5) * 2, a = PI / 2 + off * 2.55, L = W * mix(0.62, 0.36, Math.abs(off)), tone = i & 1 ? 0.42 : 0.6;
+    for (const s of [-1, 1]) blade(c[0] + cos(a) * L * 0.42, c[1] + sin(a) * L * 0.42, a + s * 0.6, L * 0.44, lance(0.15), { ribs: 0, tone });
+    blade(...c, a, L, lance(0.13), { ribs: 0, tone });
+  }
+}
+
+// Returns [{ size, high, data }] rgba8 mips. Each cell's alpha is rescaled per mip so the fraction of texels passing
 // alpha > 0.5 matches mip 0; otherwise distant plants thin out as alpha averages away.
 export function makeLeafAtlas() {
   rseed(907);
-  let size = LEAF_ATLAS, cur = new Float32Array(size * size * 4);
+  let size = LEAF_ATLAS, high = LEAF_HIGH, cur = new Float32Array(size * high * 4);
   for (let i = 0; i < cur.length; i += 4) cur[i + 1] = 0.5;
   for (const c of CELLS.oak) paintOakSprig(cellPainter(cur, c));
   for (const c of CELLS.pine) paintPineSpray(cellPainter(cur, c));
@@ -143,6 +166,9 @@ export function makeLeafAtlas() {
   for (const c of CELLS.fern) paintFrond(cellPainter(cur, c), { pairs: 22, from: 0.07, to: 0.95, angle: 1.3, width: 8.5, reach: (t) => 0.9 * pow(1 - t, 0.6) * min(1, 0.5 + t * 3) + 0.06 });
   for (const c of CELLS.fan) paintFan(cellPainter(cur, c));
   for (const c of CELLS.ear) paintEar(cellPainter(cur, c));
+  for (const c of CELLS.oval) paintSprig(cellPainter(cur, c), { n: 15, w: 0.25, from: 0.20, to: 0.27, spread: 1.25, top: 0.78 });
+  for (const c of CELLS.long) paintSprig(cellPainter(cur, c), { n: 19, w: 0.13, from: 0.28, to: 0.36, spread: 1.15, top: 0.74 });
+  for (const c of CELLS.papaya) paintPapaya(cellPainter(cur, c));
 
   const cells = Object.values(CELLS).flat();
   const cellAlpha = ([x0, y0, w, h], m) => {
@@ -154,8 +180,8 @@ export function makeLeafAtlas() {
   const mips = [];
   for (let m = 0; m < LEAF_MIPS; m++) {
     if (m) {
-      const half = size >> 1, next = new Float32Array(half * half * 4);
-      for (let y = 0; y < half; y++) for (let x = 0; x < half; x++) {
+      const half = size >> 1, hh = high >> 1, next = new Float32Array(half * hh * 4);
+      for (let y = 0; y < hh; y++) for (let x = 0; x < half; x++) {
         const o = (y * half + x) * 4;
         let aSum = 0, wSum = 0;
         for (let k = 0; k < 4; k++) {
@@ -166,9 +192,9 @@ export function makeLeafAtlas() {
         next[o] = aSum / 4;
         for (let ch = 1; ch < 4; ch++) next[o + ch] /= wSum;
       }
-      cur = next; size = half;
+      cur = next; size = half; high = hh;
     }
-    const data = new Uint8Array(size * size * 4);
+    const data = new Uint8Array(size * high * 4);
     for (let i = 0; i < cur.length; i++) data[i] = round(255 * clamp(cur[i], 0, 1));
     if (m) cells.forEach((c, ci) => {
       // the alpha that `target` of the texels exceed should land on the 0.5 cutoff
@@ -180,7 +206,7 @@ export function makeLeafAtlas() {
         data[o] = round(255 * clamp(cur[o] * scale, 0, 1));
       }
     });
-    mips.push({ size, data });
+    mips.push({ size, high, data });
   }
   return mips;
 }
@@ -193,7 +219,7 @@ const unit = (x, y, z) => { const l = hypot(x, y, z) || 1; return [x / l, y / l,
 // Growable leaf mesh: position, shading normal, aux, and a position inside an atlas cell
 export class LeafMesh {
   constructor() { this.d = []; this.i = []; this.n = 0; this.area = 0; }
-  v(p, n, aux, [cx, cy, cw, ch], u, v) { this.d.push(...p, ...n, aux, (cx + u * cw) / LEAF_ATLAS, (cy + v * ch) / LEAF_ATLAS); return this.n++; }
+  v(p, n, aux, [cx, cy, cw, ch], u, v) { this.d.push(...p, ...n, aux, (cx + u * cw) / LEAF_ATLAS, (cy + v * ch) / LEAF_HIGH); return this.n++; }
   quad(a, b, c, d) { this.i.push(a, b, c, a, c, d); }
   build() {
     const vb = new ArrayBuffer(this.n * LEAF_STRIDE), f = new Float32Array(vb), s8 = new Int8Array(vb), u16 = new Uint16Array(vb);
@@ -285,7 +311,7 @@ export function buildLeafCards(cards, lod = 0, cells = CELLS.oak) {
       // aux: 0 = shaded inside or underside of a clump, 1 = its sunlit top; card-to-card variation keeps leaves distinct
       const depth = clamp((hypot(...r) - 0.3) / 0.7, 0, 1);
       const aux = card.out ? clamp(card.aux + 0.22 * (t - 0.5), 0.02, 1) : clamp(0.34 + 0.2 * depth + 0.42 * clamp(l[1], -1, 1) + 0.14 * clamp(hypot(...l) - 0.5, 0, 1) + card.tone, 0.02, 1);
-      id.push(lm.v(p, q, aux, cells[cell], e, t));
+      id.push(lm.v(p, q, aux, cells[cell % cells.length], e, t));
     }
     lm.quad(id[0], id[1], id[3], id[2]);
   }
