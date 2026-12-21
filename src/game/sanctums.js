@@ -5,19 +5,19 @@
 export const SANCTUM_FORGES = {
   // West — Obsidian Veil (Occult / Arcane Magic)
   west_r1: {
-    id: 'west_r1', civ: 'west', ring: 1, archetype: 0, mat: 16, seed: 0.72,
+    id: 'west_r1', civ: 'west', ring: 1, archetype: 0, mat: 17, seed: 0.42,
     icon: '🌊', name: 'Runic Scrying Pond',
     dungeonName: 'Obsidian Rune-Labyrinth',
     desc: 'A glowing obsidian basin inside a West Ring 1 catacomb maze. Crafts Tier-1 Western Wands & Staves.',
   },
   west_r2: {
-    id: 'west_r2', civ: 'west', ring: 2, archetype: 1, mat: 20, seed: 0.55,
+    id: 'west_r2', civ: 'west', ring: 2, archetype: 1, mat: 17, seed: 0.55,
     icon: '🩸', name: 'Bloodstone Infusion Altar',
     dungeonName: 'Bloodstone Cloister Complex',
     desc: 'A rune-carved slab in a West Ring 2 cloister. Channels Crimson Ashwood & Blood-Quartz into Tier-2 Wands, Staves & Hexbows.',
   },
   west_r3: {
-    id: 'west_r3', civ: 'west', ring: 3, archetype: 2, mat: 20, seed: 0.88,
+    id: 'west_r3', civ: 'west', ring: 3, archetype: 2, mat: 17, seed: 0.70,
     icon: '⬛', name: 'Abyssal Reliquary Box',
     dungeonName: 'Abyssal Citadel Labyrinth',
     desc: 'A levitating obsidian puzzle-box in a West Capital maze. Forges Masterwork Void-Heart Staves, Wands & Runic Weapons.',
@@ -31,7 +31,7 @@ export const SANCTUM_FORGES = {
     desc: 'A bioluminescent mossy basin in an East Ring 1 ruin maze. Crafts Dew-Spring Wands & Thorn Arrows.',
   },
   east_r2: {
-    id: 'east_r2', civ: 'east', ring: 2, archetype: 1, mat: 15, seed: 0.82,
+    id: 'east_r2', civ: 'east', ring: 2, archetype: 1, mat: 17, seed: 0.82,
     icon: '🌿', name: 'Heartwood Seed-Table',
     dungeonName: 'Overgrown Grove Complex',
     desc: 'A living root altar in an East Ring 2 temple complex. Crafts Heartwood Prism Staves & Verdant Longbows.',
@@ -57,7 +57,7 @@ export const SANCTUM_FORGES = {
     desc: 'A precision heavy-arms gantry in a North Ring 2 foundry. Crafts Dominion Scatterguns, Autocannons & Steel Ordnance.',
   },
   north_r3: {
-    id: 'north_r3', civ: 'north', ring: 3, archetype: 3, mat: 18, seed: 0.80,
+    id: 'north_r3', civ: 'north', ring: 3, archetype: 3, mat: 18, seed: 0.70,
     icon: '☢️', name: 'Fission Rail-Forge',
     dungeonName: 'Reactor Ordnance Citadel',
     desc: 'A shielded nuclear weapons forge in a North Capital citadel. Crafts Dominion Rail Rifles, Siege Arbalests & Fission Ordnance.',
@@ -65,19 +65,19 @@ export const SANCTUM_FORGES = {
 
   // South — Solaris Lattice (Photonic / Energy Tech)
   south_r1: {
-    id: 'south_r1', civ: 'south', ring: 1, archetype: 1, mat: 17, seed: 0.65,
+    id: 'south_r1', civ: 'south', ring: 1, archetype: 1, mat: 18, seed: 0.82,
     icon: '💠', name: 'Quartz Focusing Bench',
     dungeonName: 'Quartz Cloister Maze',
     desc: 'A crystalline optics bench in a South Ring 1 cloister. Crafts Solaris Prism Arrows & early Photonic gear.',
   },
   south_r2: {
-    id: 'south_r2', civ: 'south', ring: 2, archetype: 1, mat: 17, seed: 0.85,
+    id: 'south_r2', civ: 'south', ring: 2, archetype: 1, mat: 18, seed: 0.85,
     icon: '⚡', name: 'Photonic Calibration Table',
     dungeonName: 'Concentric Lattice Maze',
     desc: 'A holographic lens rig in a South Ring 2 mirror-maze. Crafts Solaris Arc Carbines, Laser Rifles & Photonic Cells.',
   },
   south_r3: {
-    id: 'south_r3', civ: 'south', ring: 3, archetype: 2, mat: 17, seed: 0.95,
+    id: 'south_r3', civ: 'south', ring: 3, archetype: 2, mat: 18, seed: 0.95,
     icon: '☀️', name: 'Quantum Lattice Chamber',
     dungeonName: 'Grand Prism Spire-Complex',
     desc: 'A floating prism forge-chamber in a South Capital labyrinth. Crafts Solaris Plasma Cannons, Sabres, Lances & Quantum Cells.',

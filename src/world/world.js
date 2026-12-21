@@ -9,6 +9,8 @@ import {
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, NCHUNK,
   surfaceNets, sampler3,
 } from '../engine/math.js';
+import { wrecksNear } from './wrecks.js';
+import { caveCuts, cavesNear } from './caves.js';
 import { landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone } from './terrain.js';
 import { isHarvested } from '../engine/save.js';
 import { pickLoreForLocation, CASTAWAY_JOURNALS } from '../game/lore.js';
@@ -18,6 +20,7 @@ import { packGrass } from './grass.js';
 import { HERBS } from './herbs.js';
 import { FLOWERS, FLOWER_FAR, FLOWER_MESHES, bloomOdds, bloomsAt, meshIndex, pickBloom, seedOf } from './flowers.js';
 import { trunkOf } from './trunks.js';
+import { NESTS, creatureSeed } from './creatures.js';
 import { FRUITS, TREE_SHAPES, YOUNG, fruitSeed, fruitsAt } from './fruits.js';
 
 // Mystic/crystal region intensity (both on land and underwater)
@@ -65,10 +68,11 @@ export function chunkPrims(ci, cj) {
   const a = [];
   for (const m of mesas) a.push(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]);
   for (const m of arches) a.push(m[0], m[1], m[2], m[3], m[4], m[5], m[6], 0);
+  const cuts = caveCuts(ci, cj, mg); a.push(...cuts);
 
   return {
     data: new Float32Array(a.length ? a : [0, 0, 0, 0]),
-    n: [mesas.length, arches.length, 0, 0, 0],
+    n: [mesas.length, arches.length, cuts.length / 8, 0, 0],
   };
 }
 
@@ -193,7 +197,9 @@ export function* makeChunk(D, T, ci, cj) {
   const glint = (...a) => { nth++ % THIN || glints.push(...a); };
   const solids = [];
   const props = Array.from({ length: 6 }, () => Array.from({ length: nCells }, () => []));
+  const wrecks = wrecksNear(X0 + CHK / 2, Z0 + CHK / 2, CHK); // rocks and coral keep off their strongboxes
   const solid = (mesh, x, y, z, sc, q, mat, seed, ts = 1, bob = 0) => {
+    if ((mat === 1 || mat === 4 || mat === 5) && wrecks.some((w) => hypot(w.box.x - x, w.box.z - z) < 1.1 + sc * 1.2)) return;
     (mesh > 3 && mesh < 10 ? props[mesh - 4][cellOf(x, z)] : (solids[mesh] ||= [])).push(x, y, z, sc, q[0], q[1], q[2], q[3], mat, seed, ts, bob);
   };
   const chunks = Array.from({ length: NCHUNK }, () => Array.from({ length: nCells }, () => []));
@@ -855,6 +861,13 @@ export function* makeChunk(D, T, ci, cj) {
     }
   }
 
+  // crystals light the sea caves. Drawn from the cave itself, so that nothing else in the chunk shifts
+  for (const c of cavesNear(X0 + CHK / 2, Z0 + CHK / 2, CHK)) c.gems.forEach((g, k) => {
+    const id = `${c.id}:${k}`; if (!inC(g.x, g.z) || isHarvested(id)) return;
+    const q = qAxis(0, 1, 0, g.seed * TAU), instIdx = crystals.length / 12, hp = round(85 * g.s); crystals.push(g.x, g.y, g.z, g.s, q[0], q[1], q[2], q[3], 13, g.seed, 1, 0);
+    nodes.push({ id, name: 'Mana Crystal', type: 'crystal', x: g.x, y: g.y + 0.7 * g.s, z: g.z, r: 0.85 * g.s, h: 0, hp, maxHp: hp, drops: { mana_shard: max(1, round(2 * g.s)) }, bufKind: 'crystals', variant: 0, instIdx, sphRefs: addSph(g.x, g.y + 0.65 * g.s, g.z, 0.55 * g.s), capRefs: [], dead: false });
+  });
+
   // --- land rocks & outcrops across beaches, meadows & rocky highlands
   if (maxLandY > -1.5) {
     let seqRk = 0;
@@ -1465,7 +1478,7 @@ export function* makeChunk(D, T, ci, cj) {
           const q = qAxis(0, 1, 0, rot);
           const sc = kind === 4 ? rr(0.85, 1.15) : rr(0.92, 1.18);
           const instIdx = ruins[kind].length / 12;
-          ruins[kind].push(rx, ry - 0.15, rz, sc, q[0], q[1], q[2], q[3], mat, rnd(), 1, 0);
+          ruins[kind].push(rx, ry - 0.15, rz, sc, q[0], q[1], q[2], q[3], mat, kind === 1 || kind === 3 ? 0.8 + 0.19 * rnd() : 0.77 * rnd(), 1, 0); // above 0.78: Solaris alloy and heartwood
           addSph(rx, ry + 1.1 * sc, rz, 1.9 * sc);
           const lore = pickLoreForLocation(cAt, rnd());
           const id = `ruin:${ci}:${cj}:${seqR++}`;
@@ -1487,6 +1500,7 @@ export function* makeChunk(D, T, ci, cj) {
     }
   }
 
+  for (const w of wrecks) if (inC(w.x, w.z)) solid(11, w.x, w.y, w.z, 1, w.q, 3, 0);
   const sol = { data: [], ranges: [] };
   let si = 0;
   for (let m = 0; m < 13; m++) {
@@ -1594,7 +1608,7 @@ export function* makeChunk(D, T, ci, cj) {
       const q = qAxis(0, 1, 0, yaw);
       const sc = 1.0 + (sp.card.ring - 1) * 0.14;
       const instIdx = spawners[kind].length / 12;
-      spawners[kind].push(x, sp.h - 0.15, z, sc, q[0], q[1], q[2], q[3], def.mat, def.seed, 1, 0);
+      spawners[kind].push(x, sp.h - 0.15, z, sc, q[0], q[1], q[2], q[3], 28, creatureSeed(NESTS[kind], abs(x * 0.37 + z * 0.61) % 1), sc, -2); // a creature body (creatures.js), standing
       const hp = round(def.hp * (1 + (sp.card.ring - 1) * 0.45));
       nodes.push({
         id, name: `${def.icon} ${def.name} [Spawner]`, type: 'spawner', kind: def.id, spawnerKind: kind,

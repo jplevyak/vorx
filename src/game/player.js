@@ -2,13 +2,14 @@
 // player state: vitals (health, stamina, mana), 27-slot inventory & crafting
 // ============================================================================
 import { clamp } from '../engine/math.js';
-import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS, makeStack } from './items.js';
+import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS } from './items.js';
 import { SANCTUM_RECIPES } from './sanctums.js';
 import { FED, MEALS, bestFood, cleanHunger, tickHunger } from './hunger.js';
 import { LORE_MAP } from './lore.js';
 import { AUGMENTS, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS, augmentFitsSlot, computeAugmentBonuses } from './augments.js';
 import { SKILL_DEFS, SKILL_MAP, MAX_SKILL_LVL, xpForLevel, createSkillsState, computeSkillBonuses } from './skills.js';
 import { BUILD_MATERIALS } from './buildings.js';
+import { getDungeonSites } from '../world/dungeons.js';
 
 export const HOTBAR_PAGES = 8;
 export const SLOTS_PER_BAR = 10;
@@ -1014,7 +1015,8 @@ export function createPlayer() {
       state.discoveredEndgame.planar = !!data.discoveredEndgame.planar;
     }
     if (Array.isArray(data.discoveredForges)) {
-      state.discoveredForges = data.discoveredForges.filter((f) => f && f.siteId);
+      const at = new Map(getDungeonSites().map((s) => [s.siteId, s])); // some have been moved since, off the sea bed
+      state.discoveredForges = data.discoveredForges.filter((f) => f && f.siteId).map((f) => { const s = at.get(f.siteId); return s ? { ...f, x: s.x, z: s.z } : f; });
     }
     if (Array.isArray(data.spawnPos) && data.spawnPos.length === 3) {
       state.spawnPos = [Number(data.spawnPos[0]) || 0, Number(data.spawnPos[1]) || 0, Number(data.spawnPos[2]) || 0];

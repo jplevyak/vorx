@@ -20,6 +20,7 @@ import { biomeAt, biomeSpec, cardinalAt, landH, regionName, WORLD_SEED } from '.
 import {
   W_DENS, W_DETAIL, W_BLIT, W_WATER, W_SOLID, W_LEAF, W_ANIM, W_BIRD,
   W_SURF, W_SPR, W_RAYS, W_RBLUR, W_POST, W_GHOST, RAIN,
+  CREATURE_BONES,
 } from './shaders/wgsl.js';
 import {
   chunkPrims, buildTerrain, buildCollide, makeChunk, zoneP, BX, BY, SPAWN_XZ,
@@ -27,12 +28,17 @@ import {
 import {
   meshChunk, meshLathe, meshCoral, meshTubes, meshFluke, meshShip,
   meshManta,
-  meshTurtle, meshPalm, meshFanPalm, meshFern, meshElephantEar, meshFallenFrond, meshCoconut, meshLizard, meshSkeleton, meshSpawner, meshMob, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshBeltSeg, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshRuin, meshSanctumForge, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
+  meshTurtle, meshPalm, meshFanPalm, meshFern, meshElephantEar, meshFallenFrond, meshCoconut, meshLizard, meshSkeleton, meshMob, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
 } from './world/meshes.js';
+import { meshBeltSeg, meshRuin, meshSanctumForge } from './world/machines.js';
+import { meshDungeon } from './world/masonry.js';
 import { meshCrawler } from './world/crawlers.js';
+import { CREATURES, NESTS, meshCreature } from './world/creatures.js';
 import { meshSwimmer, FISH as FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA as TUNA_K, BARRACUDA, CHEVRON, SHARK as SHARK_K, DOLPHIN as DOLPHIN_K } from './world/fish.js';
 import { BIRDS, meshBird, meshTurkey } from './world/birds.js';
 import { createFlocks } from './world/flocks.js';
+import { wreckD, wrecksNear } from './world/wrecks.js';
+import { cavesNear, inCave } from './world/caves.js';
 import { createFlotsam, mapPiece, meshCrate, wayTo } from './world/flotsam.js';
 import { meshHand } from './world/hand.js';
 import { MAX_FIRES, createFires, flicker } from './world/fire.js';
@@ -50,12 +56,12 @@ import { getDungeonSites, findNearestDungeon } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectMood } from './world/insects.js';
 import { BOATS, SAILS, boatQ, driveBoat, hullPoints, onBoat, stepBoat } from './game/boats.js';
-import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, POWER_MAST_Y, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
+import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, mastOf, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
 import { POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, skyYield, tickFactory, windYield } from './game/factory.js';
 import { createHud } from './ui/hud.js';
 import { createDevConsole } from './ui/devconsole.js';
 import { COMPASS, fmtClock, createMapHud } from './ui/minimap.js';
-import { loadSave, writeSave, backupSave, clearSave, validateSaveData, setHarvestedList, markHarvested, getHarvestedList } from './engine/save.js';
+import { isHarvested, loadSave, writeSave, backupSave, clearSave, validateSaveData, setHarvestedList, markHarvested, getHarvestedList } from './engine/save.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -167,8 +173,10 @@ async function boot() {
       { binding: 13, visibility: VF, texture: {} },
       { binding: 14, visibility: VF, texture: { viewDimension: '3d' } },
       { binding: 15, visibility: VF, texture: { sampleType: 'depth' } },
+      { binding: 16, visibility: VF, buffer: { type: 'read-only-storage' } },
     ],
   });
+  const uboCr = device.createBuffer({ size: CREATURE_BONES.data.byteLength, usage: BU.STORAGE | BU.COPY_DST }); Q.writeBuffer(uboCr, 0, CREATURE_BONES.data); // the creatures' bones
   const mkBG0 = (u, sh, rn) => device.createBindGroup({
     layout: bgl0,
     entries: [
@@ -188,6 +196,7 @@ async function boot() {
       { binding: 13, resource: clouds.vShadow },
       { binding: 14, resource: clouds.vNoise },
       { binding: 15, resource: rn.createView() },
+      { binding: 16, resource: { buffer: uboCr } },
     ],
   });
   const bg0 = [0, 1].map((k) => mkBG0(ubo, tShadow[k], tRain));
@@ -424,10 +433,10 @@ async function boot() {
     for (const c of near) {
       for (let k = 0; k < 5; k++) put(RUIN[k], c.ruins[k]);
       for (let k = 0; k < 4; k++) put(SANCTUM_M[k], c.sanctumForges?.[k]);
-      put(DUNGEON_WALL_M, c.dungeonWalls); put(DUNGEON_PILLAR_M, c.dungeonPillars);
+      const D = DUNGEON_M[c.dungeonOf]; if (D) { put(D[0], c.dungeonWalls); put(D[1], c.dungeonPillars); }
     }
     for (let k = 0; k < NB_PIECES; k++) put(BMESH[k], bBufs[k]);
-    for (const t of LOG_TYPES) put(LOG_MESH[t], logBufs[t]);
+    for (const t of TIER_KEYS) put(TIER_MESH[t], tierBufs[t]);
     r.end();
   }
   const vRain = tRain.createView();
@@ -476,7 +485,7 @@ async function boot() {
     weatherSound.wind = windStr * (snowy ? 0.85 : 1); weatherSound.sea = sea.k; weatherSound.under = F[CY] < 0 && !UB[59];
     if ((roofT -= dt) > 0) return;
     roofT = 0.3;
-    weatherSound.roof = +roofOver(F[CX], F[CY], F[CZ]);
+    weatherSound.roof = +(roofOver(F[CX], F[CY], F[CZ]) || inCave(F[CX], F[CY], F[CZ]));
   }
   const roofOver = (x, y, z) => buildings.some((b) => ROOFS.has(b.type) && b.y > y - 0.2 && b.y < y + 14 && abs(b.x - x) < 1.7 && abs(b.z - z) < 1.7);
   // rain on a campfire out in the open puts it out, in about a quarter of a minute when it is heavy; snow does not
@@ -594,6 +603,10 @@ async function boot() {
   function frameFires(dt) {
     const yw = F[YAW], cp = cos(F[PIT]), right = [cos(yw), sin(yw)];
     fires.update(dt, F[TIME], [F[CX], F[CY], F[CZ]], buildings, [UB[76], UB[77]], lightOrbs, UB[63] * UB[99]);
+    for (const c of cavesNear(F[CX], F[CZ], 75)) for (const [from, to, reach, k] of [[0, 3, 10, 1.1], [3, 7, 11, 0.8]]) { // sea caves are lit by their crystals, those on the ledge and those in the pool, till you mine them
+      const left = c.gems.slice(from, to).filter((g, i) => !isHarvested(`${c.id}:${from + i}`)); if (!left.length) continue;
+      const mid = (v) => left.reduce((t, g) => t + g[v], 0) / left.length; fires.light(mid('x'), mid('y') + 1.2, mid('z'), reach, CAVE_GLOW, k * (left.length / (to - from)));
+    }
     if (torchAt.on && UB[59]) { // the flame trails behind a torch that is carried along
       const k = 1 - exp(-dt * 7), open = weatherSound.roof ? 0.1 : 0.5;
       torchAt.lx += (clamp(UB[76] * open - F[VX] * 0.13, -1.1, 1.1) - torchAt.lx) * k;
@@ -618,7 +631,7 @@ async function boot() {
   const flockBuf = device.createBuffer({ size: flocks.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   const grazing = createGrazing((x, z) => chunksNear(x, z), (c, from, to) => Q.writeBuffer(c.grass.buf, from * GRASS_STRIDE, c.grass.data, from * GRASS_STRIDE, (to - from) * GRASS_STRIDE));
   // what the sea has left on the beaches
-  const startFlotsam = (saved) => createFlotsam({ landH, saved, clear: (x, y, z) => (chunkAt(x, z) ? standClear(x, y, z) : null) });
+  const startFlotsam = (saved) => createFlotsam({ landH, saved, wrecks: (x, z, r) => [...wrecksNear(x, z, r), ...cavesNear(x, z, r)], clear: (x, y, z) => (chunkAt(x, z) ? standClear(x, y, z) : null) });
   let flotsam = startFlotsam();
   const flotsamBuf = device.createBuffer({ size: flotsam.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   function frameFlotsam() {
@@ -626,15 +639,15 @@ async function boot() {
     if (flotsam.pack()) Q.writeBuffer(flotsamBuf, 0, flotsam.data, 0, flotsam.count * 12);
   }
   function searchFlotsam(f) {
-    const { map, items } = flotsam.take(f), parts = [], from = f.whole ? 'Crate' : 'Broken Crate';
+    const { map, items } = flotsam.take(f), parts = [], from = f.box ? 'Strongbox' : f.whole ? 'Crate' : 'Broken Crate';
     const piece = map && mapPiece({ x: f.x, z: f.z, landH, cell: FOG_CELL, known: (i, j) => fogAllRevealed || explored.has(`${i},${j}`), rnd: Math.random });
     playSfx(map ? 'crystal' : 'chop');
+    for (const [id, n] of map && !piece ? [...items, ['pulped_book', 1]] : items) { const left = player.addItem(id, n); if (n > left) parts.push(`+${n - left} ${ITEMS[id].icon} ${ITEMS[id].name}`); }
     if (piece) {
       for (const k of piece.cells) explored.add(k);
       mapHud?.markDirty();
-      player.showLoot(`🗺️ Piece of a Map! It shows country ${round(hypot(piece.x - f.x, piece.z - f.z) / 10) * 10} m to the ${wayTo(piece.x - f.x, piece.z - f.z)}`, 4);
+      player.showLoot(`🗺️ Piece of a Map! It shows country ${round(hypot(piece.x - f.x, piece.z - f.z) / 10) * 10} m to the ${wayTo(piece.x - f.x, piece.z - f.z)}${parts.length ? ` · ${parts.join(' · ')}` : ''}`, 4);
     } else {
-      for (const [id, n] of map ? [['pulped_book', 1]] : items) { const left = player.addItem(id, n); if (n > left) parts.push(`+${n - left} ${ITEMS[id].icon} ${ITEMS[id].name}`); }
       player.showLoot(parts.length ? `${from}: ${parts.join(' · ')}` : `${from}: nothing but wet sand`, 2.4);
     }
     aimTarget = null; hudUI.setTarget(null); scheduleSave(); hudUI.sync();
@@ -764,6 +777,8 @@ async function boot() {
     return D;
   }
 
+  const CAVE_GLOW = [1.15, 1.05, 2.0, 0.06];
+  const landOver = (x, y, z) => (inCave(x, y, z) ? -9 : landH(x, z)); // the land you would be lifted onto if you had sunk into it: none from inside a cave
   async function groundY(x, z) {
     const D = await density(1, NY, 1, x, OY, z, chunkPrims(floor(x / CHK), floor(z / CHK)), NY);
     let y = -45;
@@ -830,8 +845,10 @@ async function boot() {
   let buildPreview = null; // { x, y, z, rot, snapped, ok, piece }
   let beltStart = null; // { x, y, z, dx, dz, buildingId, label }
   const bBufs = BUILD_PIECES.map(() => ({ n: 0, buf: null }));
-  const LOG_TYPES = ['foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar'];
-  const logBufs = Object.fromEntries(LOG_TYPES.map((t) => [t, { n: 0, buf: null }]));
+  const TIERED = ['foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar'];
+  // each material has its own shape for these; the stone ones are BMESH
+  const TIER_KEYS = ['wood', 'steel', 'solaris', 'obsidian', 'heartwood'].flatMap((k) => TIERED.map((t) => k + '_' + t));
+  const tierBufs = Object.fromEntries(TIER_KEYS.map((t) => [t, { n: 0, buf: null }]));
   const combatAI = createCombatAI({
     device, queue: Q, BU, player, playSfx,
     onDamageFlash: (v) => { player.state.damagePulse = max(player.state.damagePulse || 0, v); },
@@ -976,7 +993,7 @@ async function boot() {
     for (const c of chunks.values()) for (const f of c.flowers) if (f.n) clearFlowers(f, buildings);
     for (const c of chunks.values()) if (c.grass.n && clearGrass(c.grass, c.ci, c.cj, buildings)) Q.writeBuffer(c.grass.buf, 0, c.grass.data);
     const groups = BUILD_PIECES.map(() => []);
-    const logGroups = Object.fromEntries(LOG_TYPES.map((t) => [t, []]));
+    const tierGroups = Object.fromEntries(TIER_KEYS.map((t) => [t, []]));
     const beltSegs = [];
     for (const b of buildings) {
       const def = PIECE_MAP[b.type];
@@ -993,8 +1010,8 @@ async function boot() {
       const auxW = auxOf(b);
       const matTierId = b.matTier || def.defaultMat || null;
       const mt = matTierId ? BUILD_MAT_MAP[matTierId] : null;
-      const targetGroup = (matTierId === 'wood' && logGroups[b.type]) ? logGroups[b.type] : groups[def.idx];
-      drawnAt.set(b, [(matTierId === 'wood' && logBufs[b.type]) || bBufs[def.idx], targetGroup.length / 12]);
+      const targetGroup = tierGroups[matTierId + '_' + b.type] || groups[def.idx];
+      drawnAt.set(b, [tierBufs[matTierId + '_' + b.type] || bBufs[def.idx], targetGroup.length / 12]);
       targetGroup.push(b.x, b.y, b.z, 1, q[0], q[1], q[2], q[3], mt ? mt.mat : def.mat, mt ? mt.seed : 0.42, 1, auxW);
     }
     for (let i = 0; i < BUILD_PIECES.length; i++) {
@@ -1003,11 +1020,11 @@ async function boot() {
       bBufs[i].n = g.length / 12;
       if (bBufs[i].n > 0) bBufs[i].buf = buf(new Float32Array(g), BU.VERTEX);
     }
-    for (const t of LOG_TYPES) {
-      if (logBufs[t].buf) { logBufs[t].buf.destroy(); logBufs[t].buf = null; }
-      const g = logGroups[t];
-      logBufs[t].n = g.length / 12;
-      if (logBufs[t].n > 0) logBufs[t].buf = buf(new Float32Array(g), BU.VERTEX);
+    for (const t of TIER_KEYS) {
+      if (tierBufs[t].buf) { tierBufs[t].buf.destroy(); tierBufs[t].buf = null; }
+      const g = tierGroups[t];
+      tierBufs[t].n = g.length / 12;
+      if (tierBufs[t].n > 0) tierBufs[t].buf = buf(new Float32Array(g), BU.VERTEX);
     }
     if (beltSegBuf.buf) { beltSegBuf.buf.destroy(); beltSegBuf.buf = null; }
     beltSegBuf.n = beltSegs.length / 12;
@@ -1018,8 +1035,8 @@ async function boot() {
     const cables = [];
     for (let i = 0; i < net.links.length; i++) {
       const lk = net.links[i];
-      const p0 = [lk.a.x, lk.a.y + POWER_MAST_Y[lk.a.type], lk.a.z];
-      const p1 = [lk.b.x, lk.b.y + POWER_MAST_Y[lk.b.type], lk.b.z];
+      const p0 = mastOf(lk.a);
+      const p1 = mastOf(lk.b);
       const segs = catenarySegments(p0, p1);
       const live = lk.powered ? 1 : 0;
       for (let j = 0; j < segs.length; j++) {
@@ -1237,6 +1254,8 @@ async function boot() {
       return null;
     },
     birds: (name, d) => flocks.call(name, F[CX] + sin(F[YAW]) * d, F[CZ] - cos(F[YAW]) * d, d * 0.3),
+    caves: () => cavesNear(F[CX], F[CZ], 1500).map((w) => ({ ...w, d: hypot(w.mouth[0] - F[CX], w.mouth[1] - F[CZ]), way: wayTo(w.mouth[0] - F[CX], w.mouth[1] - F[CZ]) })).sort((a, b) => a.d - b.d),
+    wrecks: () => wrecksNear(F[CX], F[CZ], 1500).map((w) => ({ ...w, d: hypot(w.x - F[CX], w.z - F[CZ]), way: wayTo(w.x - F[CX], w.z - F[CZ]) })).sort((a, b) => a.d - b.d),
     crates: () => [...flotsam.all.values()].filter((f) => !f.open).map((f) => ({ ...f, d: hypot(f.x - F[CX], f.z - F[CZ]), way: wayTo(f.x - F[CX], f.z - F[CZ]) })).sort((a, b) => a.d - b.d),
     crate: (whole) => flotsam.call(F[CX] + sin(F[YAW]) * 2.6, F[CZ] - cos(F[YAW]) * 2.6, whole),
     grow: (days) => { growTrees(days * DAY_LEN); scheduleSave(); return planting.count(); },
@@ -1463,30 +1482,19 @@ async function boot() {
   const FLOWER_M = [false, true].map((far) => FLOWER_MESHES.map((f) => meshFlower(f, far).build())); meshes.push(...FLOWER_M.flat()); // near, far
   const LIZARD_M = meshLizard().build(); meshes.push(LIZARD_M);
   const SKELETON_M = meshSkeleton().build(); meshes.push(SKELETON_M);
-  const CRATE_M = [0, 1, 2].map((k) => meshCrate(k).build()); meshes.push(...CRATE_M);
-  const LOG_MESH = {};
-  for (const t of LOG_TYPES) {
-    const lm = meshBuilding('log_' + t).build();
-    LOG_MESH[t] = lm;
+  const CRATE_M = [0, 1, 2, 3, 4].map((k) => meshCrate(k).build()); meshes.push(...CRATE_M);
+  const TIER_MESH = {};
+  for (const t of TIER_KEYS) {
+    const lm = meshBuilding(t.replace(/^wood_/, 'log_')).build();
+    TIER_MESH[t] = lm;
     meshes.push(lm);
   }
-  const SPAWNER_M = [0, 1, 2, 3, 4, 5].map((k) => { const sm = meshSpawner(k).build(); meshes.push(sm); return sm; });
-  const DUNGEON_WALL_M = meshBuilding('wall').build(); meshes.push(DUNGEON_WALL_M);
-  const DUNGEON_PILLAR_M = meshBuilding('pillar').build(); meshes.push(DUNGEON_PILLAR_M);
+  const SPAWNER_M = NESTS.map((k) => { const sm = meshCreature(k).build(); meshes.push(sm); return sm; }); // the nests, on skeletons like the mobs
+  const DUNGEON_M = Object.fromEntries(['steel', 'solaris', 'obsidian', 'heartwood'].map((k) => [k, ['wall', 'pillar'].map((p) => { const dm = meshDungeon(k, p).build(); meshes.push(dm); return dm; })]));
   const SANCTUM_M = [0, 1, 2, 3].map((k) => { const sm = meshSanctumForge(k).build(); meshes.push(sm); return sm; });
   const DYN_MOB_M = {
-    goblin:  (() => { const mm = meshMob('goblin').build(); meshes.push(mm); return mm; })(),
-    golem:   (() => { const mm = meshMob('golem').build(); meshes.push(mm); return mm; })(),
-    walker:  (() => { const mm = meshMob('walker').build(); meshes.push(mm); return mm; })(),
-    strider: (() => { const mm = meshMob('strider').build(); meshes.push(mm); return mm; })(),
-    beast:   (() => { const mm = meshMob('beast').build(); meshes.push(mm); return mm; })(),
-    serpent: (() => { const mm = meshMob('serpent').build(); meshes.push(mm); return mm; })(),
-    insect:  (() => { const mm = meshMob('insect').build(); meshes.push(mm); return mm; })(),
-    dragon:  (() => { const mm = meshMob('dragon').build(); meshes.push(mm); return mm; })(),
-    mythic:  (() => { const mm = meshMob('mythic').build(); meshes.push(mm); return mm; })(),
-    imp: IMP,
-    drone: DRONE,
     moth: (() => { const mm = meshMob('moth').build(); meshes.push(mm); return mm; })(),
+    ...Object.fromEntries(CREATURES.map((k) => { const mm = meshCreature(k).build(); meshes.push(mm); return [k, mm]; })),
   };
   const BIRD_EXTRA = [3, 4, 5, 6, 7, 8, 9, 10, 11].map((k) => { const bm = meshBird(k).build(); meshes.push(bm); return bm; });
   const far = (m) => { const b = m.build(); meshes.push(b); return b; }; // the same animals for a distance
@@ -1647,6 +1655,7 @@ async function boot() {
     c.spawners = (Wd.spawners || [[], [], [], [], [], []]).map((s) => list(s, 12));
     c.dungeonWalls = list(Wd.dungeonWalls || [], 12);
     c.dungeonPillars = list(Wd.dungeonPillars || [], 12);
+    c.dungeonOf = Wd.dungeonPillars?.length ? (Wd.dungeonPillars[9] > 0.78 ? { 18: 'solaris', 17: 'heartwood' } : { 18: 'steel', 17: 'obsidian' })[Wd.dungeonPillars[8]] : null;
     c.sanctumForges = (Wd.sanctumForges || [[], [], [], []]).map((s) => list(s, 12));
     c.solitarySpawns = Wd.solitarySpawns || [];
     Q.writeTexture({ texture: tVol, origin: [slot(ci) * CVX / 2, 0, slot(cj) * CVX / 2] }, Wd.volD, { bytesPerRow: CVX, rowsPerImage: NY / 2 }, [CVX / 2, NY / 2, CVX / 2]);
@@ -2030,12 +2039,12 @@ async function boot() {
     for (const c of vis) if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
     for (let k = 0; k < 5; k++) for (const c of vis) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
     for (let k = 0; k < 6; k++) for (const c of vis) if (c.spawners?.[k]?.n) { r.setVertexBuffer(1, c.spawners[k].buf); r.drawIndexed(SPAWNER_M[k].ib.length, c.spawners[k].n, SPAWNER_M[k].i0, SPAWNER_M[k].v0, 0); }
-    for (const c of vis) if (c.dungeonWalls?.n) { r.setVertexBuffer(1, c.dungeonWalls.buf); r.drawIndexed(DUNGEON_WALL_M.ib.length, c.dungeonWalls.n, DUNGEON_WALL_M.i0, DUNGEON_WALL_M.v0, 0); }
-    for (const c of vis) if (c.dungeonPillars?.n) { r.setVertexBuffer(1, c.dungeonPillars.buf); r.drawIndexed(DUNGEON_PILLAR_M.ib.length, c.dungeonPillars.n, DUNGEON_PILLAR_M.i0, DUNGEON_PILLAR_M.v0, 0); }
+    for (const c of vis) if (c.dungeonWalls?.n) { const dm = DUNGEON_M[c.dungeonOf][0]; r.setVertexBuffer(1, c.dungeonWalls.buf); r.drawIndexed(dm.ib.length, c.dungeonWalls.n, dm.i0, dm.v0, 0); }
+    for (const c of vis) if (c.dungeonPillars?.n) { const dm = DUNGEON_M[c.dungeonOf][1]; r.setVertexBuffer(1, c.dungeonPillars.buf); r.drawIndexed(dm.ib.length, c.dungeonPillars.n, dm.i0, dm.v0, 0); }
     for (let k = 0; k < 4; k++) for (const c of vis) if (c.sanctumForges?.[k]?.n) { r.setVertexBuffer(1, c.sanctumForges[k].buf); r.drawIndexed(SANCTUM_M[k].ib.length, c.sanctumForges[k].n, SANCTUM_M[k].i0, SANCTUM_M[k].v0, 0); }
     for (const k of DYN_MOB_KEYS) if (dynMobBufs[k].n > 0) { const dm = DYN_MOB_M[k]; r.setVertexBuffer(1, dynMobBufs[k].buf); r.drawIndexed(dm.ib.length, dynMobBufs[k].n, dm.i0, dm.v0, 0); }
     for (let k = 0; k < NB_PIECES; k++) if (bBufs[k].n) { r.setVertexBuffer(1, bBufs[k].buf); r.drawIndexed(BMESH[k].ib.length, bBufs[k].n, BMESH[k].i0, BMESH[k].v0, 0); }
-    for (const t of LOG_TYPES) if (logBufs[t].n) { const lm = LOG_MESH[t]; r.setVertexBuffer(1, logBufs[t].buf); r.drawIndexed(lm.ib.length, logBufs[t].n, lm.i0, lm.v0, 0); }
+    for (const t of TIER_KEYS) if (tierBufs[t].n) { const lm = TIER_MESH[t]; r.setVertexBuffer(1, tierBufs[t].buf); r.drawIndexed(lm.ib.length, tierBufs[t].n, lm.i0, lm.v0, 0); }
     if (beltSegBuf.n > 0 && beltSegBuf.buf) { r.setVertexBuffer(1, beltSegBuf.buf); r.drawIndexed(BELT_SEG.ib.length, beltSegBuf.n, BELT_SEG.i0, BELT_SEG.v0, 0); }
     if (cableBuf.n > 0 && cableBuf.buf) { r.setVertexBuffer(1, cableBuf.buf); r.drawIndexed(CABLE_SEG.ib.length, cableBuf.n, CABLE_SEG.i0, CABLE_SEG.v0, 0); }
     if (orbCount > 0) { r.setVertexBuffer(1, orbBuf); r.drawIndexed(SPELL_ORB.ib.length, orbCount, SPELL_ORB.i0, SPELL_ORB.v0, 0); }
@@ -2101,8 +2110,7 @@ async function boot() {
       r.setPipeline(pJelly); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
       for (const c of vis) if (c.jellies.n) { r.setVertexBuffer(1, c.jellies.buf); r.drawIndexed(JELLY.ib.length, c.jellies.n, JELLY.i0, JELLY.v0, 0); }
       if (buildPreview && ghostCount > 0) {
-        const useLog = !ghostIsBeltSeg && isMaterialPiece(buildPreview.piece.id) && (BUILD_MATERIALS[buildMatIdx]?.id === 'wood');
-        const bm = ghostIsBeltSeg ? BELT_SEG : (useLog ? LOG_MESH[buildPreview.piece.id] : BMESH[buildPreview.piece.idx]);
+        const bm = ghostIsBeltSeg ? BELT_SEG : TIER_MESH[BUILD_MATERIALS[buildMatIdx]?.id + '_' + buildPreview.piece.id] || BMESH[buildPreview.piece.idx];
         r.setPipeline(pGhost); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ghostBuf); r.setIndexBuffer(ibMesh, 'uint32');
         r.drawIndexed(bm.ib.length, ghostCount, bm.i0, bm.v0, 0);
       }
@@ -2136,8 +2144,7 @@ async function boot() {
       r.setPipeline(pJelly); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
       for (const c of vis) if (c.jellies.n) { r.setVertexBuffer(1, c.jellies.buf); r.drawIndexed(JELLY.ib.length, c.jellies.n, JELLY.i0, JELLY.v0, 0); }
       if (buildPreview && ghostCount > 0) {
-        const useLog = !ghostIsBeltSeg && isMaterialPiece(buildPreview.piece.id) && (BUILD_MATERIALS[buildMatIdx]?.id === 'wood');
-        const bm = ghostIsBeltSeg ? BELT_SEG : (useLog ? LOG_MESH[buildPreview.piece.id] : BMESH[buildPreview.piece.idx]);
+        const bm = ghostIsBeltSeg ? BELT_SEG : TIER_MESH[BUILD_MATERIALS[buildMatIdx]?.id + '_' + buildPreview.piece.id] || BMESH[buildPreview.piece.idx];
         r.setPipeline(pGhost); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ghostBuf); r.setIndexBuffer(ibMesh, 'uint32');
         r.drawIndexed(bm.ib.length, ghostCount, bm.i0, bm.v0, 0);
       }
@@ -2307,6 +2314,7 @@ async function boot() {
       if (bd > best) best = bd;
     }
     best = max(best, flotsam.depth(px, py, pz));
+    for (const w of wrecksNear(px, pz, 28)) best = max(best, wreckD(w, px, py, pz));
     const fd = faunaD(px, py, pz);
     if (fd > best) best = fd;
     return best;
@@ -2429,7 +2437,7 @@ async function boot() {
       }
     },
   });
-  const { mmBox, wgBox, bmBox, minimap, windGauge, bigMap } = mapHud;
+  const { mmBox, bmBox, minimap, windGauge, bigMap } = mapHud;
 
   // ---------------------------------------------------------------- raycast targeting & harvesting
   const ZERO_INST = new Float32Array(12);
@@ -2498,7 +2506,7 @@ async function boot() {
     }
     {
       const f = flotsam.onRay([ox, oy, oz], [dx, dy, dz], min(bestT, 4.5));
-      if (f) { bestT = f.dist; best = { chunk: null, dist: f.dist, node: { id: `flotsam${f.f.key}`, type: 'flotsam', name: f.f.whole ? 'Washed-Up Crate' : 'Broken Crate', hp: 1, maxHp: 1, flotsam: f.f } }; }
+      if (f) { bestT = f.dist; best = { chunk: null, dist: f.dist, node: { id: `flotsam${f.f.key}`, type: 'flotsam', name: f.f.box ? 'Strongbox' : f.f.whole ? 'Washed-Up Crate' : 'Broken Crate', hp: 1, maxHp: 1, flotsam: f.f } }; }
     }
     if (oy < 3) {
       const near = [];
@@ -2820,11 +2828,11 @@ async function boot() {
     cableGhostCount = 0;
     if (isPowerNode(piece.id)) {
       const targets = previewPowerTargets(buildings, piece.id, buildPreview.x, buildPreview.y, buildPreview.z);
-      const p0 = [buildPreview.x, buildPreview.y + POWER_MAST_Y[piece.id], buildPreview.z];
+      const p0 = mastOf({ ...buildPreview, type: piece.id });
       let n = 0;
       for (let ti = 0; ti < targets.length && n < MAX_CABLE_GHOST; ti++) {
         const t = targets[ti];
-        const segs = catenarySegments(p0, [t.x, t.y + POWER_MAST_Y[t.type], t.z]);
+        const segs = catenarySegments(p0, mastOf(t));
         for (let si = 0; si < segs.length && n < MAX_CABLE_GHOST; si++) {
           const s = segs[si];
           const o = n * 12;
@@ -3363,7 +3371,7 @@ async function boot() {
   let hudStats = false, menu = true;
   let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kj = 0, kd = 0, ks = 0;
   let mdx = 0, mdy = 0, lkx = 0, lky = 0, l2x = 0, l2y = 0;
-  let hN = 0, hMax = 0, hMin = 1e9, hPer = 1e9, hLate = 0, hTot = 0;
+  let hN = 0, hMax = 0, hMin = 1e9;
   let tId = -1, tN = 0, tx0 = 0, ty0 = 0, tx = 0, ty = 0;
 
   const bPlay = $('d');
@@ -3594,7 +3602,7 @@ async function boot() {
       case 'ShiftLeft': case 'ShiftRight': ks = v; break;
       default:
         if (v && !e.repeat) {
-          if (e.code === 'F3' || e.code === 'KeyH') { e.preventDefault(); hudStats = !hudStats; hTot = 0; hPer = 1e9; F[HUDT] = 1; if (!hudStats) info.textContent = ''; }
+          if (e.code === 'F3' || e.code === 'KeyH') { e.preventDefault(); hudStats = !hudStats; F[HUDT] = 1; if (!hudStats) info.textContent = ''; }
           else if (e.code === 'KeyP') mute();
           else if (e.code === 'KeyM') bmBox.hidden = !bmBox.hidden;
           else if (e.code === 'KeyN') mmBox.hidden = !mmBox.hidden;
@@ -3880,7 +3888,7 @@ async function boot() {
           x = F[CX]; z = F[CZ]; vx = vz = 0; g = ground(x, y + 0.2, z, 14);
         }
         F[GND] = g;
-        const lhWalk = landH(x, z);
+        const lhWalk = landOver(x, y, z);
         if (g > 1e8 && lhWalk > 0.5) {
           // Clipped into a slope/rock/bed — lift cleanly onto the surface instead of dropping underground
           const safeG = max(lhWalk, footY);
@@ -4287,7 +4295,7 @@ async function boot() {
           }
         }
         if (predAtkCd > 0) predAtkCd = max(0, predAtkCd - dt);
-        const canAggro = !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.god && landH(F[CX], F[CZ]) > -0.35;
+        const canAggro = !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.god && landOver(F[CX], F[CY], F[CZ]) > -0.35; // nothing that walks the land can get at you in a sea cave
         const ciP = floor(F[CX] / CHK), cjP = floor(F[CZ] / CHK);
         const isNightPred = dayTime < 0.25 || dayTime > 0.73;
         // Dynamic Spawners, Solitary Roamers, Mob Subtype AI & Enemy Bolts
@@ -4474,7 +4482,7 @@ async function boot() {
           player.state.oxygen = player.state.maxOxygen;
           const sp = player.state.spawnPos;
           if (sp) {
-            const gy = landH(sp[0], sp[2]);
+            const gy = landOver(sp[0], sp[1] + 1, sp[2]);
             const baseY = max(sp[1], gy, 1.5);
             F[CX] = sp[0]; F[CY] = baseY + EYE + 0.35; F[CZ] = sp[2];
             F[WALK] = 1; F[GND] = baseY;
@@ -4493,7 +4501,7 @@ async function boot() {
 
       if (!menu && !invOpen && !machOpen && !devOpen) {
         if (!dev.fly && !dev.noclip && !sailingRaft && !drivingTank) {
-          const lhSafe = landH(F[CX], F[CZ]);
+          const lhSafe = landOver(F[CX], F[CY], F[CZ]);
           if (lhSafe > 0.8 && F[CY] < lhSafe + 0.35) {
             F[CY] = lhSafe + EYE;
             F[VY] = 0;
@@ -4683,7 +4691,7 @@ async function boot() {
     bigMap();
 
     if (hudStats) {
-      hN++; if (dtr > hMax) hMax = dtr; if (dtr < hMin) hMin = dtr; if (dtr > hPer * 1.5) { hLate++; hTot++; }
+      hN++; if (dtr > hMax) hMax = dtr; if (dtr < hMin) hMin = dtr;
       F[HUDT] += dtr / 1000;
       if (F[HUDT] > 0.35) {
         const fps = (hN / F[HUDT]).toFixed(0);
@@ -4699,7 +4707,7 @@ async function boot() {
           `XYZ: ${F[CX].toFixed(1)}, ${F[CY].toFixed(1)}, ${F[CZ].toFixed(1)}  ·  Chunk (${ci}, ${cj})  ·  Facing ${dir} (${hd.toFixed(0)}° / ${(F[PIT] * 180 / PI).toFixed(0)}°)\n` +
           `Region: ${regionName(F[CX], F[CZ])}  ·  Ring ${card.ring} (${round(card.dist)}m)  ·  N:${round(card.wN * 100)} S:${round(card.wS * 100)} E:${round(card.wE * 100)} W:${round(card.wW * 100)} WZ:${round(card.warZone * 100)}\n` +
           `World: ${fmtClock(dayTime)}  ·  ${raining && F[CY] > UB[106] ? 'Snow' : weather.name()}  ·  Wind ${mph} mph  ·  Chunks ${chunks.size}  ·  Buildings ${buildings.length}  ·  ${fl}`;
-        F[HUDT] = 0; hPer = hMin; hN = 0; hMax = 0; hMin = 1e9; hLate = 0;
+        F[HUDT] = 0; hN = 0; hMax = 0; hMin = 1e9;
       }
     }
   }

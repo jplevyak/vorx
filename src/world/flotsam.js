@@ -1,8 +1,9 @@
 // ============================================================================
-// flotsam: crates and bits of crates that the sea leaves on the beaches, and what is in them
+// flotsam: crates and bits of crates that the sea leaves on the beaches, the strongboxes of wrecks, and what is in them
 // ============================================================================
 // Every stretch of shore gets another chance each few days, drawn from the seed, so a beach is worth walking again later
 import { abs, ceil, cos, floor, hypot, Mesh, min, max, mix, PI, qAxis, qFromY, qMul, sin, TAU } from '../engine/math.js';
+import { BOARD, END, board as timber, partCode } from './carpentry.js';
 import { hash2u } from './terrain.js';
 
 export const TIDE = 720 * 4; // seconds a crate lies there (four days)
@@ -28,6 +29,12 @@ export function unpack(whole, rnd) {
     items.push([id, floor(mix(lo, hi + 1, rnd()))]);
   } else if (u < c.map + c.good + c.junk) { junk(); if (whole && rnd() < 0.5) junk(); }
   return { map: false, items };
+}
+
+// a wreck's strongbox always holds a piece of a map and two useful things, more of them than a crate would
+export function unpackBox(rnd) {
+  const left = [...GOOD], items = [0, 1].map(() => { const [[id, , hi]] = left.splice(floor(rnd() * left.length), 1); return [id, hi > 1 ? hi + floor(rnd() * 4) : 1]; });
+  return { map: true, items };
 }
 
 // ---------------------------------------------------------------- pieces of a map
@@ -61,7 +68,8 @@ export const wayTo = (dx, dz) => WAYS[((Math.round(Math.atan2(dz, dx) / (PI / 4)
 
 // ---------------------------------------------------------------- where they lie
 // clear(x, y, z): room there, or null while that ground is not loaded
-export function createFlotsam({ landH, clear, saved }) {
+// wrecks(x, z, r): those about (see wrecks.js). More washes up near one
+export function createFlotsam({ landH, clear, saved, wrecks = () => [] }) {
   let t = Number.isFinite(saved?.t) ? saved.t : 0, calls = 0;
   const got = new Set(Array.isArray(saved?.got) ? saved.got : []), all = new Map(), bare = new Set(); // searched; lying about; stretches with none
   const data = new Float32Array(MAX_FLOTSAM * 12);
@@ -74,7 +82,7 @@ export function createFlotsam({ landH, clear, saved }) {
   }
   function settle(i, j, n) { // what a stretch holds: a crate, null for nothing, undefined if it cannot be told yet
     const s = 82000 + (n % 4000) * 24, h = (k) => hash2u(i, j, s + k);
-    if (h(0) > ODDS) return null;
+    if (h(0) > ODDS && (h(0) > 0.85 || !wrecks((i + 0.5) * CELL, (j + 0.5) * CELL, 110).length)) return null;
     for (let k = 0; k < 10; k++) {
       let x = (i + h(2 + k * 2)) * CELL, z = (j + h(3 + k * 2)) * CELL, y = landH(x, z); const want = mix(LOW + 0.1, HIGH - 0.2, h(22));
       for (let q = 0; q < 5 && abs(y - want) > 0.15; q++) { // beaches are narrow: go down (or up) the slope to it
@@ -100,18 +108,19 @@ export function createFlotsam({ landH, clear, saved }) {
         const f = settle(i, j, turnOf(i, j));
         if (f) all.set(key, f); else if (f === null) bare.add(key);
       }
+      for (const w of wrecks(eye[0], eye[2], FAR)) if (!all.has(w.id)) all.set(w.id, { key: w.id, box: true, whole: true, kept: true, ...w.box, seed: hash2u(floor(w.x), floor(w.z), 5), q: qAxis(0, 1, 0, w.box.yaw), open: got.has(w.id) });
       if (bare.size > 3000) bare.clear();
       for (const [key, f] of all) { // the sea takes them back, but not while you look
         const d = hypot(f.x - eye[0], f.z - eye[2]), [i, j, n] = key.split(',').map(Number);
         if (d > FAR + CELL * 2 || (d > 45 && !f.kept && n !== turnOf(i, j))) all.delete(key);
       }
     },
-    // fills data, sorted into draws: [0 shut, 1 opened, 2 broken; first; count]
+    // fills data, sorted into draws: [0 shut, 1 opened, 2 broken, 3 and 4 a strongbox shut and opened; first; count]
     pack() {
       let o = 0; api.draws.length = 0;
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < 5; k++) {
         const first = o;
-        for (const f of all.values()) if ((f.whole ? +f.open : 2) === k && o < MAX_FLOTSAM) data.set([f.x, f.y - 0.05, f.z, 1, ...f.q, 15, f.seed, 1, 0], o++ * 12);
+        for (const f of all.values()) if ((f.box ? 3 + f.open : f.whole ? +f.open : 2) === k && o < MAX_FLOTSAM) data.set([f.x, f.y - 0.05, f.z, 1, ...f.q, 15, f.seed, 1, 0], o++ * 12);
         if (o > first) api.draws.push([k, first, o - first]);
       }
       return (api.count = o);
@@ -140,13 +149,14 @@ export function createFlotsam({ landH, clear, saved }) {
     // search one: what was in it. The same crate always holds the same, so loading a save changes nothing
     take(f) {
       f.open = true; got.add(f.key);
+      if (f.box) { let n = 0; return unpackBox(() => hash2u(floor(f.x), floor(f.z), 6e5 + n++)); }
       const [i, j, n] = f.key.split(',').map(Number); let k = 0;
       return unpack(f.whole, () => hash2u(i, j, 5e5 + (n % 4000) * 16 + k++));
     },
     // for the console: one at a place, whatever the place
     call(x, z, whole, seed = Math.random()) { const f = make(`${floor(seed * 1e6)},${calls++},0`, x, z, whole, seed); f.kept = true; all.set(f.key, f); return f; },
     export() {
-      const now = [...got].filter((key) => { const [i, j, n] = key.split(',').map(Number); return n === turnOf(i, j); });
+      const now = [...got].filter((key) => { const [i, j, n] = key.split(',').map(Number); return /^(wreck|cave)/.test(key) || n === turnOf(i, j); });
       return { t, got: now };
     },
   };
@@ -156,19 +166,27 @@ export function createFlotsam({ landH, clear, saved }) {
 // ---------------------------------------------------------------- meshes
 // Timber of wgsl.js (15): aux -.1 is board bleached by the sea, .5 rusted iron
 const WOOD = -0.1, IRON = 0.5;
-// a board with its middle at c and half sizes h, turned by yaw (about y), then tilt (about its own x) and roll (about its own z)
-function board(m, c, h, aux = WOOD, yaw = 0, tilt = 0, roll = 0, broken = 0) {
-  const P = (x, y, z) => {
-    const x1 = x * cos(roll) - y * sin(roll), y1 = x * sin(roll) + y * cos(roll), y2 = y1 * cos(tilt) - z * sin(tilt), z2 = y1 * sin(tilt) + z * cos(tilt);
-    return [c[0] + x1 * cos(yaw) + z2 * sin(yaw), c[1] + y2, c[2] - x1 * sin(yaw) + z2 * cos(yaw)];
-  };
-  const [a, b, d] = h, e = a * (1 - broken); // a snapped end is cut on the slant
-  const v = [[-a, -b, -d], [a, -b, -d], [a, b, -d], [-a, b, -d], [-a, -b, d], [e, -b, d], [e, b, d], [-a, b, d]].map((p) => P(...p));
-  for (const f of [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [3, 7, 6, 2], [0, 4, 7, 3], [1, 2, 6, 5]]) m.quad(...f.map((i) => m.v(...v[i], aux)));
+const board = (m, c, h, aux = WOOD, yaw = 0, tilt = 0, roll = 0, broken = 0) => timber(m, c, h, aux, { yaw, tilt, roll, broken });
+
+// a strongbox: boards bound with iron under a rounded lid, shut or thrown back
+function meshBox(open) {
+  const m = new Mesh(), L = 0.46, W = 0.29, H = 0.36, wood = partCode(BOARD, 0), N = 7, o = { endAux: partCode(END, 0) };
+  for (const y of [0.1, 0.27]) { for (const s of [-1, 1]) { timber(m, [0, y, s * W], [L, 0.083, 0.022], wood, o); timber(m, [s * (L - 0.022), y, 0], [0.022, 0.083, W - 0.02], partCode(BOARD, 2)); } }
+  timber(m, [0, 0.03, 0], [L, 0.02, W], wood);
+  const lid = (a, r, x) => { const y = sin(a) * r * 0.72, z = cos(a) * r, c = open ? cos(-1.75) : 1, s = open ? sin(-1.75) : 0, zz = z + W; return [x, H + y * c - zz * s, -W + y * s + zz * c]; }; // hinged along the back
+  const arc = (r, x0, x1, aux) => { for (let k = 0; k < N; k++) { const a = PI * k / N, b = PI * (k + 1) / N; m.quad(...[lid(a, r, x1), lid(b, r, x1), lid(b, r, x0), lid(a, r, x0)].map((p) => m.v(...p, aux))); m.quad(...[lid(a, r - 0.03, x0), lid(b, r - 0.03, x0), lid(b, r - 0.03, x1), lid(a, r - 0.03, x1)].map((p) => m.v(...p, aux)));
+    for (const [x, f] of [[x0, 1], [x1, 0]]) { const q = [lid(a, r, x), lid(b, r, x), lid(b, r - 0.03, x), lid(a, r - 0.03, x)]; m.quad(...(f ? q : q.reverse()).map((p) => m.v(...p, aux))); } } };
+  arc(W + 0.022, -L, L, wood);
+  for (const x of [-L + 0.02, L - 0.02]) for (let k = 1; k < N - 1; k++) { const t = [lid(0, W, x), lid(PI * k / N, W, x), lid(PI * (k + 1) / N, W, x)]; m.tri(...t.map((p) => m.v(...p, wood))); m.tri(...t.reverse().map((p) => m.v(...p, wood))); }
+  for (const x of [-0.3, 0.3]) { arc(W + 0.034, x - 0.03, x + 0.03, IRON); for (const s of [-1, 1]) timber(m, [x, H / 2, s * (W + 0.024)], [0.03, H / 2, 0.008], IRON); }
+  for (const x of [-1, 1]) for (const z of [-1, 1]) timber(m, [x * (L - 0.02), 0.06, z * (W - 0.01)], [0.035, 0.06, 0.045], IRON);
+  timber(m, [0, H - 0.07, W + 0.03], [0.055, 0.07, 0.014], IRON);
+  return m;
 }
 
-// 0 shut, 1 opened, 2 broken. About 0.95 m long, standing on y = 0
+// 0 shut, 1 opened, 2 broken; 3 and 4 a strongbox, shut and opened. About 0.95 m long, standing on y = 0
 export function meshCrate(kind) {
+  if (kind > 2) return meshBox(kind === 4);
   const m = new Mesh(), L = 0.46, W = 0.31, H = 0.58, T = 0.016;
   if (kind < 2) {
     for (let k = 0; k < 4; k++) { // the sides, four boards high with gaps between

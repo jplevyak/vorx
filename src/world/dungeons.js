@@ -1,7 +1,7 @@
 // ============================================================================
 // Procedural Civilization-Tier Dungeons, Building Complexes & Mazes
 // ============================================================================
-import { abs, cos, floor, hypot, max, PI, qAxis, round, sin, TAU } from '../engine/math.js';
+import { abs, cos, floor, hypot, max, PI, qAxis, round, sin } from '../engine/math.js';
 import { landH, WORLD_SEED } from './terrain.js';
 import { getSanctumForge } from '../game/sanctums.js';
 
@@ -61,6 +61,16 @@ export function getDungeonSites() {
           );
           const score = 20 - sl * 2.5 - abs(h - 10.5) * 0.4;
           if (score > bestScore) { bestScore = score; bestX = x; bestZ = z; bestY = h; }
+        }
+        // No dry ground there: look over the rest of that people's land in this ring, with draws of its own so the other sites stay put
+        const rng2 = makeRng((WORLD_SEED * 104729 + sites.length * 7907) | 0);
+        for (let t = 0; t < 1200 && bestScore < (t < 400 ? 8 : -1e8); t++) {
+          if (t === 0 && bestScore > -1e8) break;
+          const r = rMin + (rMax - rMin) * rng2(), a = baseAng + (rng2() - 0.5) * 1.3, x = round(cos(a) * r), z = round(sin(a) * r);
+          const half = (ring + 1.5) * 4, hs = [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]].map(([u, v]) => landH(x + u * half, z + v * half)), lo = Math.min(...hs), hi = max(...hs);
+          if (lo < 3.5 || hi > 23 || sites.some((s) => hypot(s.x - x, s.z - z) < 120)) continue;
+          const score = 20 - (hi - lo) * 1.6 - abs(hs[0] - 10.5) * 0.4;
+          if (score > bestScore) { bestScore = score; bestX = x; bestZ = z; bestY = hs[0]; }
         }
         // Fallback if unlucky in wedge
         if (bestScore < -1e8) {
@@ -129,9 +139,9 @@ export function buildDungeonInChunk({
     const oz = site.z - halfSpan;
     const mid = floor(N / 2);
 
-    // Wall material per civilization: West=16 (obsidian), North=18 (steel), South=17 (prism/quartz), East=15 (living stone/wood)
-    const wallMat = site.civ === 'north' ? 18 : site.civ === 'south' ? 17 : site.civ === 'west' ? 16 : 15;
-    const wallSeed = site.civ === 'south' ? 0.85 : site.civ === 'west' ? 0.18 : site.civ === 'east' ? 0.62 : 0.42;
+    // each people builds in its own material: steel in the north, Solaris alloy in the south, obsidian in the west, heartwood in the east
+    const wallMat = site.civ === 'north' || site.civ === 'south' ? 18 : 17;
+    const wallSeed = site.civ === 'south' || site.civ === 'east' ? 0.88 : 0.42;
 
     // 1) Recursive backtracker maze on N x N grid (horizontal & vertical walls)
     const hWalls = Array.from({ length: N + 1 }, () => new Uint8Array(N).fill(1));

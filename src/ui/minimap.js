@@ -1,7 +1,7 @@
 // ============================================================================
 // Biome Minimap, Full World Map (M) & Polar Wind-Efficiency Gauge
 // ============================================================================
-import { abs, ceil, clamp, cos, floor, hypot, mix, PI, round, sin, sstep, TAU } from '../engine/math.js';
+import { abs, ceil, clamp, cos, floor, mix, PI, round, sin, sstep, TAU } from '../engine/math.js';
 import { biomeAt, regionName, WORLD_SEED } from '../world/terrain.js';
 
 export const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -335,7 +335,7 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
   }
 
   return {
-    mmBox, wgBox, bmBox,
+    mmBox, bmBox,
     markDirty: () => { mmDirty = true; bmDirty = true; },
     minimap, windGauge, bigMap,
   };

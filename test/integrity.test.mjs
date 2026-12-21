@@ -9,13 +9,13 @@ import { stepMoth } from '../src/game/moth.js';
 import { createFires } from '../src/world/fire.js';
 import { createBurning, packBurn } from '../src/world/burning.js';
 import { FUEL, burnAux, cleanFire, createBlaze, fuelOf, refundPart } from '../src/world/blaze.js';
-import { BUILD_PIECES, BUILD_MATERIALS, PIECE_MAP, buildingPieceD, computePowerLinks } from '../src/game/buildings.js';
+import { BUILD_PIECES, BUILD_MATERIALS, MACHINE_PORTS, PIECE_MAP, POWER_MAST_Y, buildingPieceD, computePowerLinks, mastOf } from '../src/game/buildings.js';
 import { BOATS, boatQ, driveBoat, onBoat, stepBoat } from '../src/game/boats.js';
 import {
   POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, tickFactory, windYield,
 } from '../src/game/factory.js';
 import { validateSaveData } from '../src/engine/save.js';
-import { meshOak, meshPine, meshFern } from '../src/world/meshes.js';
+import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.js';
 import { GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, sea, seaGain, swellY } from '../src/engine/math.js';
 import { cardinalAt, landH } from '../src/world/terrain.js';
 import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
@@ -24,6 +24,12 @@ import { meshSwimmer } from '../src/world/fish.js';
 import { BIRDS, hipOf, meshBird, meshTurkey } from '../src/world/birds.js';
 import { MAX_BIRDS, WALKERS, createFlocks, walkersAt } from '../src/world/flocks.js';
 import { CHANCES, GOOD, JUNK, MAX_FLOTSAM, TIDE, createFlotsam, mapPiece, meshCrate, unpack, wayTo } from '../src/world/flotsam.js';
+import { isMachine, meshMachine, meshRuin, meshSanctumForge } from '../src/world/machines.js';
+import { caveCuts, caveD, cavesNear, inCave } from '../src/world/caves.js';
+import { getDungeonSites } from '../src/world/dungeons.js';
+import { isMasonry, meshDungeon } from '../src/world/masonry.js';
+import { isCarpentry, meshCarpentry } from '../src/world/carpentry.js';
+import { fromHull, hullBeam, hullDepth, hullSheer, toHull, wreckD, wrecksNear } from '../src/world/wrecks.js';
 import { meshHand } from '../src/world/hand.js';
 import { HERBS, meshHerb } from '../src/world/herbs.js';
 import { FLOWERS, FLOWER_MESHES, bloomsAt, clearFlowers, createShow, meshFlower, pickBloom } from '../src/world/flowers.js';
@@ -1027,5 +1033,86 @@ describe('crates washed up on the beach', () => {
     }
     assert.equal(mapPiece({ x: 0, z: 0, landH: () => 5, known: () => true, cell: 24, rnd: gen(3) }), null);
     assert.equal(wayTo(0, -5), 'north'); assert.equal(wayTo(5, 0), 'east'); assert.equal(wayTo(-5, 5), 'south-west');
+  });
+});
+
+describe('carpentry and wrecks', () => {
+  const span = (m, a) => { const v = m.p.filter((_, i) => i % 3 === a); return [Math.min(...v), Math.max(...v)]; };
+  it('builds every wooden piece facing outward, within the room it is given, of known parts', () => {
+    for (const t of ['log_wall', 'log_doorway', 'log_door', 'log_floor', 'log_foundation', 'log_pillar', 'log_ramp', 'log_roof', 'raft', 'crude_bed', 'bed', 'workbench']) {
+      assert.ok(isCarpentry(t)); const m = meshCarpentry(t); assert.ok(m.p.every(Number.isFinite) && m.i.length / 3 < 3000, `${t} ${m.i.length / 3}`);
+      let vol = 0; for (let i = 0; i < m.i.length; i += 3) { const [a, c, d] = [0, 1, 2].map((j) => m.p.slice(m.i[i + j] * 3, m.i[i + j] * 3 + 3)); vol += a[0] * (c[1] * d[2] - c[2] * d[1]) + a[1] * (c[2] * d[0] - c[0] * d[2]) + a[2] * (c[0] * d[1] - c[1] * d[0]); }
+      assert.ok(vol > 0, `${t} inside out`);
+      if (t.startsWith('log_')) { assert.ok(span(m, 0)[1] < 1.6 && span(m, 0)[0] > -1.6 && span(m, 1)[1] < 3.1, t); }
+      for (const a of new Set(m.aux)) { const k = Math.round(-a * 127) - 65; assert.ok(a === 0.5 || (k >= 0 && k < 32), `${t} part ${a}`); }
+    }
+  });
+  it('wrecks lie in the shallows, hold you up on deck, and can be entered at the breach', () => {
+    const all = wrecksNear(0, 0, 2500); assert.ok(all.length > 5); assert.deepEqual(wrecksNear(all[0].x, all[0].z, 5), [all[0]]);
+    for (const w of all) {
+      assert.ok(w.bed < -2 && w.bed > -4.5); const [x, y, z] = toHull(w, ...fromHull(w, 3, -2, 1)); assert.ok(Math.abs(x - 3) + Math.abs(y + 2) + Math.abs(z - 1) < 1e-6);
+      assert.ok(wreckD(w, ...fromHull(w, 2, hullSheer(2) - 0.14, 1)) > 0 && wreckD(w, ...fromHull(w, 2, hullSheer(2) + 1, 1)) < 0); // the deck, and the air over it
+      const at = (ph) => [hullSheer(-2) - (hullDepth(-2) + hullSheer(-2)) * Math.cos(ph) ** 0.66, hullBeam(-2) * Math.sin(Math.abs(ph)) ** 0.8 * Math.sign(ph)];
+      assert.ok(wreckD(w, ...fromHull(w, -2, ...at(-1.2))) > 0 && wreckD(w, ...fromHull(w, -2, ...at(0.9))) < 0); // planks, and the hole on the other side
+      assert.ok(wreckD(w, w.box.x, w.box.y + 0.5, w.box.z) < 0);
+    }
+    const w = all[0], F = createFlotsam({ landH: () => -3, clear: () => true, wrecks: wrecksNear }); F.update([w.x, 0, w.z]); const f = F.all.get(w.id); assert.ok(f.box && !f.open);
+    const got = F.take(f); assert.ok(got.map && got.items.length === 2 && got.items.every(([id, n]) => ITEMS[id] && n >= 1)); F.tick(TIDE * 3); assert.deepEqual(F.export().got, [w.id]);
+  });
+});
+
+describe('masonry and machines', () => {
+  const PLAIN = ['foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar'];
+  const reach = (m, type) => { let far = 0; const b = { type, x: 0, y: 0, z: 0, rot: 0 }; for (let i = 0; i < m.p.length; i += 3) far = Math.max(far, -buildingPieceD(b, m.p[i], m.p[i + 1], m.p[i + 2])); return far; };
+  it('shapes every piece in every material to the room it fills', () => {
+    for (const k of BUILD_MATERIALS) for (const t of PLAIN) {
+      const id = (k.id === 'wood' ? 'log' : k.id) + '_' + t, m = meshBuilding(id); assert.ok(k.id === 'wood' ? isCarpentry(id) : isMasonry(id), id);
+      assert.ok(m.p.length > 300 && m.p.every(Number.isFinite) && m.i.length / 3 < 3500, id); assert.ok(reach(m, t) < 0.45, `${id} ${reach(m, t)}`);
+    }
+  });
+  it('gives every other piece a shape, with mouths where the belts go and a mast where the wires meet', () => {
+    for (const p of BUILD_PIECES) { const m = meshBuilding(p.id); assert.ok(m.i.length > 300 && m.p.every(Number.isFinite), p.id); }
+    for (const [t, ports] of Object.entries(MACHINE_PORTS)) { const m = meshMachine(t); for (const q of ports) { let n = 0; for (let i = 0; i < m.p.length; i += 3) if (Math.hypot(m.p[i] - q.lx, m.p[i + 1] - q.ly, m.p[i + 2] - q.lz) < 0.3 && m.aux[i / 3] === (q.kind === 'in' ? -0.9 : 0.85)) n++; assert.ok(n > 20, `${t} ${q.label}`); } }
+    for (const t of Object.keys(POWER_MAST_Y)) { assert.ok(isMachine(t)); const m = meshMachine(t), [x, y, z] = mastOf({ type: t, x: 0, y: 0, z: 0, rot: 0 }); let d = 9; for (let i = 0; i < m.p.length; i += 3) d = Math.min(d, Math.hypot(m.p[i] - x, m.p[i + 1] - y, m.p[i + 2] - z)); assert.ok(d < 0.35, `${t} mast ${d}`); }
+  });
+  it('builds dungeon walls as wide as they block, and all the ruins and forges', () => {
+    for (const k of ['steel', 'solaris', 'obsidian', 'heartwood']) { const x = meshDungeon(k, 'wall').p.filter((_, i) => i % 3 === 0); assert.ok(Math.max(...x) > 1.97 && Math.min(...x) < -1.97, k); assert.ok(meshDungeon(k, 'pillar').i.length); }
+    for (let k = 0; k < 5; k++) assert.ok(meshRuin(k).p.every(Number.isFinite)); for (let k = 0; k < 4; k++) assert.ok(meshSanctumForge(k).p.every(Number.isFinite));
+  });
+});
+
+describe('sea caves and dry dungeons', () => {
+  it('sets every dungeon on dry land, well apart from its neighbours', () => {
+    const S = getDungeonSites(); assert.equal(S.length, 24);
+    for (const s of S) { assert.ok(landH(s.x, s.z) > 3.4, `${s.siteId} at ${landH(s.x, s.z)}`); for (const o of S) assert.ok(o === s || Math.hypot(o.x - s.x, o.z - s.z) > 60); }
+  });
+  it('cuts caves that open on the sea, keep a roof over them, and lead to a strongbox on a dry ledge', () => {
+    const all = cavesNear(0, 0, 2500); assert.ok(all.length > 8); assert.ok(all.some((c) => c.dive) && all.some((c) => !c.dive));
+    for (const c of all) {
+      const [x, y, z] = c.path[0]; assert.ok(landH(x, z) < -2 && caveD(c, x, y, z) > 2, c.id); assert.ok(Math.hypot(...c.mouth) >= 130);
+      for (const [px, py, pz, r] of c.path.slice(3)) for (let k = 0; k < 8; k++) assert.ok(landH(px + r * Math.cos(k * 0.785), pz + r * Math.sin(k * 0.785)) > py + r * 0.72 + 1.2, `${c.id} roof`);
+      assert.ok(c.box.y > 0.15 && c.box.y < 1 && caveD(c, c.box.x, c.box.y + 0.5, c.box.z) > 0 && caveD(c, c.box.x, c.box.y - 0.3, c.box.z) < 0, c.id);
+      for (let k = 0; k < c.path.length - 1; k++) for (let t = 0; t <= 1; t += 0.1) assert.ok(caveD(c, ...[0, 1, 2].map((i) => c.path[k][i] * (1 - t) + c.path[k + 1][i] * t)) > 2, `${c.id} blocked`);
+    }
+    for (const c of all) for (const g of c.gems) assert.ok(caveD(c, g.x, g.y + 0.3, g.z) > 0 && caveD(c, g.x, g.y - 0.1, g.z) < 0, `${c.id} crystal off the floor`);
+    for (const c of all) { const [x, y, z] = c.path[3]; assert.ok(inCave(x, y, z) && !inCave(x, landH(x, z) + 1.7, z), c.id); }
+    const c = all[0], cuts = caveCuts(Math.floor(c.x / CHK), Math.floor(c.z / CHK), 3); assert.ok(cuts.length >= 8 && cuts.length % 8 === 0);
+  });
+});
+
+describe('creatures', () => {
+  it('give every beast and creeping thing its own body, standing on the ground, with a skeleton the shader can read', async () => {
+    const { CREATURES, NESTS, KINDS, meshCreature, bonesOf, creatureBones } = await import('../src/world/creatures.js');
+    const { MOB_DEFS } = await import('../src/game/encounters.js'), { DYN_MOB_KEYS } = await import('../src/game/combatAI.js');
+    for (const d of Object.values(MOB_DEFS)) assert.ok(DYN_MOB_KEYS.includes(d.mesh), d.mesh);
+    const { SPAWNER_DEFS } = await import('../src/game/encounters.js'); assert.equal(NESTS.length, SPAWNER_DEFS.length);
+    for (const k of KINDS) {
+      const m = meshCreature(k), B = bonesOf(k); let lo = 9;
+      for (let i = 1; i < m.p.length; i += 3) lo = Math.min(lo, m.p[i]);
+      if (CREATURES.includes(k) && !['wasp', 'cinder', 'shaman', 'skimmer', 'aegis', 'node', 'sentinel', 'archon'].includes(k)) assert.ok(lo > -0.03 && lo < 0.02, `${k} feet at ${lo}`); assert.ok(B.length < 255, k);
+      B.forEach((b, i) => { assert.ok(b.parent < i, `${k} bone ${i}`); assert.ok(Math.abs(Math.hypot(...b.axis) - 1) < 1e-6); });
+      for (const a of m.aux) { const id = Math.round(a * 127) + 127; assert.ok(id >= 0 && id < B.length, `${k} bone ${id}`); }
+    }
+    assert.equal(creatureBones().n, KINDS.reduce((t, k) => t + bonesOf(k).length, 0));
   });
 });

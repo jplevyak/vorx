@@ -1,3 +1,4 @@
+import { SQUASH } from '../world/caves.js';
 import { GRASS } from "../world/grass.js";
 import { FLOWERS } from "../world/flowers.js";
 import { FRUITS } from "../world/fruits.js";
@@ -5,6 +6,7 @@ import { LV, SHADOW, AA, WATER, RAYN } from "../engine/quality.js";
 import { YTOP, SWELL_Q, SWELL, KS, CHK, NY, VS, OY, SURF_R, SURF_S } from "../engine/math.js";
 import { WORLD_SEED } from "../world/terrain.js";
 import { clawFrame } from "../world/crawlers.js";
+import { KINDS, GAIT, creatureBones } from '../world/creatures.js';
 import { BIRDS, hipOf } from "../world/birds.js";
 import { W_SKYCLOUDS } from "./clouds.js";
 
@@ -145,6 +147,16 @@ fn dens(p: vec3f) -> f32 {
   if (crag > .01) {
     let cn = (fbm(p * .12, 3) - .5) * 2.4 + (.5 - wor(p * .18)) * 1.6;
     d += crag * cn;
+  }
+  if (u.c.z > 0u && p.y < 12.) { // sea caves (see caves.js): spheres strung together, with flat floors and rough walls
+    var cav = -1e3; var k = (u.c.x + u.c.y) * 2u; var low = 0.;
+    for (var i = 0u; i < u.c.z; i++) {
+      let a = P[k]; let b = P[k + 1u]; k += 2u;
+      let ba = b.xyz - a.xyz; let h = clamp(dot(p - a.xyz, ba) / dot(ba, ba), 0., 1.); var q = p - a.xyz - ba * h; let r = mix(a.w, b.w, h);
+      let fl = ss(-.1, -.45, q.y / r); if (q.y < 0.) { q.y *= ${SQUASH}; }
+      let e = r - length(q); if (e > cav) { cav = e; low = fl; }
+    }
+    if (cav > -3.) { cav += (1. - low) * ((wor(p * .33) - .5) * 1.5 + (fbm(p * .55, 3) - .5) * 1.6); d = smin(d, -cav, .8); }
   }
   return min(d, ${YTOP - 1.5} - p.y);
 }
@@ -486,7 +498,40 @@ fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2. * cross(q.xyz, cross(q.xyz,
 `;
 
 // ---------------------------------------------------------------- solid meshes (terrain, rocks, set pieces, sponges, coral)
+const CB = creatureBones();
+export const CREATURE_BONES = CB;
 export const W_SOLID = S_B + /*wgsl*/`
+// creatures (world/creatures.js): four vec4 a bone, joint and parent; axis and surface; phase, swing, lift, rest angle; attack, stir, its rate, how it attacks
+@group(0) @binding(16) var<storage, read> CR: array<vec4f>;
+const CRBASE = array<i32, ${KINDS.length}>(${CB.base.join(', ')});
+const CRGAIT = array<vec2f, ${KINDS.length}>(${KINDS.map((k) => `vec2f(${GAIT[k][0].toFixed(3)}, ${GAIT[k][1].toFixed(3)})`).join(', ')});
+// skin, second tone, glow, cloth: goblin, slinger, stalker, rootling, spitter, rivet-hound, brute, golem, briar, imp, shaman (and nine unused for the first ones)
+const CRCOL = array<mat3x3f, ${KINDS.length}>(${KINDS.map((k) => { const c = { goblin: [[.30, .38, .16], [.45, .48, .24], [1., .75, .15], [.30, .22, .14]], slinger: [[.34, .40, .18], [.48, .46, .26], [1., .75, .15], [.36, .30, .18]], stalker: [[.10, .095, .10], [.28, .26, .26], [2.4, .7, .1], [.1, .1, .1]], rootling: [[.2, .15, .1], [.3, .24, .15], [.4, 1.4, .5], [.2, .2, .1]], spitter: [[.62, .56, .42], [.78, .72, .56], [.7, 1.5, .3], [.2, .2, .1]], rivet: [[.25, .26, .28], [.35, .2, .1], [2.4, .9, .2], [.1, .1, .1]], brute: [[.36, .38, .24], [.5, .44, .32], [1.6, .4, .1], [.28, .2, .12]], golem: [[.04, .03, .05], [.1, .08, .12], [.9, .3, 2.], [.1, .1, .1]], briar: [[.2, .15, .1], [.3, .24, .15], [.3, 1.6, .5], [.2, .2, .1]], cinder: [[.32, .07, .04], [.12, .05, .04], [2.6, .9, .15], [.2, .1, .1]], shaman: [[.30, .08, .05], [.14, .06, .05], [2.4, .7, .1], [.30, .05, .04]], jack: [[.36, .34, .30], [.38, .17, .07], [2.2, .5, .1]], loader: [[.34, .35, .36], [.36, .17, .07], [2.2, 1.4, .2]], siege: [[.22, .25, .22], [.32, .16, .07], [2.4, .3, .1]], strider: [[.6, .62, .66], [.4, .42, .46], [.4, 1.4, 2.4]], skimmer: [[.5, .52, .56], [.3, .3, .32], [.3, 1.6, 2.2]], aegis: [[.55, .57, .6], [.3, .3, .32], [.4, 2.2, 1.]], node: [[.2, .2, .23], [.3, .15, .07], [2.4, .2, .3]], sentinel: [[.6, .62, .66], [.4, .42, .46], [1.4, .6, 2.4]], viper: [[.62, .5, .32], [.82, .74, .56], [2., 1.2, .2]], adder: [[.2, .3, .12], [.55, .55, .3], [.6, 1.6, .3]], cobra: [[.12, .07, .05], [.85, .45, .14], [2.6, .9, .15]], basilisk: [[.2, .28, .18], [.62, .6, .4], [1.6, 1.9, .3]], wyvern: [[.24, .23, .23], [.55, .3, .15], [2.4, .8, .1]], dragon: [[.3, .06, .05], [.55, .34, .16], [2.8, 1., .2]], griffin: [[.5, .36, .2], [.88, .84, .76], [1.8, 1.2, .3]], chimera: [[.62, .45, .22], [.78, .66, .46], [2.4, .6, .1]], colossus: [[.3, .32, .26], [.36, .18, .08], [.6, 2.6, .5]], archon: [[.8, .76, .6], [.6, .56, .44], [2.6, 1.9, .7]], gatekeeper: [[.05, .04, .06], [.12, .1, .14], [.5, .4, 2.6]], elder: [[.25, .2, .14], [.4, .35, .25], [.4, 1.6, 2.2]], totem: [[.4, .3, .2], [.3, .2, .1], [2.6, 1.2, .2]], brazier: [[.06, .05, .07], [.2, .1, .08], [2.8, .9, .15]], mound: [[.2, .15, .1], [.3, .24, .15], [.6, 1.8, .5]], hatch: [[.33, .34, .36], [.38, .18, .07], [2.4, 1.4, .2]], relay: [[.7, .72, .76], [.5, .52, .56], [.6, 1.8, 2.6]], hive: [[.1, .07, .04], [.34, .24, .1], [1.6, 1.4, .2]] }[k] || [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]; return `mat3x3f(${c.slice(0, 3).flat().map((v) => v.toFixed(3)).join(', ')})`; }).join(', ')});
+const CRCLOTH = array<vec3f, ${KINDS.length}>(${KINDS.map((k) => { const c = { goblin: [.30, .22, .14], slinger: [.36, .30, .18], brute: [.28, .2, .12], shaman: [.30, .05, .04], cinder: [.2, .1, .1], gatekeeper: [.1, .07, .09], totem: [.42, .1, .07] }[k] || [.2, .2, .2]; return `vec3f(${c.map((v) => v.toFixed(3)).join(', ')})`; }).join(', ')});
+fn crBone(aux: f32, sp: u32) -> i32 { return CRBASE[sp] + i32(round(aux * 127.)) + 127; }
+fn crTurn(q: vec3f, ax: vec3f, a: f32) -> vec3f { let c = cos(a); let s = sin(a); return q * c + cross(ax, q) * s + ax * dot(ax, q) * (1. - c); }
+struct CP { p: vec3f, n: vec3f };
+// w: -2 standing, -3 going, -4 - p attacking (p from 0 to 1). Each bone turns about its joint, then its parent's, and so on up
+fn creaturePose(p0: vec3f, n0: vec3f, aux: f32, sd: f32, w: f32) -> CP {
+  let sp = min(u32(sd * 64.), ${KINDS.length - 1}u); let vr = fract(sd * 64.) * 6.283; let t = g.cam.w;
+  let moveA = clamp(-w - 2., 0., 1.); let atk = select(0., 1., w < -3.95); let ap = clamp(-w - 4., 0., 1.);
+  let ga = CRGAIT[sp]; let gp = t * ga.x + vr;
+  let wind = ss(0., .3, ap) * (1. - ss(.3, .45, ap)); let strike = ss(.3, .45, ap) * (1. - ss(.7, 1., ap));
+  let k0 = (strike - .5 * wind) * atk; let k1 = ss(0., .3, ap) * (1. - ss(.38, .48, ap)) * atk; let k2 = sin(ap * 3.14159) * atk;
+  let k3 = (ss(0., .3, ap) * (1. - ss(.3, .45, ap)) + .35 * ss(.3, .45, ap) * (1. - ss(.7, 1., ap))) * atk; // a chop: raised high, brought down
+  var p = p0; var n = n0; var b = crBone(aux, sp);
+  for (var d = 0; d < 12; d++) {
+    let r0 = CR[b * 4]; let r1 = CR[b * 4 + 1]; let r2 = CR[b * 4 + 2]; let r3 = CR[b * 4 + 3];
+    let ph = gp + r2.x; let ka = select(select(select(k3, k2, r3.w < 2.5), k1, r3.w < 1.5), k0, r3.w < .5);
+    let spin = select(0., t * r3.z + vr * 3., r3.w > 3.5); // rotors, saws and rings turn on and on
+    let a = r2.w + moveA * (r2.y * sin(ph) + r2.z * max(0., -cos(ph))) + r3.y * sin(t * r3.z + r2.x + vr) + r3.x * ka * f32(r3.w < 3.5) + spin;
+    if (abs(a) > 1e-4) { p = r0.xyz + crTurn(p - r0.xyz, r1.xyz, a); n = crTurn(n, r1.xyz, a); }
+    if (r0.w < -.5) { break; }
+    b = CRBASE[sp] + i32(r0.w);
+  }
+  p.y += moveA * ga.y * (.5 - .5 * cos(2. * gp));
+  return CP(p, n);
+}
 // flowers (flowers.js): three colours of each kind, the foot of its petals, its eye and how it glows
 const BLOOMS = ${FLOWERS.length}.;
 const FRUITN = ${FRUITS.length}.;
@@ -512,7 +557,7 @@ fn treeSway(p: vec3f, aux: f32, sc: f32, mat: f32, sd: f32) -> vec3f {
 }
 struct VI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f };
 struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) op: vec3f, @location(3) on: vec3f,
-  @location(4) @interpolate(flat) m: vec4f, @location(5) @interpolate(flat) q: vec4f, @location(6) ao: f32 };
+  @location(4) @interpolate(flat) m: vec4f, @location(5) @interpolate(flat) q: vec4f, @location(6) ao: f32, @location(7) @interpolate(flat) bo: f32 };
 @vertex fn vs(i: VI) -> VO {
   var o: VO;
   var sc = i.a.w;
@@ -534,7 +579,8 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
     lp_.z -= billow * (.18 + .07 * sin(g.cam.w * 4.2 + lp_.x * 2.5));
   }
   var nn = i.n.xyz;
-  if (abs(i.c.x - 21.) < .5) { // gloom moth: c.w = -2 in flight, -3 reared up with wings spread before a dive, -4 diving (game/moth.js)
+  if (abs(i.c.x - 28.) < .5) { let cp = creaturePose(lp_, nn, i.n.w, i.c.y, i.c.w); lp_ = cp.p; nn = cp.n; }
+  else if (abs(i.c.x - 21.) < .5) { // gloom moth: c.w = -2 in flight, -3 reared up with wings spread before a dive, -4 diving (game/moth.js)
     let x = -i.c.w - 2.; let raised = sat(1. - abs(x - 1.)); let dive = sat(x - 1.); let t = g.cam.w; let sd = select(-1., 1., lp_.x >= 0.); let ax = abs(lp_.x);
     if (i.n.w > .25 && i.n.w < .5) {
       let r = max(ax - .12, 0.);
@@ -586,7 +632,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
     w += vec3f(b.x, -dot(b, b) * .4, b.y);
   }
   o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = qrot(i.b, nn); o.op = i.p * i.a.w + i.c.y * 37.; o.on = nn;
-  o.m = i.c; o.q = i.b; o.ao = i.n.w;
+  o.m = i.c; o.q = i.b; o.ao = i.n.w; o.bo = i.n.w; // bo: a creature's bone, the same over the whole face (skin can span bones)
   return o;
 }
 // headlamp, fires and lanterns, shared by solids and leaf cards
@@ -644,6 +690,14 @@ fn grassCover(r: Rg, y: f32, ny: f32, lush: f32) -> f32 {
   return m * mix(1., .72, dry) * (1. - r.wS * dry * .85) * (1. - r.wW * mix(.35, .8, dry)) * (1. - r.wN * dry * .55) * (1. - r.diag * .7);
 }
 struct TP { h: f32, c: f32, n: vec3f };
+// the detail texture drawn out along T, for wood and straw, on a surface facing n; P and Q are the ways across. al, cr: repeats a metre, along and
+// across; dx, dy: how p changes from pixel to pixel. Returns height, mottling, and the slope towards P and Q
+fn grain(p: vec3f, n: vec3f, T: vec3f, P: vec3f, Q: vec3f, al: f32, cr: f32, dx: vec3f, dy: vec3f) -> vec4f {
+  var w = vec2f(dot(n, Q), dot(n, P)); w *= w; w /= w.x + w.y + .001; let t = dot(p, T) * al; let tx = dot(dx, T) * al; let ty = dot(dy, T) * al;
+  let a = textureSampleGrad(tD, sR, vec2f(t, dot(p, P) * cr), vec2f(tx, dot(dx, P) * cr), vec2f(ty, dot(dy, P) * cr));
+  let b = textureSampleGrad(tD, sR, vec2f(t + .37, dot(p, Q) * cr), vec2f(tx, dot(dx, Q) * cr), vec2f(ty, dot(dy, Q) * cr));
+  return vec4f(a.b * w.x + b.b * w.y, a.a * w.x + b.a * w.y, (a.g * 2. - 1.) * w.x, (b.g * 2. - 1.) * w.y);
+}
 fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   var w = pow(abs(n), vec3f(4.)); w /= (w.x + w.y + w.z);
   let x = textureSample(tD, sR, p.zy * s); let y = textureSample(tD, sR, p.xz * s); let z = textureSample(tD, sR, p.xy * s);
@@ -669,8 +723,8 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   let sk2 = textureSample(tD, sR, vec2f((i.op.x - i.op.z) * 1.1, i.op.y * .11));
   let gm = textureSample(tM, sM, i.wp.xz / ${KS * CHK}.);
   let ca = caus(i.wp, dist);
-  let hgt = A.h * .5 + B.h * .35 + C.h * .15;
-  var bump = 1.7; var gloss = .1; var alb = vec3f(0.); var emi = vec3f(0.); var vao = 1.; var flu = 0.; var sand = 0.;
+  let hgt = A.h * .5 + B.h * .35 + C.h * .15; let ddx = dpdx(i.op); let ddy = dpdy(i.op);
+  var gn = vec3f(0.); var bump = 1.7; var gloss = .1; var alb = vec3f(0.); var emi = vec3f(0.); var vao = 1.; var flu = 0.; var sand = 0.;
   let flt = ss(.72, .93, n0.y);
   if (mat <= 1) {
     // layered rock: grey / olive / brown beds, warm encrustation patches, algae on up-facing parts
@@ -752,10 +806,14 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     gloss = .9; bump = .3;
   } else if (mat == 3) {
     alb = mix(vec3f(.13, .085, .05), vec3f(.36, .25, .14), Wd.b) * (.6 + .5 * B.h);
+    let up_ = i.ao < .5; // ribs and masts; the rest is planking
     let pk = fract(atan2(i.op.z, 2. - i.op.y) * 7.);
-    alb *= .35 + .65 * ss(0., .12, min(pk, 1. - pk));
+    alb *= select(.35 + .65 * ss(0., .12, min(pk, 1. - pk)), 1., up_ || abs(on.y) > .9);
     alb = mix(alb, vec3f(.08, .22, .16), ss(.5, .7, A.c) * .6);
-    gloss = .2; bump = .7;
+    let wT = select(vec3f(1., 0., 0.), vec3f(0., 1., 0.), up_); let wg = grain(i.op, on, wT, wT.yxz, vec3f(0., 0., 1.), .10, .7, ddx, ddy); alb *= .6 + .8 * ss(.3, .65, wg.x);
+    gn = (wT.yxz * wg.z + vec3f(0., 0., wg.w)) * .7; gloss = .2; bump = .15;
+    let dry = ss(.6, 2.4, i.wp.y); alb = mix(alb, (vec3f(dot(alb, vec3f(.33))) * 1.9 + .03) * vec3f(1.08, 1.02, .94), dry * .75); // silvered by the sun above the tide, weedy below
+    alb = mix(alb, vec3f(.06, .13, .05) * (.5 + .9 * C.h), ss(.8, -.6, i.wp.y) * ss(.35, .6, B.c * .6 + C.c * .4) * .8);
   } else if (mat == 7) {
     // island rock, four kinds (floor(seed * 4)): speckled grey granite, black basalt, pale pitted limestone, banded red
     // sandstone; dark and glossy where the swell wets it, green with weed under the water
@@ -804,23 +862,58 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     else if (tRing >= 2) { bk = mix(bk, mix(vec3f(.10, .08, .14), vec3f(.62, .60, .54), wET + wST), .78); }
     alb = bk * (.6 + .55 * B.h);
     bump = 1.25; gloss = .04;
+  } else if (mat >= 15 && mat <= 17 && i.ao < -.508 && i.ao > -.775 && !(mat == 16 && i.ao > -.602 && i.ao < -.594)) { // carpentry: the part and the way its grain runs (partCode in carpentry.js). In heartwood (17) it is alive
+    let k = i32(-i.ao * 127. + .5) - 65; let part = k / 4; let way = k % 4;
+    var T = vec3f(1., 0., 0.); var P = vec3f(0., 1., 0.); var Q = vec3f(0., 0., 1.);
+    if (way == 1) { T = P; P = vec3f(1., 0., 0.); } else if (way == 2) { T = Q; Q = vec3f(1., 0., 0.); }
+    else if (way == 3) { T = select(vec3f(0., -.438, .899), vec3f(0., -.707, .707), part == 0); P = vec3f(1., 0., 0.); Q = cross(T, P); }
+    let near = ss(16., 5., dist); gloss = .07; bump = .1;
+    if (part == 0) { // bark
+      let t = grain(i.op, on, T, P, Q, .22, 1.1, ddx, ddy); let rid = ss(.34, .62, t.x);
+      alb = mix(vec3f(.085, .06, .042), vec3f(.33, .25, .175), rid) * (.75 + .5 * B.h);
+      alb = mix(alb, vec3f(.27, .30, .20) * (.6 + .6 * C.h), ss(.56, .68, A.c * .6 + t.y * .4) * .45); // lichen
+      gn = (P * t.z + Q * t.w) * 1.15; gloss = .04; bump = .25;
+    } else if (part == 3) { // end grain, checked as it dries
+      alb = mix(vec3f(.40, .28, .16), vec3f(.66, .50, .32), ss(.3, .6, C.h)) * (.8 + .3 * B.h) * (1. - .5 * ss(.62, .72, C.c) * near);
+    } else if (part == 4) { // rope: turns side by side, each twisted
+      let u = dot(i.op, T) / .034; let f = fract(u) - .5; let tw = .5 + .5 * sin((dot(i.op, P) + dot(i.op, Q)) * 150. + u * 2.);
+      alb = vec3f(.56, .45, .28) * (.72 + .5 * B.h) * mix(.8, (1.15 - 2.6 * f * f) * (.78 + .3 * tw), near); gn = T * f * 1.8 * near; gloss = .03; bump = .05;
+    } else if (part == 5) { // thatch: straw by the thousand
+      let t = grain(i.op, on, T, P, Q, .30, 3.6, ddx, ddy); let s2 = grain(i.op, on, T, P, Q, .9, 11., ddx, ddy); let st = ss(.3, .65, t.x * .6 + s2.x * .4);
+      alb = mix(vec3f(.085, .06, .028), vec3f(.44, .335, .155), st) * (.7 + .5 * A.h); alb = mix(alb, vec3f(.24, .215, .17) * (.35 + .9 * st), ss(.45, .65, big2) * .5); // greys with age
+      gn = (P * (t.z + .6 * s2.z) + Q * (t.w + .6 * s2.w)) * 1.3; gloss = .03; flu = .08;
+    } else if (part == 6) { // clay and straw
+      alb = mix(vec3f(.24, .19, .13), vec3f(.36, .30, .21), B.h) * (.75 + .4 * C.h); gloss = .02; bump = .4;
+    } else if (part == 7) { // cloth, in four dyes
+      let dye = array<vec3f, 4>(vec3f(.74, .68, .55), vec3f(.46, .13, .09), vec3f(.14, .20, .34), vec3f(.62, .42, .14)); let q = i.op.xz * 260.;
+      alb = dye[way] * (.82 + .25 * B.h) * (1. + .10 * sin(q.x) * sin(q.y) * ss(5., 2., dist)); if (way == 1) { alb = mix(alb, dye[3] * .9, ss(.86, .90, abs(sin(i.op.z * 9.)))); }
+      gloss = .02; bump = .12;
+    } else { // sawn boards, and peeled poles, which are darker and smoother
+      let t = grain(i.op, on, T, P, Q, .11, .62, ddx, ddy); let fine = grain(i.op, on, T, P, Q, .5, 5., ddx, ddy); let w = ss(.3, .66, t.x * .7 + fine.x * .3);
+      alb = mix(vec3f(.33, .215, .12), vec3f(.60, .435, .26), w) * (.8 + .35 * A.h) * select(1., .82, part == 1);
+      alb = mix(alb, vec3f(dot(alb, vec3f(.3, .6, .1))) * vec3f(1.12, 1.06, .96), .35 * ss(.4, .6, B.c)); // where the weather has greyed it
+      gn = (P * (t.z + .5 * fine.z) + Q * (t.w + .5 * fine.w)) * .38; gloss = .10; bump = .05;
+    }
+    if (mat == 17 && sd > .78) { // living wood: green under the bark, sap moving in it
+      let deep = ss(.14, .05, alb.g); alb = mix(alb, vec3f(.13, .25, .13) * (.45 + 1.5 * alb.g), .55); emi = vec3f(.06, .48, .22) * deep * ss(.50, .66, B.c) * (.5 + .25 * sin(g.cam.w * 2.2 + i.op.y * 2.));
+    }
   } else if (mat == 15) {
     // crafted timber planks (ao < -.78 = green IN port, -.5..-.2 = cream sail cloth, ao > .78 = amber OUT port, ao > .45 = iron)
     if (i.ao < -.78) {
       alb = vec3f(.25, .98, .55); emi = vec3f(.16, 1.35, .52); gloss = .8; bump = .1;
     } else if (i.ao < -.2 && i.ao > -.5) {
-      alb = vec3f(.92, .88, .76) * (.88 + .18 * B.h); gloss = .08; bump = .25; // cream canvas sail
+      alb = vec3f(.92, .88, .76) * (.88 + .18 * B.h); gloss = .08; bump = .12; // cream canvas sail
     } else if (i.ao > .78) {
       alb = vec3f(1.0, .62, .18); emi = vec3f(1.6, .75, .15); gloss = .8; bump = .1;
     } else if (i.ao > .45) {
       alb = vec3f(.16, .18, .20) * (.75 + .4 * B.h);
-      gloss = .75; bump = .35;
+      gloss = .75; bump = .10;
     } else if (i.ao > .28) {
       // Woven golden-tan dried palm-frond thatch
       let reed = fract((i.op.x * 5.2 + i.op.z * 1.4 + B.c * .35));
       let strand = ss(.0, .18, min(reed, 1. - reed));
       alb = mix(vec3f(.58, .48, .25), vec3f(.36, .28, .13), B.c) * (.76 + .38 * C.h) * (.84 + .16 * strand);
-      gloss = .04; bump = 1.15;
+      gloss = .04; bump = .35;
     } else {
       let plank = fract((i.op.y + i.op.z * .5) * 3.2);
       let groove = ss(.0, .06, min(plank, 1. - plank));
@@ -829,17 +922,23 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       if (i.ao > .15) { wcol *= .74; } // darker trim beams
       if (i.ao < -.05) { wcol = mix(vec3f(dot(wcol, vec3f(.3, .6, .1))) * vec3f(1.5, 1.42, 1.28), wcol, .22 + .3 * C.h); } // bleached by the sea
       alb = wcol;
-      gloss = .16; bump = select(.55, .12, i.ao < -.05);
+      gloss = .16; bump = select(.18, .12, i.ao < -.05);
     }
   } else if (mat == 16) {
     // dressed cut stone foundation masonry
     let row = floor(i.op.y * 2.2);
-    let u = fract((i.op.x + i.op.z) * 1.1 + (row % 2.) * .5);
+    let u0 = (i.op.x + i.op.z) * 1.1 + (row % 2.) * .5; let u = fract(u0);
     let v = fract(i.op.y * 2.2);
     let mort = ss(.0, .055, min(u, 1. - u)) * ss(.0, .07, min(v, 1. - v));
     alb = mix(vec3f(.24, .25, .26), vec3f(.46, .45, .42), B.c) * (.72 + .45 * C.h) * (.65 + .35 * mort);
     if (i.ao > .2) { alb *= 1.12; }
-    gloss = .12; bump = .85;
+    gloss = .12; bump = .14; alb *= .80 + .42 * hs(row * 17.3 + floor(u0) * 5.7);
+    if (i.ao < -.04 && i.ao > -.45) { // a block cut to shape (masonry.js), each its own shade
+      let t = hs(round(i.ao * 127.) * 3.7);
+      alb = mix(vec3f(.255, .25, .24), vec3f(.46, .435, .385), B.c * .55 + t * .45) * (.74 + .42 * C.h) * (.84 + .32 * t); alb *= 1. - .35 * ss(.60, .72, F.c * .5 + C.c * .5); // pits
+      alb = mix(alb, vec3f(.20, .24, .12) * (.6 + .7 * C.h), ss(.56, .70, A.c * .55 + B.h * .45) * (.35 + .4 * sat(on.y))); gloss = .08; bump = .22;
+    } else if (i.ao < -.45 && i.ao > -.48) { alb = vec3f(.30, .285, .25) * (.6 + .6 * C.h); gloss = .02; bump = .3; } // mortar
+    else if (i.ao < -.48 && i.ao > -.5) { alb = mix(vec3f(.105, .115, .13), vec3f(.20, .205, .215), hs(floor((i.op.x - sd * 37.) * 2.94) + floor(i.op.y * 3.9) * 7.)) * (.72 + .5 * C.h); gloss = .22; bump = .12; } // slate
     if (abs(i.ao - .95) < .02) { alb = vec3f(.055, .055, .06) * (.7 + .6 * B.h); gloss = .5; bump = .25; } // a cauldron's iron
     if (i.ao < -.5) { // logs (-.6) and coals (-.8); m.w = -1 once the fire is out: black and grey ash
       let lit = select(0., 1., i.m.w > -.5); let coal = select(0., 1., i.ao < -.7);
@@ -851,18 +950,33 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     }
   } else if (mat == 17) {
     // obsidian runestone / mana structures (sd <= .78) & living heartwood spirit timber (sd > .78)
-    if (i.ao < .5) {
+    if (i.ao < -.9) { // a leaf
+      alb = mix(vec3f(.05, .17, .05), vec3f(.20, .36, .09), B.h * .6 + C.c * .4) * (.75 + .4 * C.h); flu = .4; gloss = .18; bump = .12;
+    } else if (i.ao < -.25) { // letters and inlay that shine from within
+      let p2 = .62 + .38 * sin(g.cam.w * 1.6 + i.wp.x * 1.3 + i.wp.y * 2.1 + i.wp.z); let gr = sd > .78;
+      alb = select(vec3f(.42, .24, .62), vec3f(.25, .62, .36), gr); emi = select(vec3f(.85, .30, 1.7), vec3f(.22, 1.25, .55), gr) * p2; gloss = .6; bump = .03;
+    } else if (i.ao < -.04) { // old rough stone, mossed over
+      alb = mix(vec3f(.20, .205, .20), vec3f(.40, .395, .37), B.h * .6 + C.c * .4) * (.7 + .45 * C.h); alb = mix(alb, vec3f(.11, .20, .06) * (.6 + .8 * C.h), ss(.46, .66, A.c * .5 + B.c * .5 + .22 * on.y)); gloss = .05; bump = .55;
+    } else if (i.ao > .35 && i.ao < .5 && i.m.w > -1.5) { // bronze, green in its hollows
+      alb = mix(vec3f(.46, .29, .12), vec3f(.16, .33, .27), ss(.55, .72, B.c * .6 + C.c * .4) * .7) * (.75 + .4 * C.h); gloss = .6; bump = .06;
+    } else if (i.ao > .5 && i.ao < .65) { // the veil of a gate: it turns, and draws the eye in
+      let lp = (i.op - sd * 37.) - vec3f(0., 2.5, 0.); let r = length(lp.xy); let an = atan2(lp.y, lp.x); let t = g.cam.w;
+      let w = .5 + .5 * sin(an * 3. + r * 7. - t * 1.6 + 3. * A.c); let q = .5 + .5 * sin(an * -5. + r * 11. - t * 2.3 + 4. * B.c);
+      alb = vec3f(.05, .03, .10); emi = mix(vec3f(.10, .03, .30), vec3f(.45, .75, 1.7), w * w * q) * (.5 + 1.1 * ss(.2, 1.5, r)) + vec3f(1.1, 1.5, 2.2) * pow(w * q, 8.) * .6; gloss = .9; bump = .02;
+    } else if (i.ao > .65 && i.ao < .78) { // a brew in glass, clear at the neck
+      alb = vec3f(.30, .12, .38); emi = mix(vec3f(.55, .10, .75), vec3f(.15, .85, .55), ss(.3, .7, B.c + .15 * sin(g.cam.w * 1.1 + i.op.y * 9.))) * .55; gloss = .95; bump = .02;
+    } else if (i.ao < .5) {
       if (sd > .78) {
         let vein = ss(.58, .78, B.c) * (.75 + .25 * sin(g.cam.w * 2.2 + i.op.y * 2.));
         alb = mix(vec3f(.12, .26, .16), vec3f(.24, .46, .28), B.h);
         if (i.ao > .15) { alb *= .78; }
         emi = vec3f(.05, .36, .18) * vein;
-        gloss = .32; bump = .6;
+        gloss = .32; bump = .35;
       } else {
-        let rune = ss(.66, .84, B.c) * (.7 + .3 * sin(g.cam.w * 2.5 + i.op.x * 1.8));
+        let mob = i.m.w < -1.5; let rune = select(ss(.022, .0, abs(B.c - .5 + (C.h - .5) * .12)) * ss(.48, .62, A.h), ss(.66, .84, B.c), mob) * (.7 + .3 * sin(g.cam.w * 2.5 + i.op.x * 1.8)); // a few fine cracks let the light out
         alb = vec3f(.13, .10, .16) * (.72 + .42 * B.h);
         emi = vec3f(.24, .08, .42) * rune;
-        gloss = .45; bump = .65;
+        gloss = .75; bump = select(.12, .25, mob);
       }
     } else {
       let pulse = .88 + .12 * sin(g.cam.w * 4.5 + sd * 12.);
@@ -872,25 +986,42 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     }
   } else if (mat == 18) {
     // industrial steel (sd <= .78) & Solaris photonic alloy (sd > .78)
-    if (i.ao > .92) {
+    if (i.ao > .945 && i.ao < .965) { // a screen: lines of writing that scroll
+      let q = i.op - sd * 37.; let y = q.y * 26. + floor(g.cam.w * .6); let ln = floor(y); let u = q.x + q.z; let on_ = step(.22, fract(y)) * step(fract(y), .68) * step(hs(ln * 1.7), .86) * step(.25, hs(floor(u * 42.) + ln * 13.)) * step(abs(u), .9);
+      alb = vec3f(.02, .05, .06); emi = vec3f(.03, .13, .17) + vec3f(.30, 1.25, 1.5) * on_ * ss(14., 5., dist) + vec3f(.12, .45, .55) * ss(5., 14., dist); gloss = .9; bump = .01;
+    } else if (i.ao > .92) {
       let pls = .85 + .15 * sin(g.cam.w * 4. + sd * 12.);
       alb = vec3f(.55, .95, 1.0); emi = vec3f(.65, 1.85, 2.4) * pls; gloss = .95; bump = .05;
     } else if (i.ao > .75) {
       let flk = .85 + .15 * sin(g.cam.w * 11. + sd * 15.);
       alb = vec3f(1.0, .55, .15); emi = vec3f(2.6, 1.05, .20) * flk; gloss = .4; bump = .15;
     } else if (i.ao > .35) {
-      alb = vec3f(.72, .38, .12) * (.78 + .35 * B.h); gloss = .55; bump = .35;
+      alb = vec3f(.72, .38, .12) * (.78 + .35 * B.h); gloss = .55; bump = .07;
     } else if (i.ao < -.78) {
       alb = vec3f(.25, .98, .55); emi = vec3f(.16, 1.35, .52); gloss = .8; bump = .1; // glowing emerald IN port
+    } else if (i.ao < -.36 && i.ao > -.40) { // solar cells, blue-black under glass, with silver lines
+      let q = (i.op - sd * 37.); let f = abs(fract(vec2f(q.x, q.z) * 9.) - .5); let ln = max(ss(.47, .495, f.x), ss(.47, .495, f.y)) * ss(20., 6., dist);
+      alb = mix(mix(vec3f(.012, .025, .085), vec3f(.03, .055, .16), hs(floor(q.x * 9.) + floor(q.z * 9.) * 5.)), vec3f(.45, .5, .55), ln * .7); gloss = .98; bump = .01;
+    } else if (i.ao < -.2 && i.ao > -.36) { // rubber, soot and cable
+      alb = vec3f(.045, .046, .05) * (.7 + .6 * B.h); gloss = .22; bump = .12;
+    } else if (i.ao < -.04 && i.ao > -.2) { // poured concrete, streaked by rain
+      alb = mix(vec3f(.33, .325, .31), vec3f(.48, .47, .44), B.c) * (.75 + .35 * C.h); alb *= 1. - .3 * ss(.5, .7, A.c * .5 + fract(hs(floor((i.op.x + i.op.z) * 6.))) * .4) * (1. - abs(on.y)); gloss = .05; bump = .22;
     } else if (i.ao < -.4) {
       alb = vec3f(.86, .89, .92) * (.85 + .2 * B.h); gloss = .5; bump = .15; // white turbine blades
-    } else if (sd > .78) {
-      let seam = ss(.94, .99, abs(sin(i.op.y * 2.1))) + ss(.95, .995, abs(sin((i.op.x + i.op.z) * 1.6)));
-      alb = mix(vec3f(.78, .85, .90), vec3f(.56, .68, .76), i.ao * 2.5) * (.86 + .18 * B.h);
-      emi = vec3f(.08, .38, .52) * clamp(seam, 0., 1.);
-      gloss = .78; bump = .18;
+    } else if (sd > .78) { // Solaris alloy: pale, smooth, a faint pearl to it
+      alb = mix(vec3f(.74, .80, .84), vec3f(.44, .52, .58), sat(i.ao * 2.6)) * (.88 + .16 * B.h); alb *= 1. + .06 * sin(vec3f(0., 2., 4.) + dot(normalize(g.cam.xyz - i.wp), n0) * 5.);
+      gloss = .8; bump = .025;
+    } else if (i.ao > .28) { // machined steel, brushed
+      alb = vec3f(.30, .32, .345) * (.78 + .3 * C.h); alb = mix(alb, vec3f(.26, .14, .075) * (.6 + .7 * C.h), ss(.60, .74, B.c * .6 + C.c * .4) * .5); gloss = .6; bump = .05;
     } else {
-      alb = vec3f(.20, .24, .28) * (.75 + .4 * B.h); gloss = .65; bump = .4;
+      alb = vec3f(.25, .28, .31) * (.82 + .25 * B.h); gloss = .65; bump = .035;
+      if (i.m.w > -1.5) { // plates, riveted along their seams, with rust creeping from them (not on creatures)
+        let lp = (i.op - sd * 37.) + vec3f(.375); let uv = select(select(lp.xy, lp.zy, abs(on.x) > .7), lp.xz, abs(on.y) > .7); let near = ss(22., 7., dist);
+        let f = fract(uv / .75) * .75; let e = min(f, .75 - f); let d = min(e.x, e.y); let al = select(f.x, f.y, e.x < e.y);
+        let rv = length(vec2f(d - .045, abs(fract(al / .125) - .5) * .125)); let nut = ss(.016, .012, rv);
+        alb *= (1. - .6 * ss(.007, .003, d) * near) * (1. + .45 * nut * near) * (1. - .4 * ss(.024, .017, rv) * (1. - nut) * near);
+        alb = mix(alb, vec3f(.30, .145, .07) * (.6 + .7 * C.h), ss(.50, .66, B.c * .55 + C.c * .25 + .22 * ss(.12, .0, d)) * .5); gloss *= 1. - .5 * ss(.5, .66, B.c);
+      }
     }
   } else if (mat == 19) {
     // conveyor belt: steel rails (ao < .5) + animated scrolling chevron belt (ao >= .5)
@@ -956,6 +1087,99 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       let bone = max(ss(1.06, .94, length(q / vec2f(.135, .14))), ss(.085, .07, ax) * ss(-.21, -.19, q.y) * ss(.02, 0., q.y));
       let hole = max(ss(1.1, .9, length((q - vec2f(.058, -.015)) / vec2f(.040, .046))), max(ss(.020, .012, ax) * ss(-.115, -.105, q.y) * ss(-.065, -.075, q.y), ss(.6, .9, abs(sin(ax * 110.))) * ss(-.14, -.15, q.y)));
       alb = mix(alb, vec3f(.62, .55, .42) * (.7 + .4 * C.h), bone * (1. - hole) * top); alb = mix(alb, vec3f(.006), hole * bone * top); bump = mix(bump, .3, bone * top);
+    }
+  } else if (mat == 28) { // creatures (world/creatures.js): the bone says what the surface is
+    let sp = min(u32(sd * 64.), ${KINDS.length - 1}u); let vr = fract(sd * 64.); let lp = (i.op - sd * 37.) / i.m.z; let up = on.y;
+    let surf = i32(CR[crBone(i.bo, sp) * 4 + 1].w + .5); let night = 1. - ss(.05, .5, g.skyH.w); let pul = .8 + .2 * sin(g.cam.w * 2.7 + vr * 9.);
+    gloss = .1; bump = .9;
+    // goblins and the rest (9 on): skin, its second tone, and what glows in them
+    let K = CRCOL[min(sp, ${KINDS.length - 1}u)]; let cloth = CRCLOTH[min(sp, ${KINDS.length - 1}u)];
+    // machines (20 on): their plate (K[0]), its wear (K[1]) and their light (K[2])
+    let mach = (sp >= 20u && sp < 28u) || sp == 36u || sp == 37u || sp == 43u || sp == 44u;
+    if (mach && (surf == 11 || surf == 18 || surf == 20 || surf == 3)) {
+      let wear = ss(.5, .8, B.c * .7 + C.h * .3); let seam = ss(.9, .96, fract(lp.y * 5. + floor(lp.x * 3.) * .5)) * .5;
+      alb = mix(K[0], K[1], wear) * (.8 + .3 * C.h) * (1. - seam * .5); gloss = mix(.7, .2, wear); bump = .3;
+      if (surf == 3) { alb = vec3f(.05, .05, .055) * (.8 + .4 * C.h); gloss = .6; }
+      if (surf == 18) { alb = mix(vec3f(.62, .64, .68), vec3f(.85, .86, .9), B.h) * (1. - seam * .4); gloss = .85; bump = .1; if (sp == 37u) { alb *= vec3f(1., .84, .55); } } // alloy (the archon's gold)
+      if (surf == 20) { let st = step(.5, fract((lp.x + lp.y + lp.z) * 4.)); alb = mix(mix(vec3f(.75, .55, .05), vec3f(.04), st), K[1], wear * .7); gloss = .4; } // striped for danger
+    } else if (surf == 19) { let f = pow(1. - abs(dot(on, normalize(i.op - g.cam.xyz))), 2.); alb = mix(vec3f(.55, .65, .75), vec3f(.9, .95, 1.), f); emi = K[2] * f * .4; gloss = 1.; bump = 0.; } // mirror
+    else if (surf == 21) { alb = vec3f(.05, .08, .1); emi = K[2] * .25 * pul; gloss = 1.; bump = 0.; } // glass, lit from within
+    else if (sp >= 40u && (surf == 7 || surf == 8)) { alb = mix(K[0], K[1], ss(.3, .8, B.c) * .7 + f32(surf == 8) * .4) * (.75 + .35 * C.h); gloss = .7; bump = .35; } // the hive's chitin and ribs
+    else if (surf == 22) { // scales: the back's pattern, plates under the belly
+      let q = lp * 34.; let cl = abs(fract(vec2f(q.z + floor(q.y + q.x) * .5, q.y + q.x)) - .5); let sc = ss(.5, .32, max(cl.x, cl.y));
+      var back = K[0];
+      if (sp == 28u) { back = mix(K[0], K[0] * .35, ss(.1, .04, abs(fract(lp.z * 3. + abs(lp.x) * 5.) - .5) - .3)); } // a viper's diamonds
+      else if (sp == 29u) { back = mix(K[0], vec3f(.08, .14, .04), ss(.4, .7, B.c)); }
+      else if (sp == 30u) { back = mix(K[0], K[1] * .7, ss(.44, .48, abs(fract(lp.z * 4.) - .5))); } // a cobra's bands
+      else if (sp == 35u) { back = mix(vec3f(.12, .17, .08), vec3f(.05, .07, .04), ss(.3, .7, B.c)); }
+      alb = mix(back * (.78 + .32 * sc), K[1] * (.85 + .2 * step(.5, fract(lp.z * 16.))), ss(-.15, -.6, up)) * (.85 + .25 * C.h); gloss = .5; bump = .3;
+    } else if (surf == 23) { alb = vec3f(.55, .06, .1); gloss = .8; bump = .05; } // tongue
+    else if (surf == 24) { // feathers: white at the head, the colour of the earth on the wings, their ends dark
+      let tip = ss(.7, 1.6, abs(lp.x)); alb = mix(K[0], K[1], ss(.5, .62, lp.z) * (1. - tip)) * (1. - .55 * tip) * (.85 + .2 * sin(lp.x * 90. + lp.z * 50.)) * (.85 + .25 * F.h); gloss = .15; bump = .4;
+    } else if (surf == 25) { alb = mix(vec3f(.85, .62, .14), vec3f(.4, .3, .1), ss(.4, .8, B.c)) * (.85 + .2 * C.h); gloss = .6; bump = .15; } // beak and scaled legs
+    else if (surf == 9 && sp >= 28u) { // a dragon's wing: thin skin, veined, the light through it
+      let vn = ss(.02, 0., abs(B.c - .5)) * .5; alb = mix(K[0] * .55, K[1] * .55, .3 + .5 * B.h) * (.8 + .25 * C.h) * (1. - vn); emi = K[2] * .03 * (1. - vn); gloss = .35; bump = .15;
+    } else if (surf == 12 && sp >= 28u) { alb = vec3f(.26, .15, .07) * (.6 + .6 * F.h) * (.8 + .3 * B.c); bump = .9; gloss = .05; } // mane and tuft
+    else if (sp >= 9u && (surf == 0 || surf == 1)) { // skin
+      alb = mix(K[0], K[1], ss(.3, .7, B.h) * .6 + ss(-.1, -.6, up) * .5) * (.75 + .35 * F.h); bump = .45; gloss = .2;
+      if (sp == 11u || sp == 19u || sp == 18u) { let ck = ss(.035, 0., abs(C.c - .5)) * ss(.4, .6, B.h); emi = K[2] * ck * pul; alb = mix(alb, K[2] * .2, ck); }
+      if (sp == 14u) { alb = mix(alb, K[1], ss(.6, .8, A.c)); gloss = .5; }
+      if (sp >= 34u) { alb = mix(K[0], K[1], ss(-.1, -.6, up) * .85) * (.82 + .22 * F.h) * (.9 + .15 * B.h); bump = .3; gloss = .12; } // a lion's coat, pale beneath
+    } else if (surf == 14) { alb = mix(cloth, cloth * .55, ss(.35, .7, B.c)) * (.7 + .45 * F.h) * (.8 + .2 * sin(lp.y * 60.)); bump = .5; gloss = .04; } // cloth, hide and rags
+    else if (surf == 15) { // wood, along the grain
+      let gr = .5 + .5 * sin((lp.x * 3. + lp.z * 3.) + B.c * 14.); alb = mix(vec3f(.17, .11, .06), vec3f(.36, .25, .14), gr * .6 + C.h * .4); bump = .8; gloss = .08;
+      if (sp == 18u || sp == 12u || sp == 13u) { alb = mix(vec3f(.13, .10, .06), vec3f(.30, .24, .15), gr * .5 + C.h * .5); }
+    } else if (surf == 16) { // obsidian, cut with runes that glow
+      alb = vec3f(.035, .03, .05) * (.8 + .5 * B.h); gloss = .9; bump = .25;
+      let rune = ss(.465, .49, abs(fract(lp.y * 3.1 + floor(lp.x * 4. + lp.z * 3.) * .37) - .5)) * ss(.45, .6, A.h); emi = K[2] * .55 * rune * pul; alb = mix(alb, K[2] * .2, rune);
+    } else if (surf == 17) { alb = mix(vec3f(.12, .30, .08), vec3f(.28, .50, .12), B.h) * (.8 + .3 * C.h); gloss = .3; bump = .2; } // leaves
+    else if (surf == 10 && sp >= 9u) { alb = K[2] * .5 + .3; emi = K[2] * pul; gloss = .9; bump = .05; } // their eyes, cores and fires
+    else if (surf == 2) { // eyes
+      alb = vec3f(.02); gloss = .95; bump = .02;
+      if (sp == 0u) { alb = vec3f(.72, .48, .08); emi = vec3f(.45, .28, .03) * night; }
+      else if (sp == 1u) { alb = vec3f(1., .45, .05); emi = vec3f(2.2, .7, .08) * pul; }
+      else if (sp == 4u) { alb = vec3f(.3, .9, .2); emi = vec3f(.45, 1.5, .2) * pul; }
+      else if (sp == 6u) { alb = vec3f(.16, .06, .02) * (.7 + .6 * F.c); }
+      else if (sp == 8u) { alb = vec3f(.6, .03, .1); emi = vec3f(1.8, .08, .35) * pul; }
+    } else if (surf == 3) { alb = vec3f(.035, .03, .028) * (.8 + .4 * C.h); gloss = .55; bump = .3; } // nose, hooves, claws, sting
+    else if (surf == 4) { alb = mix(vec3f(.80, .74, .60), vec3f(.52, .43, .30), ss(.3, .8, B.c) * .6); gloss = .5; bump = .2; } // teeth, tusks, fangs
+    else if (surf == 5) { alb = mix(vec3f(.40, .32, .22), vec3f(.62, .55, .42), B.h) * (.8 + .3 * C.h); bump = .5; gloss = .15; } // antler
+    else if (surf == 6) { // moss, with lichen that glows
+      alb = mix(vec3f(.10, .24, .07), vec3f(.30, .42, .14), B.h * .6 + C.c * .4); bump = .7; gloss = .05;
+      let lich = ss(.8, .9, F.c) * ss(.4, .6, C.h); emi = vec3f(.12, .85, .5) * lich * (.25 + 1.2 * night) * pul; alb = mix(alb, vec3f(.5, .85, .65), lich * .5);
+    } else if (surf == 9) { // wings: amber, veined
+      let vein = ss(.9, .98, abs(sin(lp.x * 38. + lp.z * 9.))) + ss(.93, .99, abs(sin(lp.z * 30. - lp.x * 6.)));
+      alb = mix(vec3f(.42, .34, .16), vec3f(.06, .04, .02), sat(vein)); gloss = .95; bump = .02; emi = vec3f(.05, .04, .015) * g.skyH.w;
+    } else if (surf == 10) { // what glows: the hulk's eyes, the scorpion's sting
+      alb = vec3f(1., .55, .1); emi = vec3f(2.4, 1., .15) * pul; gloss = .9; bump = .05;
+    } else if (surf == 11) { // riveted iron, rusting
+      let rust = ss(.45, .75, B.c * .7 + C.h * .3); let rv = ss(.86, .93, A.c) * ss(.6, .8, F.h);
+      alb = mix(vec3f(.30, .31, .33), vec3f(.36, .17, .07), rust) * (.75 + .4 * C.h) + vec3f(.12) * rv; gloss = mix(.6, .15, rust); bump = .5;
+    } else if (surf == 12) { alb = vec3f(.07, .05, .04) * (.7 + .6 * F.h); bump = .8; gloss = .05; } // bristles
+    else if (surf == 13) { alb = vec3f(.05, .04, .06) * (.8 + .4 * B.h); emi = vec3f(2., .6, .08) * ss(.88, 1.02, lp.y) * pul; gloss = .8; bump = .2; } // the hound's spines, hot at the tips
+    else if (surf == 7 || surf == 8) { // shell and the rest of the hard parts
+      let hue = .5 + .5 * sin(on.x * 3. + on.z * 2. + lp.y * 6.); let shell = f32(surf == 8); gloss = mix(.6, .9, shell); bump = mix(.4, .15, shell);
+      if (sp == 4u) { alb = mix(vec3f(.03, .07, .04), mix(vec3f(.03, .28, .10), vec3f(.02, .20, .30), hue) * (.7 + .3 * B.h), shell); alb *= 1. - .8 * ss(.012, 0., abs(lp.x)) * shell * f32(lp.z < .2); }
+      else if (sp == 5u) { alb = mix(vec3f(.08, .06, .03), mix(vec3f(.36, .21, .07), vec3f(.20, .22, .10), hue) * (.75 + .3 * B.h), shell); alb *= 1. - .8 * ss(.012, 0., abs(lp.x)) * shell * f32(lp.z < .2); }
+      else if (sp == 6u) { alb = mix(vec3f(.04, .03, .02), vec3f(.80, .58, .06), ss(.7, .8, B.c) * f32(lp.z > .1)); gloss = .5; }
+      else if (sp == 7u) { alb = mix(vec3f(.07, .05, .035), vec3f(.30, .20, .09), ss(.55, .9, B.c) * .5 + (1. - shell) * .4) * (.8 + .3 * C.h); }
+      else { alb = mix(vec3f(.03, .025, .04), vec3f(.24, .10, .32), ss(.9, .97, fract(lp.y * 4.)) * .6) * (.8 + .3 * C.h); gloss = .7; bump = .5; }
+    } else { // hide, fur and hair; the belly paler
+      bump = .4; gloss = .08;
+      if (sp == 0u) {
+        var c0 = select(mix(vec3f(.34, .31, .27), vec3f(.52, .47, .40), B.h), vec3f(.15, .14, .15) * (1. + .3 * B.h), vr > .7);
+        c0 = mix(c0, c0 * .45, ss(.4, .85, up) * ss(.25, .05, abs(lp.x))); alb = mix(c0, vec3f(.78, .74, .66), ss(-.1, -.6, up) * .8) * (.75 + .35 * F.h);
+      } else if (sp == 1u) {
+        alb = vec3f(.09, .085, .09) * (.7 + .5 * B.h); let ck = ss(.03, 0., abs(C.c - .5)) * ss(.4, .6, B.h);
+        emi = vec3f(2.2, .6, .08) * ck * pul; alb = mix(alb, vec3f(.4, .12, .03), ck); alb = mix(alb, vec3f(.32, .30, .29), ss(.5, .9, up) * ss(.5, .8, A.h) * .5);
+      } else if (sp == 2u) { alb = mix(vec3f(.36, .22, .12), vec3f(.46, .31, .17), B.h) * (.75 + .3 * F.h); alb = mix(alb, vec3f(.75, .68, .55), max(ss(-.2, -.7, up), f32(surf == 1)) * .85); }
+      else if (sp == 3u) { alb = vec3f(.14, .10, .07) * (.6 + .8 * F.h); bump = .7; }
+      else if (sp == 6u) { let band = ss(.4, .6, fract(-lp.z * 5.2 + .3)); alb = mix(vec3f(.04, .03, .02), vec3f(.88, .62, .05), band * step(lp.z, -.05)); gloss = .5; bump = .3; }
+      else {
+        alb = vec3f(.05, .04, .06) * (.6 + .8 * F.h); bump = .7;
+        let mk = ss(.1, .03, abs(fract(lp.z * 2.4 + abs(lp.x) * 2.2) - .5)) * ss(.3, .65, up) * ss(.3, .1, abs(lp.x));
+        emi = vec3f(.7, .15, 1.5) * mk * pul * (.4 + .8 * night); alb = mix(alb, vec3f(.5, .2, .8), mk);
+      }
     }
   } else if (mat == 25) { // food plants (world/herbs.js): ao says which part
     let part = i32(i.ao * 10. + .5); let night = 1. - ss(.05, .5, g.skyH.w); gloss = .25; bump = .35;
@@ -1074,7 +1298,7 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   }
   sgro *= 1. - sand;
   let rip = select(0., flt * sand * ss(2.8, 1.2, i.wp.y) * cos((i.wp.x * .8 + i.wp.z * .35) * 5. + A.c * 9.) * .65, mat == 0);
-  var N = normalize(qrot(i.q, normalize(on + (A.n * .85 + B.n * .65 + C.n * .45 * ss(60., 12., dist) + F.n * .5 * fk) * bump + vec3f(.8, sgro, .35) * vec3f(rip, 1., rip))));
+  var N = normalize(qrot(i.q, normalize(on + (A.n * .85 + B.n * .65 + C.n * .45 * ss(60., 12., dist) + F.n * .5 * fk) * bump + gn + vec3f(.8, sgro, .35) * vec3f(rip, 1., rip))));
   if (mat == 26 && i.ao > -.85) { N = normalize(N * .6 + vec3f(0., .55, 0.) + g.sun.xyz * .35); } // petals and leaves let the light through
   let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
   let v1 = vol(i.wp + n0 * 1.5); let v2 = vol(i.wp + n0 * 4.5);

@@ -3,7 +3,7 @@
 // ============================================================================
 import { LV } from './quality.js';
 
-export const { sin, cos, sqrt, min, max, abs, floor, ceil, PI, pow, atan2, hypot, exp, round } = Math;
+export const { sin, cos, sqrt, min, max, abs, floor, ceil, PI, pow, acos, atan2, hypot, exp, round } = Math;
 export const TAU = PI * 2;
 
 let _seed = 20261110;

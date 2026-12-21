@@ -1,12 +1,14 @@
 // ============================================================================
 // Dynamic Spawners, Solitary Roamers, Anti-Kite Mob Subtype AI & Enemy Bolts
 // ============================================================================
-import { abs, atan2, clamp, cos, floor, hypot, max, min, qAxis, qMul, round, sin, TAU } from '../engine/math.js';
+import { abs, atan2, clamp, cos, floor, hypot, max, min, qAxis, qFromY, qMul, round, sin, TAU } from '../engine/math.js';
+import { CREATURES, creatureSeed } from '../world/creatures.js';
 import { cardinalAt, landH } from '../world/terrain.js';
 import { stepMoth } from './moth.js';
 import { SPAWNER_DEFS, MOB_DEFS, rollStars, starStats } from './encounters.js';
 
-export const DYN_MOB_KEYS = ['goblin', 'golem', 'walker', 'strider', 'beast', 'serpent', 'insect', 'dragon', 'mythic', 'imp', 'drone', 'moth'];
+export const DYN_MOB_KEYS = ['moth', ...CREATURES];
+const BIG = { colossus: 1.2, gatekeeper: 1.25, elder: 1.0, archon: 0.9, basilisk: 0.9, wyvern: 1.2, griffin: 1, chimera: 1.1, golem: 1.15, brute: 1.05, siege: 1.3, strider: 1.2, loader: 1.1, briar: 1.1, walker: 1.15, dragon: 1.15, stag: 1, hulk: 1.1, scorpion: 1, spider: 1.1 }; // how far round them they block, at scale 1
 export const MAX_DYN_MOBS = 24;
 
 export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash }) {
@@ -49,8 +51,9 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       atkT: 0.6 + Math.random() * 0.6,
       weakTo: def.weakTo,
       hoverY: def.hoverY || 0,
-      r: (def.mesh === 'golem' || def.mesh === 'walker' || def.mesh === 'dragon' ? 1.15 : 0.72) * st.scale,
-      h: (def.mesh === 'golem' || def.mesh === 'walker' || def.mesh === 'dragon' ? 2.4 : 1.5) * st.scale,
+      r: (BIG[def.mesh] || 0.72) * st.scale,
+      creature: CREATURES.includes(def.mesh), cseed: creatureSeed(def.mesh, Math.random()),
+      h: (['golem', 'brute', 'briar', 'siege', 'strider', 'loader', 'dragon', 'wyvern', 'chimera', 'colossus', 'archon', 'gatekeeper', 'elder'].includes(def.mesh) ? 2.4 : 1.5) * st.scale,
       drops,
       stars,
       spawnerId,
@@ -179,7 +182,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             dmg: max(4, round(m.dmg * dmgMul)), life: 2.4, src: m.name,
             mat: m.mat === 17 ? 17 : 20,
           });
-          m.swingT = 0.32;
+          m.swingT = m.swingDur = 0.32;
         };
         if ((m.special === 'regen' || m.special === 'regen5') && m.hp < m.maxHp) {
           m.hp = min(m.maxHp, m.hp + (m.special === 'regen5' ? 18 : 10) * dt);
@@ -254,7 +257,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             onDamageFlash(1.0);
             playSfx('hit');
             m.atkT = m.cd;
-            m.swingT = 0.42;
+            m.swingT = m.swingDur = 0.42;
           }
         }
       }
@@ -265,10 +268,11 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         const o = bSlot.n * 12;
         let q = qAxis(0, 1, 0, m.yaw);
         if (m.role === 'swoop') q = qMul(q, qMul(qAxis(0, 0, 1, m.bank), qAxis(1, 0, 0, m.tilt)));
-        const animCode = m.role === 'swoop' ? -2 - m.pose : (m.swingT || 0) > 0 ? -4.0 : (moved ? -3.0 : -2.0);
+        else if (m.creature && !m.hoverY) { const e = 0.8 * m.scale, gx = (landH(m.x + e, m.z) - landH(m.x - e, m.z)) / (2 * e), gz = (landH(m.x, m.z + e) - landH(m.x, m.z - e)) / (2 * e), l = hypot(gx, 1, gz); q = qMul(qFromY(-gx / l, 1 / l, -gz / l), q); } // stands along the slope
+        const animCode = m.role === 'swoop' ? -2 - m.pose : (m.swingT || 0) > 0 ? -4 - min(0.98, 1 - m.swingT / (m.swingDur || 0.42)) : (moved ? -3.0 : -2.0);
         bSlot.data[o] = m.x; bSlot.data[o + 1] = m.y; bSlot.data[o + 2] = m.z; bSlot.data[o + 3] = m.scale;
         bSlot.data[o + 4] = q[0]; bSlot.data[o + 5] = q[1]; bSlot.data[o + 6] = q[2]; bSlot.data[o + 7] = q[3];
-        bSlot.data[o + 8] = m.mat; bSlot.data[o + 9] = m.seed; bSlot.data[o + 10] = m.mat === 21 ? m.scale : 1; bSlot.data[o + 11] = animCode;
+        bSlot.data[o + 8] = m.creature ? 28 : m.mat; bSlot.data[o + 9] = m.creature ? m.cseed : m.seed; bSlot.data[o + 10] = m.mat === 21 || m.creature ? m.scale : 1; bSlot.data[o + 11] = animCode;
         bSlot.n++;
       }
     }

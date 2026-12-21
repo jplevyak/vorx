@@ -94,6 +94,8 @@ export const POWER_MAST_Y = {
   turret: 2.15,
   drone_hub: 1.85,
 };
+// where its wires are made fast. The drone hub's mast stands at a corner, clear of the pad
+export const mastOf = (b) => { const o = b.type === 'drone_hub' ? -0.95 : 0, c = cos(b.rot || 0), s = sin(b.rot || 0); return [b.x + o * (c + s), b.y + POWER_MAST_Y[b.type], b.z + o * (c - s)]; };
 export const isPowerNode = (type) => POWER_MAST_Y[type] !== undefined;
 const isPowerRelay = (type) => type === 'generator' || type === 'fission' || type === 'solar' || type === 'pole';
 

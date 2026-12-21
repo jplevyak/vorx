@@ -1,10 +1,14 @@
 import { LV } from "../engine/quality.js";
 import {
-  sin, cos, sqrt, min, max, abs, floor, ceil, PI, pow, atan2, hypot, exp, round,
+  sin, cos, min, max, abs, floor, PI, pow, hypot, exp, round,
   TAU, rnd, rr, rseed, clamp, mix, sstep, fbm, qRand,
   Mesh, icosphere, surfaceNetsAll, sampler3,
 } from "../engine/math.js";
 import { CELLS, LeafMesh, buildLeafCards, leafCard, leafStrip, sprayCard } from "./foliage.js";
+import { BOARD, POLE, ROPE, isCarpentry, meshCarpentry, partCode } from "./carpentry.js";
+import { isMachine, meshMachine } from "./machines.js";
+import { isMasonry, meshMasonry } from "./masonry.js";
+import { BREACH, HULL, hullBeam, hullDepth, hullSheer } from "./wrecks.js";
 import { OAK_TRUNK, SNAG_TRUNK, flareOf, trunkCurve } from "./trunks.js";
 
 // ---------------------------------------------------------------- procedural meshes
@@ -90,24 +94,22 @@ export function meshFluke() {
 // raised stern castle with transom, deck remnants, two masts with yards, bowsprit
 export function meshShip() {
   rseed(220);
-  const m = new Mesh(), Lh = 17, B = 5.6, Dp = 7.6;
-  const hb = (x) => B * pow(max(1 - pow(abs(x / Lh), x < 0 ? 3.6 : 2.6), 0), 0.5);
-  const dp = (x) => Dp * (1 - 0.36 * pow(abs(x / Lh), 2.5));
-  const sheer = (x) => 0.5 + (x > 0 ? 3.0 : 3.8) * pow(abs(x / Lh), 2.2);
+  const m = new Mesh(), { L: Lh, depth: Dp } = HULL, hb = hullBeam, dp = hullDepth, sheer = hullSheer;
   const pt = (x, ph, off = 0) => { const b = hb(x) + off, d = dp(x) + off, s = sheer(x); return [x, s - (d + s) * pow(max(cos(ph), 0), 0.66), b * Math.sign(ph) * pow(abs(sin(ph)), 0.8)]; };
   const out = (p) => { const l = hypot(p[1] + 0.5, p[2] * 1.3) || 1; return [0, (p[1] + 0.5) / l, p[2] * 1.3 / l]; };
   const up = () => [0, 1, 0];
   const keel = [];
   for (let i = 0; i <= 44; i++) { const x = mix(-Lh - 1.0, Lh + 2.4, i / 44), e = max(abs(x) / Lh - 0.78, 0) * 4.2; keel.push([x, -dp(clamp(x, -Lh, Lh)) - 0.3 + e * e * e * 4.2, 0]); }
   m.sweep(keel, 0.55, 0.95, up);
+  const upright = (from) => { for (let k = from; k < m.aux.length; k++) m.aux[k] = 0; }; // which way the shader runs the grain
+  let mark = m.aux.length;
   for (let x = -Lh + 0.7; x < Lh - 0.3; x += 0.8) {
     const a0 = rnd() < 0.1 ? rr(-0.9, -0.2) : -PI / 2, a1 = rnd() < 0.1 ? rr(0.2, 0.9) : PI / 2, pts = [];
     for (let i = 0; i <= 16; i++) pts.push(pt(x, mix(a0, a1, i / 16)));
     m.sweep(pts, 0.24, 0.3, out);
   }
-  const holeX = rr(-6, 2), holeS = rnd() < 0.5 ? 1 : -1;
-  const BR = [[holeX, holeS * 0.8, 3.2, 0.42], [7, -holeS * 0.95, 2.4, 0.34], [12, holeS * 0.5, 1.7, 0.28], [-11, -holeS * 0.55, 2.1, 0.3]];
-  const holed = (x, ph) => { for (const h of BR) { const a = (x - h[0]) / h[2], b = (ph - h[1]) / h[3]; if (a * a + b * b < 1 + 0.45 * sin(x * 3.1 + ph * 9)) return true; } return false; };
+  upright(mark);
+  const holed = (x, ph) => { for (const h of BREACH) { const a = (x - h[0]) / h[2], b = (ph - h[1]) / h[3]; if (a * a + b * b < 1 + 0.45 * sin(x * 3.1 + ph * 9)) return true; } return false; };
   const NS = 14, xs = []; for (let x = -Lh + 0.35; x <= Lh - 0.3; x += 0.85) xs.push(x);
   for (let j = 0; j < NS; j++) {
     const p0 = mix(-1.5, 1.5, j / NS), p1 = mix(-1.5, 1.5, (j + 1) / NS), sg = p0 + p1 < 0 ? -1 : 1, lo = sg < 0 ? p1 : p0, hi = sg < 0 ? p0 : p1;
@@ -131,10 +133,12 @@ export function meshShip() {
   for (let x = -Lh + 2; x < Lh - 2; x += rr(1.8, 3.2)) m.sweep([[x, sheer(x) - 0.25, -hb(x)], [x, sheer(x) - 0.2, 0], [x, sheer(x) - 0.25, hb(x)]], 0.26, 0.26, up);
   for (let z = -3.9; z <= 3.9; z += 0.62) { let x = -Lh + rr(1, 5); while (x < Lh - 4) { const x1 = min(x + rr(3, 9), Lh - 3.5); if (rnd() < 0.6) { const pts = []; for (let xx = x; xx <= x1; xx += 1) if (hb(xx) > abs(z) + 0.3) pts.push([xx, sheer(xx) - 0.05, z]); if (pts.length > 1) m.sweep(pts, 0.56, 0.07, up); } x = x1 + rr(0.5, 3); } }
   // foremast with yard, broken main mast, bowsprit
+  mark = m.aux.length;
   m.sweep([[7, -Dp + 0.6, 0], [7.1, 1, 0], [7.4, 8, 0.3], [7.8, 15, 0.8]], (k) => 0.62 - k * 0.1, (k) => 0.62 - k * 0.1, () => [1, 0, 0]);
+  m.sweep([[-3, -Dp + 0.6, 0], [-3.2, 1, 0.2], [-3.9, 6, 1.0], [-5.2, 9.5, 2.6]], (k) => 0.74 - k * 0.1, (k) => 0.74 - k * 0.1, () => [1, 0, 0]);
+  upright(mark);
   m.sweep([[7.5, 9.5, -5.2], [7.5, 9.6, 0.3], [7.5, 9.2, 5.6]], 0.26, 0.26, up);
   m.sweep([[7.7, 13.2, -3.2], [7.7, 13.3, 3.6]], 0.2, 0.2, up);
-  m.sweep([[-3, -Dp + 0.6, 0], [-3.2, 1, 0.2], [-3.9, 6, 1.0], [-5.2, 9.5, 2.6]], (k) => 0.74 - k * 0.1, (k) => 0.74 - k * 0.1, () => [1, 0, 0]);
   m.sweep([[Lh + 1.4, 2.6, 0], [Lh + 8, 5.2, 0.2]], 0.34, 0.34, up);
   return m;
 }
@@ -768,17 +772,17 @@ function addHull(m, { len, beam, keel, gun, sheer, deck }) {
     const u = i / NU * 2 - 1, au = abs(u), z = u * len, b = beam * max(0.03, (1 - au ** 2.4) ** 0.8);
     const top = gun + sheer * au ** 3, bot = keel + (top - 0.04 - keel) * au ** 6, row = [];
     const at = (t) => [b * sin(t * PI / 2) ** 0.8, bot + (top - bot) * (1 - cos(t * PI / 2))];
-    for (let s = -NS / 2; s <= NS / 2; s++) { const [x, y] = at(abs(s) / (NS / 2)); row.push(m.v(s < 0 ? -x : x, y, z, 0.05)); }
+    for (let s = -NS / 2; s <= NS / 2; s++) { const [x, y] = at(abs(s) / (NS / 2)); row.push(m.v(s < 0 ? -x : x, y, z, partCode(BOARD, 2))); }
     rows.push(row);
     const w = deck > bot ? at(Math.acos(1 - min(1, (deck - bot) / (top - bot))) * 2 / PI)[0] : 0;
-    floor.push([m.v(-w, deck, z, 0.2), m.v(w, deck, z, 0.2)]);
+    floor.push([m.v(-w, deck, z, partCode(BOARD, 2)), m.v(w, deck, z, partCode(BOARD, 2))]);
     rails[0].push([-b, top, z]); rails[1].push([b, top, z]);
   }
   for (let i = 0; i < NU; i++) {
     for (let s = 0; s < NS; s++) m.quad(rows[i][s], rows[i][s + 1], rows[i + 1][s + 1], rows[i + 1][s]);
     m.quad(floor[i][0], floor[i + 1][0], floor[i + 1][1], floor[i][1]);
   }
-  for (const r of rails) m.tube(r, () => 0.045, 6, true, () => 0.2);
+  for (const r of rails) m.tube(r, () => 0.045, 6, true, () => partCode(POLE, 2));
 }
 // a square sail hung from y top: a sheet the shader furls and fills with wind (aux -0.35: 1.75 m tall from 3.9; -0.45: 3.4 m from 6.5)
 function addSail(m, z, w, top, h, aux) {
@@ -788,423 +792,30 @@ function addSail(m, z, w, top, h, aux) {
 }
 
 export function meshBuilding(type) {
+  if (isCarpentry(type)) { const w = meshCarpentry(type); if (type === 'raft') addSail(w, -0.78, 2.25, 3.9, 1.72, -0.35); return w; }
+  if (isMasonry(type)) return meshMasonry(type); if (isMasonry('stone_' + type)) return meshMasonry('stone_' + type); if (isMachine(type)) return meshMachine(type);
   const m = new Mesh();
-  const logSeg = (a, b, r, aux = 0, segs = 8) => m.tube([a, b], () => r, segs, true, () => aux);
-  if (type === 'log_wall') {
-    // 9 stacked horizontal round logs with slight notched corner overhang + vertical corner log posts
-    const N = 9, r = 0.172;
-    for (let i = 0; i < N; i++) {
-      const y = 0.165 + i * 0.334;
-      const ov = (i & 1) ? 1.56 : 1.50;
-      logSeg([-ov, y, 0], [ov, y, 0], r, (i & 1) ? 0.0 : 0.18, 8);
-    }
-    logSeg([-1.42, 0.02, 0], [-1.42, 2.98, 0], 0.145, 0.22, 8);
-    logSeg([+1.42, 0.02, 0], [+1.42, 2.98, 0], 0.145, 0.22, 8);
-  } else if (type === 'log_doorway') {
-    // Stacked round logs flanking a 1.24 m x 2.35 m arched log opening + full-width header logs + round jamb posts
-    for (let i = 0; i < 7; i++) {
-      const y = 0.165 + i * 0.334;
-      const ov = (i & 1) ? 1.56 : 1.50;
-      logSeg([-ov, y, 0], [-0.64, y, 0], 0.170, (i & 1) ? 0.0 : 0.18, 8);
-      logSeg([+0.64, y, 0], [+ov, y, 0], 0.170, (i & 1) ? 0.0 : 0.18, 8);
-    }
-    logSeg([-1.54, 2.50, 0], [1.54, 2.50, 0], 0.175, 0.0, 8);
-    logSeg([-1.50, 2.83, 0], [1.50, 2.83, 0], 0.172, 0.18, 8);
-    logSeg([-0.64, 0.02, 0], [-0.64, 2.46, 0], 0.135, 0.22, 8);
-    logSeg([+0.64, 0.02, 0], [+0.64, 2.46, 0], 0.135, 0.22, 8);
-    logSeg([-1.42, 0.02, 0], [-1.42, 2.98, 0], 0.142, 0.22, 8);
-    logSeg([+1.42, 0.02, 0], [+1.42, 2.98, 0], 0.142, 0.22, 8);
-  } else if (type === 'log_door') {
-    // 5 vertical lashed round split-logs pivoting from x = 0 across x = 0..1.22 m + round cross-braces
-    for (let i = 0; i < 5; i++) {
-      const x = 0.125 + i * 0.242;
-      logSeg([x, 0.02, 0], [x, 2.32, 0], 0.118, (i & 1) ? 0.0 : 0.18, 8);
-    }
-    logSeg([0.04, 0.42, 0.08], [1.18, 0.42, 0.08], 0.062, 0.22, 7);
-    logSeg([0.04, 1.92, 0.08], [1.18, 1.92, 0.08], 0.062, 0.22, 7);
-    logSeg([0.10, 0.46, 0.08], [1.12, 1.88, 0.08], 0.052, 0.22, 7);
-    logSeg([0.04, 0.42, -0.08], [1.18, 0.42, -0.08], 0.062, 0.22, 7);
-    logSeg([0.04, 1.92, -0.08], [1.18, 1.92, -0.08], 0.062, 0.22, 7);
-    addBox(m, 1.04, 1.12, 0, 0.08, 0.22, 0.26, 0.22); // rustic wooden latch handle
-  } else if (type === 'log_floor') {
-    // 10 parallel round deck logs resting on two transverse round joist logs
-    for (let i = 0; i < 10; i++) {
-      const z = -1.35 + i * 0.30;
-      logSeg([-1.50, -0.11, z], [1.50, -0.11, z], 0.148, (i & 1) ? 0.0 : 0.18, 8);
-    }
-    logSeg([-1.25, -0.26, -1.48], [-1.25, -0.26, 1.48], 0.125, 0.22, 8);
-    logSeg([+1.25, -0.26, -1.48], [+1.25, -0.26, 1.48], 0.125, 0.22, 8);
-  } else if (type === 'log_foundation') {
-    // Log-crib piling foundation: 4 thick corner pilings + stacked horizontal log crib + round log deck
-    for (const sx of [-1.36, 1.36]) for (const sz of [-1.36, 1.36]) logSeg([sx, -1.78, sz], [sx, -0.04, sz], 0.20, 0.22, 8);
-    for (let r = 0; r < 5; r++) {
-      const y = -1.58 + r * 0.34;
-      const aux = (r & 1) ? 0.0 : 0.18;
-      logSeg([-1.52, y, -1.36], [1.52, y, -1.36], 0.165, aux, 8);
-      logSeg([-1.52, y, +1.36], [1.52, y, +1.36], 0.165, aux, 8);
-      logSeg([-1.36, y + 0.14, -1.52], [-1.36, y + 0.14, 1.52], 0.165, aux, 8);
-      logSeg([+1.36, y + 0.14, -1.52], [+1.36, y + 0.14, 1.52], 0.165, aux, 8);
-    }
-    for (let i = 0; i < 9; i++) {
-      const z = -1.28 + i * 0.32;
-      logSeg([-1.48, -0.10, z], [1.48, -0.10, z], 0.155, (i & 1) ? 0.0 : 0.18, 8);
-    }
-  } else if (type === 'log_pillar') {
-    // Thick vertical round timber log column with subtle flared base & top capital collar
-    m.tube([[0, 0.0, 0], [0, 0.22, 0], [0, 1.5, 0], [0, 2.78, 0], [0, 3.0, 0]], (k) => [0.22, 0.185, 0.172, 0.180, 0.21][k], 10, true, () => 0.08);
-  } else if (type === 'log_ramp') {
-    // 10 round horizontal log steps rising from (z=+1.48, y=0.14) to (z=-1.48, y=2.86) on two sloped log stringers
-    const steps = 10;
-    for (let i = 0; i < steps; i++) {
-      const f = (i + 0.5) / steps;
-      const y = f * 2.92;
-      const z = 1.48 - f * 2.96;
-      logSeg([-1.48, y, z], [1.48, y, z], 0.155, (i & 1) ? 0.0 : 0.18, 8);
-    }
-    logSeg([-1.36, 0.08, 1.48], [-1.36, 2.84, -1.48], 0.145, 0.22, 8);
-    logSeg([+1.36, 0.08, 1.48], [+1.36, 2.84, -1.48], 0.145, 0.22, 8);
-  } else if (type === 'log_roof') {
-    // Fiber Thatch Roof: 4 round log rafters + ridge & eave poles underneath overlapping golden thatch tiers (aux = 0.35)
-    for (const sx of [-1.40, -0.47, 0.47, 1.40]) {
-      logSeg([sx, -0.08, 1.56], [sx, 1.42, -1.50], 0.105, 0.18, 8);
-    }
-    logSeg([-1.54, 1.42, -1.50], [1.54, 1.42, -1.50], 0.115, 0.22, 8); // ridge pole
-    logSeg([-1.54, -0.06, 1.54], [1.54, -0.06, 1.54], 0.115, 0.22, 8); // eave pole
-    // 4 overlapping layered palm-thatch tiers sloping down the roof
-    const tiers = 4;
-    for (let t = 0; t < tiers; t++) {
-      const f0 = t / tiers, f1 = (t + 1) / tiers;
-      const zHi = -1.54 + f0 * 3.12;
-      const zLo = -1.54 + f1 * 3.12 + 0.10; // slight shingle overhang
-      const yHi = 1.56 - f0 * 1.52;
-      const yLo = 1.56 - f1 * 1.52 - 0.04;
-      const th = 0.16;
-      const x0 = -1.55, x1 = 1.55;
-      const face = (a, b, c, e) => m.quad(m.v(...a, 0.35), m.v(...b, 0.35), m.v(...c, 0.35), m.v(...e, 0.35));
-      face([x0, yLo, zLo], [x1, yLo, zLo], [x1, yHi, zHi], [x0, yHi, zHi]); // top thatch slope
-      face([x0, yHi - th, zHi], [x1, yHi - th, zHi], [x1, yLo - th, zLo], [x0, yLo - th, zLo]); // underside
-      face([x0, yLo - th, zLo], [x1, yLo - th, zLo], [x1, yLo, zLo], [x0, yLo, zLo]); // thick thatch lip
-      face([x0, yHi - th, zHi], [x1, yHi - th, zHi], [x1, yHi, zHi], [x0, yHi, zHi]);
-      face([x1, yLo - th, zLo], [x1, yHi - th, zHi], [x1, yHi, zHi], [x1, yLo, zLo]);
-      face([x0, yLo, zLo], [x0, yHi, zHi], [x0, yHi - th, zHi], [x0, yLo - th, zLo]);
-    }
-  } else if (type === 'foundation') {
-    // Sturdy dressed stone foundation with deep skirt (-1.8..0.0) and subtle top trim
-    addBox(m, 0, -0.95, 0, 3.0, 1.7, 3.0, 0);
-    addBox(m, 0, -0.05, 0, 3.04, 0.10, 3.04, 0.3);
-  } else if (type === 'floor') {
-    addBox(m, 0, -0.102, 0, 2.984, 0.22, 2.984, 0);
-    // Joist trim beams underneath
-    addBox(m, -1.35, -0.22, 0, 0.16, 0.14, 2.94, 0.2);
-    addBox(m, 1.35, -0.22, 0, 0.16, 0.14, 2.94, 0.2);
-  } else if (type === 'wall') {
-    addBox(m, 0, 1.5, 0, 2.98, 2.98, 0.24, 0);
-    // Frame posts & top/bottom rails (inset slightly to prevent coplanar Z-fighting at corners/roofs)
-    addBox(m, -1.41, 1.5, 0, 0.18, 2.996, 0.30, 0.2);
-    addBox(m, 1.41, 1.5, 0, 0.18, 2.996, 0.30, 0.2);
-    addBox(m, 0, 2.92, 0, 2.99, 0.16, 0.30, 0.2);
-    addBox(m, 0, 0.08, 0, 2.99, 0.16, 0.30, 0.2);
-  } else if (type === 'doorway') {
-    // Left & right wall panels + header lintel (open 1.24 m x 2.35 m doorway)
-    addBox(m, -1.06, 1.5, 0, 0.88, 3.0, 0.24, 0);
-    addBox(m, 1.06, 1.5, 0, 0.88, 3.0, 0.24, 0);
-    addBox(m, 0, 2.68, 0, 1.26, 0.64, 0.24, 0);
-    // Door frame trim
-    addBox(m, -0.62, 1.18, 0, 0.10, 2.36, 0.32, 0.25);
-    addBox(m, 0.62, 1.18, 0, 0.10, 2.36, 0.32, 0.25);
-    addBox(m, 0, 2.38, 0, 1.36, 0.12, 0.32, 0.25);
-  } else if (type === 'door') {
-    // Hinged timber door leaf pivoting from left edge (x = 0) across x = 0..1.22 m
-    addBox(m, 0.61, 1.17, 0, 1.22, 2.34, 0.10, 0);          // main plank leaf
-    addBox(m, 0.61, 0.34, 0, 1.18, 0.14, 0.14, 0.2);        // lower cross-brace
-    addBox(m, 0.61, 1.98, 0, 1.18, 0.14, 0.14, 0.2);        // upper cross-brace
-    addBox(m, 0.12, 0.34, 0, 0.24, 0.09, 0.16, 0.55);       // lower iron hinge strap
-    addBox(m, 0.12, 1.98, 0, 0.24, 0.09, 0.16, 0.55);       // upper iron hinge strap
-    addBox(m, 1.05, 1.08, 0, 0.08, 0.22, 0.22, 0.55);       // iron latch handle (both sides)
-  } else if (type === 'crude_bed') {
-    // Castaway woven palm-frond & fiber sleeping mat bordered by lashed twigs + rolled fiber bolster pillow
-    addBox(m, 0, 0.08, 0, 1.24, 0.14, 2.06, 0.35);           // thick woven golden-tan frond pallet
-    addBox(m, 0, 0.17, 0.06, 1.14, 0.08, 1.88, 0.35);        // layered fiber mat top
-    // Lashed side & end twig rails
-    logSeg([-0.62, 0.07, -1.02], [-0.62, 0.07, 1.02], 0.055, 0.18, 7);
-    logSeg([+0.62, 0.07, -1.02], [+0.62, 0.07, 1.02], 0.055, 0.18, 7);
-    logSeg([-0.64, 0.07, -1.02], [+0.64, 0.07, -1.02], 0.055, 0.22, 7);
-    logSeg([-0.64, 0.07, +1.02], [+0.64, 0.07, +1.02], 0.055, 0.22, 7);
-    // Rolled woven fiber bolster pillow at head (-Z)
-    logSeg([-0.46, 0.24, -0.78], [+0.46, 0.24, -0.78], 0.115, 0.35, 9);
-  } else if (type === 'bed') {
-    // Sturdy timber bed: 4 corner posts, headboard, footboard, frame & woven bedding + pillow
-    for (const sx of [-0.62, 0.62]) {
-      addBox(m, sx, 0.56, -1.04, 0.12, 1.12, 0.12, 0.2);    // headboard posts
-      addBox(m, sx, 0.38, 1.04, 0.12, 0.76, 0.12, 0.2);     // footboard posts
-    }
-    addBox(m, 0, 0.78, -1.04, 1.26, 0.52, 0.08, 0);         // headboard panel
-    addBox(m, 0, 0.48, 1.04, 1.26, 0.30, 0.08, 0);          // footboard panel
-    addBox(m, 0, 0.28, 0, 1.28, 0.16, 2.10, 0.2);           // timber bedframe
-    addBox(m, 0, 0.46, 0.10, 1.16, 0.22, 1.76, 0.05);       // woven mattress & blanket
-    addBox(m, 0, 0.60, -0.78, 0.96, 0.16, 0.38, 0.55);      // plump bolster pillow
-  } else if (type === 'ramp') {
-    // Stepped/sloped wooden ramp rising from (z=+1.48, y=0) to (z=-1.48, y=2.985) — inset cleanly from walls/floors
-    const steps = 10;
-    const zSpan = 2.96;
-    const stepD = zSpan / steps;
-    for (let i = 0; i < steps; i++) {
-      const f0 = i / steps, f1 = (i + 1) / steps;
-      const yTop = f1 * 2.985;
-      const zMid = zSpan * 0.5 - (f0 + f1) * zSpan * 0.5;
-      addBox(m, 0, yTop * 0.5 + 0.004, zMid, 2.96, yTop - 0.008, stepD - 0.002, 0);
-    }
-    // Side stringers
-    for (const sx of [-1.42, 1.42]) {
-      const face = (a, b, c, e) => m.quad(m.v(...a, 0.2), m.v(...b, 0.2), m.v(...c, 0.2), m.v(...e, 0.2));
-      face([sx, 0.01, 1.48], [sx, 0.01, -1.48], [sx, 2.98, -1.48], [sx, 0.25, 1.48]);
-    }
-  } else if (type === 'roof') {
-    // Pitched roof slab rising from (z=+1.58, y=0.025) to (z=-1.52, y=1.55) with sloped underside (zero wall Z-fighting)
-    const x0 = -1.53, x1 = 1.53, th = 0.20;
-    const yLo = 0.025, yHi = 1.55, zLo = 1.58, zHi = -1.52;
-    const face = (a, b, c, e) => m.quad(m.v(...a, 0), m.v(...b, 0), m.v(...c, 0), m.v(...e, 0));
-    face([x0, yLo, zLo], [x1, yLo, zLo], [x1, yHi, zHi], [x0, yHi, zHi]); // top slope
-    face([x0, yHi - th, zHi], [x1, yHi - th, zHi], [x1, yLo - th, zLo], [x0, yLo - th, zLo]); // sloped underside
-    face([x0, yHi - th, zHi], [x1, yHi - th, zHi], [x1, yHi, zHi], [x0, yHi, zHi]); // ridge cap
-    face([x0, yLo - th, zLo], [x1, yLo - th, zLo], [x1, yLo, zLo], [x0, yLo, zLo]); // eave cap
-    face([x1, yLo - th, zLo], [x1, yHi - th, zHi], [x1, yHi, zHi], [x1, yLo, zLo]); // +X
-    face([x0, yLo, zLo], [x0, yHi, zHi], [x0, yHi - th, zHi], [x0, yLo - th, zLo]); // -X
-  } else if (type === 'pillar') {
-    addBox(m, 0, 1.5, 0, 0.34, 3.0, 0.34, 0);
-    addBox(m, 0, 0.12, 0, 0.44, 0.24, 0.44, 0.25);
-    addBox(m, 0, 2.88, 0, 0.44, 0.24, 0.44, 0.25);
-  } else if (type === 'workbench') {
-    // Sturdy crafting table: 4 legs + shelf + heavy top + mini anvil/vise block
-    addBox(m, 0, 0.90, 0, 1.85, 0.14, 1.0, 0);
-    addBox(m, 0, 0.30, 0, 1.60, 0.08, 0.80, 0.15);
-    for (const sx of [-0.78, 0.78]) for (const sz of [-0.38, 0.38]) addBox(m, sx, 0.44, sz, 0.14, 0.88, 0.14, 0.2);
-    addBox(m, 0.52, 1.06, 0.05, 0.42, 0.18, 0.26, 0.5);
-  } else if (type === 'lantern') {
-    // Timber post + hanging bracket + glowing crystal lantern core (aux = 1.0)
-    addBox(m, 0, 0.55, 0, 0.20, 1.10, 0.20, 0);
-    addBox(m, 0, 0.08, 0, 0.42, 0.16, 0.42, 0);
-    addBox(m, 0, 1.52, 0, 0.44, 0.10, 0.44, 0);
-    addBox(m, 0, 1.30, 0, 0.30, 0.36, 0.30, 1.0); // glowing crystal core
-  } else if (type === 'generator') {
-    // Wind / Mana Turbine Generator: heavy base, tall mast, nacelle, glowing core, 3 spinning rotor blades (aux = -0.6)
-    addBox(m, 0, 0.20, 0, 1.35, 0.40, 1.35, 0.1);
-    addBox(m, 0, 2.20, 0, 0.44, 3.80, 0.44, 0.15);
-    addBox(m, 0, 4.15, 0.05, 0.72, 0.68, 1.05, 0.45);
-    addBox(m, 0, 4.15, 0.62, 0.34, 0.34, 0.24, 0.85); // warm amber-gold electric dynamo hub
-    for (let b = 0; b < 3; b++) {
-      const a = (b / 3) * TAU;
-      const dx = cos(a), dy = sin(a);
-      const sx = -dy, sy = dx;
-      const L = 2.05, w0 = 0.18, w1 = 0.07;
-      const hx = 0, hy = 4.15, hz = 0.74;
-      const v0 = m.v(hx - sx * w0, hy - sy * w0, hz, -0.6);
-      const v1 = m.v(hx + sx * w0, hy + sy * w0, hz, -0.6);
-      const v2 = m.v(hx + dx * L + sx * w1, hy + dy * L + sy * w1, hz + 0.05, -0.6);
-      const v3 = m.v(hx + dx * L - sx * w1, hy + dy * L - sy * w1, hz + 0.05, -0.6);
-      m.quad(v0, v1, v2, v3); m.quad(v0, v3, v2, v1);
-    }
-  } else if (type === 'pole') {
-    // Industrial Power Pole / Pylon: heavy footing, tapered steel mast, copper cross-arm, glowing cyan insulator
-    addBox(m, 0, 0.18, 0, 0.62, 0.36, 0.62, 0.1);
-    addBox(m, 0, 1.90, 0, 0.22, 3.45, 0.22, 0.15);
-    addBox(m, 0, 3.32, 0, 0.96, 0.14, 0.18, 0.45); // copper cross-arm
-    addBox(m, -0.42, 3.46, 0, 0.14, 0.18, 0.14, 0.85); // left amber electric insulator
-    addBox(m, 0.42, 3.46, 0, 0.14, 0.18, 0.14, 0.85);  // right amber electric insulator
-    addBox(m, 0, 3.72, 0, 0.28, 0.26, 0.28, 0.85);     // top amber electric beacon
-  } else if (type === 'miner') {
-    // Auto-Miner drill rig: 4 heavy legs, main housing, central drill shaft, glowing status core, amber OUT port (-z)
-    addBox(m, 0, 1.45, 0, 1.55, 1.05, 1.55, 0.15);
-    addBox(m, 0, 1.98, 0, 1.20, 0.22, 1.20, 0.45); // copper-orange trim cap
-    addBox(m, 0, 2.22, 0, 0.42, 0.32, 0.42, 1.0);  // glowing status beacon
-    for (const sx of [-0.72, 0.72]) for (const sz of [-0.72, 0.72]) addBox(m, sx, 0.55, sz, 0.24, 1.10, 0.24, 0.1);
-    addBox(m, 0, 0.45, 0, 0.46, 0.90, 0.46, 0.45); // drill head
-    addBox(m, 0, 0.42, -0.92, 0.62, 0.48, 0.30, 0.1);   // OUT collar
-    addBox(m, 0, 0.42, -1.04, 0.44, 0.30, 0.14, 0.85);  // glowing amber OUT rim
-  } else if (type === 'smelter') {
-    // Industrial Smelter: furnace body, chimney, upper molten firebox, green IN port (+z), amber OUT port (-z)
-    addBox(m, 0, 0.95, 0, 1.75, 1.90, 1.75, 0.15);
-    addBox(m, 0.35, 2.55, -0.25, 0.58, 1.45, 0.58, 0.1); // chimney
-    addBox(m, 0.35, 3.28, -0.25, 0.68, 0.14, 0.68, 0.45);
-    addBox(m, 0, 1.24, 0.90, 0.86, 0.54, 0.12, 0.85); // upper glowing molten firebox
-    addBox(m, 0, 0.42, 0.96, 0.62, 0.48, 0.24, 0.1);  // IN collar (+z)
-    addBox(m, 0, 0.42, 1.06, 0.44, 0.30, 0.12, -0.90);// glowing emerald IN rim
-    addBox(m, 0, 0.42, -0.96, 0.62, 0.48, 0.24, 0.1); // OUT collar (-z)
-    addBox(m, 0, 0.42, -1.06, 0.44, 0.30, 0.12, 0.85);// glowing amber OUT rim
-  } else if (type === 'assembler') {
-    // Constructor / Assembler: fabrication bed, gantry, 2 green IN ports (+z L/R), 1 amber OUT port (-z)
-    addBox(m, 0, 0.45, 0, 2.15, 0.90, 1.75, 0.15);
-    addBox(m, -0.88, 1.35, 0, 0.28, 1.05, 1.45, 0.45);
-    addBox(m, 0.88, 1.35, 0, 0.28, 1.05, 1.45, 0.45);
-    addBox(m, 0, 1.82, 0, 2.05, 0.26, 0.62, 0.15);
-    addBox(m, 0, 1.02, 0, 0.92, 0.22, 0.92, 1.0); // glowing fabrication pad
-    for (const sx of [-0.58, 0.58]) {
-      addBox(m, sx, 0.42, 0.96, 0.56, 0.46, 0.24, 0.1);   // IN collar
-      addBox(m, sx, 0.42, 1.06, 0.38, 0.28, 0.12, -0.90); // glowing emerald IN rim
-    }
-    addBox(m, 0, 0.42, -0.96, 0.62, 0.48, 0.24, 0.1);   // OUT collar
-    addBox(m, 0, 0.42, -1.06, 0.44, 0.30, 0.12, 0.85);  // glowing amber OUT rim
-  } else if (type === 'storage') {
-    // Reinforced storage crate with iron corner framing + IN (+z) / OUT (-z) ports
-    addBox(m, 0, 0.72, 0, 1.65, 1.44, 1.65, 0);
-    addBox(m, 0, 1.44, 0, 1.74, 0.12, 1.74, 0.5);
-    addBox(m, 0, 0.08, 0, 1.74, 0.16, 1.74, 0.5);
-    for (const sx of [-0.82, 0.82]) for (const sz of [-0.82, 0.82]) addBox(m, sx, 0.72, sz, 0.14, 1.44, 0.14, 0.5);
-    addBox(m, 0, 0.42, 0.88, 0.58, 0.46, 0.20, 0.5);    // IN collar
-    addBox(m, 0, 0.42, 0.96, 0.40, 0.28, 0.10, -0.90);  // glowing emerald IN rim
-    addBox(m, 0, 0.42, -0.88, 0.58, 0.46, 0.20, 0.5);   // OUT collar
-    addBox(m, 0, 0.42, -0.96, 0.40, 0.28, 0.10, 0.85);  // glowing amber OUT rim
-  } else if (type === 'splitter') {
-    // Conveyor Splitter: compact routing housing with 1 green IN (+z) and 3 amber OUT (-z, -x, +x)
-    addBox(m, 0, 0.44, 0, 1.48, 0.88, 1.48, 0.15);
-    addBox(m, 0, 0.90, 0, 1.15, 0.10, 1.15, 0.45);
-    addBox(m, 0, 0.98, 0, 0.36, 0.10, 0.36, 1.0); // cyan routing status node
-    // IN (+z)
-    addBox(m, 0, 0.42, 0.78, 0.58, 0.46, 0.18, 0.1);
-    addBox(m, 0, 0.42, 0.85, 0.40, 0.28, 0.10, -0.90);
-    // OUT Front (-z)
-    addBox(m, 0, 0.42, -0.78, 0.58, 0.46, 0.18, 0.1);
-    addBox(m, 0, 0.42, -0.85, 0.40, 0.28, 0.10, 0.85);
-    // OUT Left (-x) & Right (+x)
-    for (const sx of [-1, 1]) {
-      addBox(m, sx * 0.78, 0.42, 0, 0.18, 0.46, 0.58, 0.1);
-      addBox(m, sx * 0.85, 0.42, 0, 0.10, 0.28, 0.40, 0.85);
-    }
-  } else if (type === 'hub') {
-    // Research Hub / Milestone Terminal: steel console deck, dual screens, glowing holographic dish & beacon
-    addBox(m, 0, 0.45, 0, 2.05, 0.90, 1.85, 0.15);
-    addBox(m, 0, 0.94, 0, 1.80, 0.12, 1.60, 0.45);
-    addBox(m, 0, 1.38, -0.45, 1.45, 0.78, 0.16, 0.1);
-    addBox(m, 0, 1.40, -0.35, 1.18, 0.54, 0.08, 1.0); // glowing cyan terminal display
-    addBox(m, 0.65, 2.15, -0.45, 0.22, 1.65, 0.22, 0.15); // comms mast
-    addBox(m, 0.65, 3.05, -0.45, 0.52, 0.34, 0.52, 1.0);  // glowing orbital beacon
-  } else if (type === 'spire') {
-    // Mana Spire: dark stone plinth, 4 tapered ribs, tall glowing arcane crystal obelisk (aux = 1.0)
-    addBox(m, 0, 0.22, 0, 1.15, 0.44, 1.15, 0.05);
-    addBox(m, 0, 0.56, 0, 0.86, 0.28, 0.86, 0.15);
-    for (const sx of [-0.38, 0.38]) for (const sz of [-0.38, 0.38]) addBox(m, sx, 1.35, sz, 0.14, 1.65, 0.14, 0.1);
-    addBox(m, 0, 2.25, 0, 0.52, 2.25, 0.52, 1.0); // glowing central mana crystal
-    addBox(m, 0, 3.55, 0, 0.28, 0.55, 0.28, 1.0); // crystal apex tip
-  } else if (type === 'faraday_wall') {
-    // 3x3 m Copper-Mesh Faraday Shield Wall (steel frame + copper grounding lattice + amber bus bar)
-    addBox(m, 0, 1.5, 0, 2.98, 2.98, 0.18, 0.12);
-    for (const sx of [-1.42, 0, 1.42]) addBox(m, sx, 1.5, 0, 0.14, 3.0, 0.26, 0.45);
-    for (const sy of [0.12, 1.5, 2.88]) addBox(m, 0, sy, 0, 3.0, 0.14, 0.26, 0.45);
-    addBox(m, 0, 2.72, 0, 2.6, 0.08, 0.30, 0.85); // glowing grounding bus bar
-  } else if (type === 'raft') {
-    // Sailing Raft: 5 lashed hull logs, deck planks, stern tiller, tall mast & high-cut canvas sail (clear forward sightline!)
-    for (const sx of [-1.05, -0.52, 0, 0.52, 1.05]) addBox(m, sx, 0.02, 0, 0.42, 0.32, 3.95, 0);
-    addBox(m, 0, 0.22, 0, 2.55, 0.12, 3.35, 0.2);       // lashed deck planks
-    addBox(m, 0, 0.42, 1.55, 0.16, 0.52, 0.42, 0.5);    // stern rudder post
-    addBox(m, 0, 2.15, -0.65, 0.16, 3.85, 0.16, 0.2);   // forward mast (clear of helm)
-    addBox(m, 0, 3.92, -0.65, 2.45, 0.12, 0.12, 0.2);   // upper yardarm
-    addBox(m, 0, 2.18, -0.65, 2.35, 0.10, 0.10, 0.2);   // high-cut lower boom (well above 1.65 m eye height)
-    addSail(m, -0.78, 2.25, 3.9, 1.72, -0.35);          // billowing cream canvas sail above sightline
-  } else if (type === 'outrigger') {
+  if (type === 'outrigger') {
     // Outrigger Canoe: a slim hull held upright by a float on either side, with a small square sail
     addHull(m, { len: 3, beam: 0.46, keel: -0.24, gun: 0.46, sheer: 0.34, deck: 0.18 });
-    for (const sx of [-1.7, 1.7]) m.tube([-1.95, -1.6, -0.9, 0, 0.9, 1.6, 1.95].map((z) => [sx, 0.02 + 0.05 * z * z * 0.6, z]), (k) => [0.03, 0.11, 0.15, 0.16, 0.15, 0.11, 0.03][k], 10, true, () => 0);
-    for (const z of [-1.0, 1.0]) m.tube([[-1.72, 0.2, z], [-1.2, 0.46, z], [0, 0.54, z], [1.2, 0.46, z], [1.72, 0.2, z]], () => 0.05, 7, true, () => 0.2);
-    m.tube([[0, 0.1, -0.7], [0, 4.1, -0.7]], (k) => [0.075, 0.05][k], 8, true, () => 0.2); // mast
-    for (const y of [2.15, 3.94]) m.tube([[-1.12, y, -0.76], [1.12, y, -0.76]], () => 0.04, 6, true, () => 0.2); // boom and yard
+    for (const sx of [-1.7, 1.7]) m.tube([-1.95, -1.6, -0.9, 0, 0.9, 1.6, 1.95].map((z) => [sx, 0.02 + 0.05 * z * z * 0.6, z]), (k) => [0.03, 0.11, 0.15, 0.16, 0.15, 0.11, 0.03][k], 10, true, () => partCode(POLE, 2));
+    for (const z of [-1.0, 1.0]) m.tube([[-1.72, 0.2, z], [-1.2, 0.46, z], [0, 0.54, z], [1.2, 0.46, z], [1.72, 0.2, z]], () => 0.05, 7, true, () => partCode(POLE, 0));
+    m.tube([[0, 0.1, -0.7], [0, 4.1, -0.7]], (k) => [0.075, 0.05][k], 8, true, () => partCode(POLE, 1)); // mast
+    for (const y of [2.15, 3.94]) m.tube([[-1.12, y, -0.76], [1.12, y, -0.76]], () => 0.04, 6, true, () => partCode(POLE, 0)); // boom and yard
     addSail(m, -0.82, 2.1, 3.9, 1.72, -0.35);
-    m.tube([[0.4, 0.75, 2.1], [0.55, -0.3, 2.75]], (k) => [0.035, 0.06][k], 6, true, () => 0.2); // steering paddle
+    m.tube([[0.4, 0.75, 2.1], [0.55, -0.3, 2.75]], (k) => [0.035, 0.06][k], 6, true, () => partCode(POLE, 1)); // steering paddle
   } else if (type === 'longship') {
     // Longship: a long keeled hull with high curled stems, rowing benches, a steering oar and a tall square sail
     addHull(m, { len: 4.6, beam: 1.35, keel: -0.6, gun: 0.95, sheer: 0.75, deck: 0.5 });
-    for (const s of [-1, 1]) m.tube([[0, 1.4, s * 4.5], [0, 2.0, s * 4.72], [0, 2.45, s * 4.66], [0, 2.62, s * 4.42], [0, 2.45, s * 4.26]], (k) => [0.12, 0.11, 0.1, 0.08, 0.05][k], 8, true, () => 0.2);
-    for (const z of [-2.4, -1.4, 0.4, 1.4, 2.3]) addBox(m, 0, 0.76, z, 2.0, 0.07, 0.26, 0.1); // benches
+    for (const s of [-1, 1]) m.tube([[0, 1.4, s * 4.5], [0, 2.0, s * 4.72], [0, 2.45, s * 4.66], [0, 2.62, s * 4.42], [0, 2.45, s * 4.26]], (k) => [0.12, 0.11, 0.1, 0.08, 0.05][k], 8, true, () => partCode(POLE, 1));
+    for (const z of [-2.4, -1.4, 0.4, 1.4, 2.3]) addBox(m, 0, 0.76, z, 2.0, 0.07, 0.26, partCode(BOARD, 0)); // benches
     for (const s of [-1, 1]) for (const z of [-1.9, -0.95, 0, 0.95, 1.9]) m.tube([[s * 1.32, 0.86, z], [s * 1.42, 0.86, z]], (k) => [0.34, 0.3][k], 12, true, () => (z === 0 || abs(z) > 1.5 ? 0.5 : 0.1)); // shields
-    addBox(m, 0, 0.6, -0.5, 0.5, 0.24, 0.7, 0.2); // mast step
-    m.tube([[0, 0.5, -0.5], [0, 6.9, -0.5]], (k) => [0.12, 0.07][k], 10, true, () => 0.2);
-    m.tube([[-2.15, 6.54, -0.62], [0, 6.58, -0.62], [2.15, 6.54, -0.62]], (k) => [0.05, 0.075, 0.05][k], 8, true, () => 0.2); // yard
+    addBox(m, 0, 0.6, -0.5, 0.5, 0.24, 0.7, partCode(BOARD, 2)); // mast step
+    m.tube([[0, 0.5, -0.5], [0, 6.9, -0.5]], (k) => [0.12, 0.07][k], 10, true, () => partCode(POLE, 1));
+    m.tube([[-2.15, 6.54, -0.62], [0, 6.58, -0.62], [2.15, 6.54, -0.62]], (k) => [0.05, 0.075, 0.05][k], 8, true, () => partCode(POLE, 0)); // yard
     addSail(m, -0.72, 4.1, 6.5, 3.4, -0.45);
-    for (const z of [-4.3, 4.3]) m.tube([[0, 6.8, -0.5], [0, 1.5, z]], () => 0.016, 4, true, () => 0.3); // stays
-    m.tube([[1.2, 1.5, 3.2], [1.42, 0.5, 3.5], [1.5, -0.75, 3.85]], (k) => [0.045, 0.05, 0.13][k], 8, true, () => 0.2); // steering oar
-  } else if (type === 'fission') {
-    // Iron Dominion Fission Reactor: heavy concrete/steel base, containment dome, twin cooling stacks & glowing amber-cyan core
-    addBox(m, 0, 0.45, 0, 3.3, 0.9, 3.3, 0.12);
-    addBox(m, 0, 2.15, 0, 2.4, 2.5, 2.4, 0.18);
-    addBox(m, 0, 3.55, 0, 2.6, 0.32, 2.6, 0.45); // copper hazard collar
-    addBox(m, 0, 4.35, 0, 1.45, 1.35, 1.45, 0.12); // upper cooling stack
-    addBox(m, 0, 4.82, 0, 0.52, 0.34, 0.52, 0.85); // amber electric mast beacon
-    for (const sx of [-1.25, 1.25]) addBox(m, sx, 2.0, 0, 0.32, 1.6, 0.8, 0.85); // glowing core vents
-  } else if (type === 'turret') {
-    // Automated Gun Emplacement: armored octagonal bunker base, rotating turret housing & twin autocannon barrels
-    addBox(m, 0, 0.55, 0, 1.9, 1.1, 1.9, 0.12);
-    addBox(m, 0, 1.45, 0, 1.25, 0.72, 1.35, 0.45);
-    addBox(m, -0.26, 1.52, -1.25, 0.18, 0.18, 1.65, 0.15); // left barrel
-    addBox(m, 0.26, 1.52, -1.25, 0.18, 0.18, 1.65, 0.15);  // right barrel
-    addBox(m, 0, 2.05, 0, 0.34, 0.28, 0.34, 0.85); // amber sensor / power mast
-  } else if (type === 'tank') {
-    // Drivable Armored Tank: heavy tracks left/right, sloped armored hull, turret & main cannon barrel (-z forward)
-    for (const sx of [-1.22, 1.22]) {
-      addBox(m, sx, 0.42, 0, 0.62, 0.78, 4.05, 0.08); // heavy tracks
-      addBox(m, sx, 0.84, 0, 0.68, 0.12, 3.85, 0.45); // copper mudguard
-    }
-    addBox(m, 0, 0.78, 0, 2.05, 0.76, 3.55, 0.18);   // main armored hull
-    addBox(m, 0, 1.48, 0.15, 1.55, 0.68, 1.85, 0.15);// turret
-    addBox(m, 0, 1.54, -1.75, 0.26, 0.26, 2.45, 0.45);// main heavy cannon barrel
-    addBox(m, 0, 1.92, 0.35, 0.45, 0.24, 0.45, 0.85);// commander cupola beacon
-  } else if (type === 'booster') {
-    // Orbital Heavy-Lift Booster: blast pad, gantry tower, multi-stage rocket core & 4 strap-on boosters
-    addBox(m, 0, 0.35, 0, 3.6, 0.7, 3.6, 0.1);
-    addBox(m, 0, 4.1, 0, 1.35, 6.8, 1.35, -0.42);   // main white-steel stage (static, outside blade spin range)
-    addBox(m, 0, 7.8, 0, 0.92, 1.1, 0.92, 0.45);    // payload fairing cone
-    for (const [sx, sz] of [[-1.05, 0], [1.05, 0], [0, -1.05], [0, 1.05]]) {
-      addBox(m, sx, 2.4, sz, 0.58, 3.6, 0.58, 0.18); // 4 heavy strap-on boosters
-      addBox(m, sx, 0.52, sz, 0.46, 0.32, 0.46, 0.85); // glowing thruster bells
-    }
-    addBox(m, -1.55, 3.8, -1.35, 0.36, 7.2, 0.36, 0.45); // launch gantry mast
-  } else if (type === 'solar') {
-    // Solaris Mirror Array: sleek white-alloy pedestal, dual photovoltaic mirror wings & amber power node
-    addBox(m, 0, 0.22, 0, 1.4, 0.44, 1.4, -0.42);
-    addBox(m, 0, 1.15, 0, 0.36, 1.6, 0.36, 0.15);
-    addBox(m, 0, 1.95, 0, 3.25, 0.12, 2.35, 0.12);   // dark photovoltaic panel backing
-    addBox(m, 0, 2.02, 0, 3.05, 0.06, 2.15, 1.0);    // glowing cyan photonic solar cells
-    addBox(m, 0, 2.35, 0, 0.32, 0.24, 0.32, 0.85);   // amber electric bus node
-  } else if (type === 'drone_hub') {
-    // Autonomous Solaris Drone Pad: octagonal white-ceramic launch pad, ring lights & comms mast
-    addBox(m, 0, 0.28, 0, 2.6, 0.56, 2.6, -0.42);
-    addBox(m, 0, 0.60, 0, 1.85, 0.10, 1.85, 1.0);    // glowing cyan landing pad
-    addBox(m, -1.1, 1.15, -1.1, 0.26, 1.35, 0.26, 0.15);
-    addBox(m, -1.1, 1.88, -1.1, 0.36, 0.24, 0.36, 0.85); // amber power mast
-  } else if (type === 'stardrive') {
-    // Solaris Quantum Star-Drive Core: white-ceramic cradle, twin photonic rings & floating warp core
-    addBox(m, 0, 0.38, 0, 2.8, 0.76, 2.8, -0.42);
-    for (const sx of [-1.15, 1.15]) addBox(m, sx, 1.85, 0, 0.32, 2.6, 0.65, -0.42);
-    addBox(m, 0, 3.25, 0, 2.6, 0.32, 0.65, 0.45);
-    addBox(m, 0, 1.85, 0, 1.15, 1.15, 1.15, 1.0);    // glowing quantum warp core
-  } else if (type === 'alembic') {
-    // Western Alchemical Alembic: dark obsidian bench, twin glowing reagent retorts & condenser coil
-    addBox(m, 0, 0.48, 0, 1.75, 0.96, 1.25, 0.12);
-    addBox(m, -0.45, 1.32, 0, 0.54, 0.72, 0.54, 1.0); // glowing distillation vessel
-    addBox(m, 0.45, 1.22, 0, 0.42, 0.52, 0.42, 1.0);  // secondary flask
-    addBox(m, 0, 1.65, 0, 1.05, 0.12, 0.12, 0.25);    // condenser bridge
-  } else if (type === 'plan_gate') {
-    // Western Planetary Gate: monumental obsidian portal arch with glowing rune keystone & shimmer plane
-    addBox(m, 0, 0.28, 0, 4.4, 0.56, 1.35, 0.08);
-    addBox(m, -1.75, 2.45, 0, 0.72, 4.3, 0.82, 0.12);
-    addBox(m, 1.75, 2.45, 0, 0.72, 4.3, 0.82, 0.12);
-    addBox(m, 0, 4.55, 0, 4.2, 0.72, 0.92, 0.12);
-    addBox(m, 0, 4.55, 0, 0.72, 0.88, 1.08, 1.0);     // glowing arcane keystone
-    addBox(m, 0, 2.35, 0, 2.65, 3.45, 0.08, 1.0);     // glowing portal veil
-  } else if (type === 'sanctuary') {
-    // Eastern Spirit Sanctuary: standing-stone circle & levitating central spirit crystal
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * TAU;
-      addBox(m, cos(a) * 1.25, 1.15, sin(a) * 1.25, 0.36, 2.3, 0.32, 0.08);
-    }
-    addBox(m, 0, 0.35, 0, 1.15, 0.7, 1.15, 0.12);
-    addBox(m, 0, 1.65, 0, 0.48, 1.15, 0.48, 1.0);     // levitating spirit beacon
-  } else if (type === 'planar_altar') {
-    // Eastern Planar Communion Altar: stepped sanctum plinth, 4 tuning spires & radiant planar prism
-    addBox(m, 0, 0.35, 0, 3.0, 0.7, 3.0, 0.1);
-    for (const sx of [-1.15, 1.15]) for (const sz of [-1.15, 1.15]) {
-      addBox(m, sx, 1.55, sz, 0.34, 2.2, 0.34, 0.15);
-      addBox(m, sx, 2.75, sz, 0.26, 0.42, 0.26, 1.0); // glowing tuning forks
-    }
-    addBox(m, 0, 2.35, 0, 0.88, 1.45, 0.88, 1.0);     // central planar prism
+    for (const z of [-4.3, 4.3]) m.tube([[0, 6.8, -0.5], [0, 1.5, z]], () => 0.016, 4, true, () => partCode(ROPE, 1)); // stays
+    m.tube([[1.2, 1.5, 3.2], [1.42, 0.5, 3.5], [1.5, -0.75, 3.85]], (k) => [0.045, 0.05, 0.13][k], 8, true, () => partCode(POLE, 1)); // steering oar
   } else if (type === 'campfire') {
     // Tier-1 Campfire: ring of field stones, a bed of coals and logs leant together (the flames: shaders/fire.js)
     for (let i = 0; i < 10; i++) {
@@ -1217,51 +828,12 @@ export function meshBuilding(type) {
       [-0.42, 0.10, 0.10, 0.06, 0.60, -0.02, 0.06], [0.44, 0.10, 0.04, -0.05, 0.62, 0.03, 0.055],
       [0.04, 0.10, 0.46, 0.0, 0.56, -0.05, 0.06], [-0.02, 0.10, -0.46, 0.03, 0.60, 0.05, 0.055],
     ]) m.tube([[x0, y0, z0], [(x0 + x1) / 2 + r * 0.15, (y0 + y1) / 2, (z0 + z1) / 2 - r * 0.15], [x1, y1, z1]], (k) => r * [1, 1.04, 0.86][k], 8, true, () => -0.6);
-  } else if (type === 'hearth') {
-    // Tier-2 Iron Hearth & Cauldron: masonry with an open firebox in front, side chimney & simmering iron cauldron
-    addBox(m, 0, 0.08, 0, 1.85, 0.16, 1.35, 0.15);          // floor
-    addBox(m, 0, 0.84, 0, 1.85, 0.16, 1.35, 0.15);          // top
-    addBox(m, 0, 0.46, -0.50, 1.85, 0.60, 0.35, 0.15);      // back
-    addBox(m, -0.59, 0.46, 0.175, 0.67, 0.60, 1.00, 0.15);  // left cheek
-    addBox(m, 0.805, 0.46, 0.175, 0.24, 0.60, 1.00, 0.15);  // right cheek
-    addBox(m, -0.58, 1.60, -0.22, 0.52, 1.40, 0.52, 0.12);  // chimney flue
-    addBox(m, -0.58, 2.28, -0.22, 0.64, 0.10, 0.64, 0.25);
-    m.tube([[0.22, 0.92, 0.05], [0.22, 1.00, 0.05], [0.22, 1.22, 0.05], [0.22, 1.38, 0.05], [0.22, 1.42, 0.05]], (k) => [0.24, 0.36, 0.41, 0.36, 0.39][k], 14, true, () => 0.95); // cauldron
-    m.tube([[0.22, 0.15, 0.22], [0.22, 0.20, 0.22], [0.22, 0.23, 0.22]], (k) => [0.40, 0.32, 0.10][k], 12, true, () => -0.8);
-    for (const [x0, y0, z0, x1, y1, z1, r] of [[-0.12, 0.24, 0.12, 0.58, 0.25, 0.22, 0.06], [-0.10, 0.24, 0.40, 0.56, 0.24, 0.34, 0.06], [0.06, 0.32, 0.46, 0.34, 0.36, 0.06, 0.055]])
-      m.tube([[x0, y0, z0], [x1, y1, z1]], () => r, 8, true, () => -0.6);
   } else if (type === 'torch_post') {
     // Standing torch: a stake with an iron basket of pitch-soaked rag
     m.tube([[0, -0.3, 0], [0.015, 0.6, 0.01], [0, 1.36, 0]], (k) => [0.055, 0.048, 0.042][k], 8, true, () => 0.1);
     m.tube([[0, 1.28, 0], [0, 1.34, 0], [0, 1.46, 0], [0, 1.52, 0]], (k) => [0.05, 0.085, 0.10, 0.105][k], 10, true, () => 0.5);
     m.tube([[0, 1.46, 0], [0, 1.56, 0], [0, 1.61, 0]], (k) => [0.088, 0.085, 0.05][k], 9, true, () => 0.3);
-  } else if (type === 'culinary_forge') {
-    // Tier-3 Arcane Culinary Forge: sleek steel/arcane chef counter, twin glowing induction burners & hood
-    addBox(m, 0, 0.50, 0, 2.25, 1.00, 1.40, 0.18);
-    addBox(m, -0.55, 1.05, 0, 0.68, 0.12, 0.68, 1.0);  // glowing induction burner L
-    addBox(m, 0.55, 1.05, 0, 0.68, 0.12, 0.68, 1.0);   // glowing induction burner R
-    addBox(m, 0, 1.35, -0.52, 2.15, 0.85, 0.18, 0.22); // backsplash panel
-    addBox(m, 0, 2.18, -0.10, 2.20, 0.36, 1.10, 0.16); // overhead extractor hood
-  } else if (type === 'conveyor') {
-    // 3 m modular conveyor belt carrying items from +z -> -z
-    addBox(m, 0, 0.22, 0, 0.86, 0.12, 3.0, 0.85); // moving belt surface (aux = 0.85)
-    addBox(m, -0.49, 0.28, 0, 0.12, 0.24, 3.0, 0.15); // left rail
-    addBox(m, 0.49, 0.28, 0, 0.12, 0.24, 3.0, 0.15);  // right rail
-    for (const sz of [-1.2, 1.2]) {
-      addBox(m, -0.44, 0.10, sz, 0.12, 0.20, 0.14, 0.1);
-      addBox(m, 0.44, 0.10, sz, 0.12, 0.20, 0.14, 0.1);
-    }
   }
-  return m;
-}
-
-export function meshBeltSeg() {
-  // 1.65 m modular curved/sloped spline conveyor segment (+z -> -z)
-  const m = new Mesh();
-  addBox(m, 0, 0.18, 0, 0.86, 0.12, 1.65, 0.85);   // glowing scrolling chevron deck
-  addBox(m, -0.49, 0.23, 0, 0.12, 0.22, 1.65, 0.15); // left steel rail
-  addBox(m, 0.49, 0.23, 0, 0.12, 0.22, 1.65, 0.15);  // right steel rail
-  addBox(m, 0, 0.06, 0, 0.94, 0.10, 0.18, 0.1);      // center cross-brace
   return m;
 }
 
@@ -1269,96 +841,6 @@ export function meshCableSeg() {
   // 1.25 m slender power cable segment along local Z (overlaps slightly along catenary curves)
   const m = new Mesh();
   addBox(m, 0, 0, 0, 0.055, 0.055, 1.25, 0.5);
-  return m;
-}
-
-export function meshRuin(kind = 0) {
-  // Procedural ruins & ancient archives for the Four Fallen Civilizations + War-Zone wreckage
-  const m = new Mesh();
-  if (kind === 0) {
-    // North — Iron Dominion: heavy riveted steel bunker, broken smokestack & amber warning beacon
-    addBox(m, 0, 0.9, 0, 4.4, 2.0, 3.6, 0.15);
-    addBox(m, 0, 2.05, 0, 4.7, 0.35, 3.9, 0.1);
-    addBox(m, 1.35, 3.4, -0.8, 1.05, 2.8, 1.05, 0.15); // heavy smokestack
-    addBox(m, 1.35, 4.8, -0.8, 1.22, 0.22, 1.22, 0.45);
-    addBox(m, -1.2, 2.45, 1.1, 0.55, 0.65, 0.55, 0.85); // glowing amber archive terminal
-    addBox(m, 0, 0.55, 1.85, 1.4, 1.1, 0.28, 0.45); // blast door frame
-  } else if (kind === 1) {
-    // South — Solaris Lattice: geometric white-steel glass spire, tilted solar mirror & cyan holo-core
-    addBox(m, 0, 0.35, 0, 3.4, 0.7, 3.4, 0.15);
-    addBox(m, 0, 3.2, 0, 1.1, 5.6, 1.1, -0.42); // sleek pale alloy spire (static)
-    addBox(m, 1.8, 1.65, 0.4, 1.8, 0.14, 1.4, 0.45); // broken solar collector wing
-    addBox(m, -1.6, 1.2, -0.5, 1.4, 0.14, 1.1, 0.45);
-    addBox(m, 0, 1.45, 0.72, 0.62, 0.85, 0.24, 1.0); // glowing cyan holo-archive
-    addBox(m, 0, 6.2, 0, 0.45, 0.65, 0.45, 1.0); // apex photonic beacon
-  } else if (kind === 2) {
-    // West — Obsidian Conclave: fractured dark basalt gate arch & glowing arcane keystone
-    addBox(m, 0, 0.28, 0, 4.8, 0.56, 2.2, 0.08);
-    addBox(m, -1.75, 2.5, 0, 0.85, 4.4, 0.95, 0.12); // left obsidian pillar
-    addBox(m, 1.75, 2.5, 0, 0.85, 4.4, 0.95, 0.12);  // right obsidian pillar
-    addBox(m, 0, 4.65, 0, 4.5, 0.78, 1.05, 0.12);    // lintel arch
-    addBox(m, 0, 4.55, 0, 0.72, 0.92, 1.18, 1.0);    // glowing rune keystone
-    addBox(m, 0, 1.05, 0.55, 0.65, 0.95, 0.65, 1.0); // glowing alchemical lectern
-  } else if (kind === 3) {
-    // East — Verdant Communion: ancient standing-stone circle & levitating spirit crystal
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * TAU;
-      const h = 2.6 + (i % 2) * 1.1;
-      addBox(m, cos(a) * 2.15, h * 0.5, sin(a) * 2.15, 0.62, h, 0.52, 0.05);
-    }
-    addBox(m, 0, 0.45, 0, 1.35, 0.9, 1.35, 0.15); // central altar stone
-    addBox(m, 0, 1.95, 0, 0.55, 1.35, 0.55, 1.0); // levitating spirit crystal
-  } else {
-    // War-Zone Margin: blasted hull shard & sparking mixed-tech/arcane wreckage
-    addBox(m, 0, 0.45, 0, 3.6, 0.9, 2.4, 0.1);
-    addBox(m, -0.7, 1.35, -0.3, 1.4, 1.5, 1.2, 0.45);
-    addBox(m, 0.9, 1.05, 0.4, 1.2, 0.9, 0.9, 0.15);
-    addBox(m, 0.1, 1.25, 0.75, 0.48, 0.48, 0.48, 0.85); // sparking salvage core
-  }
-  return m;
-}
-
-export function meshSanctumForge(archetype = 0) {
-  // Rare uncraftable Fixed World Creation Stations (0=Pond/Pool, 1=Altar/Table, 2=Reliquary/Quantum Box, 3=Tech Lathe/Rail-Forge)
-  const m = new Mesh();
-  if (archetype === 0) {
-    // 0: Runic Scrying Pond / Dew-Spring Pool / World-Root Crown Well
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * TAU;
-      addBox(m, cos(a) * 1.15, 0.34, sin(a) * 1.15, 0.92, 0.68, 0.42, 0.12);
-    }
-    addBox(m, 0, 0.18, 0, 2.0, 0.36, 2.0, 0.18); // basin floor
-    addBox(m, 0, 0.48, 0, 1.85, 0.14, 1.85, 0.98); // glowing scrying/spring liquid surface
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * TAU + 0.4;
-      addBox(m, cos(a) * 1.25, 1.05, sin(a) * 1.25, 0.24, 0.95, 0.24, 0.85); // glowing rune pillars
-    }
-  } else if (archetype === 1) {
-    // 1: Bloodstone Infusion Altar / Heartwood Seed-Table / Quartz & Photonic Calibration Table
-    addBox(m, 0, 0.16, 0, 2.4, 0.32, 1.6, 0.12); // stepped dais
-    addBox(m, -0.78, 0.65, 0, 0.38, 0.85, 0.95, 0.20); // left pedestal
-    addBox(m, 0.78, 0.65, 0, 0.38, 0.85, 0.95, 0.20); // right pedestal
-    addBox(m, 0, 1.12, 0, 2.15, 0.24, 1.25, 0.32); // carved altar/table slab
-    addBox(m, 0, 1.38, 0, 1.35, 0.12, 0.72, 0.96); // glowing rune inlay / optic emitter
-    addBox(m, 0, 1.88, 0, 0.42, 0.56, 0.42, 1.0); // floating arcane/photonic focus crystal
-  } else if (archetype === 2) {
-    // 2: Abyssal Reliquary Box / Quantum Lattice Chamber (levitating puzzle-cube on arcane dais)
-    addBox(m, 0, 0.20, 0, 2.2, 0.40, 2.2, 0.10); // base plinth
-    for (const sx of [-0.88, 0.88]) for (const sz of [-0.88, 0.88]) {
-      addBox(m, sx, 1.05, sz, 0.22, 1.55, 0.22, 0.22); // 4 containment pylons
-    }
-    addBox(m, 0, 1.48, 0, 0.96, 0.96, 0.96, 0.25); // levitating reliquary/quantum box
-    addBox(m, 0, 1.48, 0, 1.06, 0.22, 1.06, 0.98); // glowing equatorial rune/lattice band
-    addBox(m, 0, 1.48, 0, 0.22, 1.06, 1.06, 0.98); // glowing meridian band
-  } else {
-    // 3: Field Munitions Press / Foundry Ordnance Lathe / Fission Rail-Forge (heavy industrial gantry)
-    addBox(m, 0, 0.22, 0, 2.5, 0.44, 1.7, 0.14); // steel bedplate
-    addBox(m, -0.95, 1.25, -0.45, 0.36, 1.85, 0.36, 0.25); // left hydraulic column
-    addBox(m, 0.95, 1.25, -0.45, 0.36, 1.85, 0.36, 0.25); // right hydraulic column
-    addBox(m, 0, 2.15, -0.45, 2.35, 0.34, 0.52, 0.30); // overhead gantry beam
-    addBox(m, 0, 0.92, 0.12, 1.65, 0.45, 0.95, 0.35); // precision lathe / ordnance anvil
-    addBox(m, 0, 1.52, -0.25, 0.72, 0.46, 0.46, 0.95); // glowing induction/fission press core
-  }
   return m;
 }
 
@@ -1413,7 +895,6 @@ export function meshBeltItem() {
 // ---------------------------------------------------------------- land fauna: rabbits & deer (feet at y = 0, nose at +x)
 export function meshRabbit() {
   const m = new Mesh();
-  const sgn = Math.sign;
   const addSph = (cx, cy, cz, rx, ry, rz, aux, N = 10, M = 7) => {
     const g = [];
     for (let i = 0; i <= M; i++) {
@@ -2167,189 +1648,11 @@ export function meshSkeleton() {
   return m;
 }
 
-// Destroyable Group-Mob Spawner Structures (0=Junk Totem, 1=Summoning Brazier, 2=Thorn Mound, 3=Automaton Hatch, 4=Drone Relay Pod)
-export function meshSpawner(kind = 0) {
-  const m = new Mesh();
-  const box = (cx, cy, cz, sx, sy, sz, ao = 0.2) => {
-    const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
-    const v = [
-      m.v(cx - hx, cy - hy, cz - hz, ao), m.v(cx + hx, cy - hy, cz - hz, ao), m.v(cx + hx, cy + hy, cz - hz, ao), m.v(cx - hx, cy + hy, cz - hz, ao),
-      m.v(cx - hx, cy - hy, cz + hz, ao), m.v(cx + hx, cy - hy, cz + hz, ao), m.v(cx + hx, cy + hy, cz + hz, ao), m.v(cx - hx, cy + hy, cz + hz, ao),
-    ];
-    m.quad(v[0], v[3], v[2], v[1]); m.quad(v[4], v[5], v[6], v[7]);
-    m.quad(v[0], v[1], v[5], v[4]); m.quad(v[3], v[7], v[6], v[2]);
-    m.quad(v[0], v[4], v[7], v[3]); m.quad(v[1], v[2], v[6], v[5]);
-  };
-  if (kind === 0) {
-    // Junk Totem (Scrap-Goblin burrow totem): crooked timber post, lashed crossbars, glowing amber skull lantern
-    m.tube([[0, 0, 0], [0.06, 1.1, -0.05], [-0.04, 2.3, 0.04], [0.02, 3.2, 0]], (k) => [0.22, 0.17, 0.14, 0.10][k], 8, true, () => 0.18);
-    m.tube([[-1.05, 2.15, 0], [1.05, 2.25, 0]], () => 0.09, 7, true, () => 0.22);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * TAU;
-      m.tube([[cos(a) * 0.95, 0, sin(a) * 0.95], [cos(a) * 0.45, 0.85, sin(a) * 0.45]], () => 0.08, 6, true, () => 0.12);
-    }
-    box(0, 2.55, 0, 0.48, 0.48, 0.48, 0.88); // glowing ember totem core
-  } else if (kind === 1) {
-    // Summoning Brazier (West Cinder-Imp nest): obsidian tripod bowl + pulsing rift crystal
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * TAU;
-      m.tube([[cos(a) * 1.1, 0, sin(a) * 1.1], [cos(a) * 0.55, 1.4, sin(a) * 0.55]], () => 0.14, 6, true, () => 0.15);
-    }
-    m.tube([[0, 1.15, 0], [0, 1.55, 0]], (k) => k ? 0.95 : 0.55, 9, true, () => 0.22);
-    box(0, 2.05, 0, 0.62, 0.78, 0.62, 0.92); // glowing rift core
-  } else if (kind === 2) {
-    // Thorn Mound (East Briar-Kin nest): gnarled root dome + glowing spore pod
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * TAU;
-      m.tube([[cos(a) * 1.35, 0, sin(a) * 1.35], [cos(a) * 0.75, 1.25, sin(a) * 0.75], [cos(a) * 0.18, 2.1, sin(a) * 0.18]], (k) => [0.22, 0.16, 0.08][k], 6, true, () => 0.18);
-    }
-    box(0, 1.35, 0, 0.82, 0.82, 0.82, 0.88); // pulsing bioluminescent spore core
-  } else if (kind === 3) {
-    // Automaton Hatch (North Scrap-Jack bay): armored bunker frame + twin exhaust stacks + amber beacon
-    box(0, 0.65, 0, 2.2, 1.3, 2.2, 0.18);
-    box(0, 1.42, 0, 1.6, 0.28, 1.6, 0.30);
-    m.tube([[-0.75, 1.3, -0.75], [-0.75, 2.6, -0.75]], () => 0.14, 7, true, () => 0.22);
-    m.tube([[+0.75, 1.3, -0.75], [+0.75, 2.6, -0.75]], () => 0.14, 7, true, () => 0.22);
-    box(0, 1.85, 0, 0.55, 0.55, 0.55, 0.90); // active assembly beacon
-  } else if (kind === 4) {
-    // Drone Relay Pod (South Solaris pod): sleek hexagonal spire + floating optic emitter
-    m.tube([[0, 0, 0], [0, 0.5, 0], [0, 2.2, 0], [0, 2.6, 0]], (k) => [0.95, 0.65, 0.32, 0.48][k], 6, true, () => 0.22);
-    box(0, 3.05, 0, 0.52, 0.52, 0.52, 0.92); // photonic emitter
-  } else {
-    // 5: Chitin Brood Hive (Insect / Arachnid nest): ribbed organic dome + glowing egg sacs
-    m.tube([[0, 0, 0], [0, 0.7, 0], [0, 1.55, 0], [0, 2.15, 0]], (k) => [1.35, 1.15, 0.72, 0.26][k], 9, true, () => 0.20);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * TAU;
-      m.tube([[cos(a) * 1.25, 0.1, sin(a) * 1.25], [cos(a) * 0.85, 0.95, sin(a) * 0.85], [cos(a) * 0.35, 1.8, sin(a) * 0.35]], (k) => [0.24, 0.18, 0.10][k], 6, true, () => 0.26);
-      box(cos(a + 0.5) * 0.82, 0.55 + (i & 1) * 0.38, sin(a + 0.5) * 0.82, 0.34, 0.38, 0.34, 0.90);
-    }
-    box(0, 2.30, 0, 0.48, 0.48, 0.48, 0.92); // pulsing brood core
-  }
-  return m;
-}
 
-// Dynamic Encounter Mob Meshes ('goblin', 'golem', 'walker') — +Z forward, feet at y = 0
-export function meshMob(kind = 'goblin') {
+// The gloom moth, the one encounter mob not on a skeleton (creatures.js) — +Z forward
+export function meshMob(kind = 'moth') {
   const m = new Mesh();
-  const box = (cx, cy, cz, sx, sy, sz, ao = 0.25) => {
-    const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
-    const v = [
-      m.v(cx - hx, cy - hy, cz - hz, ao), m.v(cx + hx, cy - hy, cz - hz, ao), m.v(cx + hx, cy + hy, cz - hz, ao), m.v(cx - hx, cy + hy, cz - hz, ao),
-      m.v(cx - hx, cy - hy, cz + hz, ao), m.v(cx + hx, cy - hy, cz + hz, ao), m.v(cx + hx, cy + hy, cz + hz, ao), m.v(cx - hx, cy + hy, cz + hz, ao),
-    ];
-    m.quad(v[0], v[3], v[2], v[1]); m.quad(v[4], v[5], v[6], v[7]);
-    m.quad(v[0], v[1], v[5], v[4]); m.quad(v[3], v[7], v[6], v[2]);
-    m.quad(v[0], v[4], v[7], v[3]); m.quad(v[1], v[2], v[6], v[5]);
-  };
-  if (kind === 'goblin') {
-    // Hunched agile scavenger / rootling / ash-stalker with pointy ears & club arm
-    m.tube([[0, 0.55, -0.05], [0, 0.92, 0.08], [0, 1.18, 0.16]], (k) => [0.22, 0.25, 0.18][k], 8, true, () => 0.35);
-    box(0, 1.32, 0.20, 0.34, 0.30, 0.34, 0.42); // head
-    m.tube([[-0.16, 1.36, 0.18], [-0.42, 1.48, 0.10]], (k) => k ? 0.02 : 0.07, 5, true, () => 0.45); // left ear
-    m.tube([[+0.16, 1.36, 0.18], [+0.42, 1.48, 0.10]], (k) => k ? 0.02 : 0.07, 5, true, () => 0.45); // right ear
-    for (const s of [-1, 1]) {
-      m.tube([[s * 0.16, 0.55, 0], [s * 0.20, 0.28, 0.06], [s * 0.18, 0.0, 0.02]], () => 0.075, 6, true, () => 0.28);
-      m.tube([[s * 0.26, 0.98, 0.08], [s * 0.34, 0.68, 0.28], [s * 0.28, 0.52, 0.48]], () => 0.062, 6, true, () => 0.30);
-    }
-    m.tube([[0.28, 0.52, 0.48], [0.34, 0.85, 0.88]], (k) => k ? 0.09 : 0.04, 6, true, () => 0.18); // crude club
-  } else if (kind === 'golem') {
-    // Hulking broad-shouldered brute / Ward-Golem / Briar-Warden with massive fists & glowing chest rune
-    m.tube([[0, 0.95, 0], [0, 1.65, 0.04], [0, 2.25, 0.06]], (k) => [0.46, 0.64, 0.42][k], 8, true, () => 0.20);
-    box(0, 2.48, 0.12, 0.48, 0.46, 0.46, 0.28); // heavy head
-    box(0, 1.68, 0.55, 0.32, 0.32, 0.14, 0.90); // glowing chest core
-    for (const s of [-1, 1]) {
-      m.tube([[s * 0.36, 0.95, 0], [s * 0.42, 0.46, 0.06], [s * 0.40, 0.0, 0.04]], (k) => [0.22, 0.20, 0.24][k], 7, true, () => 0.18);
-      m.tube([[s * 0.68, 1.98, 0.04], [s * 0.84, 1.32, 0.24], [s * 0.72, 0.72, 0.42]], (k) => [0.22, 0.20, 0.26][k], 7, true, () => 0.22);
-    }
-  } else if (kind === 'strider') {
-    // Tall reflective three-legged Solaris Mirror-Strider with hovering optic prism head
-    m.tube([[0, 1.55, 0], [0, 2.25, 0.08], [0, 2.65, 0.14]], (k) => [0.28, 0.34, 0.18][k], 6, true, () => 0.24);
-    box(0, 2.22, 0.42, 0.28, 0.22, 0.16, 0.92); // glowing photonic eye
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * TAU + 0.52;
-      const sx = cos(a), sz = sin(a);
-      m.tube([[sx * 0.24, 1.60, sz * 0.24], [sx * 0.68, 0.92, sz * 0.68], [sx * 0.48, 0.0, sz * 0.48]], (k) => [0.10, 0.08, 0.05][k], 6, true, () => 0.22);
-    }
-  } else if (kind === 'beast') {
-    // Muscular horned/armored solitary quadruped (Scrap-Hulk / Ash-Hound / Moss-Stag / Alpha Wolf)
-    m.tube([[0, 0.85, -0.65], [0, 0.96, 0.0], [0, 1.05, 0.58]], (k) => [0.34, 0.42, 0.38][k], 9, true, () => 0.22);
-    m.tube([[0, 1.06, 0.52], [0, 1.24, 0.82], [0, 1.18, 1.08]], (k) => [0.28, 0.24, 0.14][k], 8, true, () => 0.28);
-    // Glowing eyes + twin swept horns/antlers
-    box(-0.12, 1.28, 0.92, 0.08, 0.08, 0.08, 0.92);
-    box(+0.12, 1.28, 0.92, 0.08, 0.08, 0.08, 0.92);
-    for (const s of [-1, 1]) {
-      m.tube([[s * 0.14, 1.36, 0.78], [s * 0.44, 1.68, 0.66], [s * 0.58, 1.92, 0.82]], (k) => [0.06, 0.045, 0.02][k], 6, true, () => 0.35);
-      // Fore & hind muscular legs
-      m.tube([[s * 0.30, 0.95, 0.42], [s * 0.34, 0.48, 0.48], [s * 0.32, 0.0, 0.44]], (k) => [0.14, 0.11, 0.09][k], 6, true, () => 0.20);
-      m.tube([[s * 0.28, 0.85, -0.46], [s * 0.32, 0.44, -0.52], [s * 0.30, 0.0, -0.44]], (k) => [0.14, 0.11, 0.09][k], 6, true, () => 0.20);
-    }
-    m.tube([[0, 0.92, -0.68], [0, 0.78, -1.06]], (k) => k ? 0.04 : 0.08, 6, true, () => 0.25); // tail
-  } else if (kind === 'serpent') {
-    // Undulating S-curved snake / giant basilisk with reared hooded head, glowing eyes & fangs
-    m.tube([
-      [0.00, 0.10, -1.65], [-0.28, 0.12, -1.20], [0.24, 0.15, -0.70],
-      [-0.18, 0.18, -0.22], [0.06, 0.32, 0.22], [0.00, 0.68, 0.52],
-      [0.00, 0.92, 0.68], [0.00, 0.88, 0.94],
-    ], (k) => [0.04, 0.09, 0.14, 0.18, 0.19, 0.17, 0.20, 0.09][k], 8, true, (k) => k >= 6 ? 0.34 : 0.22);
-    // Flared cobra/basilisk hood behind head
-    box(0, 0.78, 0.54, 0.56, 0.34, 0.10, 0.32);
-    // Glowing eyes & twin fangs
-    box(-0.11, 0.96, 0.80, 0.07, 0.07, 0.07, 0.92);
-    box(+0.11, 0.96, 0.80, 0.07, 0.07, 0.07, 0.92);
-    m.tube([[-0.06, 0.82, 0.92], [-0.06, 0.68, 0.96]], (k) => k ? 0.01 : 0.03, 5, true, () => 0.95);
-    m.tube([[+0.06, 0.82, 0.92], [+0.06, 0.68, 0.96]], (k) => k ? 0.01 : 0.03, 5, true, () => 0.95);
-  } else if (kind === 'insect') {
-    // Armored chitinous beetle / giant scorpion / broodmother arachnid: segmented body, 6 splayed legs, pincers & raised tail
-    m.tube([[0, 0.42, -0.78], [0, 0.48, -0.24], [0, 0.44, 0.26], [0, 0.40, 0.62]], (k) => [0.30, 0.36, 0.28, 0.20][k], 8, true, () => 0.22);
-    // Raised curved scorpion stinger tail over back
-    m.tube([[0, 0.46, -0.78], [0, 0.88, -0.95], [0, 1.24, -0.58], [0, 1.28, -0.18]], (k) => [0.14, 0.11, 0.08, 0.03][k], 6, true, (k) => k === 3 ? 0.92 : 0.28);
-    // Glowing compound eyes + forward pincers/mandibles
-    box(-0.12, 0.48, 0.68, 0.08, 0.08, 0.08, 0.92);
-    box(+0.12, 0.48, 0.68, 0.08, 0.08, 0.08, 0.92);
-    for (const s of [-1, 1]) {
-      m.tube([[s * 0.20, 0.40, 0.52], [s * 0.48, 0.38, 0.82], [s * 0.28, 0.36, 1.06]], (k) => [0.09, 0.11, 0.05][k], 6, true, () => 0.28);
-      // 3 articulated chitin legs per side
-      for (const lz of [-0.42, 0.0, 0.38]) {
-        m.tube([[s * 0.26, 0.42, lz], [s * 0.66, 0.56, lz + 0.08], [s * 0.82, 0.0, lz + 0.14]], (k) => [0.075, 0.060, 0.035][k], 5, true, () => 0.20);
-      }
-    }
-  } else if (kind === 'dragon') {
-    // Winged Wyvern / Elder Dragon: muscular scaly body, arched horned neck/head, spiked tail & huge outstretched bat-wings
-    m.tube([
-      [0, 0.72, -1.85], [0, 0.78, -1.10], [0, 0.92, -0.35], [0, 1.02, 0.35],
-      [0, 1.32, 0.82], [0, 1.56, 1.18], [0, 1.50, 1.58],
-    ], (k) => [0.06, 0.18, 0.34, 0.40, 0.24, 0.26, 0.13][k], 8, true, (k) => k >= 5 ? 0.30 : 0.22);
-    // Glowing eyes + twin swept dragon horns
-    box(-0.14, 1.64, 1.32, 0.09, 0.09, 0.09, 0.92);
-    box(+0.14, 1.64, 1.32, 0.09, 0.09, 0.09, 0.92);
-    for (const s of [-1, 1]) {
-      m.tube([[s * 0.14, 1.72, 1.12], [s * 0.34, 1.98, 0.82], [s * 0.42, 2.12, 0.58]], (k) => [0.07, 0.05, 0.02][k], 5, true, () => 0.38);
-      // Hind clawed legs
-      m.tube([[s * 0.30, 0.88, -0.25], [s * 0.38, 0.42, -0.35], [s * 0.34, 0.0, -0.18]], (k) => [0.15, 0.11, 0.09][k], 6, true, () => 0.20);
-      // Wide bat-like dragon wings (|x| > 0.65 so GPU wingbeat shader flaps them!)
-      m.tube([[s * 0.32, 1.12, 0.28], [s * 1.15, 1.48, 0.12], [s * 2.15, 1.28, -0.28]], (k) => [0.11, 0.08, 0.04][k], 6, true, () => 0.28);
-      const w0 = m.v(s * 0.32, 1.08, 0.22, 0.24), w1 = m.v(s * 1.15, 1.44, 0.10, 0.26);
-      const w2 = m.v(s * 2.15, 1.24, -0.26, 0.32), w3 = m.v(s * 1.45, 0.92, -0.82, 0.28);
-      const w4 = m.v(s * 0.34, 0.88, -0.68, 0.22);
-      m.quad(w0, w1, w3, w4); m.quad(w0, w4, w3, w1);
-      m.tri(w1, w2, w3); m.tri(w1, w3, w2);
-    }
-  } else if (kind === 'mythic') {
-    // Winged Griffin / War Chimera: lion body, swept feathered wings, horned/beaked head & barbed tail
-    m.tube([[0, 0.86, -0.72], [0, 0.96, 0.0], [0, 1.08, 0.58], [0, 1.32, 0.92], [0, 1.24, 1.20]], (k) => [0.32, 0.38, 0.38, 0.26, 0.13][k], 8, true, () => 0.26);
-    box(-0.12, 1.36, 1.02, 0.08, 0.08, 0.08, 0.92);
-    box(+0.12, 1.36, 1.02, 0.08, 0.08, 0.08, 0.92);
-    // Barbed manticore/chimera tail
-    m.tube([[0, 0.92, -0.74], [0, 1.25, -1.12], [0, 1.48, -0.92]], (k) => [0.08, 0.06, 0.04][k], 6, true, (k) => k === 2 ? 0.90 : 0.28);
-    for (const s of [-1, 1]) {
-      m.tube([[s * 0.28, 0.92, 0.44], [s * 0.32, 0.46, 0.48], [s * 0.30, 0.0, 0.46]], (k) => [0.13, 0.10, 0.08][k], 6, true, () => 0.22);
-      m.tube([[s * 0.26, 0.84, -0.48], [s * 0.30, 0.42, -0.54], [s * 0.28, 0.0, -0.46]], (k) => [0.13, 0.10, 0.08][k], 6, true, () => 0.22);
-      // Swept back wings (|x| > 0.65 flaps cleanly in GPU shader!)
-      const g0 = m.v(s * 0.30, 1.15, 0.28, 0.30), g1 = m.v(s * 1.45, 1.52, -0.10, 0.34);
-      const g2 = m.v(s * 1.25, 1.05, -0.82, 0.28), g3 = m.v(s * 0.28, 0.98, -0.45, 0.24);
-      m.quad(g0, g1, g2, g3); m.quad(g0, g3, g2, g1);
-    }
-  } else if (kind === 'moth') {
+  if (kind === 'moth') {
     // Gloom moth: aux tells the shader (mat 21) the part: .1 fur, .2 legs and feelers, .3 fore wing, .4 hind wing, .95 eyes
     m.tube([[0, 0.90, -1.02], [0, 0.94, -0.78], [0, 0.98, -0.50], [0, 1.00, -0.20], [0, 1.02, 0.02]], (k) => [0.03, 0.13, 0.19, 0.20, 0.17][k], 10, true, () => 0.1);
     m.tube([[0, 1.02, -0.06], [0, 1.04, 0.10], [0, 1.05, 0.30], [0, 1.03, 0.50], [0, 1.01, 0.56]], (k) => [0.14, 0.26, 0.28, 0.20, 0.10][k], 12, true, () => 0.1);
@@ -2377,15 +1680,6 @@ export function meshMob(kind = 'goblin') {
         }
         for (let i = 0; i < W0; i++) for (let j = 0; j < W1; j++) { if (s > 0) m.quad(g[i][j], g[i + 1][j], g[i + 1][j + 1], g[i][j + 1]); else m.quad(g[i][j], g[i][j + 1], g[i + 1][j + 1], g[i + 1][j]); }
       }
-    }
-  } else {
-    // 'walker': Armored twin-legged industrial Scrap-Jack / Siege-Walker mech
-    box(0, 1.65, 0, 1.15, 0.92, 1.25, 0.22); // armored chassis
-    box(0, 1.72, 0.66, 0.52, 0.24, 0.14, 0.90); // glowing visor slit
-    m.tube([[-0.65, 1.65, 0.20], [-0.65, 1.65, 1.15]], () => 0.10, 7, true, () => 0.30); // left cannon
-    m.tube([[+0.65, 1.65, 0.20], [+0.65, 1.65, 1.15]], () => 0.10, 7, true, () => 0.30); // right cannon
-    for (const s of [-1, 1]) {
-      m.tube([[s * 0.44, 1.22, 0], [s * 0.56, 0.64, -0.18], [s * 0.48, 0.0, 0.08]], (k) => [0.16, 0.14, 0.18][k], 7, true, () => 0.18);
     }
   }
   return m;
