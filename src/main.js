@@ -67,6 +67,7 @@ import { SWIM } from './game/skills.js';
 import { useBed, wakeIn, wakeText } from './game/beds.js';
 import { DUSK, FIGHT_IN, LEAVE_AT, createRaids, crossed, reckon, report, undaunted } from './game/raids.js';
 import { FOOD, MAX_PETS, TAME, canTame, createPets, posePet, quarry, turnOn } from './game/pets.js';
+import { enclosure } from './game/enclosure.js';
 import { createRelics } from './game/relics.js';
 import { cure, paceOf, strike, tickStatus } from './game/status.js';
 import { ITEMS, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
@@ -615,7 +616,7 @@ async function boot() {
   function reckonRaid() { // without the player: what is left of them against the defences
     const p = raids.plan; if (!p) return;
     const force = raiders ? raiders.filter((m) => !m.dead).map((m) => ({ id: m.mobId, stars: m.stars, hp: m.hp })) : p.force;
-    const guards = pets.guards(p.x, p.z, p.r), r = reckon(p, force, buildings, (b) => (lastGrid.nodeGrid?.get(b.id)?.eff || 0) >= 0.2, Math.random, pets.strength(guards));
+    const guards = pets.guards(p.x, p.z, p.r), r = reckon(p, force, buildings, (b) => (lastGrid.nodeGrid?.get(b.id)?.eff || 0) >= 0.2, Math.random, pets.strength(guards), footing);
     if (r.came) for (const g of guards) g.hp = max(1, round(g.hp * 0.6));
     if (r.lost.length) { for (const b of r.lost) buildings.splice(buildings.indexOf(b), 1); rebuildBuildingBuffers(); }
     endRaid(force.length ? () => report(r, baseWay(p)) : null);
@@ -624,7 +625,7 @@ async function boot() {
     if (lastDay !== null && crossed(lastDay, dayTime, DAWN)) pets.dawn();
     if (news && !(player.state.lootTimer > 0)) { player.showLoot(typeof news === 'function' ? news() : news, 7); news = null; }
     if (lastDay !== null && crossed(lastDay, dayTime, DUSK) && dayTime < 0.9) {
-      const p = duskFalls(); if (p) { tell(`🥁 ${p.force.length} raiders are gathering near your base ${baseWay(p)}. They will come tonight`); playSfx('growl'); }
+      const p = duskFalls(); if (p) { tell(`🥁 ${p.force.length} raiders are gathering near your base ${baseWay(p)}. They will come tonight${{ door: '. A door stands open!', gap: '. There is a gap in your walls!', bare: '. You have no walls there!' }[enclosure(p, buildings, footing).how] || ''}`); playSfx('growl'); }
     }
     lastDay = dayTime;
     const p = raids.plan; if (!p) return;

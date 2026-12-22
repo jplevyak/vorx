@@ -60,6 +60,7 @@ import { FED, MEALS } from '../src/game/hunger.js';
 import { JUICE, WET } from '../src/game/thirst.js';
 import { CARRY, cleanCarry } from '../src/game/carriers.js';
 import { CRAB_GAIT, SHELL_ITEMS, crawlPos, fishOnLine, fishPos, shellOnLine } from '../src/world/shoal.js';
+import { enclosure } from '../src/game/enclosure.js';
 import { MAX_PETS, TAME, canTame, createPets, might, offerText, quarry, turnOn } from '../src/game/pets.js';
 import { approach, createRaids, crossed, findBases, reckon, report, undaunted } from '../src/game/raids.js';
 import { MAX_BEDS, readBeds, useBed, wakeIn, wakeText } from '../src/game/beds.js';
@@ -1893,13 +1894,42 @@ describe('raids by night', () => {
   it('is held off by strong walls, turrets with power, and fires, and never takes more than its fill', () => {
     const fight = (mt, extra = [], o = {}, on = true) => { const b = [...hut(mt), ...extra], p = plan(o); const r = reckon(p, p.force, b, () => on, seeded(9)); assert.ok(r.lost.length <= p.cap); assert.ok(r.lost.every((q) => q.type !== 'crate' && q.type !== 'turret')); return r; };
     const crate = { id: 'c', type: 'crate', x: 9, y: 2, z: 3, hp: 1 }, gun = (i) => ({ id: `g${i}`, type: 'turret', x: 3 * i, y: 2, z: 0 });
-    const wood = fight('wood', [crate]), stone = fight('stone'), steel = fight('steel');
-    assert.equal(wood.lost.length, 3); assert.ok(stone.lost.length < 3); assert.equal(steel.lost.length, 0); assert.ok(steel.hurt > 0); assert.match(report(steel, 'here'), /walls held/); assert.match(report(wood, 'to the north'), /4 raiders .*north.*Lost: .*Logs/);
+    const wood = fight('wood', [crate]), pair = { force: plan().force.slice(1, 3) }, stone = fight('stone', [], pair), steel = fight('steel');
+    assert.equal(wood.lost.length, 3); assert.ok(stone.lost.length < fight('wood', [], pair).lost.length); assert.ok(steel.lost.length < wood.lost.length && steel.hurt > 0, 'these stand loose, so even steel may lose some'); assert.match(report(wood, 'to the north'), /4 raiders .*north.*gap.*lost: .*Logs/);
     assert.equal(wood.lost[0].type, 'wall', 'what bars the way goes first');
     const one = fight('wood', [gun(0)]), two = fight('wood', [gun(0), gun(1)]), off = fight('wood', [gun(0), gun(1)], {}, false);
     assert.ok(one.stopped > 0 && two.stopped === 4 && !two.lost.length && off.stopped === 0); assert.match(report(two, 'here'), /stopped them all$/);
     const fires = Array.from({ length: 3 }, (_, i) => ({ id: `f${i}`, type: 'campfire', x: i, y: 2, z: 0 })), bugs = Array.from({ length: 40 }, () => ({ id: 'acid_beetle', stars: 0 }));
     assert.ok(undaunted(bugs, plan(), fires, seeded(4)).length < 14); assert.equal(undaunted(bugs, plan(), fires.map((f) => ({ ...f, out: true })), seeded(4)).length, 40); assert.equal(undaunted(plan().force, plan(), fires, seeded(4)).length, 4, 'goblins do not mind');
+  });
+  it('is kept out by walls that shut all round, not by a gap or an open door', () => {
+    const house = (mt, { rot = 0, skip = -1, door = null, floor = true } = {}) => {
+      const out = [], hp = BUILD_MATERIALS.find((m) => m.id === mt).hp, c = Math.cos(rot), s = Math.sin(rot); let k = 0;
+      const put = (type, x, z, r, o = {}) => out.push({ id: type + out.length, type, x: x * c + z * s, y: 2, z: z * c - x * s, rot: rot + r, matTier: mt, hp, ...o });
+      if (floor) for (const x of [-1.5, 1.5]) for (const z of [-1.5, 1.5]) put('foundation', x, z, 0);
+      for (const a of [-1.5, 1.5]) for (const b of [-3, 3]) for (const side of [0, 1]) {
+        const [x, z, r] = side ? [b, a, Math.PI / 2] : [a, b, 0];
+        if (!k && door) { put('doorway', x, z, r); if (door !== 'none') put('door', x - 0.61, z, r, { open: door === 'open' }); } else if (k !== skip) put('wall', x, z, r);
+        k++;
+      }
+      return out;
+    };
+    const at = { x: 0, z: 0, r: 7, sx: 33, sz: 3 };
+    for (const rot of [0, 0.3, Math.PI / 4, 1.2]) for (const g of [0, 1.7]) for (const floor of [true, false]) {
+      if (!floor && !g) continue; // walls in the air
+      const how = (o) => { const e = enclosure(at, house('wood', { rot, floor, ...o }), () => g); assert.equal(e.shut, e.how ? 0 : 1, `${rot} ${g} ${floor} ${JSON.stringify(o)}`); return e.how; };
+      assert.deepEqual([how({}), how({ door: 'shut' }), how({ skip: 3 }), how({ door: 'none' }), how({ door: 'open' })], [null, null, 'gap', 'gap', 'door'], `${rot} ${g} ${floor}`);
+    }
+    assert.equal(enclosure(at, house('wood').filter((b) => b.type !== 'wall')).how, 'bare');
+    assert.equal(enclosure(at, house('wood', { skip: 3 }), (x, z) => (Math.hypot(x, z) < 8 || Math.hypot(x, z) > 14 ? 1.7 : -2)).how, null, 'deep water all round will do');
+    const yard = [...house('wood', { skip: 3 }), ...Array.from({ length: 24 }, (_, i) => { const e = i % 6 * 3 - 7.5, q = Math.floor(i / 6); return { id: `y${i}`, type: 'wall', x: q < 2 ? e : q === 2 ? -9 : 9, z: q < 2 ? (q ? 9 : -9) : e, y: 1.7, rot: q < 2 ? 0 : Math.PI / 2, matTier: 'steel', hp: 550 }; })];
+    const ring = enclosure(at, yard, () => 1.7); assert.equal(ring.how, null); assert.ok(ring.face.size && [...ring.face].every((b) => b.id[0] === 'y'), 'only the outer wall can be got at');
+    const fight = (b, extra = []) => { const p = plan({ ...at, broken: 0 }), all = [...b, ...extra], r = reckon(p, p.force, all, () => true, () => 0.5, 0, () => 1.7); assert.ok(r.lost.length <= p.cap); return r; };
+    const [tight, loose, ajar] = [{}, { skip: 3 }, { door: 'open' }].map((o) => fight(house('steel', o)));
+    assert.equal(tight.lost.length, 0); assert.match(report(tight, 'here'), /Your walls held|walls held/); assert.ok(loose.lost.length > 0 && ajar.lost.length > 0);
+    assert.match(report(loose, 'here'), /gap in your walls; lost/); assert.match(report(ajar, 'here'), /open door/); assert.match(report(fight(house('steel').filter((b) => b.type !== 'wall')), 'here'), /no walls/);
+    const held = fight(yard); assert.ok(held.lost.length === 0 && held.hurt > 0, 'a wooden house is safe behind steel');
+    const gun = [0, 1].map((i) => ({ id: `g${i}`, type: 'turret', x: i, y: 2, z: 0 })); assert.doesNotMatch(report(fight(house('wood', { skip: 3 }), gun), 'here'), /gap/, 'none got that far');
   });
   it('sends raiders at the walls when the player keeps away, and at the player when near', () => {
     let x = 0; while ([[-6, 0], [6, 0], [0, 6], [0, -6], [12, 0], [20, 0]].some(([a, c]) => landH(x + a, c) < 2 || Math.abs(landH(x + a, c) - landH(x, 0)) > 2)) { x += 20; assert.ok(x < 20000); }

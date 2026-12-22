@@ -5,6 +5,7 @@
 // or if the player sleeps or dies, it is reckoned here, by the same measures. Only pieces of structure can be lost, and no more than `cap` in a night
 import { clamp, cos, floor, hypot, max, min, sin, TAU } from '../engine/math.js';
 import { isMaterialPiece, PIECE_MAP } from './buildings.js';
+import { enclosure } from './enclosure.js';
 import { MOB_DEFS, SPAWNER_DEFS, rollStars, starStats } from './encounters.js';
 import { SIEGE, batter, matOf } from './siege.js';
 
@@ -52,19 +53,22 @@ export function target(buildings, base, x, z) {
 }
 
 // fought without the player. powered(b): whether a turret has power. Marks what is hurt; `lost` is for the caller to take away
-// guards: the damage trained animals do (pets.js)
-export function reckon(plan, force, buildings, powered, rnd, guards = 0) {
+// guards: the damage trained animals do (pets.js); ground(x, z): the lie of the land.
+// Walls that shut them out leave them only the outside to beat at. Where they can walk in, or once they have broken in, they do twice the harm
+export function reckon(plan, force, buildings, powered, rnd, guards = 0, ground = undefined) {
   const came = undaunted(force, plan, buildings, rnd), out = { came: came.length, fled: force.length - came.length, stopped: 0, lost: [], hurt: 0 };
   const guns = buildings.filter((b) => b.type === 'turret' && within(plan, b, 12) && powered(b)).length;
   let fire = TURRET * guns + guards; out.by = guns && guards ? 'turrets and animals' : guards ? 'animals' : 'turrets';
   const through = came.filter((f) => { const hp = f.hp ?? starStats(MOB_DEFS[f.id], f.stars, plan.ring).maxHp; if (fire < hp) return true; fire -= hp; out.stopped++; return false; });
-  const hurt = new Set(), standing = buildings.filter(isPiece);
+  const hurt = new Set(), standing = buildings.filter(isPiece), ring = through.length ? enclosure(plan, buildings, ground) : { shut: 1, how: null };
+  let shut = ring.shut; out.how = ring.how;
+  const next = () => (shut === 1 && target([...ring.face], { ...plan, r: 1e3 }, plan.sx, plan.sz)) || target(standing, plan, plan.sx, plan.sz);
   for (const f of through) {
     const def = MOB_DEFS[f.id], dmg = starStats(def, f.stars, plan.ring).dmg * (def.role === 'brute' || def.special ? SIEGE : 1);
-    for (let blows = floor(SPELL / def.cd), b = null; blows > 0 && plan.broken < plan.cap; blows--) {
-      if (!b) b = target(standing, plan, plan.sx, plan.sz); if (!b) break;
+    for (let blows = floor(SPELL * (2 - shut) / def.cd), b = null; blows > 0 && plan.broken < plan.cap; blows--) {
+      if (!b) b = next(); if (!b) break;
       batter(b, dmg, def.atk); hurt.add(b);
-      if (b.hp <= 0) { plan.broken++; out.lost.push(b); hurt.delete(b); standing.splice(standing.indexOf(b), 1); b = null; }
+      if (b.hp <= 0) { plan.broken++; out.lost.push(b); hurt.delete(b); standing.splice(standing.indexOf(b), 1); if (shut === 1) { shut = 0; blows *= 2; } b = null; }
     }
   }
   out.hurt = hurt.size;
@@ -75,9 +79,10 @@ export function report(r, way) {
   const said = [];
   if (!r.came) return `🔥 Raiders came to your base ${way}, but your fires turned them back`;
   if (r.stopped) said.push(r.stopped === r.came ? `your ${r.by} stopped them all` : `your ${r.by} stopped ${r.stopped}`);
+  if (r.how && r.stopped !== r.came) said.push({ door: 'they walked in by an open door', gap: 'they walked in through a gap in your walls', bare: 'there were no walls to keep them out' }[r.how]);
   if (r.lost.length) said.push(`lost: ${count(r.lost.map((b) => `${matOf(b).name} ${PIECE_MAP[b.type].name}`))}`);
   if (r.hurt) said.push(`${r.hurt} damaged`);
-  if (!r.lost.length && r.stopped !== r.came) said.push('your walls held');
+  if (!r.lost.length && r.stopped !== r.came) said.push(r.how ? 'they broke nothing' : 'your walls held');
   const how = said.join('; ');
   return `${r.lost.length ? '💥' : '🛡️'} ${r.came} raider${r.came > 1 ? 's' : ''} came to your base ${way}. ${how[0].toUpperCase()}${how.slice(1)}`;
 }
