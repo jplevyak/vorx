@@ -11,7 +11,8 @@ import { RING_R, ringOf } from './rings.js';
 export const FAR = 3200; // how far off a landmark or a lighthouse can be made out, m
 export const DECK = 2.2; // height of a quay over the sea
 // whose it is, by the way it lies from the start: 0 north, 1 south, 2 west, 3 east, 4 the war zones between
-const KIND = [3, 4, 1, 4, 2, 4, 0, 4], WAY = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
+const KIND = [3, 4, 1, 4, 2, 4, 0, 4];
+export const WAY = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
 export const GIANT = 2; // how many times the size below the landmarks are built
 export const LANDMARKS = [
   { name: 'The Twin Stacks', look: 8, h: 56, solid: [[-6, 0, 5.2, 3.4, 48], [7, 2, 4.4, 2.8, 56]], r: 13 },
@@ -73,6 +74,19 @@ function findLandmark(way, side, ring, h) {
   return best;
 }
 
+// At the foot of each great landmark of the first ring its people left a strongbox, and in it the part that their tool is built around (TOOLS in factory.js)
+const PARTS = ['part_cam', 'part_lens', 'part_coil', 'part_froe'];
+function footBox(p) {
+  const d = LANDMARKS[p.kind].r * GIANT - 1.5; let best = null, low = 1e9;
+  for (let k = 0; k < 24; k++) {
+    const a = k / 24 * 2 * PI, x = p.x + cos(a) * d, z = p.z + sin(a) * d, y = rawH(x, z), [gx, gz] = slopeAt(x, z, 1.5), v = hypot(gx, gz) + abs(y - p.y) * 0.03;
+    if (y > 2 && v < low && placeD(p, x, y + 0.5, z) < -0.8) { low = v; best = { x, y, z, yaw: -a + PI / 2 }; }
+  }
+  return best;
+}
+// the landmarks near a place that have one
+export const chestsNear = (x, z, r) => placesNear(x, z, r + 30).filter((p) => p.box && p.part && hypot(p.box.x - x, p.box.z - z) <= r);
+
 const known = new Map();
 // what: 0 a harbour, 1 a landmark; way 0..7 (eastward, then round by south); side -1 or 1; or null where there is no room for one
 export function placeOf(what, way, side, ring) {
@@ -80,6 +94,7 @@ export function placeOf(what, way, side, ring) {
   const h = (k) => hash2u(way * 2 + (side > 0 ? 1 : 0), ring * 2 + what, 97000 + k), kind = KIND[way], p = (what ? findLandmark : findHarbor)(way, side, ring, h);
   const n = (ring - 1) * 2 + (side > 0 ? 1 : 0);
   if (p) Object.assign(p, { id, type: what ? 'landmark' : 'harbor', kind, way: WAY[way], ring, name: what ? LANDMARKS[kind].name : kind === 4 ? WAR[WAY[way]] + WAR_ENDS[n] : NAMES[kind][n] });
+  if (p && what && ring === 1 && kind < 4) { p.box = footBox(p); p.part = PARTS[kind]; }
   known.set(id, p);
   return p;
 }

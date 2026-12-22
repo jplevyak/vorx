@@ -48,13 +48,13 @@ export const BUILD_PIECES = [
   { id: 'doorway', name: 'Arch / Doorway', icon: '⛩', mat: 15, defaultMat: 'wood', cost: { wood: 2 }, snap: 'wall', cat: 'struct', desc: 'Walk-through framed log arch/doorway. Snap a Door inside it; [T] changes material.' },
   { id: 'door', name: 'Door', icon: '🚪', mat: 15, defaultMat: 'wood', cost: { wood: 2 }, snap: 'door', cat: 'struct', desc: 'Hinged door snapping into Arches/Doorways. Press [E] to open/close; [T] changes material.' },
   { id: 'crude_bed', name: 'Crude Frond Bed', icon: '🌿', mat: 15, cost: { frond: 4, fiber: 6 }, snap: 'prop', cat: 'struct', desc: 'Woven palm-frond & fiber sleeping mat: press [E] to set your respawn point & sleep through the night.' },
-  { id: 'bed', name: 'Timber Bed', icon: '🛏️', mat: 15, cost: { wood: 6, fiber: 6, hide: 2 }, snap: 'prop', cat: 'struct', desc: 'Press [E] to set your respawn point & sleep through the night until dawn.' },
+  { id: 'bed', name: 'Timber Bed', icon: '🛏️', mat: 15, cost: { board: 4, fiber: 6, hide: 2 }, snap: 'prop', cat: 'struct', desc: 'Press [E] to set your respawn point & sleep through the night until dawn.' },
   { id: 'ramp', name: 'Ramp', icon: '📐', mat: 15, defaultMat: 'wood', cost: { wood: 3 }, snap: 'floor', cat: 'struct', desc: 'Sloped 3 m ramp connecting floor levels. Press [T] to change material.' },
   { id: 'roof', name: 'Thatch / Sloped Roof', icon: '🏠', mat: 15, defaultMat: 'wood', cost: { fiber: 4, wood: 1 }, snap: 'roof', cat: 'struct', desc: 'Fiber thatch roof (starter) or upgraded sloped roof. Press [T] to change material.' },
   { id: 'pillar', name: 'Pillar', icon: '🏛', mat: 15, defaultMat: 'wood', cost: { wood: 1 }, snap: 'corner', cat: 'struct', desc: 'Corner support column for upper stories. Press [T] to change material.' },
   { id: 'workbench', name: 'Workbench', icon: '🛠', mat: 15, cost: { wood: 4, stone: 2 }, snap: 'prop', cat: 'struct', desc: 'Press [E] to make copper gear, wire, staffs, crossbows & permanent character upgrades.' },
   { id: 'campfire', name: 'Campfire (Cook T1)', icon: '🔥', mat: 16, cost: { wood: 4, stone: 4 }, snap: 'prop', cat: 'struct', cookTier: 1, desc: 'Tier-1 Cooking Apparatus: press [E] to roast meat, make broth & tea, and smelt copper (+16 m night light). Rain puts it out unless it has a roof.' },
-  { id: 'hearth', name: 'Iron Hearth (Cook T2)', icon: '🍲', mat: 16, cost: { stone_brick: 4, copper_ingot: 3, wood: 4 }, snap: 'prop', cat: 'struct', cookTier: 2, desc: 'Tier-2 Cooking Apparatus: press [E] to simmer hearty stews, glazes & herbal infusions.' },
+  { id: 'hearth', name: 'Iron Hearth (Cook T2)', icon: '🍲', mat: 16, cost: { stone_brick: 4, copper_ingot: 3, wood: 4 }, alt: [{ stone_brick: 4, iron_fitting: 2, wood: 4 }], snap: 'prop', cat: 'struct', cookTier: 2, desc: 'Tier-2 Cooking Apparatus: press [E] to simmer hearty stews, glazes & herbal infusions.' },
   { id: 'culinary_forge', name: 'Culinary Forge (Cook T3)', icon: '🍳', mat: 18, cost: { steel_plate: 3, copper_wire: 2, mana_core: 1, stone_brick: 4 }, snap: 'prop', cat: 'struct', cookTier: 3, desc: 'Tier-3 Arcane Kitchen: press [E] to craft 4–5 ingredient cardinal feasts & vitality elixirs.' },
   { id: 'lantern', name: 'Mana Lantern', icon: '🏮', mat: 17, cost: { wood: 2, mana_shard: 1 }, snap: 'prop', cat: 'struct', desc: 'Arcane post casting a 20 m night light.' },
   // Milestone 5 & 6: Factory, Power, Arcane & Traversal
@@ -72,24 +72,29 @@ export const BUILD_PIECES = [
   { id: 'raft', name: 'Log Raft', icon: '⛵', mat: 15, cost: { wood: 8, fiber: 4 }, snap: 'prop', cat: 'factory', desc: 'Lashed log raft, for the sea or a lake — place on water & press [E] to sail out of the archipelago. Rides up and down every wave, and rough seas slow it.' },
   // Milestone 11: North — Iron Dominion (Heavy Industry, Tanks, Fission & Orbital Boosters)
   { id: 'fission', name: 'Fission Reactor (+220W)', icon: '☢️', mat: 18, cost: { steel_plate: 6, copper_wire: 4, uranium_rod: 1 }, snap: 'prop', cat: 'north', machine: true, desc: 'Heavy Northern nuclear reactor generating +220 W across your power grid.' },
-  { id: 'turret', name: 'Gun Emplacement (-20W)', icon: '🎯', mat: 18, cost: { steel_plate: 4, copper_wire: 2 }, snap: 'prop', cat: 'north', machine: true, desc: 'Automated bunker autocannon (-20 W) engaging predators within 28 m.' },
-  { id: 'tank', name: 'Armored Tank', icon: '🚜', mat: 18, cost: { steel_plate: 6, mech_frame: 2, coal: 4 }, snap: 'prop', cat: 'north', desc: 'Press [E] to drive tracked heavy war-rig & fire 160-dmg cannon shells.' },
+  { id: 'turret', name: 'Gun Emplacement (-20W)', icon: '🎯', mat: 18, cost: { steel_plate: 4, copper_wire: 2, iron_fitting: 2 }, snap: 'prop', cat: 'north', machine: true, desc: 'Automated bunker autocannon (-20 W) engaging predators within 28 m.' },
+  { id: 'tank', name: 'Armored Tank', icon: '🚜', mat: 18, cost: { steel_plate: 6, mech_frame: 2, coal: 4, iron_fitting: 6 }, snap: 'prop', cat: 'north', desc: 'Press [E] to drive tracked heavy war-rig & fire 160-dmg cannon shells.' },
   { id: 'booster', name: 'Orbital Booster', icon: '🚀', mat: 18, cost: { steel_plate: 8, mech_frame: 3, uranium_rod: 2 }, snap: 'prop', cat: 'north', machine: true, desc: 'North Capstone: launches local orbital/lunar surveys (pair with South Star-Drive).' },
   // Milestone 12: South — Solaris Lattice (Solar, Precision Lasers, Autonomous Drones & Star-Drive)
-  { id: 'solar', name: 'Solar Array (+85W)', icon: '☀️', mat: 18, cost: { silicon: 4, copper_wire: 3, steel_plate: 2 }, snap: 'prop', cat: 'south', machine: true, desc: 'Solaris photovoltaic array rated +85 W at noon: more under a clear sky, far less under heavy cloud, none at night.' },
+  { id: 'solar', name: 'Solar Array (+85W)', icon: '☀️', mat: 18, cost: { silicon: 4, copper_wire: 3, steel_plate: 2, glass: 4 }, snap: 'prop', cat: 'south', machine: true, desc: 'Solaris photovoltaic array rated +85 W at noon: more under a clear sky, far less under heavy cloud, none at night.' },
   { id: 'drone_hub', name: 'Drone Hub (-25W)', icon: '🛸', mat: 18, cost: { optic_chip: 2, copper_wire: 4, mech_frame: 1 }, snap: 'prop', cat: 'south', machine: true, desc: 'Deploys an autonomous orbiting Solaris drone that zaps predators & gathers silicon/ore.' },
   { id: 'stardrive', name: 'Star-Drive Core', icon: '🌌', mat: 18, cost: { optic_chip: 4, mech_frame: 2, mana_core: 1 }, snap: 'prop', cat: 'south', machine: true, desc: 'South Capstone: quantum interstellar navigation & warp core (pair with North Booster).' },
   // Milestone 13: Magic Axis — West (Obsidian Conclave) & East (Verdant Communion)
-  { id: 'alembic', name: 'Alchemical Alembic', icon: '⚗️', mat: 17, cost: { stone_brick: 3, mana_shard: 3, void_salt: 1 }, snap: 'prop', cat: 'magic', machine: true, desc: 'West Alchemy: press [E] to brew high-potency potions & transmute Mana Cores.' },
+  { id: 'alembic', name: 'Alchemical Alembic', icon: '⚗️', mat: 17, cost: { stone_brick: 3, mana_shard: 3, void_salt: 1, glass: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'West Alchemy: press [E] to brew high-potency potions & transmute Mana Cores.' },
   { id: 'plan_gate', name: 'Planetary Gate', icon: '🌀', mat: 17, cost: { stone_brick: 6, mana_core: 2, void_salt: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'West Capstone: instant teleport between your placed Gates (pair with East Altar).' },
   { id: 'sanctuary', name: 'Spirit Sanctuary', icon: '🌳', mat: 17, cost: { wood: 8, mana_shard: 4, spirit_dew: 1 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Shrine: 20 m peace & renewal aura (+6 HP/s, +12 MP/s, repels predators).' },
   { id: 'planar_altar', name: 'Planar Altar', icon: '✨', mat: 17, cost: { stone_brick: 6, mana_core: 2, spirit_dew: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Capstone: communes with distant planes of existence (pair with West Gate).' },
   { id: 'torch_post', name: 'Standing Torch', icon: '🔥', mat: 15, cost: { wood: 2, fiber: 1, resin: 1 }, snap: 'prop', cat: 'struct', desc: 'A pitch torch on a stake: warm light for 18 m. Burns on through rain.' },
-  { id: 'outrigger', name: 'Outrigger Canoe', icon: '🛶', mat: 15, cost: { wood: 12, fiber: 10, resin: 2 }, snap: 'prop', cat: 'factory', desc: 'Slim hull between two floats: quick to turn, the fastest to row, faster than a raft under sail and steadier too.' },
-  { id: 'longship', name: 'Longship', icon: '🚢', mat: 15, cost: { wood: 24, fiber: 16, hide: 6, copper_ingot: 4 }, snap: 'prop', cat: 'factory', desc: 'Long keeled hull under a tall sail: the fastest and steadiest boat, at home in a storm. Slow to turn and to row, and needs deeper water.' },
+  { id: 'outrigger', name: 'Outrigger Canoe', icon: '🛶', mat: 15, cost: { board: 4, wood: 4, fiber: 10, resin: 2 }, snap: 'prop', cat: 'factory', desc: 'Slim hull between two floats: quick to turn, the fastest to row, faster than a raft under sail and steadier too.' },
+  { id: 'longship', name: 'Longship', icon: '🚢', mat: 15, cost: { board: 14, fiber: 16, hide: 6, copper_ingot: 6 }, alt: [{ board: 14, fiber: 16, hide: 6, iron_fitting: 4 }], snap: 'prop', cat: 'factory', desc: 'Long keeled hull under a tall sail: the fastest and steadiest boat, at home in a storm. Slow to turn and to row, and needs deeper water.' },
   { id: 'canoe', name: 'Canoe', icon: '🛶', mat: 15, cost: { canoe: 1 }, snap: 'prop', cat: 'factory', desc: 'Light enough to carry: goes on lakes, down streams and along the shore. Swamps in a rough sea.' },
-  { id: 'clipper', name: 'Clipper', icon: '⛵', mat: 15, cost: { wood: 30, fiber: 24, hide: 8, steel_plate: 6 }, alt: [{ wood: 30, fiber: 24, hide: 8, silicon: 10, astral_prism: 3 }, { wood: 20, fiber: 24, hide: 8, crimson_timber: 10, blood_quartz: 4 }, { wood: 30, fiber: 24, resin: 10, spirit_dew: 6, astral_prism: 3 }], snap: 'prop', cat: 'factory', desc: 'Two masts of square sail on a long hull: a quarter faster than a longship, and sails closer to the wind. Built from what any people of the second ring can give.' },
-  { id: 'foilship', name: 'Foilship', icon: '⛵', mat: 15, cost: { wood: 24, fiber: 30, steel_plate: 14, uranium_rod: 2 }, alt: [{ wood: 24, fiber: 30, silicon: 24, optic_chip: 10, astral_prism: 4 }, { wood: 12, fiber: 30, petrified_wood: 12, void_heart: 3 }, { wood: 12, fiber: 30, worldroot_bough: 12, astral_prism: 6 }], snap: 'prop', cat: 'factory', desc: 'Twin hulls that rise out of the water on wings as it gathers speed: the fastest boat there is. Built from what any people of the third ring can give.' },
+  { id: 'clipper', name: 'Clipper', icon: '⛵', mat: 15, cost: { board: 24, fiber: 24, tar: 4, steel_plate: 6 }, alt: [{ board: 24, fiber: 24, tar: 4, silicon: 10, astral_prism: 3 }, { board: 16, fiber: 24, tar: 4, crimson_timber: 10, blood_quartz: 4 }, { board: 24, fiber: 24, resin: 10, spirit_dew: 6, astral_prism: 3 }], snap: 'prop', cat: 'factory', desc: 'Two masts of square sail on a long hull: a quarter faster than a longship, and sails closer to the wind. Built from what any people of the second ring can give.' },
+  { id: 'foilship', name: 'Foilship', icon: '⛵', mat: 15, cost: { board: 24, fiber: 30, steel_plate: 14, uranium_rod: 2 }, alt: [{ board: 24, fiber: 30, silicon: 24, optic_chip: 10, astral_prism: 4 }, { wood: 12, fiber: 30, petrified_wood: 12, void_heart: 3 }, { wood: 12, fiber: 30, worldroot_bough: 12, astral_prism: 6 }], snap: 'prop', cat: 'factory', desc: 'Twin hulls that rise out of the water on wings as it gathers speed: the fastest boat there is. Built from what any people of the third ring can give.' },
+  // the tools of the four peoples (TOOLS in factory.js)
+  { id: 'shaving_horse', name: 'Shaving Horse', icon: '🪚', mat: 15, cost: { part_froe: 1, wood: 8, fiber: 4 }, snap: 'prop', cat: 'factory', machine: true, desc: 'East: splits a log into 2 Riven Boards, six times what a Hand Froe gets. Needs no power (1 IN → 1 OUT).' },
+  { id: 'trip_hammer', name: 'Trip Hammer (-14W)', icon: '🔨', mat: 18, cost: { part_cam: 1, stone: 6, copper_ingot: 4, wood: 6 }, snap: 'prop', cat: 'factory', machine: true, desc: 'North: beats Iron Ore into Iron Fittings and Steel Plate. Steel comes quicker on Charcoal (1 IN → 1 OUT).' },
+  { id: 'sand_kiln', name: 'Sand Kiln', icon: '🏺', mat: 18, cost: { part_lens: 1, stone_brick: 8, stone: 6 }, snap: 'prop', cat: 'factory', machine: true, desc: 'South: melts Glass and refines Silicon from stone. Three times the yield on Charcoal. Needs no power (1 IN → 1 OUT).' },
+  { id: 'ash_retort', name: 'Ash Retort', icon: '⚗️', mat: 18, cost: { part_coil: 1, copper_ingot: 4, stone: 8 }, snap: 'prop', cat: 'factory', machine: true, desc: 'West: bakes wood into Charcoal and Tar, and distils Acid from Brimstone Crystal. Needs no power (1 IN → 1 OUT).' },
 ].map((p, idx) => ({ ...p, idx }));
 
 export const PIECE_MAP = Object.fromEntries(BUILD_PIECES.map((p) => [p.id, p]));
@@ -101,6 +106,7 @@ export const POWER_MAST_Y = {
   solar: 2.35,
   pole: 3.72,
   miner: 2.38,
+  trip_hammer: 2.42,
   smelter: 3.32,
   assembler: 1.98,
   turret: 2.15,
@@ -269,6 +275,22 @@ export const MACHINE_PORTS = {
     { kind: 'out', lx: 0, ly: 0.42, lz: -1.08, dx: 0, dz: -1, label: 'OUT' },
   ],
   smelter: [
+    { kind: 'in', lx: 0, ly: 0.42, lz: 1.08, dx: 0, dz: 1, label: 'IN' },
+    { kind: 'out', lx: 0, ly: 0.42, lz: -1.08, dx: 0, dz: -1, label: 'OUT' },
+  ],
+  shaving_horse: [
+    { kind: 'in', lx: 0, ly: 0.42, lz: 1.08, dx: 0, dz: 1, label: 'IN' },
+    { kind: 'out', lx: 0, ly: 0.42, lz: -1.08, dx: 0, dz: -1, label: 'OUT' },
+  ],
+  trip_hammer: [
+    { kind: 'in', lx: 0, ly: 0.42, lz: 1.08, dx: 0, dz: 1, label: 'IN' },
+    { kind: 'out', lx: 0, ly: 0.42, lz: -1.08, dx: 0, dz: -1, label: 'OUT' },
+  ],
+  sand_kiln: [
+    { kind: 'in', lx: 0, ly: 0.42, lz: 1.08, dx: 0, dz: 1, label: 'IN' },
+    { kind: 'out', lx: 0, ly: 0.42, lz: -1.08, dx: 0, dz: -1, label: 'OUT' },
+  ],
+  ash_retort: [
     { kind: 'in', lx: 0, ly: 0.42, lz: 1.08, dx: 0, dz: 1, label: 'IN' },
     { kind: 'out', lx: 0, ly: 0.42, lz: -1.08, dx: 0, dz: -1, label: 'OUT' },
   ],
@@ -518,6 +540,12 @@ export function buildingPieceD(b, px, py, pz) {
       return boxD(lx, ly, lz, 0, 1.2, 0, 0.95, 1.2, 0.95);
     case 'smelter':
       return boxD(lx, ly, lz, 0, 1.15, 0, 0.95, 1.15, 0.95);
+    case 'shaving_horse':
+      return boxD(lx, ly, lz, 0, 0.5, 0, 1.1, 0.5, 0.9);
+    case 'trip_hammer':
+    case 'sand_kiln':
+    case 'ash_retort':
+      return boxD(lx, ly, lz, 0, 0.95, 0, 1.0, 0.95, 0.95);
     case 'assembler':
       return boxD(lx, ly, lz, 0, 1.0, 0, 1.15, 1.0, 0.95);
     case 'storage':

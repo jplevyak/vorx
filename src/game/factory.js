@@ -10,7 +10,7 @@ export const POWER_GEN = { generator: 40, fission: 220, solar: 85 };
 // (the divisors are the averages of the curves over the natural weather), so calm or grey spells are paid back.
 export const windYield = (str) => (0.35 + 1.3 * str * str) / 0.891;
 export const skyYield = (w) => (1 - min(0.8, w.cover * (0.25 + 0.6 * w.dark) + 0.15 * w.mid)) / 0.733;
-export const POWER_USE = { miner: 10, smelter: 12, assembler: 15, turret: 20, drone_hub: 25 };
+export const POWER_USE = { trip_hammer: 14, miner: 10, smelter: 12, assembler: 15, turret: 20, drone_hub: 25 };
 
 export const MACHINE_RECIPES = {
   miner: [
@@ -21,23 +21,48 @@ export const MACHINE_RECIPES = {
   ],
   smelter: [
     { id: 's_copper', name: 'Smelt Copper Ingot', in: { ore_copper: 1 }, out: { copper_ingot: 1 }, time: 3.0 },
-    { id: 's_steel', name: 'Forge Steel Plate', in: { copper_ingot: 1, coal: 1 }, out: { steel_plate: 1 }, time: 3.6 },
     { id: 's_brick', name: 'Fire Stone Brick', in: { stone: 2 }, out: { stone_brick: 1 }, time: 3.0 },
-    { id: 's_silicon', name: 'Refine Silicon', in: { stone: 2 }, out: { silicon: 2 }, time: 2.8 },
     { id: 's_meat', name: 'Roast Meat', in: { raw_meat: 1 }, out: { cooked_meat: 1 }, time: 2.4 },
+  ],
+  shaving_horse: [
+    { id: 'h_board', name: 'Split Boards', in: { wood: 1 }, out: { board: 2 }, time: 3.0 },
+  ],
+  trip_hammer: [
+    { id: 't_fit', name: 'Beat Iron Fittings', in: { ore_iron: 1, coal: 1 }, out: { iron_fitting: 2 }, time: 4.0 },
+    { id: 't_steel', name: 'Forge Steel (Coal)', in: { ore_iron: 3, coal: 3 }, out: { steel_plate: 1 }, time: 9.0 },
+    { id: 't_steel_ch', name: 'Forge Steel (Charcoal)', in: { ore_iron: 2, charcoal: 1 }, out: { steel_plate: 1 }, time: 5.0 },
+  ],
+  sand_kiln: [
+    { id: 'k_glass', name: 'Melt Glass (Wood)', in: { stone: 2, wood: 2 }, out: { glass: 1 }, time: 5.0 },
+    { id: 'k_glass_ch', name: 'Melt Glass (Charcoal)', in: { stone: 2, charcoal: 1 }, out: { glass: 3 }, time: 4.0 },
+    { id: 'k_silicon', name: 'Refine Silicon (Wood)', in: { stone: 3, wood: 2 }, out: { silicon: 1 }, time: 5.0 },
+    { id: 'k_silicon_ch', name: 'Refine Silicon (Charcoal)', in: { stone: 3, charcoal: 1 }, out: { silicon: 3 }, time: 4.0 },
+  ],
+  ash_retort: [
+    { id: 'r_char', name: 'Bake Charcoal', in: { wood: 2 }, out: { charcoal: 2 }, time: 4.0 },
+    { id: 'r_tar', name: 'Draw Off Tar', in: { wood: 3 }, out: { tar: 1, charcoal: 1 }, time: 5.0 },
+    { id: 'r_acid', name: 'Distil Acid', in: { brimstone_crystal: 1, charcoal: 1 }, out: { acid: 2 }, time: 6.0 },
   ],
   assembler: [
     { id: 'a_wire', name: 'Draw Copper Wire', in: { copper_ingot: 1 }, out: { copper_wire: 2 }, time: 3.2 },
-    { id: 'a_chip', name: 'Fab Photonic Chip', in: { silicon: 2, copper_wire: 2 }, out: { optic_chip: 1 }, time: 3.6 },
     { id: 'a_core', name: 'Assemble Mana Core', in: { mana_shard: 2, copper_wire: 2 }, out: { mana_core: 1 }, time: 4.5 },
     { id: 'a_frame', name: 'Build Mech Frame', in: { copper_ingot: 2, stone_brick: 2 }, out: { mech_frame: 1 }, time: 4.5 },
-    { id: 'a_fuel', name: 'Refine Fission Rod', in: { steel_plate: 1, coal: 2, copper_wire: 1 }, out: { uranium_rod: 1 }, time: 5.0 },
     { id: 'a_elixir', name: 'Brew Mana Elixir', in: { mana_shard: 2, berries: 2 }, out: { mana_elixir: 1 }, time: 3.5 },
   ],
 };
 
+// The tools of the four peoples, one each from the first ring. part: what each is built around, which only that people's land holds (places.js).
+// Three are worked by hand or by their own fire; the hammer wants electricity
+export const TOOLS = {
+  shaving_horse: { civ: 'east', ring: 1, part: 'part_froe' },
+  trip_hammer: { civ: 'north', ring: 1, part: 'part_cam', power: true },
+  sand_kiln: { civ: 'south', ring: 1, part: 'part_lens' },
+  ash_retort: { civ: 'west', ring: 1, part: 'part_coil' },
+};
+export const partOf = (civ, ring) => Object.values(TOOLS).find((t) => t.civ === civ && t.ring === ring)?.part || null;
+
 export function isMachineType(type) {
-  return type === 'generator' || type === 'fission' || type === 'solar' || type === 'pole' || type === 'miner' || type === 'smelter' || type === 'assembler' || type === 'turret' || type === 'drone_hub' || type === 'storage' || type === 'splitter' || type === 'hub' || type === 'spire' || type === 'booster' || type === 'stardrive' || type === 'alembic' || type === 'plan_gate' || type === 'sanctuary' || type === 'planar_altar' || type === 'conveyor';
+  return type in TOOLS || type === 'generator' || type === 'fission' || type === 'solar' || type === 'pole' || type === 'miner' || type === 'smelter' || type === 'assembler' || type === 'turret' || type === 'drone_hub' || type === 'storage' || type === 'splitter' || type === 'hub' || type === 'spire' || type === 'booster' || type === 'stardrive' || type === 'alembic' || type === 'plan_gate' || type === 'sanctuary' || type === 'planar_altar' || type === 'conveyor';
 }
 
 export function ensureMachineState(b) {
@@ -60,6 +85,11 @@ export function ensureMachineState(b) {
   }
   b.state.inBuf ||= {};
   b.state.outBuf ||= {};
+  const list = MACHINE_RECIPES[b.type];
+  if (list && b.state.recipe && !list.some((r) => r.id === b.state.recipe)) { // it was set to something this machine no longer makes: give back what was put in
+    for (const id in b.state.inBuf) b.state.outBuf[id] = (b.state.outBuf[id] || 0) + b.state.inBuf[id];
+    b.state.inBuf = {}; b.state.recipe = list[0].id; b.state.progress = 0;
+  }
   b.state.items ||= [];
   return b.state;
 }
@@ -178,7 +208,7 @@ export function tickFactory(buildings, dt, opts = {}) {
       if (hypot(b.x - sp.x, b.y - sp.y, b.z - sp.z) <= 16.0) { overclock = true; break; }
     }
     st.overclocked = overclock;
-    const localEff = nodeGrid.get(b.id)?.eff || 0;
+    const localEff = TOOLS[b.type] && !TOOLS[b.type].power ? 1 : nodeGrid.get(b.id)?.eff || 0;
     const outFull = bufTotal(st.outBuf) >= 99;
     if (localEff > 0 && !outFull && hasInputs(st.inBuf, rec.in)) {
       st.progress += (dt * localEff * (overclock ? 1.35 : 1.0)) / rec.time;

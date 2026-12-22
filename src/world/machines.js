@@ -7,7 +7,7 @@ import { BOARD, POLE, board, log, partCode } from './carpentry.js';
 import { AMBER, BRONZE, CELL, CERAMIC, CONCRETE, COPPER, DARK, GLOW, INLET, IRON, PLATE, POTION, ROUGH, RUNE, SCREEN, STEEL, VEIL, ashlar, sprig, tone } from './masonry.js';
 import { block, bolt, gem, glyph, hoop, pipe, plate, rod, spin, turned } from './shapes.js';
 
-const X = 0, Y = 1, SPIN = -0.6; // SPIN: turned about (0, 4.15) by the shader
+const X = 0, Y = 1, Z = 2, SPIN = -0.6; // SPIN: turned about (0, 4.15) by the shader
 const wood = (grain) => partCode(BOARD, grain);
 const four = (f) => { for (let k = 0; k < 4; k++) f(k * PI / 2, k); };
 const sides = (f) => { for (const s of [-1, 1]) f(s); };
@@ -97,6 +97,42 @@ const MADE = {
     turned(m, [0.35, 1.6, -0.25], [[0.27, 0], [0.24, 0.3], [0.21, 1.5], [0.28, 1.52], [0.28, 1.64], [0.2, 1.66], [0.18, 1.5]], (k) => (k > 1 && k < 5 ? COPPER : DARK), { sides: 14 }); hoop(m, [0.35, 2.35, -0.25], 0.23, 0.02, STEEL, { n: 14 });
     rod(m, [0, 1.85, 0], [0, 3.12, 0], 0.035, STEEL); rod(m, [0, 2.6, 0], [0.3, 2.6, -0.2], 0.018, STEEL, { sides: 6 }); insulator(m, 0, 3.1, 0); sides((s) => pipe(m, [[s * 0.6, 1.62, 0.2], [s * 0.86, 1.5, 0.2], [s * 0.88, 0.8, 0.25], [s * 0.82, 0.25, 0.25]], 0.05, COPPER, 8)); gauge(m, [0.68, 1.5, 0.45], [0.7, 0.3, 0.6]);
     port(m, 0, 1.12, 0, INLET); port(m, 0, 1.12, PI, AMBER); for (const z of [-0.8, 0.8]) block(m, [0, 0.42, z], [0.3, 0.22, 0.12], STEEL);
+  },
+  shaving_horse(m) { // a log to split, the froe standing in it; a bench with a foot clamp and drawknife; finished boards
+    board(m, [0, 0.42, 0], [0.3, 0.2, 0.86], wood(Z)); port(m, 0, 1.12, 0, INLET, 0.5, 0.5); port(m, 0, 1.12, PI, AMBER, 0.5, 0.5);
+    board(m, [0.12, 0.76, 0], [0.95, 0.045, 0.17], wood(X)); for (const x of [-0.7, 0.92]) sides((s) => log(m, [x, 0, s * 0.36], [x * 0.97, 0.74, s * 0.1], 0.04, Y, { part: POLE, sides: 7 }));
+    log(m, [0.42, 0.2, 0], [0.3, 1.12, 0], 0.035, Y, { part: POLE, sides: 7 }); board(m, [0.29, 1.14, 0], [0.07, 0.07, 0.2], wood(Z)); log(m, [0.43, 0.24, -0.26], [0.43, 0.24, 0.26], 0.03, Z, { part: POLE, sides: 7 });
+    board(m, [-0.02, 0.86, 0], [0.42, 0.016, 0.08], wood(X), { roll: 0.09 }); block(m, [0.0, 0.93, 0.0], [0.03, 0.006, 0.2], 0.5, { bev: 0.003 }); sides((s) => log(m, [0.0, 0.93, s * 0.2], [0.13, 0.95, s * 0.24], 0.018, X, { part: POLE, sides: 6 }));
+    log(m, [-0.78, 0, 0.3], [-0.78, 0.86, 0.3], 0.2, Y, { sides: 12 }); block(m, [-0.78, 0.9, 0.3], [0.24, 0.05, 0.012], 0.5, { bev: 0.004 }); log(m, [-0.99, 0.86, 0.3], [-0.99, 1.32, 0.3], 0.024, Y, { part: POLE, sides: 7 });
+    for (let i = 0; i < 6; i++) board(m, [0.84 + rr(-0.02, 0.02), 0.04 + i * 0.05, 0.55 + rr(-0.03, 0.03)], [0.13, 0.018, 0.4], wood(Z), { yaw: rr(-0.06, 0.06) });
+    for (let i = 0; i < 9; i++) block(m, [rr(-0.5, 0.6), 0.012, rr(-0.5, 0.5)], [0.05, 0.004, 0.015], wood(X), { yaw: rr(0, 3), bev: 0.002 });
+  },
+  trip_hammer(m) { // a beam on a pivot, its head over the anvil and its tail under the camshaft
+    block(m, [0, 0.1, 0], [0.98, 0.1, 0.93], CONCRETE, { bev: 0.04 }); port(m, 0, 1.12, 0, INLET); port(m, 0, 1.12, PI, AMBER); for (const z of [-0.8, 0.8]) block(m, [0, 0.42, z], [0.3, 0.22, 0.14], STEEL);
+    block(m, [-0.6, 0.4, 0], [0.2, 0.2, 0.24], DARK, { bev: 0.04 }); block(m, [-0.6, 0.66, 0], [0.24, 0.06, 0.17], STEEL); board(m, [-0.6, 0.735, 0], [0.12, 0.014, 0.07], AMBER);
+    sides((s) => { plate(m, [[-0.2, 0.2], [0.34, 0.2], [0.18, 1.32], [-0.06, 1.32]], 0.07, (a, b, t) => [a, b, s * 0.3 + t * s], PLATE); bolt(m, [0.06, 1.12, s * 0.38], [0, 0, s], 0.06, COPPER); });
+    rod(m, [0.06, 1.12, -0.36], [0.06, 1.12, 0.36], 0.05, COPPER, { sides: 10 }); block(m, [0.04, 1.12, 0], [0.76, 0.085, 0.1], STEEL, { roll: 0.09 });
+    block(m, [-0.6, 0.98, 0], [0.15, 0.21, 0.16], DARK, { bev: 0.03 }); hoop(m, [-0.3, 1.09, 0], 0.13, 0.02, COPPER, { dir: [1, 0, 0], n: 14 });
+    sides((s) => block(m, [0.74, 0.55, s * 0.42], [0.09, 0.4, 0.05], STEEL)); rod(m, [0.74, 0.86, -0.6], [0.74, 0.86, 0.6], 0.055, COPPER, { sides: 10 });
+    turned(m, [0.74, 0.86, -0.1], [[0.13, 0], [0.13, 0.2], [0, 0.2]], STEEL, { sides: 12, dir: [0, 0, 1] }); for (let k = 0; k < 4; k++) { const a = k * PI / 2 + 0.4; block(m, [0.74 + 0.15 * cos(a), 0.86 + 0.15 * sin(a), 0], [0.05, 0.05, 0.08], COPPER, { roll: a }); }
+    turned(m, [0.74, 0.86, 0.5], [[0.32, 0], [0.32, 0.07], [0.26, 0.09], [0, 0.09]], PLATE, { sides: 18, dir: [0, 0, 1] });
+    rod(m, [0.06, 1.3, -0.3], [0.06, 2.3, 0], 0.035, STEEL); rod(m, [0.06, 1.3, 0.3], [0.06, 2.3, 0], 0.035, STEEL); insulator(m, 0.03, 2.26, 0); gauge(m, [0.06, 0.8, 0.375], [0, 0, 1], 0.08);
+  },
+  sand_kiln(m) { // a white beehive of a furnace, the lens held over its crown
+    block(m, [0, 0.1, 0], [0.95, 0.1, 0.93], CONCRETE, { bev: 0.04 }); turned(m, [0, 0.2, 0], [[0.82, 0], [0.84, 0.3], [0.8, 0.66], [0.66, 1.0], [0.42, 1.24], [0.2, 1.33], [0.2, 1.42], [0.14, 1.42], [0.14, 1.3]], CERAMIC, { sides: 22, smooth: true });
+    for (const [y, r] of [[0.32, 0.845], [0.86, 0.81], [1.22, 0.65]]) hoop(m, [0, y, 0], r, 0.022, COPPER, { n: 26 });
+    block(m, [0.78, 0.66, 0], [0.09, 0.25, 0.27], STEEL, { bev: 0.04 }); board(m, [0.875, 0.66, 0], [0.004, 0.17, 0.19], AMBER); for (let i = 0; i < 3; i++) rod(m, [0.89, 0.5, -0.12 + i * 0.12], [0.89, 0.82, -0.12 + i * 0.12], 0.012, DARK, { sides: 5 });
+    pipe(m, [[-0.8, 0.3, 0.3], [-0.95, 1.1, 0.22], [-0.72, 1.86, 0.1], [-0.3, 2.02, 0]], 0.028, COPPER); hoop(m, [0, 2.02, 0], 0.3, 0.035, COPPER, { n: 24, dir: [0, 0.75, 0.66] }); turned(m, [0, 1.994, -0.023], [[0, 0], [0.2, 0.012], [0.285, 0.035], [0.2, 0.06], [0, 0.072]], SCREEN, { sides: 24, dir: [0, 0.75, 0.66] });
+    for (let i = 0; i < 4; i++) turned(m, [-0.72 + (i & 1) * 0.17, 0.2, -0.78 + (i >> 1) * 0.17], [[0, 0], [0.06, 0], [0.065, 0.12], [0.03, 0.17], [0.03, 0.22], [0, 0.22]], SCREEN, { sides: 10 });
+    port(m, 0, 1.12, 0, INLET); port(m, 0, 1.12, PI, AMBER); for (const z of [-0.84, 0.84]) block(m, [0, 0.42, z], [0.3, 0.22, 0.12], STEEL);
+  },
+  ash_retort(m) { // a sealed pot over a fire, and a swan's neck to the cooling tub
+    block(m, [0, 0.1, 0], [0.97, 0.1, 0.93], CONCRETE, { bev: 0.04 }); turned(m, [-0.38, 0.2, 0], [[0.52, 0], [0.52, 0.5], [0.46, 0.56], [0, 0.56]], DARK, { sides: 12, flat: true }); board(m, [-0.38, 0.45, 0.515], [0.17, 0.12, 0.012], AMBER);
+    turned(m, [-0.38, 0.76, 0], [[0.4, 0], [0.47, 0.2], [0.44, 0.46], [0.27, 0.64], [0.12, 0.72], [0.12, 0.84], [0, 0.84]], COPPER, { sides: 20, smooth: true }); hoop(m, [-0.38, 1.0, 0], 0.475, 0.025, STEEL, { n: 22 }); for (let i = 0; i < 10; i++) { const a = i / 10 * TAU; bolt(m, [-0.38 + 0.47 * cos(a), 0.88, 0.47 * sin(a)], [cos(a), 0, sin(a)], 0.022, STEEL); }
+    pipe(m, [[-0.38, 1.56, 0], [-0.3, 1.86, 0], [0.1, 1.84, 0], [0.46, 1.5, 0], [0.55, 1.12, 0]], 0.06, COPPER, 10, 5); turned(m, [0.55, 0.2, 0], [[0.33, 0], [0.36, 0.4], [0.34, 0.78], [0.29, 0.78], [0.29, 0.7], [0, 0.7]], CERAMIC, { sides: 16 }); for (const y of [0.36, 0.84]) hoop(m, [0.55, y, 0], 0.36, 0.018, STEEL, { n: 20 });
+    { const c = []; for (let i = 0; i <= 40; i++) { const a = i / 40 * TAU * 3; c.push([0.55 + 0.19 * cos(a), 1.2 - i * 0.008, 0.19 * sin(a)]); } pipe(m, c, 0.026, DARK, 6, 1); }
+    pipe(m, [[0.88, 0.5, 0], [0.99, 0.48, 0], [0.99, 0.36, 0]], 0.022, COPPER); gauge(m, [-0.38, 1.24, 0.42], [0, 0.4, 1], 0.075);
+    port(m, 0, 1.12, 0, INLET); port(m, 0, 1.12, PI, AMBER); for (const z of [-0.8, 0.8]) block(m, [0, 0.42, z], [0.3, 0.22, 0.14], STEEL);
   },
   assembler(m) {
     block(m, [0, 0.07, 0], [1.06, 0.07, 0.86], DARK); block(m, [0, 0.46, 0], [1.04, 0.34, 0.84], PLATE, { bev: 0.04 }); block(m, [0, 0.84, 0], [1.1, 0.06, 0.9], STEEL);

@@ -4,6 +4,7 @@
 import { clamp } from '../engine/math.js';
 import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS } from './items.js';
 import { SANCTUM_RECIPES } from './sanctums.js';
+import { TOOLS } from './factory.js';
 import { FED, MEALS, bestFood, cleanHunger, tickHunger } from './hunger.js';
 import { JUICE, WET, cleanThirst, juiciest, tickThirst } from './thirst.js';
 import { CARRY, KIT, booster, cleanCarry, emptyCarry, fits, remedy, room } from './carriers.js';
@@ -23,8 +24,8 @@ export const DEFAULT_BUILD_HOTBARS = [
   'bed', 'workbench', 'campfire', 'hearth', 'culinary_forge', 'lantern', 'generator', 'pole', 'miner',
   'smelter', 'assembler', 'storage', 'conveyor', 'splitter', 'hub', 'faraday_wall', 'raft', 'fission',
   'turret', 'tank', 'booster', 'solar', 'drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate',
-  'sanctuary', 'planar_altar', 'torch_post', 'outrigger', 'longship', 'clipper', 'foilship', null, null,
-  ...new Array(3 * 9).fill(null),
+  'sanctuary', 'planar_altar', 'torch_post', 'outrigger', 'longship', 'clipper', 'foilship', 'shaving_horse', 'trip_hammer',
+  'sand_kiln', 'ash_retort', ...new Array(3 * 9 - 2).fill(null),
 ];
 
 export function createPlayer() {
@@ -354,14 +355,14 @@ export function createPlayer() {
   }
 
   let stationsHere = () => new Set(['hand']);
-  const atStation = (r) => state.creative || stationsHere().has(r.at || 'hand');
+  const atStation = (r) => state.creative || (stationsHere().has(r.at || 'hand') && (!r.tool || countItem(r.tool) > 0));
 
   function craft(recipeId, times = 1) {
     const r = RECIPES.find((x) => x.id === recipeId);
     const n = Math.max(1, times | 0);
     if (!r || !hasIngredients(r.cost, n)) return false;
     if (!atStation(r)) {
-      setStatus(`Needs a ${STATIONS[r.at].name} close by${r.at === 'fire' ? ', alight' : ''}`, 1.8);
+      setStatus(r.tool && !countItem(r.tool) ? `Needs a ${ITEMS[r.tool].name} in your pack` : `Needs a ${STATIONS[r.at].name} close by${r.at === 'fire' ? ', alight' : ''}`, 1.8);
       return false;
     }
     const def = ITEMS[r.out];
@@ -1074,7 +1075,7 @@ export function createPlayer() {
       presets: { tech: state.presets.tech ? [...state.presets.tech] : null, magic: state.presets.magic ? [...state.presets.magic] : null },
       bag: { ...state.bag },
       hotbars: [...state.hotbars],
-      buildHotbars: [...state.buildHotbars],
+      buildHotbars: [...state.buildHotbars], tools: 1,
       unlockedBuildMats: [...state.unlockedBuildMats],
       seenItems: [...state.seenItems],
       bagTier: state.bagTier,
@@ -1189,6 +1190,9 @@ export function createPlayer() {
     if (Array.isArray(data.buildHotbars)) {
       for (let i = 0; i < BUILD_HOTBAR_PAGES * 9; i++) state.buildHotbars[i] = data.buildHotbars[i] || null;
     }
+      if (!data.tools) for (const id of Object.keys(TOOLS)) { // saved before there were tools: put them on the bar where there is room
+        const free = state.buildHotbars.indexOf(null); if (free >= 0 && !state.buildHotbars.includes(id)) state.buildHotbars[free] = id;
+      }
     if (data.bag && typeof data.bag === 'object') {
       for (const k of Object.keys(state.bag)) delete state.bag[k];
       state.bag.hands = 1;

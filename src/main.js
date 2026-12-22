@@ -18,7 +18,7 @@ import { meshFruit, meshFruitTree } from './world/fruitMeshes.js';
 import { createPlanting, homeOf, seedKind } from './world/planting.js';
 import { FLOWER_MESHES, MAX_SHOWN, clearFlowers, createShow, meshFlower } from './world/flowers.js';
 import { NIP, PREY, alarm, hurtPrey, newPrey, noise, posePrey, preyDamage, stepPrey } from './game/prey.js';
-import { FAR as SIGHT, GIANT, MAST, allMasts, ashore, berth, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
+import { FAR as SIGHT, GIANT, MAST, allMasts, ashore, berth, chestsNear, placeOf, WAY as WAYS, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
 import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
 import { DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
 import { biomeAt, biomeSpec, cardinalAt, isleAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
@@ -64,7 +64,7 @@ import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectMood } from './world/insects.js';
 import { BOATS, SAILS, boatQ, driveBoat, hullPoints, onBoat, stepBoat } from './game/boats.js';
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, mastOf, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
-import { POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, skyYield, tickFactory, windYield } from './game/factory.js';
+import { TOOLS, POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, skyYield, tickFactory, windYield } from './game/factory.js';
 import { createHud } from './ui/hud.js';
 import { createDevConsole } from './ui/devconsole.js';
 import { COMPASS, fmtClock, createMapHud } from './ui/minimap.js';
@@ -659,12 +659,19 @@ async function boot() {
   const flockBuf = device.createBuffer({ size: flocks.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   const grazing = createGrazing((x, z) => chunksNear(x, z), (c, from, to) => Q.writeBuffer(c.grass.buf, from * GRASS_STRIDE, c.grass.data, from * GRASS_STRIDE, (to - from) * GRASS_STRIDE));
   // what the sea has left on the beaches
-  const startFlotsam = (saved) => createFlotsam({ landH, saved, wrecks: (x, z, r) => [...wrecksNear(x, z, r), ...cavesNear(x, z, r), ...allMasts().filter((p) => hypot(p.x - x, p.z - z) <= r)], clear: (x, y, z) => (chunkAt(x, z) ? standClear(x, y, z) : null) });
+  const startFlotsam = (saved) => createFlotsam({ landH, saved, wrecks: (x, z, r) => [...wrecksNear(x, z, r), ...cavesNear(x, z, r), ...chestsNear(x, z, r), ...allMasts().filter((p) => hypot(p.x - x, p.z - z) <= r)], clear: (x, y, z) => (chunkAt(x, z) ? standClear(x, y, z) : null) });
   let flotsam = startFlotsam();
   const flotsamBuf = device.createBuffer({ size: flotsam.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   function frameFlotsam() {
     flotsam.update([F[CX], F[CY], F[CZ]]);
     if (flotsam.pack()) Q.writeBuffer(flotsamBuf, 0, flotsam.data, 0, flotsam.count * 12);
+  }
+  // what they say at a harbour of the first ring: where the part for that people's tool lies
+  function quayTalk(p) {
+    if (p.type !== 'harbor' || p.ring !== 1 || p.kind > 3) return;
+    const marks = [-1, 1].map((side) => placeOf(1, WAYS.indexOf(p.way), side, 1)).filter((q) => q?.box).sort((a, b) => hypot(a.x - p.x, a.z - p.z) - hypot(b.x - p.x, b.z - p.z)), q = marks[0]; if (!q) return;
+    const tool = Object.keys(TOOLS).find((k) => TOOLS[k].part === q.part);
+    player.setStatus(`Cut into the quay: “For the ${PIECE_MAP[tool].name.replace(/ \(.*/, '')}, a ${ITEMS[q.part].name} lies under ${q.name}, ${round(hypot(q.x - p.x, q.z - p.z) / 100) * 100} m ${wayTo(q.x - p.x, q.z - p.z)}”`, 12);
   }
   function searchFlotsam(f) {
     const { map, items } = flotsam.take(f), parts = [], from = f.box ? 'Strongbox' : f.whole ? 'Crate' : 'Broken Crate';
@@ -2555,7 +2562,7 @@ async function boot() {
     onMoveReveal: (px, pz) => {
       if (hypot(px - lastFogX, pz - lastFogZ) > 16) {
         revealFogAt(px, pz);
-        for (const p of placesNear(px, pz, 220)) if (hypot(p.x - px, p.z - pz) < { harbor: 90, landmark: 160, isles: 220 }[p.type] && player.discoverPlace(p)) { mapHud?.markDirty?.(); scheduleSave(); }
+        for (const p of placesNear(px, pz, 220)) if (hypot(p.x - px, p.z - pz) < { harbor: 90, landmark: 160, isles: 220 }[p.type] && player.discoverPlace(p)) { mapHud?.markDirty?.(); scheduleSave(); quayTalk(p); }
         for (const site of getDungeonSites()) {
           if (hypot(px - site.x, pz - site.z) < 48) {
             if (player.discoverForge(site)) { mapHud?.markDirty?.(); scheduleSave(); }
@@ -4684,7 +4691,7 @@ async function boot() {
           const d = hypot(F[CX] - b.x, F[CY] - b.y, F[CZ] - b.z);
           if (d <= 10 && b.type === 'faraday_wall') hasFaraday = true;
           if (d > 14) continue;
-          if (b.type === 'generator' || b.type === 'miner' || b.type === 'smelter' || b.type === 'assembler') nearT = min(nearT + 1.2, 4.0);
+          if (b.type === 'generator' || b.type === 'miner' || b.type === 'smelter' || b.type === 'assembler' || b.type in TOOLS) nearT = min(nearT + 1.2, 4.0);
           else if (b.type === 'spire') nearM = min(nearM + 1.5, 4.0);
         }
         if (hasFaraday) { nearT *= 0.35; nearM *= 0.35; }

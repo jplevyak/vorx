@@ -108,7 +108,7 @@ export function createFlotsam({ landH, clear, saved, wrecks = () => [] }) {
         const f = settle(i, j, turnOf(i, j));
         if (f) all.set(key, f); else if (f === null) bare.add(key);
       }
-      for (const w of wrecks(eye[0], eye[2], FAR)) if (!all.has(w.id)) all.set(w.id, { key: w.id, box: true, whole: true, kept: true, ...w.box, seed: hash2u(floor(w.x), floor(w.z), 5), q: qAxis(0, 1, 0, w.box.yaw), open: got.has(w.id) });
+      for (const w of wrecks(eye[0], eye[2], FAR)) if (!all.has(w.id)) all.set(w.id, { key: w.id, box: true, whole: true, kept: true, part: w.part, ...w.box, seed: hash2u(floor(w.x), floor(w.z), 5), q: qAxis(0, 1, 0, w.box.yaw), open: got.has(w.id) });
       if (bare.size > 3000) bare.clear();
       for (const [key, f] of all) { // the sea takes them back, but not while you look
         const d = hypot(f.x - eye[0], f.z - eye[2]), [i, j, n] = key.split(',').map(Number);
@@ -149,14 +149,14 @@ export function createFlotsam({ landH, clear, saved, wrecks = () => [] }) {
     // search one: what was in it. The same crate always holds the same, so loading a save changes nothing
     take(f) {
       f.open = true; got.add(f.key);
-      if (f.box) { let n = 0; return unpackBox(() => hash2u(floor(f.x), floor(f.z), 6e5 + n++)); }
+      if (f.box) { let n = 0; const b = unpackBox(() => hash2u(floor(f.x), floor(f.z), 6e5 + n++)); if (f.part) b.items.unshift([f.part, 1]); return b; }
       const [i, j, n] = f.key.split(',').map(Number); let k = 0;
       return unpack(f.whole, () => hash2u(i, j, 5e5 + (n % 4000) * 16 + k++));
     },
     // for the console: one at a place, whatever the place
     call(x, z, whole, seed = Math.random()) { const f = make(`${floor(seed * 1e6)},${calls++},0`, x, z, whole, seed); f.kept = true; all.set(f.key, f); return f; },
     export() {
-      const now = [...got].filter((key) => { const [i, j, n] = key.split(',').map(Number); return /^(wreck|cave)/.test(key) || n === turnOf(i, j); });
+      const now = [...got].filter((key) => { const [i, j, n] = key.split(',').map(Number); return /^(wreck|cave|isles|landmark)/.test(key) || n === turnOf(i, j); });
       return { t, got: now };
     },
   };

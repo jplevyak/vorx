@@ -126,6 +126,18 @@ export const ITEMS = {
   bag_grand:      { id: 'bag_grand',      name: 'Grandmaster Pack',      icon: '🎒', kind: 'bag',  bagTier: 4, axis: 'neutral', load: 0, maxStack: 1, desc: 'Masterwork multi-pouch harness: unlocks all 8 hotbar sets (80 quick slots).' },
   fiber: { id: 'fiber', name: 'Plant Fiber', icon: '🌿', kind: 'mat', axis: 'neutral', load: 0, maxStack: 99, desc: 'Tough foliage fibers for rope, torches & sails.' },
   stone: { id: 'stone', name: 'Stone', icon: '🪨', kind: 'mat', ammoType: 'stone', ammoDmg: 4, axis: 'neutral', load: 0, maxStack: 99, desc: 'Quarried rock for foundations, tools & bricks. A Sling throws it.' },
+  board: { id: 'board', name: 'Riven Board', icon: '🟫', kind: 'mat', axis: 'neutral', load: 0, maxStack: 99, desc: 'Split along the grain, so it is light and strong. For hulls and good furniture. A Hand Froe wastes most of the log; an eastern Shaving Horse does not.' },
+  ore_iron: { id: 'ore_iron', name: 'Iron Ore', icon: '🟤', kind: 'mat', axis: 'tech', load: 0, maxStack: 99, desc: 'Red-brown ore from the slag boulders of the Iron Dominion, in the north. Only a Trip Hammer can work it.' },
+  iron_fitting: { id: 'iron_fitting', name: 'Iron Fittings', icon: '⛓️', kind: 'mat', axis: 'tech', load: 0, maxStack: 99, desc: 'Nails, straps and rivets, beaten out under a northern Trip Hammer.' },
+  glass: { id: 'glass', name: 'Clear Glass', icon: '🫙', kind: 'mat', axis: 'tech', load: 0, maxStack: 99, desc: 'Melted in a southern Sand Kiln. For solar panels, stills and lenses.' },
+  charcoal: { id: 'charcoal', name: 'Charcoal', icon: '◼️', kind: 'mat', axis: 'magic', load: 0, maxStack: 99, desc: 'Wood baked without air in a western Ash Retort. Burns hotter than coal: the kiln and the hammer both do better on it.' },
+  tar: { id: 'tar', name: 'Wood Tar', icon: '🛢️', kind: 'mat', axis: 'magic', load: 0, maxStack: 99, desc: 'Black and sticky, drawn off in a western Ash Retort. Keeps the sea out of a hull, and burns well.' },
+  acid: { id: 'acid', name: 'Brimstone Acid', icon: '🧪', kind: 'mat', axis: 'magic', load: 0, maxStack: 99, desc: 'Distilled from Brimstone Crystal in a western Ash Retort. Etches chips and cleans metal.' },
+  part_froe: { id: 'part_froe', name: 'Dew-Tempered Froe Blade', icon: '🪓', kind: 'oddity', axis: 'magic', load: 0, maxStack: 9, desc: 'An eastern blade that finds the grain by itself. The heart of a Shaving Horse.' },
+  part_cam: { id: 'part_cam', name: 'Dominion Camshaft', icon: '⚙️', kind: 'oddity', axis: 'tech', load: 0, maxStack: 9, desc: 'A northern shaft with four worn steel lobes. The heart of a Trip Hammer.' },
+  part_lens: { id: 'part_lens', name: 'Solaris Burner Lens', icon: '🔆', kind: 'oddity', axis: 'tech', load: 0, maxStack: 9, desc: 'A southern lens that gathers heat as well as light. The heart of a Sand Kiln.' },
+  part_coil: { id: 'part_coil', name: 'Basalt Condenser Coil', icon: '🌀', kind: 'oddity', axis: 'magic', load: 0, maxStack: 9, desc: 'A western coil of black glass, cold to the touch. The heart of an Ash Retort.' },
+  froe: { id: 'froe', name: 'Hand Froe & Wedges', icon: '🪓', kind: 'oddity', axis: 'neutral', load: 0, maxStack: 1, desc: 'A stone blade and wooden wedges for splitting logs. Keep it in your pack to make Riven Boards by hand: 3 logs to a board.' },
   ore_copper: { id: 'ore_copper', name: 'Copper Ore', icon: '🟠', kind: 'mat', axis: 'tech', load: 0, maxStack: 99, desc: 'Raw metallic ore from highlands & Auto-Miners.' },
   copper_ingot: { id: 'copper_ingot', name: 'Copper Ingot', icon: '🟧', kind: 'mat', axis: 'tech', load: 0, maxStack: 99, desc: 'Refined copper bar smelted for gear & industry.' },
   copper_wire: { id: 'copper_wire', name: 'Copper Wire', icon: '〰️', kind: 'mat', axis: 'tech', load: 1, maxStack: 99, desc: 'Conductive coil used in electronics & research.' },
@@ -276,7 +288,7 @@ export function stationsNear(buildings, x, y, z) {
   return near;
 }
 
-// at: the station it needs; none means by hand
+// at: the station it needs; none means by hand. tool: what must be in the pack, and is not used up
 export const RECIPES = [
   { id: 'r_crude_axe', out: 'crude_axe', count: 1, cost: { frond: 2, stone: 2 }, desc: 'First tool: chop palm trees for timber & fiber' },
   { id: 'r_bag_crude', out: 'bag_crude', count: 1, cost: { frond: 4, fiber: 4, wood: 2 }, desc: 'Unlocks all 10 hotkey boxes (1–0)' },
@@ -295,6 +307,9 @@ export const RECIPES = [
   { id: 'r_axe', out: 'axe', count: 1, cost: { wood: 3, stone: 2 }, desc: 'Chops trees quickly' },
   { id: 'r_pickaxe', out: 'pickaxe', count: 1, cost: { wood: 3, stone: 3 }, desc: 'Mines boulders, ore & crystals' },
   { id: 'r_hammer', out: 'hammer', count: 1, cost: { wood: 4, stone: 3 }, desc: 'Base building tool' },
+  { id: 'r_froe', out: 'froe', count: 1, cost: { wood: 3, stone: 3, fiber: 2 }, desc: 'Splits logs into Riven Boards' },
+  { id: 'r_board', tool: 'froe', out: 'board', count: 1, cost: { wood: 3 }, desc: 'Split by hand: slow going, and wasteful' },
+  { id: 'r_torch_tar', out: 'torch', count: 1, cost: { wood: 2, fiber: 1, tar: 1 }, desc: 'Tar torch for night light' },
   { id: 'r_torch', out: 'torch', count: 1, cost: { wood: 2, fiber: 1, resin: 2 }, desc: 'Pine-resin torch for night light' },
   { id: 'r_canoe', out: 'canoe', count: 1, cost: { wood: 8, hide: 2, resin: 2 }, desc: 'A boat you can carry, for lakes and streams' },
   { id: 'r_bucket', out: 'bucket', count: 1, cost: { wood: 3, fiber: 2 }, desc: 'Carries water to put out fires' },
@@ -323,7 +338,7 @@ export const RECIPES = [
 
 export const WORKBENCH_RECIPES = [
   { id: 'wb_bow', out: 'hunter_bow', count: 1, cost: { wood: 3, sinew: 2, bone: 2 }, desc: 'Ring 1 fast 2H hunting bow (46 + Arrow dmg)' },
-  { id: 'wb_crossbow', out: 'heavy_crossbow', count: 1, cost: { copper_ingot: 3, wood: 3, sinew: 2 }, desc: 'Ring 2 heavy 2H crossbow (96 + Bolt dmg)' },
+  { id: 'wb_crossbow', out: 'heavy_crossbow', count: 1, cost: { iron_fitting: 3, board: 2, sinew: 2 }, desc: 'Ring 2 heavy 2H crossbow (96 + Bolt dmg)' },
   // Basic Ring 1–2 Arrows, Crossbow Bolts & Tech Ammo (High-tier Magic Wands/Staves & Ring 2–3 Tech Firearms require Fixed Sanctum Forges!)
   { id: 'wb_copper_arrow', out: 'copper_arrow', count: 10, cost: { wood: 1, copper_ingot: 1, feather: 2 }, desc: '10× North/Ring 1–2 Copper Broadhead Arrows (+24 Pierce)' },
   { id: 'wb_thorn_arrow', out: 'thorn_arrow', count: 10, cost: { wood: 1, resin: 1, feather: 2 }, desc: '10× East/Ring 1–2 Heartwood Thorn Arrows (+26 Pierce)' },
@@ -343,10 +358,10 @@ export const WORKBENCH_RECIPES = [
   { id: 'wb_sword', out: 'heavy_sword', count: 1, cost: { steel_plate: 3, coal: 2, wood: 2 }, desc: 'Northern heavy steel greatsword (92 melee dmg)' },
   { id: 'wb_hamper', out: 'bag_hamper', count: 1, cost: { steel_plate: 2, hide: 4, silicon: 2 }, desc: 'Food bag: 6 kinds, 15 of each, keeps a meal bonus going' },
   { id: 'wb_larder', out: 'bag_larder', count: 1, cost: { mana_core: 2, spirit_dew: 2, root_heart: 1, hide: 6 }, desc: 'Food bag: 8 kinds, 40 of each, keeps a meal bonus going' },
-  { id: 'wb_condenser', out: 'flask_condenser', count: 1, cost: { steel_plate: 2, optic_chip: 1, copper_wire: 4 }, desc: '⚙ Water bottle: 16 mouthfuls, fills itself, 3 drinks' },
+  { id: 'wb_condenser', out: 'flask_condenser', count: 1, cost: { steel_plate: 2, optic_chip: 1, copper_wire: 4, glass: 3 }, desc: '⚙ Water bottle: 16 mouthfuls, fills itself, 3 drinks' },
   { id: 'wb_spring', out: 'flask_spring', count: 1, cost: { spirit_dew: 3, mana_core: 1, root_heart: 1 }, desc: '✦ Water bottle: 16 mouthfuls, fills itself, 3 drinks' },
   { id: 'wb_bandolier', out: 'kit_bandolier', count: 1, cost: { hide: 4, sinew: 2, mana_core: 1 }, desc: '✦ Medicine: 4 kinds of salve or potion, 8 of each' },
-  { id: 'wb_alchemist', out: 'kit_alchemist', count: 1, cost: { void_salt: 2, spirit_dew: 2, mana_core: 2, hide: 4 }, desc: '✦ Medicine: 6 kinds of salve or potion, 20 of each' },
+  { id: 'wb_alchemist', out: 'kit_alchemist', count: 1, cost: { void_salt: 2, spirit_dew: 2, mana_core: 2, glass: 4 }, desc: '✦ Medicine: 6 kinds of salve or potion, 20 of each' },
   { id: 'wb_medkit', out: 'kit_medkit', count: 1, cost: { steel_plate: 2, copper_wire: 2, silicon: 1 }, desc: '⚙ Medicine: 4 kinds of dressing or stim, 8 of each' },
   { id: 'wb_injector', out: 'kit_injector', count: 1, cost: { steel_plate: 2, optic_chip: 2, mech_frame: 1 }, desc: '⚙ Medicine: 6 kinds of dressing or stim, 20 of each' },
   { id: 'wb_stim', out: 'stim', count: 2, cost: { silicon: 1, copper_wire: 1, berries: 2 }, desc: '+50 HP, +60 STA · 15% more damage, +30 Max STA (3m)' },

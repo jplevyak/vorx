@@ -14,7 +14,7 @@ import { SANCTUM_RECIPES } from '../src/game/sanctums.js';
 import { PREY, alarm, hurtPrey, newPrey, posePrey, preyDamage, stepPrey } from '../src/game/prey.js';
 import { BOATS, boatQ, driveBoat, onBoat, stepBoat } from '../src/game/boats.js';
 import {
-  POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, tickFactory, windYield,
+  TOOLS, partOf, POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, tickFactory, windYield,
 } from '../src/game/factory.js';
 import { setHarvestedList, validateSaveData } from '../src/engine/save.js';
 import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.js';
@@ -32,7 +32,8 @@ import { CHANCES, GOOD, JUNK, MAX_FLOTSAM, TIDE, createFlotsam, mapPiece, meshCr
 import { isMachine, meshMachine, meshRuin, meshSanctumForge } from '../src/world/machines.js';
 import { caveCuts, caveD, cavesNear, inCave } from '../src/world/caves.js';
 import { getDungeonSites, isInsideDungeon } from '../src/world/dungeons.js';
-import { allPlaces, ashore, berth, fromPlace, mastOf as isleMast, onPlace, placeById, placeD, placesNear } from '../src/world/places.js';
+import { BUILD_PAGES } from '../src/ui/hud.js';
+import { allPlaces, ashore, berth, chestsNear, fromPlace, mastOf as isleMast, onPlace, placeById, placeD, placesNear } from '../src/world/places.js';
 import { PLACE_MESHES } from '../src/world/placemesh.js';
 import { isMasonry, meshDungeon } from '../src/world/masonry.js';
 import { isCarpentry, meshCarpentry } from '../src/world/carpentry.js';
@@ -1208,6 +1209,51 @@ describe('creatures that are prey', () => {
     for (const id of spears.filter((d) => !d.unique).map((d) => d.id)) assert.ok([...RECIPES, ...WORKBENCH_RECIPES, ...SANCTUM_RECIPES].some((q) => q.out === id), `${id} can be made`);
     assert.equal(ITEMS.stone.ammoType, ITEMS.sling.ammoType); assert.ok(ITEMS.sling.huntDmg + ITEMS.stone.ammoDmg < ITEMS.crude_bow.huntDmg + ITEMS.flint_arrow.ammoDmg);
     const p = createPlayer(); p.addItem('sling', 1); assert.equal(p.findBestAmmo('stone'), null); p.addItem('stone', 3); assert.equal(p.findBestAmmo('stone').id, 'stone'); assert.equal(p.countAmmoType('stone'), 3); assert.equal(p.findBestAmmo('arrow'), null);
+  });
+});
+
+describe('the tools of the four peoples', () => {
+  const run = (b, secs, all = [b]) => { for (let t = 0; t < secs; t += 0.1) tickFactory(all, 0.1); return b.state.outBuf; };
+  const at = (type, inBuf, recipe) => ({ id: type, type, x: 0, y: 0, z: 0, rot: 0, state: { recipe, progress: 0, inBuf, outBuf: {}, items: [] } });
+
+  it('are one to each people, each built round a part that lies under two of its landmarks', () => {
+    for (const [id, t] of Object.entries(TOOLS)) {
+      assert.equal(PIECE_MAP[id].cost[t.part], 1); assert.equal(partOf(t.civ, t.ring), t.part); assert.ok(BUILD_PAGES.some((p) => p.ids.includes(id))); assert.ok(createPlayer().state.buildHotbars.includes(id));
+      const all = allPlaces().filter((p) => p.part === t.part); assert.equal(all.length, 2, id);
+      for (const p of all) {
+        assert.equal(cardinalAt(p.box.x, p.box.z).dominant, t.civ); assert.equal(p.ring, 1); assert.ok(Math.abs(landH(p.box.x, p.box.z) - p.box.y) < 0.05 && p.box.y > 2, p.id); assert.ok(placeD(p, p.box.x, p.box.y + 0.5, p.box.z) < -0.6, 'clear of the stones');
+        assert.equal(chestsNear(p.x, p.z, 60).length, 1);
+        const mk = (saved) => { const f = createFlotsam({ landH, saved, clear: () => false, wrecks: chestsNear }); f.update([p.x, p.y, p.z]); return f; };
+        const F = mk(), f = F.all.get(p.id); assert.ok(f && !f.open); assert.deepEqual(F.take(f).items[0], [t.part, 1]);
+        assert.ok(mk(JSON.parse(JSON.stringify(F.export()))).all.get(p.id).open, 'the save remembers it is empty');
+      }
+    }
+    assert.ok(!Object.values(TOOLS).some((t) => GOOD.some((g) => g[0] === t.part)));
+  });
+
+  it('are the only machines that make steel, silicon and glass; the plain ones no longer do', () => {
+    for (const m of ['miner', 'smelter', 'assembler']) for (const r of MACHINE_RECIPES[m]) for (const id of Object.keys(r.out)) assert.ok(!['steel_plate', 'silicon', 'optic_chip', 'uranium_rod', 'glass'].includes(id), `${m} makes ${id}`);
+    for (const id of ['steel_plate', 'silicon', 'optic_chip', 'uranium_rod', 'glass', 'board', 'iron_fitting', 'charcoal', 'tar', 'acid']) {
+      const made = Object.entries(MACHINE_RECIPES).some(([, l]) => l.some((r) => r.out[id])) || SANCTUM_RECIPES.some((r) => r.out === id), used = [...RECIPES, ...WORKBENCH_RECIPES, ...SANCTUM_RECIPES].some((r) => r.cost[id]) || BUILD_PIECES.some((p) => costsOf(p).some((c) => c[id])) || Object.values(MACHINE_RECIPES).some((l) => l.some((r) => r.in[id]));
+      assert.ok(made && used, `${id}: made ${made}, used ${used}`);
+    }
+  });
+
+  it('work without electricity, all but the hammer', () => {
+    assert.equal(run(at('shaving_horse', { wood: 3 }), 10).board, 6); assert.equal(run(at('ash_retort', { wood: 4 }, 'r_char'), 9).charcoal, 4);
+    const k = at('sand_kiln', { stone: 4, charcoal: 2 }, 'k_glass_ch'); assert.equal(run(k, 9).glass, 6); assert.deepEqual(k.state.inBuf, {});
+    const h = at('trip_hammer', { ore_iron: 4, charcoal: 2 }, 't_steel_ch'); assert.equal(run(h, 12).steel_plate, undefined);
+    assert.equal(run(h, 12, [h, { id: 'g', type: 'generator', x: 5, y: 0, z: 0, rot: 0 }]).steel_plate, 2);
+  });
+
+  it('a machine set to what it no longer makes gives back what was in it', () => {
+    const b = at('smelter', { copper_ingot: 3, coal: 2 }, 's_steel'); ensureMachineState(b); assert.deepEqual([b.state.inBuf, b.state.outBuf, b.state.recipe], [{}, { copper_ingot: 3, coal: 2 }, 's_copper']);
+  });
+
+  it('boards can be split by hand with a froe in the pack, which is kept', () => {
+    const p = createPlayer(); p.addItem('wood', 9); assert.equal(p.craft('r_board'), false); assert.equal(p.countItem('wood'), 9);
+    p.addItem('froe', 1); assert.ok(p.craft('r_board', 2)); assert.deepEqual([p.countItem('board'), p.countItem('wood'), p.countItem('froe')], [2, 3, 1]);
+    const d = p.exportState(); delete d.tools; d.buildHotbars = d.buildHotbars.map((id) => (id in TOOLS ? null : id)); const q = createPlayer(); q.loadState(d); for (const id in TOOLS) assert.equal(q.state.buildHotbars.filter((x) => x === id).length, 1, id);
   });
 });
 

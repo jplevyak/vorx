@@ -10,7 +10,7 @@ import { AUGMENTS, AUG_LIST, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS } from '../ga
 import { SKILL_DEFS, MAX_SKILL_LVL, xpForLevel } from '../game/skills.js';
 import { SLOT_COUNT, SLOTS_PER_BAR, HOTBAR_PAGES, BUILD_HOTBAR_PAGES } from '../game/player.js';
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, costsOf } from '../game/buildings.js';
-import { MACHINE_RECIPES, ensureMachineState, getRecipe } from '../game/factory.js';
+import { MACHINE_RECIPES, TOOLS, ensureMachineState, getRecipe } from '../game/factory.js';
 import { FED, MEALS } from '../game/hunger.js';
 import { JUICE, WET } from '../game/thirst.js';
 import { CARRY, fits, room } from '../game/carriers.js';
@@ -20,6 +20,7 @@ export const BUILD_PAGES = [
   { name: 'Structure', ids: ['foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar', 'bed'] },
   { name: 'Factory', ids: ['workbench', 'lantern', 'generator', 'pole', 'miner', 'smelter', 'assembler', 'storage', 'conveyor'] },
   { name: 'Tech & Craft', ids: ['splitter', 'hub', 'faraday_wall', 'raft', 'outrigger', 'longship', 'clipper', 'foilship', 'canoe', 'fission', 'turret', 'tank', 'booster', 'solar'] },
+  { name: 'Tools', ids: ['shaving_horse', 'trip_hammer', 'sand_kiln', 'ash_retort'] },
   { name: 'Magic', ids: ['drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate', 'sanctuary', 'planar_altar'] },
 ].map((pg) => ({ ...pg, idxs: pg.ids.map((id) => PIECE_MAP[id].idx) }));
 
@@ -1115,7 +1116,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const outDef = ITEMS[row.recipe.out];
       row.root.hidden = !player.hasSeenAll(row.recipe.cost) || !matchesCategory(outDef, craftFilter, craftQuery);
       const st = STATIONS[row.recipe.at || 'hand'], here = player.atStation(row.recipe);
-      row.atEl.textContent = `${st.icon} ${st.name}${here ? '' : ' · none close by'}`;
+      const { tool } = row.recipe, lacks = tool && !player.countItem(tool);
+      row.atEl.textContent = tool ? `${ITEMS[tool].icon} ${ITEMS[tool].name}${lacks && !here ? ' · none in your pack' : ''}` : `${st.icon} ${st.name}${here ? '' : ' · none close by'}`;
       row.atEl.classList.toggle('no', !here);
       row.btn.disabled = !here || !player.hasIngredients(row.recipe.cost, 1);
       row.btn5.disabled = !here || !player.hasIngredients(row.recipe.cost, 5);
@@ -2141,7 +2143,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     }
     const st = ensureMachineState(b);
     const rec = getRecipe(b);
-    const localGrid = grid?.nodeGrid?.get(b.id) || grid;
+    const localGrid = TOOLS[b.type] && !TOOLS[b.type].power ? null : grid?.nodeGrid?.get(b.id) || grid; // null: it needs no electricity
     const pct = localGrid ? Math.round(localGrid.eff * 100) : 0;
     machSub.textContent = localGrid ? `Network ⚡ ${localGrid.demand}/${localGrid.gen} W (${pct}%) · E / Esc to close` : 'E / Esc to close';
 

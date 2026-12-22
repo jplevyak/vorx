@@ -119,12 +119,14 @@ export const SANCTUM_RECIPES = [
   { id: 'sf_spirit_arrow', civ: 'east',  ring: 3, out: 'spirit_arrow',            count: 15, cost: { worldroot_bough: 1, spirit_dew: 1, feather: 2 }, desc: '15× Astral Spirit Arrows (+54 Pierce)' },
 
   // --- NORTH: Iron Dominion (High-Tier Kinetic Firearms & Siege Tech) ---
-  { id: 'sf_heavy_xbow',   civ: 'north', ring: 1, out: 'heavy_crossbow',          count: 1, cost: { copper_ingot: 3, wood: 3, sinew: 2 }, desc: '2H Iron-Crank Crossbow (96 + Bolt dmg)' },
+  { id: 'sf_heavy_xbow',   civ: 'north', ring: 1, out: 'heavy_crossbow',          count: 1, cost: { iron_fitting: 3, board: 2, sinew: 2 }, desc: '2H Iron-Crank Crossbow (96 + Bolt dmg)' },
   { id: 'sf_revolver',     civ: 'north', ring: 1, out: 'rivet_revolver',          count: 1, cost: { steel_plate: 2, copper_ingot: 2, coal: 2 }, desc: '1H Rivet Revolver (62 + Slug dmg · pairs w/ Shield)' },
   { id: 'sf_iron_slug',    civ: 'north', ring: 1, out: 'iron_slug',               count: 20, cost: { copper_ingot: 1, coal: 1 }, desc: '20× Dominion Kinetic Slugs (+22 Pierce)' },
+  { id: 'sf_steel', civ: 'north', ring: 2, out: 'steel_plate', count: 2, cost: { ore_iron: 2, coal: 2 }, desc: '2× Heavy Steel Plate, far quicker than under a Trip Hammer' },
   { id: 'sf_scattergun',   civ: 'north', ring: 2, out: 'scattergun',              count: 1, cost: { steel_plate: 3, ironwood_log: 2, coal: 2 }, desc: '2H Dominion Scattergun (5-pellet spread · Slugs)' },
   { id: 'sf_autocannon',   civ: 'north', ring: 2, out: 'autocannon',              count: 1, cost: { steel_plate: 4, mech_frame: 1, copper_wire: 2 }, desc: '2H Heavy Autocannon (76 + Slug dmg · rapid)' },
   { id: 'sf_steel_bolt',   civ: 'north', ring: 2, out: 'steel_bolt',              count: 15, cost: { steel_plate: 1, feather: 2 }, desc: '15× Dominion Steel Bolts (+38 Pierce)' },
+  { id: 'sf_fission_rod', civ: 'north', ring: 3, out: 'uranium_rod', count: 1, cost: { steel_plate: 1, coal: 2, acid: 1 }, desc: 'Enriched Fission Fuel Rod' },
   { id: 'sf_rail_rifle',   civ: 'north', ring: 3, out: 'rail_rifle',              count: 1, cost: { steel_plate: 5, mech_frame: 2, uranium_rod: 1, copper_wire: 3 }, desc: '2H Capital Rail Rifle (175 + Slug dmg · 95 m sniper)' },
   { id: 'sf_arbalest',     civ: 'north', ring: 3, out: 'siege_arbalest',          count: 1, cost: { steel_plate: 4, mech_frame: 1, ironwood_log: 2, sinew: 3 }, desc: '2H Capital Siege Arbalest (152 + Bolt dmg)' },
   { id: 'sf_greataxe',     civ: 'north', ring: 3, out: 'dominion_greataxe',       count: 1, cost: { steel_plate: 5, coal: 3, ironwood_log: 2 }, desc: '2H Capital Dominion Greataxe (142 Slash)' },
@@ -135,6 +137,7 @@ export const SANCTUM_RECIPES = [
   { id: 'sf_quartz_arrow', civ: 'south', ring: 1, out: 'quartz_arrow',            count: 12, cost: { wood: 1, silicon: 1, feather: 2 }, desc: '12× Solaris Prism Arrows (+28 Arcane)' },
   { id: 'sf_arc_carbine',  civ: 'south', ring: 1, out: 'arc_carbine',             count: 1, cost: { silicon: 3, copper_wire: 3, copper_ingot: 2 }, desc: '2H Solaris Arc Carbine (64 + Cell dmg · 0.24s)' },
   { id: 'sf_energy_cell',  civ: 'south', ring: 1, out: 'energy_cell',             count: 24, cost: { silicon: 1, copper_wire: 1 }, desc: '24× Solaris Photonic Cells (+24 Arcane)' },
+  { id: 'sf_chip', civ: 'south', ring: 2, out: 'optic_chip', count: 2, cost: { silicon: 3, copper_wire: 3, acid: 1 }, desc: '2× Photonic Chip, etched with acid' },
   { id: 'sf_laser_rifle',  civ: 'south', ring: 2, out: 'laser_rifle',             count: 1, cost: { optic_chip: 2, silicon: 3, astral_prism: 1, copper_wire: 3 }, desc: '2H Solaris Laser Rifle (86 + Cell dmg · 0.18s)' },
   { id: 'sf_crystal_bolt', civ: 'south', ring: 2, out: 'crystal_bolt',            count: 14, cost: { astral_prism: 1, copper_wire: 1, feather: 2 }, desc: '14× Resonant Crystal Bolts (+42 Arcane)' },
   { id: 'sf_plasma_lance', civ: 'south', ring: 3, out: 'plasma_lance',            count: 1, cost: { optic_chip: 3, silicon: 4, mech_frame: 1, mana_core: 1 }, desc: '2H Capital Plasma Cannon (155 + Cell dmg · 6 m splash)' },
