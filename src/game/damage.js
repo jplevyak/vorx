@@ -32,6 +32,7 @@ export const MAX_RESIST = 0.75;              // the most that gear and food can 
 export const FAMILIES = {
   beast:     { fire: 1.2, poison: 1.2, bleed: 1.3 },
   shell:     { blunt: 1.6, slash: 0.55, pierce: 0.65, ballistic: 0.8, electric: 1.3, acid: 1.2, bleed: 0.6 },
+  fish:      { blunt: 0.75, pierce: 1.2, fire: 0.6, electric: 1.5, bleed: 1.2 },
   humanoid:  { fire: 1.1, poison: 1.2, bleed: 1.25 },
   serpent:   { ice: 1.4, bleed: 1.2, acid: 0.8, poison: 0.2 },
   insect:    { slash: 0.85, pierce: 0.85, ballistic: 0.9, fire: 1.3, ice: 1.3, poison: 0.5, bleed: 0.7, acid: 0.6 },
@@ -55,6 +56,10 @@ export const FAUNA = {
   deer:        { fam: 'beast',   atk: 'blunt',  res: { blunt: 0.75, pierce: 1.5, ballistic: 1.4 } },
   rabbit:      { fam: 'beast',   atk: 'slash',  res: { pierce: 1.5, ballistic: 1.4 } },
   turkey:      { fam: 'beast',   atk: 'pierce' },
+  reefShark:   { fam: 'fish',    atk: 'slash' },
+  barracuda:   { fam: 'fish',    atk: 'pierce' },
+  chevron:     { fam: 'fish',    atk: 'pierce' },
+  greatWhite:  { fam: 'fish',    atk: 'bleed',  res: { slash: 0.8, ice: 0.7 } },
 };
 
 const table = (d) => Object.freeze({ ...FAMILIES[d.fam], ...(d.weakTo ? { [d.weakTo]: WEAK_TO } : {}), ...d.res });

@@ -59,7 +59,8 @@ import { createPlayer } from '../src/game/player.js';
 import { FED, MEALS } from '../src/game/hunger.js';
 import { JUICE, WET } from '../src/game/thirst.js';
 import { CARRY, cleanCarry } from '../src/game/carriers.js';
-import { fishOnLine, fishPos } from '../src/world/shoal.js';
+import { CRAB_GAIT, SHELL_ITEMS, crawlPos, fishOnLine, fishPos, shellOnLine } from '../src/world/shoal.js';
+import { HUNTERS, anger, notice, patrol, poseHunter, rouse, stepHunter } from '../src/game/sharks.js';
 import { FRUITS, REGROW, TREE_SHAPES, canPick, createOrchard, fruitsAt } from '../src/world/fruits.js';
 import { meshFruit, meshFruitTree } from '../src/world/fruitMeshes.js';
 import { GROW, createPlanting, seedKind } from '../src/world/planting.js';
@@ -93,7 +94,7 @@ describe('Item, recipe, building, and drop reference integrity', () => {
     assert.equal(at({ type: 'campfire' }), 'hand,fire'); assert.equal(at({ type: 'campfire', out: true }), 'hand');
     assert.equal(at({ type: 'workbench' }), 'hand,bench'); assert.equal(at({ type: 'campfire', x: 20 }), 'hand');
     // from bare hands, the fire and the bench can both be built, and then everything they make
-    const got = new Set(['frond', 'stone', 'fiber', 'feather', 'raw_meat', 'hide', 'sinew', 'bone', 'antler', 'berries', 'raw_fish', 'coconut']), up = new Set(['hand']);
+    const got = new Set(['frond', 'stone', 'fiber', 'feather', 'raw_meat', 'hide', 'sinew', 'bone', 'antler', 'berries', 'raw_fish', 'raw_crab', 'raw_lobster', 'coconut']), up = new Set(['hand']);
     const can = (cost) => Object.keys(cost).every((id) => got.has(id));
     for (let i = 0; i < 12; i++) {
       for (const r of RECIPES) if (up.has(r.at || 'hand') && can(r.cost)) got.add(r.out);
@@ -702,7 +703,7 @@ describe('Crabs, lobsters and the hand', () => {
     }
   });
   it('builds closed fish, near and far, with the fins rooted in the body', () => {
-    for (let kind = 0; kind < 9; kind++) for (const far of [false, true]) {
+    for (let kind = 0; kind < 10; kind++) for (const far of [false, true]) {
       const m = meshSwimmer(kind, far);
       assert.ok(m.p.every(Number.isFinite));
       assert.equal(insideOut(m), 0, `kind ${kind} far ${far}`);
@@ -1782,5 +1783,57 @@ describe('buildings under attack', () => {
     const off = go('goblin_brute', box('wood'), false, 30); assert.equal(off.first, 0, 'walls that cannot be harmed keep them out');
     const shot = go('goblin_slinger', box('steel'), true, 20); assert.equal(shot.first, 0); assert.ok(shot.blows > 2);
     assert.equal(between(box('wood'), x + 4, y + 1.5, 0, x, y + 1.5, 0).matTier, 'wood'); assert.equal(between(box('wood'), x + 4, y + 9, 0, x, y + 9, 0), null);
+  });
+});
+
+describe('hunting and gathering in the sea', () => {
+  const beast = (kind, o = {}) => ({ kind, ax: 0, ay: -12, az: 0, R: 20, ph: 0.4, spd: 0.1, sz: kind === 'greatWhite' ? 2.7 : 1.1, sd: 0.3, ...o });
+  // seconds of it, with the player at rest at `at`: what came of it
+  const live = (f, at, secs, { bold = () => true, clear = (x, y) => y > -30, t0 = 5 } = {}) => {
+    const out = { bites: 0, home: 0, far: 0, high: -99, inside: 0 };
+    for (let i = 0; i < secs * 60; i++) {
+      const t = t0 + i / 60, h = patrol(f, t);
+      if (!f.ai) { if (!bold(t) || !notice(f, Math.hypot(h[0] - at[0], h[1] - at[1], h[2] - at[2]), 1 / 60)) continue; anger(f, t); out.woke ??= t - t0; }
+      const w = stepHunter(f, f.ai, { dt: 1 / 60, x: at[0], y: at[1], z: at[2], bold: bold(t), clear, home: h });
+      out.far = Math.max(out.far, Math.hypot(f.ai.x, f.ai.z)); out.high = Math.max(out.high, f.ai.y); if (!clear(f.ai.x, f.ai.y, f.ai.z)) out.inside++;
+      assert.ok([f.ai.x, f.ai.y, f.ai.z, f.ai.yaw, f.ai.pitch].every(Number.isFinite));
+      if (w === 'bite') out.bites++; if (w === 'home') { f.ai = null; out.home++; }
+    }
+    return out;
+  };
+  it('leaves you alone until bothered, all but the great white', () => {
+    for (const kind in HUNTERS) {
+      const r = live(beast(kind), [8, -12, 0], 20);
+      if (kind === 'greatWhite') assert.ok(r.woke < 0.1 && r.bites >= 2 && r.bites < 9, `${kind} ${r.bites}`); else assert.equal(r.bites, 0, kind);
+      const f = beast(kind); anger(f, 5); const m = live(f, [30, -9, 5], 12); assert.ok(m.bites >= 2 && m.bites < 9, `${kind} struck: ${m.bites}`);
+      assert.ok(HUNTERS[kind].dmg < 40 && FAUNA[kind]); for (const id in HUNTERS[kind].drops) assert.ok(ITEMS[id], id);
+    }
+    const f = beast('reefShark'), near = (d, secs) => { for (let i = 0; i < secs * 10; i++) if (notice(f, d, 0.1)) return true; return false; };
+    assert.ok(!near(2, 1)); assert.ok(!near(9, 5)); assert.ok(near(2, 2), 'crowded'); assert.ok(!notice(beast('greatWhite'), 60, 1));
+  });
+  it('gives up on one who leaves the water, and goes home; keeps out of rock and under the waves', () => {
+    for (const kind in HUNTERS) {
+      const f = beast(kind); anger(f, 5); const r = live(f, [30, -1, 0], 60, { bold: (t) => t < 12 });
+      assert.equal(r.home, 1, kind); assert.equal(f.ai, null); assert.ok(r.high < 0 && r.inside === 0 && r.far < HUNTERS[kind].leash + 40, `${kind} ${r.high} ${r.far}`);
+    }
+    const f = beast('reefShark'), rock = (x, y, z) => y > -30 && Math.hypot(x - 32, y + 12, z) > 5; anger(f, 5);
+    const r = live(f, [42, -12, 0], 20, { clear: rock }); assert.equal(r.inside, 0); assert.ok(r.bites > 0, 'finds a way round');
+    const away = beast('chevron'); rouse(away, 5); const b = poseHunter(away, away.ai, new Float32Array(8)), p = patrol(away, 5); assert.ok(b[3] < 0 && Math.abs(b[0] - p[0]) < 1e-4 && Math.abs(b[1] - p[1]) < 1e-4);
+  });
+  const chunk = (ci, cj) => {
+    const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; }, D = new Float32Array(GN * NY * GN);
+    for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS);
+    return { ci, cj, ...drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj)) };
+  };
+  it('puts crabs, lobsters, shells and hunters in the sea, and lets them be found', () => {
+    let deep = 0, crabs = 0, hunters = 0;
+    for (const [ci, cj] of [[1, 0], [0, 1], [-1, -1], [2, 2]]) {
+      const w = chunk(ci, cj); for (const L of w.shells) for (let i = 0; i < L.n; i++) if (L.data[i * 12 + 1] < -1) deep++;
+      const c = { ci, cj, shells: w.shells, crawl: w.crawl.map((data) => ({ data })) };
+      for (const [k, L] of w.shells.entries()) if (L.n) { const p = L.data, s = shellOnLine([c], [p[0], p[1] + 2, p[2]], [0, -1, 0], 4.5); assert.ok(s && ITEMS[s.item]); if (s.kind === k) assert.equal(SHELL_ITEMS[k], s.item); const was = s.list.data[s.at + 3]; s.list.data[s.at + 3] = 0; const n = shellOnLine([c], [p[0], p[1] + 2, p[2]], [0, -1, 0], 4.5); assert.ok(!n || n.at !== s.at || n.kind !== s.kind); s.list.data[s.at + 3] = was; }
+      if (w.crawl[0].length) { crabs++; const p = crawlPos(w.crawl[0], 0, 40, CRAB_GAIT), f = fishOnLine([c], 40, [p[0], p[1] + 2, p[2]], [0, -1, 0], 6, 0.4); assert.equal(f?.item, 'raw_crab'); assert.ok(Math.hypot(p[0] - w.crawl[0][0], p[2] - w.crawl[0][2]) < 1.5 && Math.abs(p[1] - w.crawl[0][1]) < 2); }
+      for (const f of w.fauna) if (HUNTERS[f.kind]) { hunters++; const D = { reefShark: w.sharks, greatWhite: w.whites, barracuda: w.barras[0], chevron: w.barras[1] }[f.kind]; assert.equal(D[f.instIdx * 8], Math.fround(f.ax)); assert.notEqual(f.kind, 'greatWhite', 'none among the home islands'); }
+    }
+    assert.ok(deep > 50 && crabs > 0 && hunters > 0);
   });
 });

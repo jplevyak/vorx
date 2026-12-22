@@ -11,6 +11,7 @@ import {
 } from '../engine/math.js';
 import { wrecksNear } from './wrecks.js';
 import { caveCuts, cavesNear } from './caves.js';
+import { HUNTERS } from '../game/sharks.js';
 import { fbm2, hash2u, landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone, isleWay } from './terrain.js';
 import { inOutcrop, outcropCuts, outcropsNear } from './outcrops.js';
 import { ARCHIPELAGO_R } from './rings.js';
@@ -1051,9 +1052,9 @@ export function* makeChunk(D, T, ci, cj) {
       if (!inC(x, z)) continue;
       const lh = landH(x, z);
       const beach = lh >= -0.5 && lh <= 2.2 && abs(y - lh) <= 0.6;
-      if (!beach && (y > -1 || w > 0.06 + 0.24 * sstep(0.42, 0.6, fbm(x * 0.04, 3, z * 0.04, 3)))) continue;
+      if (!beach && (y > -1 || w > 0.12 + 0.34 * sstep(0.42, 0.6, fbm(x * 0.04, 3, z * 0.04, 3)))) continue;
       if (nth++ % THIN) continue;
-      const sc = [[0.035, 0.065], [0.055, 0.1], [0.04, 0.08], [0.04, 0.07]][k].reduce((p, q) => p + (q - p) * v) * (beach ? 1 : 1.4);
+      const sc = [[0.035, 0.065], [0.055, 0.1], [0.04, 0.08], [0.04, 0.07]][k].reduce((p, q) => p + (q - p) * v) * (beach ? 1.15 : 2);
       const q = qMul(qFromY(nx / l, ny / l, nz / l), k === 1 ? qMul(qAxis(0, 1, 0, yaw), qAxis(0, 0, 1, PI / 2 + rr(-0.3, 0.3))) : qMul(qAxis(0, 1, 0, yaw), qAxis(1, 0, 0, rr(-0.15, 0.15))));
       shells[k][cellOf(x, z)].push(x, y + 0.005 - sc * (k === 1 ? 0.08 : 0), z, sc, q[0], q[1], q[2], q[3], 8 + k, sd, 1 / sc, 0);
     }
@@ -1182,7 +1183,15 @@ export function* makeChunk(D, T, ci, cj) {
     if (c) turtles[k].push(c[0], c[1], c[2], R, rnd() * TAU, rr(0.025, 0.05) * (rnd() < 0.5 ? 1 : -1), TSIZE[k] * rr(0.85, 1.25), rnd());
   }
 
-  const sharks = [];
+  // those that can turn on you: beside its place in the drawing list, each is an animal with health
+  const hunters = [], hunt = (kind, arr) => {
+    for (let i = 0; i < arr.length; i += 8) {
+      const [ax, ay, az, R, ph, spd, sz, sd] = arr.slice(i, i + 8), id = `${kind}:${ci}:${cj}:${i / 8}`, P = HUNTERS[kind];
+      if (isHarvested(id)) { arr[i + 6] = 0; continue; }
+      hunters.push({ id, name: P.name, type: 'fauna', kind, variant: 0, instIdx: i / 8, ax, ay, az, R, ph, spd, sz, sd, hp: P.hp, maxHp: P.hp, drops: { ...P.drops }, dead: false });
+    }
+  };
+  const sharks = [], whites = [];
   for (let n = rnd() < 0.6 ? 1 + (rnd() < 0.35) : 0; n > 0; n--) {
     const R = rr(16, 36), c = place(R, 0.7, 1.8, 3.5, -36, -14);
     if (c) sharks.push(c[0], c[1], c[2], R, rnd() * TAU, rr(0.09, 0.14) * (rnd() < 0.5 ? 1 : -1), rr(0.9, 1.4), rnd());
@@ -1197,6 +1206,14 @@ export function* makeChunk(D, T, ci, cj) {
   if (rnd() < 0.7) { const R = rr(14, 30), c = place(R + 4, 0.7, 2, 5, -34, -14); if (c) crowd(tunas, 7 + (rnd() * 8 | 0), R, c, rr(0.16, 0.24) * (rnd() < 0.5 ? 1 : -1), rr(0.9, 1.2)); }
   if (rnd() < 0.5) { const R = rr(10, 22), c = place(R + 4, 0.7, 2, 5, -32, -12); if (c) crowd(barras[0], 1 + (rnd() < 0.35), R, c, rr(0.1, 0.15) * (rnd() < 0.5 ? 1 : -1), rr(1, 1.3)); }
   if (rnd() < 0.45) { const R = rr(12, 24), c = place(R + 4, 0.7, 2, 5, -34, -14); if (c) crowd(barras[1], 10 + (rnd() * 10 | 0), R, c, rr(0.12, 0.18) * (rnd() < 0.5 ? 1 : -1), rr(0.9, 1.1)); }
+
+  // a great white: rare, in deep open water, and never among the home islands
+  cs(48);
+  if (!isStarterZone(X0 + CHK * 0.5, Z0 + CHK * 0.5) && rnd() < 0.035) {
+    const R = rr(22, 34), c = place(R, 0.7, 2, 4, -30, -10);
+    if (c) whites.push(c[0], c[1], c[2], R, rnd() * TAU, rr(0.10, 0.14) * (rnd() < 0.5 ? 1 : -1), rr(2.5, 3), rnd());
+  }
+  hunt('reefShark', sharks); hunt('greatWhite', whites); hunt('barracuda', barras[0]); hunt('chevron', barras[1]);
 
   // small schools near the top, within reach of a breath
   cs(35);
@@ -1243,7 +1260,7 @@ export function* makeChunk(D, T, ci, cj) {
   for (const [k, cnt] of [[0, 24], [1, 10]]) {
     for (let n = 0, tries = 0; n < cnt && tries < 3000 && nCore; tries++) {
       const i = pickV(), x = T.wp[i], y = T.wp[i + 1], z = T.wp[i + 2], R = rr(CR[k][0], CR[k][1]);
-      if (T.wn[i + 1] < 0.8 || !inC(x, z) || y > -12 || !loopOk(x, y, z, R)) continue;
+      if (T.wn[i + 1] < 0.8 || !inC(x, z) || y > -4 || !loopOk(x, y, z, R)) continue;
       const bed = seabedPlane(x, y, z, R);
       if (!bed || !clear(x, bed[0], z, R, k ? 0.5 : 0.3)) continue;
       const c = CR[k];
@@ -1290,7 +1307,7 @@ export function* makeChunk(D, T, ci, cj) {
   const lizards = [];
   const coconutCrabs = [];
   const turkeys = [];
-  const fauna = []; // huntable & solid fauna metadata
+  const fauna = [...hunters]; // huntable & solid fauna metadata
   const chunkStarter = isStarterZone(X0 + CHK * 0.5, Z0 + CHK * 0.5);
   const landLoopOk = (cx, cz, R, kz, minH, maxH, allowMystic = false) => {
     for (let i = 0; i < 8; i++) {
@@ -1858,6 +1875,7 @@ export function* makeChunk(D, T, ci, cj) {
     fish: new Float32Array(fish),
     mantas: new Float32Array(mantas),
     sharks: new Float32Array(sharks),
+    whites: new Float32Array(whites),
     dolphins: new Float32Array(dolphins),
     tunas: new Float32Array(tunas),
     crawl: crawl.map((c) => new Float32Array(c)),

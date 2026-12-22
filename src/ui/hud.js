@@ -1463,7 +1463,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'herb' ? '[LMB] Pick' :
         node.type === 'bird' ? `[LMB] ${player.getSelectedDef()?.ammoType ? 'Shoot' : 'Strike'}` :
         node.type === 'flotsam' ? (node.flotsam.whole ? '[E] Open' : '[E] Search') :
-        node.type === 'fish' ? (player.getSelectedDef()?.id === 'hands' ? '[LMB] Grab (slippery)' : '[LMB] Catch') :
+        node.type === 'fish' ? (player.getSelectedDef()?.id === 'hands' ? (node.pinches ? '[LMB] Grab (mind the claws)' : '[LMB] Grab (slippery)') : '[LMB] Catch') :
+        node.type === 'shell' ? '[E] Pick Up' :
         node.type === 'frond' ? '[LMB] Pick Up Palm Frond' :
         node.type === 'branch' ? '[LMB] Pick Up Branch' :
         node.type === 'plant' ? '[LMB] Gather Plant' :

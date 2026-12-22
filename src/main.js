@@ -43,7 +43,7 @@ import { meshBeltSeg, meshRuin, meshSanctumForge } from './world/machines.js';
 import { meshDungeon } from './world/masonry.js';
 import { meshCrawler } from './world/crawlers.js';
 import { CREATURES, NESTS, meshCreature } from './world/creatures.js';
-import { meshSwimmer, FISH as FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA as TUNA_K, BARRACUDA, CHEVRON, SHARK as SHARK_K, DOLPHIN as DOLPHIN_K } from './world/fish.js';
+import { meshSwimmer, FISH as FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA as TUNA_K, BARRACUDA, CHEVRON, SHARK as SHARK_K, DOLPHIN as DOLPHIN_K, GREAT_WHITE } from './world/fish.js';
 import { BIRDS, meshBird, meshTurkey } from './world/birds.js';
 import { createFlocks } from './world/flocks.js';
 import { wreckD, wrecksNear } from './world/wrecks.js';
@@ -59,7 +59,8 @@ import { initAudio, sound, mute, playSfx, thunder, weatherSound } from './engine
 import { createPlayer } from './game/player.js';
 import { FED } from './game/hunger.js';
 import { WET } from './game/thirst.js';
-import { fishOnLine } from './world/shoal.js';
+import { fishOnLine, shellOnLine, softWalk } from './world/shoal.js';
+import { HUNTERS, anger, notice, patrol, poseHunter, stepHunter } from './game/sharks.js';
 import { DMG_TYPE_META, FAUNA, weakText, dmgMult, hitText, profileText, resolveHit } from './game/damage.js';
 import { batter, between, hpOf, matOf, regrow, repairCost, soundness, stopAt } from './game/siege.js';
 import { createRelics } from './game/relics.js';
@@ -289,6 +290,7 @@ async function boot() {
   const pFish = scenePipe(mAnim, 'vsFish', 'fsFish', [vbSolid, ibAnim]);
   const pManta = scenePipe(mAnim, 'vsManta', 'fsManta', [vbSolid, ibAnim]);
   const pShark = scenePipe(mAnim, 'vsShark', 'fsShark', [vbSolid, ibAnim]);
+  const pWhite = scenePipe(mAnim, 'vsShark', 'fsWhite', [vbSolid, ibAnim]);
   const pBarra = [scenePipe(mAnim, 'vsBarra', 'fsGreatBarra', [vbSolid, ibAnim]), scenePipe(mAnim, 'vsBarra', 'fsChevronBarra', [vbSolid, ibAnim])];
   const pCrawl = [scenePipe(mAnim, 'vsCrab', 'fsCrab', [vbSolid, ibAnim]), scenePipe(mAnim, 'vsLobster', 'fsLobster', [vbSolid, ibAnim])];
   const pDolphin = scenePipe(mAnim, 'vsDolphin', 'fsDolphin', [vbSolid, ibAnim]);
@@ -1598,6 +1600,7 @@ async function boot() {
   const BIRD_EXTRA = [3, 4, 5, 6, 7, 8, 9, 10, 11].map((k) => { const bm = meshBird(k).build(); meshes.push(bm); return bm; });
   const far = (m) => { const b = m.build(); meshes.push(b); return b; }; // the same animals for a distance
   const FAR = new Map([FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA_K, BARRACUDA, CHEVRON, SHARK_K, DOLPHIN_K].map((k) => [k, far(meshSwimmer(k, true))]));
+  const WHITE_M = [far(meshSwimmer(GREAT_WHITE)), far(meshSwimmer(GREAT_WHITE, true))];
   const BIRD_FAR = BIRDS.map((_, k) => far(meshBird(k, true))), STAND_M = BIRDS.map((b, k) => b.stand && [far(meshBird(k, false, true)), far(meshBird(k, true, true))]);
   const TURKEY_M = [far(meshTurkey()), far(meshTurkey(true))];
   const PINE_LOD1 = [0, 1, 2].map((k) => { const pm = meshPine(k, 1).build(); meshes.push(pm); return pm; });
@@ -1723,8 +1726,8 @@ async function boot() {
     const fresh = waterSurface(ci, cj, landH);
     c.fresh = fresh && { n: fresh.ib.length, vb: mk(fresh.data, BU.VERTEX), ib: mk(fresh.ib, BU.INDEX) };
     c.ibS = mk(solidData, BU.VERTEX); c.nSolid = nSolid; c.solids = Wd.solids.ranges;
-    const inst = (o, data) => ({ n: o.n, start: o.start, lo: o.lo, hi: o.hi, buf: o.n ? mk(data, BU.VERTEX) : null });
-    c.shells = Wd.shells.map((o) => inst(o, o.data));
+    const inst = (o, data) => ({ n: o.n, start: o.start, lo: o.lo, hi: o.hi, buf: o.n && data ? mk(data, BU.VERTEX) : null });
+    c.shells = Wd.shells.map((o) => ({ ...inst(o, null), data: o.data, buf: o.n ? mk(o.data, BU.VERTEX | BU.COPY_DST) : null })); // kept, to be picked up
     c.rk = Wd.chunks.map((o) => inst(o, o.data));
     c.pr = Wd.props.map((o) => inst(o, o.data));
     c.big = inst(Wd.big, new Uint8Array(Wd.big.buf));
@@ -1732,7 +1735,7 @@ async function boot() {
     c.small = inst(Wd.small, new Uint8Array(Wd.small.buf));
     const list = (data, w) => ({ n: data.length / w, buf: data.length ? mk(data, BU.VERTEX) : null });
     const crawlers = (data) => ({ ...list(data, 8), data }); // kept, to choose a mesh by distance (drawCrawlers, drawHerd)
-    c.fish = crawlers(Wd.fish); c.mantas = list(Wd.mantas, 8); c.sharks = crawlers(Wd.sharks);
+    c.fish = crawlers(Wd.fish); c.mantas = list(Wd.mantas, 8); c.sharks = crawlers(Wd.sharks); c.whites = crawlers(Wd.whites);
     c.dolphins = crawlers(Wd.dolphins); c.tunas = crawlers(Wd.tunas);
     c.crawl = Wd.crawl.map(crawlers); c.barras = Wd.barras.map(crawlers);
     c.turtles = Wd.turtles.map((t) => list(t, 8)); c.reef = Wd.reef.map(crawlers);
@@ -2213,8 +2216,10 @@ async function boot() {
       }
     }
     r.setPipeline(pManta); for (const c of vis) if (c.mantas.n) { r.setVertexBuffer(1, c.mantas.buf); r.drawIndexed(MANTA.ib.length, c.mantas.n, MANTA.i0, MANTA.v0, 0); }
-    r.setPipeline(pShark); for (const c of vis) drawHerd(r, c.sharks, HERD.shark, 0.7, 14);
-    for (let k = 0; k < 2; k++) { r.setPipeline(pBarra[k]); for (const c of vis) drawHerd(r, c.barras[k], HERD.barra[k], 0.7, 11); }
+    const seen = [...vis, ...chunksNear(F[CX], F[CZ]).filter((c) => !vis.includes(c))]; // one that is after you may be far from its own chunk
+    r.setPipeline(pShark); for (const c of seen) drawHerd(r, c.sharks, HERD.shark, 0.7, 14);
+    r.setPipeline(pWhite); for (const c of seen) drawHerd(r, c.whites, WHITE_M, 0.7, 30);
+    for (let k = 0; k < 2; k++) { r.setPipeline(pBarra[k]); for (const c of seen) drawHerd(r, c.barras[k], HERD.barra[k], 0.7, 11); }
     for (let k = 0; k < 2; k++) { r.setPipeline(pCrawl[k]); for (const c of vis) drawCrawlers(r, c.crawl[k], k); }
     r.setPipeline(pDolphin); for (const c of vis) drawHerd(r, c.dolphins, HERD.dolphin, 0.7, 16);
     r.setPipeline(pTuna); for (const c of vis) drawHerd(r, c.tunas, HERD.tuna, 0.7, 12);
@@ -2350,13 +2355,9 @@ async function boot() {
   }
   // Live world position of a roaming land creature (matches vsRabbit & vsDeer in wgsl.js)
   const FPOS = [0, 0, 0];
-  // how far lizards and crabs have come after cyc cycles, each a walk with soft start and stop, then a rest (as in wgsl.js)
-  const softWalk = (cyc, part) => {
-    const fl = floor(cyc), u = min((cyc - fl) / part, 1);
-    return part * (fl + (u < 0.15 ? u * u / 0.255 : u < 0.85 ? (u - 0.075) / 0.85 : 1 - (1 - u) * (1 - u) / 0.255));
-  };
   const midY = (f) => (f.kind === 'coconutCrab' ? 0.3 : 0.62) * f.sz; // height of a predator's middle
   function faunaPos(f, t) {
+    if (HUNTERS[f.kind]) { const p = f.ai ? [f.ai.x, f.ai.y, f.ai.z] : patrol(f, t); FPOS[0] = p[0]; FPOS[1] = p[1]; FPOS[2] = p[2]; return FPOS; }
     if (f.ai && PREY[f.kind]) { FPOS[0] = f.ai.x; FPOS[1] = f.ai.y + PREY[f.kind].mid * f.sz; FPOS[2] = f.ai.z; return FPOS; }
     if (f.kind === 'lizard') {
       const ta = softWalk(t * 0.22 + f.sd * 13, 0.7) * f.spd * 2.6 + f.ph;
@@ -2416,7 +2417,8 @@ async function boot() {
   // an animal has been hit and lives: from a distance, or within its own reach
   function struck(ch, f) {
     const p = faunaPos(f, F[TIME]), d = hypot(p[0] - F[CX], p[2] - F[CZ]);
-    if (PREY[f.kind]) { hurtPrey(f, wake(f), d < PREY[f.kind].reach + 0.8, Math.random); scareHerd(ch, f); }
+    if (HUNTERS[f.kind]) provoke(ch, f);
+    else if (PREY[f.kind]) { hurtPrey(f, wake(f), d < PREY[f.kind].reach + 0.8, Math.random); scareHerd(ch, f); }
     else if (NIP[f.kind] && d < 3 && Math.random() < NIP[f.kind][0]) { player.takeDamage(NIP[f.kind][1], (n) => `${f.name} ${f.kind === 'lizard' ? 'bit' : 'pinched'} you! (-${n} HP)`, FAUNA[f.kind].atk); playSfx('bite'); }
   }
   const preyGround = (x, z) => { const c = chunkAt(x, z); if (!c || isWet(x, z, 0.3) || inOutcrop(x, z, 0.5) || hypot(landH(x + 0.5, z) - landH(x - 0.5, z), landH(x, z + 0.5) - landH(x, z - 0.5)) > STEEP) return null; const y = landH(x, z); return y < 0.4 || propDChunk(c, x, y + 0.5, z) > -0.12 || buildingsD(buildings, x, y + 0.5, z) > -0.2 ? null : y; };
@@ -2440,6 +2442,31 @@ async function boot() {
     }
   }
 
+  // ---------------------------------------------------------------- sharks and barracudas (game/sharks.js)
+  const hunterList = (ch, f) => (f.kind === 'greatWhite' ? ch.whites : f.kind === 'reefShark' ? ch.sharks : ch.barras[f.kind === 'chevron' ? 1 : 0]);
+  function provoke(ch, f) { // it comes for you, and so do the nearest of its kind
+    const [x, y, z] = faunaPos(f, F[TIME]), far = (o) => { const p = faunaPos(o, F[TIME]); return hypot(p[0] - x, p[1] - y, p[2] - z); };
+    anger(f, F[TIME]);
+    for (const [, o] of ch.fauna.filter((o) => o !== f && !o.dead && o.kind === f.kind).map((o) => [far(o), o]).filter(([d]) => d < 12).sort((a, b) => a[0] - b[0]).slice(0, HUNTERS[f.kind].pack)) anger(o, F[TIME]);
+  }
+  const openWater = (x, y, z) => rockD(x, y, z) < -0.35, seaEnv = { clear: openWater };
+  function frameHunters(dt, bold) {
+    const e = seaEnv; e.x = F[CX]; e.y = F[CY] - 0.6; e.z = F[CZ]; e.bold = bold;
+    for (const ch of chunks.values()) for (const f of ch.fauna || []) {
+      const P = HUNTERS[f.kind]; if (!P || f.dead) continue;
+      if (!f.ai) {
+        const lim = f.R + 32; if (!bold || abs(f.ax - e.x) > lim || abs(f.az - e.z) > lim) continue;
+        const p = patrol(f, F[TIME]); if (!notice(f, hypot(p[0] - e.x, p[1] - e.y, p[2] - e.z), dt)) continue;
+        provoke(ch, f); player.setStatus(P.see ? `🦈 A ${P.name} is coming for you!` : `The ${P.name} has had enough of you!`, 2.4); playSfx('growl');
+      }
+      const a = f.ai; e.dt = min(dt, 0.05) * paceOf(f); e.home = patrol(f, F[TIME]);
+      const what = stepHunter(f, a, e), list = hunterList(ch, f);
+      if (what === 'bite') { player.takeDamage(P.dmg, (n) => `${f.name} bit you! (-${n} HP)`, FAUNA[f.kind].atk); playSfx('bite'); }
+      if (what === 'home' || (a.state === 'home' && hypot(a.x - e.x, a.z - e.z) > 90)) { f.ai = null; PRED_INST.set([f.ax, f.ay, f.az, f.R, f.ph, f.spd, f.sz, f.sd]); } else poseHunter(f, a, PRED_INST);
+      list.data.set(PRED_INST, f.instIdx * 8); Q.writeBuffer(list.buf, f.instIdx * 32, PRED_INST);
+    }
+  }
+
   const standClear = (x, y, z) => { const c = chunkAt(x, z); return propDChunk(c, x, y, z) < -0.2 && buildingsD(buildings, x, y, z) < -0.3; };
   function faunaD(px, py, pz) {
     const ci = floor(px / CHK), cj = floor(pz / CHK);
@@ -2451,7 +2478,7 @@ async function boot() {
         if (!ch || !ch.fauna || !ch.fauna.length) continue;
         for (let i = 0; i < ch.fauna.length; i++) {
           const f = ch.fauna[i];
-          if (f.dead) continue;
+          if (f.dead || HUNTERS[f.kind]) continue;
           if (f.ai) {
             const adx = px - f.ai.x, adz = pz - f.ai.z;
             if (adx * adx + adz * adz > 4) continue;
@@ -2664,7 +2691,7 @@ async function boot() {
         if (ch.fauna) for (const f of ch.fauna) {
           if (f.dead) continue;
           if (f.kind === 'coconutCrab' && !isNightRay) continue;
-          const rad = f.kind === 'deer' ? 0.95 * f.sz : (f.kind === 'wolf' || f.kind === 'leopard' || f.kind === 'coconutCrab') ? 0.78 * f.sz : 0.42 * f.sz;
+          const rad = f.kind === 'deer' ? 0.95 * f.sz : (f.kind === 'wolf' || f.kind === 'leopard' || f.kind === 'coconutCrab') ? 0.78 * f.sz : HUNTERS[f.kind] ? 0.55 * f.sz : 0.42 * f.sz;
           const ax = (f.ai ? f.ai.x : f.ax) - ox, az = (f.ai ? f.ai.z : f.az) - oz;
           const maxR = faunaDist + rad + (f.ai ? 1.5 : (f.R || 0) + 1.5);
           if (ax * ax + az * az > maxR * maxR) continue;
@@ -2693,7 +2720,11 @@ async function boot() {
       const near = [];
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ch = chunks.get(ckey(ci + di, cj + dj)); if (ch) near.push(ch); }
       const f = fishOnLine(near, t, [ox, oy, oz], [dx, dy, dz], min(bestT, 6), 0.4);
-      if (f) { bestT = f.dist; best = { chunk: null, dist: f.dist, node: { id: `fish${f.at}`, type: 'fish', name: f.name, hp: 1, maxHp: 1, fish: f } }; }
+      if (f) { bestT = f.dist; best = { chunk: null, dist: f.dist, node: { id: `fish${f.at}`, type: 'fish', name: f.name, hp: 1, maxHp: 1, fish: f, pinches: f.item !== 'raw_fish' } }; }
+    }
+    if (oy < 5) {
+      const s = shellOnLine(chunksNear(ox, oz), [ox, oy, oz], [dx, dy, dz], min(bestT + 0.3, 4.5));
+      if (s) { bestT = s.dist; best = { chunk: null, dist: s.dist, node: { id: `shell${s.kind}:${s.at}`, type: 'shell', name: ITEMS[s.item].name, hp: 1, maxHp: 1, shell: s } }; }
     }
     for (let i = 0; i < dynMobs.length; i++) {
       const m = dynMobs[i];
@@ -2817,10 +2848,12 @@ async function boot() {
     nd.dead = true;
     if (nd.type === 'dynMob') return;
     if (nd.type === 'tree') dropClimbers(ch, nd.id);
-    if (!planting.forget(nd.id) && nd.type !== 'coconut' && nd.type !== 'herb') markHarvested(nd.id); // these have grown back by the time you return
+    if (!planting.forget(nd.id) && nd.type !== 'coconut' && nd.type !== 'herb' && !HUNTERS[nd.kind]?.back) markHarvested(nd.id); // these have grown back by the time you return
     burning.forget(nd.id); orchard.forget(nd.id);
     if (nd.type === 'fauna') {
+      if (HUNTERS[nd.kind]) hunterList(ch, nd).data[nd.instIdx * 8 + 6] = 0;
       const gpuBuf =
+        HUNTERS[nd.kind] ? hunterList(ch, nd).buf :
         nd.kind === 'rabbit' ? ch.rabbits?.buf :
         nd.kind === 'lizard' ? ch.lizards?.buf :
         nd.kind === 'turkey' ? ch.turkeys?.buf :
@@ -2856,16 +2889,24 @@ async function boot() {
   function landFish(f) { // out of the school and into the bag
     f.list.data[f.at + 6] = 0;
     Q.writeBuffer(f.list.buf, f.at * 4, ZERO8);
-    player.addItem('raw_fish', f.meat);
+    const it = ITEMS[f.item], got = f.meat - player.addItem(f.item, f.meat);
     player.gainSkillXp('combat', 6);
     playSfx('splash');
-    player.showLoot(`${f.name}: +${f.meat} ${ITEMS.raw_fish.icon} ${ITEMS.raw_fish.name}`);
+    player.showLoot(got ? `${f.name}: +${got} ${it.icon} ${it.name}` : 'Inventory full!');
     scheduleSave();
+  }
+  function pickShell(s) { // more will have washed up by the time you return
+    if (player.addItem(s.item, 1)) { player.showLoot('Inventory full!'); return; }
+    s.list.data[s.at + 3] = 0; Q.writeBuffer(s.list.buf, s.at * 4, ZERO_INST);
+    player.state.actionCooldown = 0.16; player.state.hitPulse = 1; playSfx('chop');
+    player.showLoot(`+1 ${ITEMS[s.item].icon} ${ITEMS[s.item].name}`);
+    aimTarget = null; hudUI.setTarget(null); hudUI.sync(); scheduleSave();
   }
   function catchFish(node, def) {
     if (!player.consumeSwing(def.staCost ?? 7, def.atkSpeed ?? 0.30)) { hudUI.sync(); return; }
     triggerVmSwing(def, true);
-    if (def.id === 'hands' && Math.random() > 0.3) player.setStatus('🐟 It slipped through your fingers. A spear would be surer', 1.6);
+    if (def.id === 'hands' && node.pinches && Math.random() > 0.6) { player.takeDamage(2, (n) => `The ${node.name} pinched you! (-${n} HP)`, 'blunt'); playSfx('bite'); }
+    else if (def.id === 'hands' && !node.pinches && Math.random() > 0.3) player.setStatus('🐟 It slipped through your fingers. A spear would be surer', 1.6);
     else { landFish(node.fish); aimTarget = null; hudUI.setTarget(null); }
     hudUI.sync();
   }
@@ -3342,6 +3383,7 @@ async function boot() {
       return;
     }
     if (aimTarget?.node.type === 'flotsam') { if (player.consumeSwing(2, 0.4)) { triggerVmSwing(def, true); searchFlotsam(aimTarget.node.flotsam); } return; }
+    if (aimTarget?.node.type === 'shell') { if (player.state.actionCooldown <= 0) { triggerVmSwing(def, true); pickShell(aimTarget.node.shell); } return; }
     if (aimTarget?.node.type === 'fish') { catchFish(aimTarget.node, def); return; }
     if (aimTarget?.node.type === 'bird' && def.kind !== 'wand') {
       if (player.consumeSwing(def.staCost ?? 7, def.atkSpeed ?? 0.30)) { triggerVmSwing(def, true); shotBird(aimTarget.node.bird); aimTarget = null; hudUI.setTarget(null); }
@@ -3783,6 +3825,7 @@ async function boot() {
             board(aimTarget.node.building);
             break;
           }
+          if (!invOpen && aimTarget?.node?.type === 'shell') { pickShell(aimTarget.node.shell); break; }
           if (!invOpen && aimTarget?.node?.type === 'flotsam') { searchFlotsam(aimTarget.node.flotsam); break; }
           if (!invOpen && (aimTarget?.node?.type === 'ruin' || aimTarget?.node?.type === 'skeleton')) {
             const nd = aimTarget.node;
@@ -4307,7 +4350,7 @@ async function boot() {
                 for (const f of ch.fauna) {
                   if (f.dead) continue;
                   const p = faunaPos(f, tNow);
-                  if (hypot(b.x - p[0], b.y - p[1], b.z - p[2]) < 1.35 * f.sz) {
+                  if (hypot(b.x - p[0], b.y - p[1], b.z - p[2]) < (HUNTERS[f.kind] ? 0.75 : 1.35) * f.sz) {
                     hit = true;
                     const h = strike(f, b.dmg, bType), said = hitText(h, bType, h.note);
                     if (f.fx) hurting.set(f, ch);
@@ -4578,6 +4621,7 @@ async function boot() {
         // Dynamic Spawners, Solitary Roamers, Mob Subtype AI & Enemy Bolts
         combatAI.tick({ dt, tNow, px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], canAggro, ciP, cjP, chunks, ckey,
           dark: isNightPred, lit: torchAt.on, lures: [...lightOrbs, ...buildings.filter((b) => b.type === 'campfire' && !b.out)] });
+        frameHunters(dt, !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.noclip && !dev.god && F[CY] - EYE < -0.9 && !waterAt(F[CX], F[CZ]));
         framePrey(dt, !dev.fly && !dev.noclip && !drivingTank, canAggro);
         nearPreds.length = 0;
         for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {

@@ -1659,7 +1659,12 @@ fn school(i: VI, w: vec4f, L: f32, pec: vec3f) -> VS {
   return swim(i, f, i.b.z * (.75 + .5 * h.z), s, w + vec4f(s * 50., 0., 0., 0.), L, false, pec + vec3f(0., 0., s * 70.));
 }
 fn solo(i: VI, w: vec4f, L: f32, bob: f32, nb: f32, up: bool, bank: f32, pec: vec3f) -> VS {
-  return swim(i, oval(i.a, g.cam.w * i.b.y + i.b.x, sign(i.b.y), .7, bob, nb, i.b.w * 6., bank), i.b.z, i.b.w, w + vec4f(i.b.w * 20., 0., 0., 0.), L, up, pec);
+  var f = oval(i.a, g.cam.w * i.b.y + i.b.x, sign(i.b.y), .7, bob, nb, i.b.w * 6., bank); var k = w + vec4f(i.b.w * 20., 0., 0., 0.);
+  if (i.a.w < 0.) { // after somebody (game/sharks.js): b holds yaw and pitch, and the radius how far into a lunge it is
+    f.P = i.a.xyz; f.T = vec3f(cos(i.b.x) * cos(i.b.y), sin(i.b.y), sin(i.b.x) * cos(i.b.y));
+    f.S = normalize(cross(vec3f(0., 1., 0.), f.T)); f.U = cross(f.T, f.S); k.z *= 1.25 + .5 * (-1. - i.a.w);
+  }
+  return swim(i, f, i.b.z, i.b.w, k, L, up, pec);
 }
 @vertex fn vsFish(i: VI) -> VS { let t = g.cam.w; return school(i, vec4f(t * 11., 6., .075, .30), .85, vec3f(.055, .55, t * 5.)); }
 @vertex fn vsReef(i: VI) -> VS { let t = g.cam.w; return school(i, vec4f(t * 6.5, 4., .050, .10), .60, vec3f(.055, .9, t * 8.)); }
@@ -1794,20 +1799,24 @@ fn barraFace(a: vec3f, p: vec3f, k: Fish) -> vec3f {
   let fi = step(1.6, k.c); alb = mix(alb, vec3f(.16, .18, .16), fi); alb = mix(alb, vec3f(.98, .80, .16), fi * ss(-.70, -.76, p.x)); alb = finRays(alb, k, 9., .7);
   return seaShade(i, eyeTint(barraFace(alb, p, k), k.c, vec3f(.95, .88, .50), .40), 1., .9 * k.body, 1. - k.body);
 }
-@fragment fn fsShark(i: VS) -> @location(0) vec4f {
+@fragment fn fsShark(i: VS) -> @location(0) vec4f { return sharkSkin(i, 0.); }
+@fragment fn fsWhite(i: VS) -> @location(0) vec4f { return sharkSkin(i, 1.); }
+fn sharkSkin(i: VS, W: f32) -> vec4f {
   // blacktip reef shark: grey-brown above, white below and in a streak along the flank, black tips to the fins
-  let k = fishAt(i); let p = i.op; let az = abs(p.z); let up = normalize(i.n).y; let fi = step(1.6, k.c);
+  // W 1, great white: slate grey above, meeting the white in a hard ragged line, and only smudges at the fin tips
+  let k = fishAt(i); var p = i.op; if (W > .5) { p = vec3f(select(p.x, .6 + (p.x - .6) / 1.35, p.x > .6), p.yz / 1.25); }
+  let back = mix(vec3f(.36, .34, .30), vec3f(.15, .17, .19), W); let az = abs(p.z); let up = normalize(i.n).y; let fi = step(1.6, k.c);
   let h = .115 * ss(-.75, .0, p.x) * ss(.86, .55, p.x) + .02; let y = p.y / h + (k.mot - .5) * .22 + up * .25 * (1. - k.body);
-  var alb = mix(vec3f(.88, .89, .86), vec3f(.36, .34, .30) * (.82 + .36 * k.mot), ss(-.16, .06, y - .28 * ss(.15, -.35, p.x) * ss(-.62, -.45, p.x)));
-  alb = mix(alb, mix(vec3f(.86, .87, .85), vec3f(.36, .34, .30), ss(-.2, .3, up)), fi * step(.12, az));
+  var alb = mix(vec3f(.88, .89, .86), back * (.82 + .36 * k.mot), ss(mix(-.16, -.05, W), mix(.06, .03, W), y + .12 * W - .28 * (1. - W) * ss(.15, -.35, p.x) * ss(-.62, -.45, p.x)));
+  alb = mix(alb, mix(vec3f(.86, .87, .85), back, ss(-.2, .3, up)), fi * step(.12, az));
   let v = (k.c - 1.) / 126.; let tip = ss(.60, .74, v + .10 * (k.mot - .5));
-  alb = mix(alb, vec3f(.88, .88, .84), fi * ss(.40, .56, v) * step(.2, p.y)); alb = mix(alb, vec3f(.016, .016, .020), fi * tip);
+  alb = mix(alb, vec3f(.88, .88, .84), fi * ss(.40, .56, v) * step(.2, p.y) * (1. - W)); alb = mix(alb, vec3f(.016, .016, .020), fi * tip * mix(1., .45, W));
   // five gill slits, the mouth's curve under the snout, the nostrils
   let gx = (.375 - p.x + .18 * (p.y + .02) * (p.y + .02) / .01 * .05) / .030; let gs = lineAt(fract(gx) - .5, .20) * step(0., gx) * step(gx, 5.) * ss(.062, .052, abs(p.y + .012)) * step(.05, az);
   let mo = lineAt(p.x - .690 + 9. * az * az, .0075) * ss(.085, .075, az) * step(p.y, .0);
   let no = ss(.011, .006, length(vec2f(p.x - .755, az - .040))) * step(p.y, .012);
   alb = mix(alb, vec3f(.05, .045, .045), max(gs * .75, max(mo, no)) * k.body);
-  return seaShade(i, eyeTint(alb, k.c, vec3f(.62, .60, .46), .62), .55, 0., 0.);
+  return seaShade(i, eyeTint(alb, k.c, mix(vec3f(.62, .60, .46), vec3f(.02), W), .62), .55, 0., 0.);
 }
 @fragment fn fsDolphin(i: VS) -> @location(0) vec4f {
   let k = fishAt(i); let p = i.op; let az = abs(p.z); let up = normalize(i.n).y; let fi = step(1.6, k.c);

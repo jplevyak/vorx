@@ -5,7 +5,7 @@ import { loft, crv, unit, cross } from "./crawlers.js";
 // Nose at +x, back up (+y). Each vertex carries a part code in aux (code / 127), read in wgsl.js:
 //   0 body · 2..62 fins on the middle line and 66..126 paired fins, front -> back across the fin rays
 //   (shark and dolphin: 1..127 root -> tip instead) · -64..-127 eyes, rim -> pupil
-export const FISH = 0, IDOL = 1, BUTTERFLY = 2, BOXFISH = 3, TUNA = 4, BARRACUDA = 5, CHEVRON = 6, SHARK = 7, DOLPHIN = 8;
+export const FISH = 0, IDOL = 1, BUTTERFLY = 2, BOXFISH = 3, TUNA = 4, BARRACUDA = 5, CHEVRON = 6, SHARK = 7, DOLPHIN = 8, GREAT_WHITE = 9;
 
 // closed body through knots [along, top, bottom, half width]; sq < 1 makes the section squarer. Returns at(x) -> knot there
 export function hull(m, K, rings, sides, { ax = 0, sq = null } = {}) {
@@ -118,7 +118,7 @@ export function meshSwimmer(kind, far = false) {
       if (!far) fin(m, { b: [[0.200, -0.068, s * 0.022], [0.150, -0.069, s * 0.020]], e: [[0.125, -0.120, s * 0.045], [0.095, -0.100, s * 0.035]], N: unit([0, -0.3, s]), th: 0.003, nu: 6, nv: 2, code: pair });
     });
     eyes(m, at, 0.565, 0.46, 0.021, 0.1);
-  } else if (kind === SHARK) {
+  } else if (kind === SHARK || kind === GREAT_WHITE) {
     // blacktip reef shark: short blunt snout, flat below, the tail's upper lobe longer than the lower one
     const at = hull(m, [[0.800, 0.014, -0.008, 0.018], [0.786, 0.030, -0.020, 0.046], [0.735, 0.052, -0.036, 0.074], [0.630, 0.082, -0.058, 0.098], [0.470, 0.112, -0.086, 0.112], [0.270, 0.130, -0.106, 0.114], [0.040, 0.124, -0.104, 0.102], [-0.200, 0.092, -0.078, 0.074], [-0.430, 0.060, -0.048, 0.042], [-0.600, 0.043, -0.034, 0.024], [-0.690, 0.044, -0.034, 0.016], [-0.770, 0.056, -0.004, 0.009]], 46, far ? 18 : 26,
       { sq: (t) => mix(1, 0.86, sin(PI * min(t * 1.6, 1))) });
@@ -133,6 +133,10 @@ export function meshSwimmer(kind, far = false) {
       fin(m, { b: [[-0.160, -0.076, s * 0.040], [-0.270, -0.062, s * 0.036]], e: [[-0.275, -0.130, s * 0.120], [-0.285, -0.110, s * 0.085], [-0.330, -0.066, s * 0.040]], N: unit([0, 1, s * 0.5]), th: 0.007, nu: 10, nv: 4, code: out });
     });
     eyes(m, at, 0.640, 0.22, 0.017, 0.12);
+    if (kind === GREAT_WHITE) for (let i = 0; i < m.p.length; i += 3) { // deeper and broader, with a pointed snout; undone in sharkSkin in wgsl.js
+      if (m.p[i] > 0.6) m.p[i] = 0.6 + (m.p[i] - 0.6) * 1.35;
+      m.p[i + 1] *= 1.25; m.p[i + 2] *= 1.25;
+    }
   } else {
     // bottlenose dolphin: a short beak set off from the forehead, a hooked back fin and level flukes
     const at = hull(m, [[0.965, -0.020, -0.050, 0.014], [0.954, -0.002, -0.062, 0.031], [0.910, 0.010, -0.070, 0.041], [0.862, 0.020, -0.076, 0.048], [0.830, 0.040, -0.082, 0.057], [0.797, 0.078, -0.089, 0.070], [0.730, 0.112, -0.098, 0.086], [0.620, 0.138, -0.114, 0.106], [0.440, 0.158, -0.136, 0.124], [0.180, 0.164, -0.146, 0.128], [-0.100, 0.146, -0.128, 0.110], [-0.380, 0.106, -0.090, 0.074], [-0.630, 0.066, -0.052, 0.038], [-0.830, 0.036, -0.026, 0.018], [-0.960, 0.018, -0.012, 0.012]], 52, far ? 18 : 26);
