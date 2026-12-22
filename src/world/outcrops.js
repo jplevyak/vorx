@@ -7,6 +7,7 @@
 import { CHK, PI, TAU, abs, cos, floor, hypot, max, min, mix, sin } from '../engine/math.js';
 import { cavesNear } from './caves.js';
 import { isInsideDungeon, unevenness } from './dungeons.js';
+import { memo } from './memo.js';
 import { ARCHIPELAGO_R, ringOf } from './rings.js';
 import { cardinalAt, hash2u, landH } from './terrain.js';
 import { isWet } from './water.js';
@@ -14,7 +15,7 @@ import { isWet } from './water.js';
 export const TOR = 0, PILLAR = 1, FIN = 2, BLOCK = 3, ARCH = 4;
 const CELL = 78, FAR = 24; // metres between chances of a group; the furthest a rock of it can reach from its middle
 const LIE = -0.5; // the way the fins of the west run
-const groups = new Map();
+const groups = memo('outcrops');
 
 // one rock: x, z its middle, y the ground there, h its height above that, r how thick it is, long half its length beyond that, yaw, and kind
 function rock(kind, x, z, h, r, long, yaw) { return { kind, x, z, y: landH(x, z), h, r, long, yaw }; }

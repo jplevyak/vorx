@@ -7,6 +7,7 @@
 import { CHK, TAU, clamp, cos, floor, hypot, max, min, mix, sin } from '../engine/math.js';
 import { cavesNear } from './caves.js';
 import { isInsideDungeon } from './dungeons.js';
+import { memo } from './memo.js';
 import { biomeAt, findSpawn, hash2u, isStarterZone, landH, rawH } from './terrain.js';
 
 const CELL = 170, TILE = 32; // metres between chances of a lake or pool; the grid the reaches are looked up on
@@ -14,6 +15,7 @@ export const BANK = 8; // how far beyond the water its banks can be cut
 const BED = 0.2; // no bed goes lower than this: below nought is the sea
 const GREAT = 4; // cells a side of the squares that may each hold one great lake
 const STEP = 7, LONGEST = 40, CUT = 2.4; // metres and number of a stream's steps; how high a hump it will cut through
+const WANDER = (LONGEST + 2) * STEP + 110, FARTHEST = WANDER + 110; // no stream gets further than this from the edge of its lake (the last of it may be a step aside into another lake), or from its cell
 export const deepest = (r) => clamp(0.28 * r + 0.1, 0.55, 4.2);
 export const bank = (o) => 0.6 * o + 0.3 * o * o;
 
@@ -26,9 +28,9 @@ function onReach(s, x, z) {
 }
 
 // ---------------------------------------------------------------- where it lies
-const still = new Map(), running = new Map();
+const still = memo('still'), running = memo('running');
 const near = (s, x, z) => { const q = onReach(s, x, z); return q[1] - q[2]; };
-const clearOf = (x, z, r) => !isInsideDungeon(x, z, r + 4) && !cavesNear(x, z, r + 45).length;
+const clearOf = (x, z, r) => !isInsideDungeon(x, z, r + 4), caved = (x, z, r) => cavesNear(x, z, r + 45).length > 0; // caves are slow to find: ask about them last
 
 let spring; // the pool on the first island, so there is always water within a short walk of where you start
 function firstPool() {
@@ -57,14 +59,14 @@ function basin(x, z, r, h, tilt, lowest = 2, fine = 2) {
     const a = k / m * TAU, px = p[0] + cos(a) * (p[2] + 1.2), pz = p[1] + sin(a) * (p[2] + 1.2);
     if (parts.some((q) => q !== p && hypot(px - q[0], pz - q[1]) < q[2] + 0.6)) continue; // that is inside another part
     const y = rawH(px, pz); if (y < lo) { lo = y; out = [px, pz]; } hi = max(hi, y);
+    if (lo < lowest || hi > 26 || hi - lo > tilt) return null;
   }
-  if (lo < lowest || hi > 26 || hi - lo > tilt) return null;
   const L = lo - 0.35;
   return { x, z, r, level: L, tilt: hi - lo, out, reach: r * 1.5, segs: parts.map((p) => [p[0], p[1], L, p[2], p[0], p[1], L, p[2]]) };
 }
 
 // a great lake, 100 to 200 m across, wide enough to be worth a boat; or null
-const great = new Map();
+const great = memo('great');
 export function greatOf(I, J) {
   const key = `${I},${J}`; if (great.has(key)) return great.get(key);
   const h = (k) => hash2u(I, J, 85000 + k), S = GREAT * CELL, few = []; let b = null;
@@ -74,7 +76,7 @@ export function greatOf(I, J) {
     const c = basin(x, z, r, h, 11, 2.2, 0.35); if (c) few.push([c.tilt - r * 0.06, x, z, r]);
   }
   few.sort((a, c) => a[0] - c[0]);
-  for (let k = 0; k < few.length && !b; k++) b = basin(few[k][1], few[k][2], few[k][3], h, 11.5, 1.9);
+  for (let k = 0; k < few.length && !b; k++) if (!caved(few[k][1], few[k][2], few[k][3] * 1.5)) b = basin(few[k][1], few[k][2], few[k][3], h, 11.5, 1.9);
   if (b) { // the highest ground well inside it stays dry, if it stands high enough
     let best = null, top = b.level + 1.4;
     for (let k = 0; k < 40; k++) { const a = h(300 + k) * TAU, d = b.r * 0.5 * Math.sqrt(h(350 + k)), x = b.x + cos(a) * d, z = b.z + sin(a) * d, y = rawH(x, z); if (y > top) { top = y; best = [x, z]; } }
@@ -102,7 +104,7 @@ export function stillOf(i, j) {
     if (t === 0 && h(0) > (isStarterZone(x, z) ? 0.95 : 0.35 + 0.55 * biomeAt(x, z, 0).moist)) break; // drier country has less of it
     const y = rawH(x, z);
     if (y < 2.6 || y > 23 || hypot(x - sx, z - sz) < r * 1.5 + 22 || (first && hypot(x - first[0], z - first[1]) < r * 1.5 + 45) || !clearOf(x, z, r * 1.5) || greatNear(x, z, r * 1.5 + 25)) continue;
-    b = basin(x, z, r, h, big ? 5.5 : 3.5);
+    b = basin(x, z, r, h, big ? 5.5 : 3.5); if (b && caved(x, z, r * 1.5)) b = null;
   }
   still.set(key, b);
   return b;
@@ -118,14 +120,19 @@ export function streamOf(i, j) {
 }
 function trace(i, j) {
   const b = stillOf(i, j); if (!b) return null;
-  const h = (k) => hash2u(i, j, 83400 + k), mine = rank(i, j), others = [], [sx, sz] = findSpawn();
+  const h = (k) => hash2u(i, j, 83400 + k), mine = rank(i, j), [sx, sz] = findSpawn();
   if (h(0) > 0.8 && !(spring && b.x === spring[0])) return null; // some have no way out
-  for (let dj = -3; dj <= 3; dj++) for (let di = -3; di <= 3; di++) {
-    if (!di && !dj) continue;
-    const o = stillOf(i + di, j + dj); if (!o) continue;
-    others.push(...o.segs.filter((s) => s[3] > 0));
-    if (rank(i + di, j + dj) > mine) others.push(...(streamOf(i + di, j + dj) || []));
-  }
+  // the other water within reach of a place, looked up cell by cell as the stream gets there: working out all that lies about, and what that might meet in turn, is slow
+  const lakes = [], runs = [], others = function* (x, z) {
+    for (let dj = -3, n = 0; dj <= 3; dj++) for (let di = -3; di <= 3; di++, n++) {
+      if (!di && !dj) continue;
+      const I = i + di, J = j + dj, off = hypot(max(I * CELL - x, 0, x - (I + 1) * CELL), max(J * CELL - z, 0, z - (J + 1) * CELL)); if (off > FARTHEST) continue;
+      const o = stillOf(I, J); if (!o) continue;
+      const d = hypot(o.x - x, o.z - z) - o.reach;
+      if (d < 20) yield* (lakes[n] ||= o.segs.filter((s) => s[3] > 0));
+      if (d < WANDER && rank(I, J) > mine) yield* (runs[n] ||= streamOf(I, J) || NONE);
+    }
+  };
   const dir0 = [b.out[0] - b.x, b.out[1] - b.z], l0 = hypot(...dir0), pts = [];
   let dx = dir0[0] / l0, dz = dir0[1] / l0, x = b.out[0], z = b.out[1], L = b.level, r = clamp(b.r * 0.11 + 0.7, 1.35, 2.3), end = null;
   pts.push([x - dx * 2.5, z - dz * 2.5, L, r]);
@@ -137,11 +144,11 @@ function trace(i, j) {
     }
     const px = x + bx * STEP, pz = z + bz * STEP;
     if (by > L + CUT || pts.some((p, q) => q < pts.length - 3 && hypot(p[0] - px, p[1] - pz) < 14) || (n > 1 && b.segs.some((s) => near(s, px, pz) < 8))) { end = 'sink'; break; }
-    if (hypot(px - sx, pz - sz) < 9 || !clearOf(px, pz, 8)) return null;
+    if (hypot(px - sx, pz - sz) < 9 || !clearOf(px, pz, 8) || caved(px, pz, 8)) return null;
     r = min(r + 0.05, 3.4);
     const side = min(rawH(px - bz * (r + 1), pz + bx * (r + 1)), rawH(px + bz * (r + 1), pz - bx * (r + 1)));
     let next = min(L - 0.02, min(by, side) - 0.3);
-    for (const s of others) {
+    for (const s of others(px, pz)) {
       const q = onReach(s, px, pz); if (q[1] > q[2] + r + 5) continue;
       if (q[3] > L + 0.05) return null; // it would drain the other
       const t = q[0]; pts.push([mix(s[0], s[4], t), mix(s[1], s[5], t), q[3], min(r, q[2])]); end = 'join'; break;
@@ -155,7 +162,7 @@ function trace(i, j) {
   if (end !== 'join' && end !== 'sea') { // it gathers in a last pool where the ground stops falling
     const q = pts[pts.length - 1], R = 4.2; let lo = q[2] + 0.35;
     for (let k = 0; k < 12; k++) lo = min(lo, rawH(q[0] + cos(k * TAU / 12) * (R + 1), q[1] + sin(k * TAU / 12) * (R + 1)));
-    if (lo < 0.8 || others.some((s) => near(s, q[0], q[1]) < R + 6)) return null;
+    if (lo < 0.8 || [...others(q[0], q[1])].some((s) => near(s, q[0], q[1]) < R + 6)) return null;
     q[2] = lo - 0.35; q[3] = R; pts.push([q[0] + dx, q[1] + dz, q[2], R]);
   }
   // rounded off where it turns, and never quite the same width twice
@@ -186,7 +193,8 @@ function tileAt(tx, tz) {
     const x0 = tx * TILE, z0 = tz * TILE, x1 = x0 + TILE, z1 = z0 + TILE, ci = floor((x0 + TILE / 2) / CELL), cj = floor((z0 + TILE / 2) / CELL);
     for (let j = cj - 3; j <= cj + 3; j++) for (let i = ci - 3; i <= ci + 3; i++) {
       const b = stillOf(i, j); if (!b) continue;
-      for (const s of b.segs.concat(streamOf(i, j) || [])) {
+      const far = hypot(max(x0 - b.x, 0, b.x - x1), max(z0 - b.z, 0, b.z - z1)) - b.reach > WANDER;
+      for (const s of far ? b.segs : b.segs.concat(streamOf(i, j) || [])) {
         const r = max(Math.abs(s[3]), s[7]) + BANK;
         if (min(s[0], s[4]) - r < x1 && max(s[0], s[4]) + r > x0 && min(s[1], s[5]) - r < z1 && max(s[1], s[5]) + r > z0) { if (t === NONE) t = []; t.push(s); }
       }

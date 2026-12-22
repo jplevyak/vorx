@@ -3,6 +3,7 @@
 // ============================================================================
 import { CHK, GN, MG, NY, VS } from '../engine/math.js';
 import { setHarvestedList } from '../engine/save.js';
+import { keepNews, takeNews } from './memo.js';
 import { groundMap } from './water.js';
 import { buildCollide, buildTerrain, chunkPrims, makeChunk } from './world.js';
 
@@ -42,12 +43,13 @@ function collectBuffers(val, out) {
   for (const k of Object.keys(val)) collectBuffers(val[k], out);
 }
 
+keepNews();
 self.onmessage = (e) => {
   const { id, ci, cj, D, harvested } = e.data;
   try {
     if (!D) { // before the rock is made: the ground it is made to, and the shapes in it
       const H = groundMap(GN, GN, ci * CHK - MG * VS, cj * CHK - MG * VS, VS);
-      self.postMessage({ id, ground: { H, pr: chunkPrims(ci, cj) } }, [H.buffer]);
+      self.postMessage({ id, ground: { H, pr: chunkPrims(ci, cj) }, news: takeNews() }, [H.buffer]);
       return;
     }
     if (harvested) setHarvestedList(harvested);
@@ -62,7 +64,7 @@ self.onmessage = (e) => {
     collectBuffers(col, xfer);
     collectBuffers(T, xfer);
     collectBuffers(Wd, xfer);
-    self.postMessage({ id, col, T, Wd }, Array.from(xfer));
+    self.postMessage({ id, col, T, Wd, news: takeNews() }, Array.from(xfer));
   } catch (err) {
     self.postMessage({ id, error: err?.message || String(err) });
   }

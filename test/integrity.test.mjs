@@ -22,6 +22,7 @@ import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.j
 import { GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, sea, seaGain, swellY } from '../src/engine/math.js';
 import { isleWay, chainIsles, chainName, isleAt, regionName, cardinalAt, findSpawn, inlandOf, landH, rawH, ringCentre } from '../src/world/terrain.js';
 import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells } from '../src/world/rings.js';
+import { keepNews, learn, takeNews } from '../src/world/memo.js';
 import { groupOf, inOutcrop, outcropCuts, roundRocks } from '../src/world/outcrops.js';
 import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, streamOf, waterAt, waterSurface } from '../src/world/water.js';
 import { W_DENS } from '../src/shaders/wgsl.js';
@@ -303,6 +304,12 @@ describe('the rings of the world', () => {
 });
 
 describe('outcrops', () => {
+  it('and lakes, streams and caves found by the worker are passed on, so the game need not find them again', () => {
+    keepNews(); const I = Math.round(-ringMid(2) / 170) + 9, b = stillOf(I, 3), s = streamOf(I, 3), g = groupOf(-130, 9), news = structuredClone(takeNews());
+    assert.deepEqual([...new Set(news.map((n) => n[0]))].sort(), ['caves', 'great', 'outcrops', 'running', 'still']); assert.equal(takeNews().length, 0);
+    learn(news); assert.deepEqual(stillOf(I, 3), b); assert.deepEqual(streamOf(I, 3), s); assert.deepEqual(groupOf(-130, 9), g);
+    const [name, key] = news.find((n) => n[0] === 'still' && n[1] === `${I},3`); learn([[name, key, { told: true }]]); assert.ok(stillOf(I, 3).told, 'what it is told is what it uses'); learn(news);
+  });
   const about = (dx, dz, ring, n = 9) => { const d = ringMid(ring) / Math.hypot(dx, dz) / 78, I = Math.round(dx * d), J = Math.round(dz * d), out = []; for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) out.push(...(groupOf(I + i, J + j) || [])); return out; };
   it('stand in every country, each with its own kind, on dry land', () => {
     for (const [dx, dz, kinds] of [[0, -1, [3]], [0, 1, [1, 4]], [-1, 0, [2]], [1, 0, [0]]]) {

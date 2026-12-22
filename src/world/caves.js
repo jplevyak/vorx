@@ -4,6 +4,7 @@
 // Drawn from the seed and the lie of the land alone, like wrecks.js. The rock is hollowed out by dens() in wgsl.js, from the spheres strung along `path`
 import { CHK, PI, TAU, abs, clamp, cos, floor, hypot, max, min, mix, sin } from '../engine/math.js';
 import { isInsideDungeon } from './dungeons.js';
+import { memo } from './memo.js';
 import { hash2u, rawH as landH } from './terrain.js';
 import { wrecksNear } from './wrecks.js';
 
@@ -12,7 +13,7 @@ export const SQUASH = 1.4; // floors are flatter than roofs by this much
 const floorAt = (c, x, y, z) => { while (caveD(c, x, y, z) > 0 && y > -9) y -= 0.02; return y; }; // the floor under a point in the hollow
 const roofed = (x, z, r, h) => { for (let k = 0; k < 8; k++) if (landH(x + r * cos(k * PI / 4), z + r * sin(k * PI / 4)) < h) return false; return landH(x, z) >= h; };
 
-const found = new Map();
+const found = memo('caves');
 function caveOf(i, j) {
   const key = `${i},${j}`; if (found.has(key)) return found.get(key);
   const h = (k) => hash2u(i, j, 97000 + k); let c = null;
@@ -40,8 +41,8 @@ function caveOf(i, j) {
   return c;
 }
 export function cavesNear(x, z, r) {
-  const out = [];
-  for (let j = floor((z - r - REACH) / CELL); j <= floor((z + r + REACH) / CELL); j++) for (let i = floor((x - r - REACH) / CELL); i <= floor((x + r + REACH) / CELL); i++) { const c = caveOf(i, j); if (c && hypot(c.x - x, c.z - z) <= r) out.push(c); }
+  const out = []; // the middle of a cave is about 30 m from its mouth, and its mouth is in its cell
+  for (let j = floor((z - r - REACH) / CELL); j <= floor((z + r + REACH) / CELL); j++) for (let i = floor((x - r - REACH) / CELL); i <= floor((x + r + REACH) / CELL); i++) { if (hypot(max(i * CELL - x, 0, x - (i + 1) * CELL), max(j * CELL - z, 0, z - (j + 1) * CELL)) > r + 32) continue; const c = caveOf(i, j); if (c && hypot(c.x - x, c.z - z) <= r) out.push(c); }
   return out;
 }
 // what hollows out chunk ci, cj: pairs of spheres [x, y, z, r], with the rock between them

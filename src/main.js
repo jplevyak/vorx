@@ -22,6 +22,7 @@ import { FAR as SIGHT, GIANT, MAST, allMasts, ashore, berth, chestsNear, partNea
 import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
 import { DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
 import { biomeAt, biomeSpec, cardinalAt, isleAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
+import { learn } from './world/memo.js';
 import { inOutcrop } from './world/outcrops.js';
 import { STEEP, upCliff } from './world/relief.js';
 import { current, footing, groundMap, isWet, waterAt, waterSurface } from './world/water.js';
@@ -1629,7 +1630,8 @@ async function boot() {
       chunkWorker = new Worker(wUrl);
       URL.revokeObjectURL(wUrl);
       chunkWorker.onmessage = (ev) => {
-        const { id, col, T, Wd, ground, error } = ev.data;
+        const { id, col, T, Wd, ground, news, error } = ev.data;
+        if (news) learn(news);
         const job = workerJobs.get(id);
         if (!job) return;
         workerJobs.delete(id);
