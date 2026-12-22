@@ -61,6 +61,7 @@ import { FED } from './game/hunger.js';
 import { WET } from './game/thirst.js';
 import { fishOnLine } from './world/shoal.js';
 import { DMG_TYPE_META, FAUNA, dmgMult, hitText, profileText, resolveHit } from './game/damage.js';
+import { createRelics } from './game/relics.js';
 import { cure, paceOf, strike, tickStatus } from './game/status.js';
 import { ITEMS, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
 import { MOB_DEFS, SPAWNER_DEFS } from './game/encounters.js';
@@ -962,7 +963,7 @@ async function boot() {
   let vmLastId = '';
   let vmBob = 0;
   let vmBobAmp = 0;
-  let solarCombo = 0;
+  const relicHit = createRelics();
 
   function vmConfig(def) {
     const id = def?.id || 'hands';
@@ -3377,44 +3378,20 @@ async function boot() {
         const reqLbl = minT === 1 ? 'Tier-1 Stone tool' : minT === 2 ? 'Tier-2 Copper/Antler tool' : 'Tier-3+ Capital tool';
         specNote = ` · ⚠ Hard (Needs ${reqLbl})`;
       }
-      if (node.type === 'fauna') {
-        if (def.special === 'silent_crit' && Math.random() < 0.35) {
-          dmg *= 2;
-          specNote = ' · 🌙 CRIT 2×!';
-        } else if (def.special === 'solar_flare') {
-          solarCombo = (solarCombo + 1) % 3;
-          if (solarCombo === 0) {
-            dmg += strike(node, 55, 'arcane').dmg;
-            player.state.stamina = min(player.state.maxStamina, player.state.stamina + 15);
-            specNote = ' · ☀️ SOLAR FLARE +55!';
+      if (living) {
+        const at = node.type === 'fauna' ? faunaPos(node, F[TIME]) : [node.x, 0, node.z];
+        const r = relicHit(def, node, dmg, player.state, (rad) => {
+          const wave = (o) => (share) => { o.hp = max(0, o.hp - strike(o, rawDmg * axMult * share, dType).dmg); };
+          const out = [];
+          for (const m of dynMobs) if (!m.dead && m !== node && hypot(m.x - at[0], m.z - at[2]) <= rad) out.push({ hurt: (n) => { wave(m)(n); m.aggro = true; } });
+          for (const c of chunksNear(at[0], at[2])) for (const f of c.fauna || []) {
+            if (f.dead || f === node) continue;
+            const p = faunaPos(f, F[TIME]);
+            if (hypot(p[0] - at[0], p[2] - at[2]) <= rad) out.push({ hurt: (n) => { wave(f)(n); hurting.set(f, c); } }); // any it kills falls on the next frame, and is paid for there
           }
-        } else if (def.special === 'soul_leech') {
-          const heal = max(1, round(dmg * 0.20));
-          player.state.health = min(player.state.maxHealth, player.state.health + heal);
-          specNote = ` · 🩸 +${heal} HP`;
-        } else if (def.special === 'verdant_drain') {
-          player.state.mana = min(player.state.maxMana, player.state.mana + 18);
-          player.state.health = min(player.state.maxHealth, player.state.health + 8);
-          specNote = ' · 🌿 +18 MP +8 HP';
-        } else if (def.special === 'shockwave') {
-          const tNow = F[TIME];
-          const p0 = faunaPos(node, tNow);
-          let hits = 0;
-          if (chunk.fauna) for (const f2 of chunk.fauna) {
-            if (f2.dead || f2 === node) continue;
-            const p2 = faunaPos(f2, tNow);
-            if (hypot(p2[0] - p0[0], p2[2] - p0[2]) <= 6.0) {
-              f2.hp = max(0, f2.hp - strike(f2, rawDmg * axMult * 0.45, dType).dmg);
-              hits++;
-              if (f2.hp <= 0) removeNodeFromChunk(chunk, f2);
-            }
-          }
-          if (hits > 0) specNote = ` · ⚡ SHOCKWAVE (${hits} hit)`;
-        }
-        if (def.healOnHit) {
-          player.state.health = min(player.state.maxHealth, player.state.health + def.healOnHit);
-          specNote += ` · +${def.healOnHit} HP`;
-        }
+          return out;
+        });
+        dmg = r.dmg; specNote += r.note;
       }
       if (living) {
         const said = hitText({ mult: hit.mult, dmg }, dType, specNote + (hit.note || ''));
@@ -4253,11 +4230,11 @@ async function boot() {
           scheduleSave();
         };
         // what burns, poisons and bleeds goes on hurting
-        for (const dm of dynMobs) if (dm.fx && !dm.dead && (dm.hp = max(0, dm.hp - tickStatus(dm, dt))) <= 0) killDynMob(dm);
+        for (const dm of dynMobs) if (!dm.dead && (dm.hp = max(0, dm.hp - tickStatus(dm, dt))) <= 0) killDynMob(dm);
         for (const [f, ch] of hurting) {
           if (!f.dead && chunks.get(ch.key) === ch) f.hp = max(0, f.hp - tickStatus(f, dt)); else { hurting.delete(f); continue; }
           if (f.hp <= 0) killFauna(ch, f);
-          if (f.dead || !Object.keys(f.fx).length) hurting.delete(f);
+          if (f.dead || !Object.keys(f.fx || {}).length) hurting.delete(f);
         }
         for (let i = bolts.length - 1; i >= 0; i--) {
           const b = bolts[i];

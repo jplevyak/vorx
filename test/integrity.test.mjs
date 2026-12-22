@@ -7,6 +7,7 @@ import {
 import { MOB_DEFS, SPAWNER_DEFS, pickSolitaryMob } from '../src/game/encounters.js';
 import { DMG_TYPES, DMG_TYPE_META, FAMILIES, FAUNA, MAX_RESIST, WEAK_TO, addResist, damageTaken, dmgMult, hitText, profileOf, profileText, resolveHit } from '../src/game/damage.js';
 import { STATUS, STATUS_IDS, afflicted, cure, has, inflict, paceOf, strike, tickStatus, vulnOf } from '../src/game/status.js';
+import { createRelics } from '../src/game/relics.js';
 import { AUG_LIST, computeAugmentBonuses } from '../src/game/augments.js';
 import { createCombatAI } from '../src/game/combatAI.js';
 import { stepMoth } from '../src/game/moth.js';
@@ -1712,5 +1713,27 @@ describe('status effects', () => {
       return at - m.x;
     };
     const well = walk(''); assert.ok(well > 1); assert.ok(Math.abs(walk('ice') / well - STATUS.chill.pace) < 0.08); assert.ok(walk('electric') < well * 0.1);
+  });
+});
+
+describe('unique relics', () => {
+  const foes = { animal: { kind: 'wolf', type: 'fauna' }, enemy: { kind: 'scrap_jack', type: 'dynMob' }, boss: { kind: 'elder_dragon', type: 'dynMob' } };
+  const me = () => ({ health: 50, maxHealth: 100, mana: 10, maxMana: 100, stamina: 10, maxStamina: 100 }), none = () => [];
+  it('work on animals, enemies and bosses alike', () => {
+    for (const [what, f] of Object.entries(foes)) {
+      const hit = createRelics(() => 0); let s = me();
+      assert.match(hit(ITEMS.uniq_ashreaver, { ...f }, 100, s, none).note, /\+20 HP/, what); assert.equal(s.health, 70, what);
+      s = me(); hit(ITEMS.uniq_thornpiercer, { ...f }, 100, s, none); assert.equal(s.health, 58, what); assert.equal(s.mana, 28, what);
+      s = me(); hit(ITEMS.heartwood_maul, { ...f }, 100, s, none); assert.equal(s.health, 50 + ITEMS.heartwood_maul.healOnHit, what);
+      s = me(); const n = { ...f }, d = [1, 2, 3, 4].map(() => hit(ITEMS.uniq_sunsplitter, n, 100, s, none).dmg);
+      assert.deepEqual(d, [100, 100, 100 + resolveHit(f.kind, 55, 'arcane').dmg, 100], what); assert.equal(s.stamina, 25, what);
+      const got = [], r = hit(ITEMS.uniq_worldbreaker, { ...f }, 100, s, (rad) => { assert.equal(rad, 6); return [1, 2].map(() => ({ hurt: (x) => got.push(x) })); });
+      assert.deepEqual(got, [0.45, 0.45], what); assert.match(r.note, /SHOCKWAVE \(2 hit\)/);
+    }
+  });
+  it('draw no life from a nest, or from a blow that did nothing, and add nothing to a plain weapon', () => {
+    const hit = createRelics(), s = me();
+    hit(ITEMS.uniq_ashreaver, { kind: 'junk_totem', type: 'spawner' }, 100, s, none); hit(ITEMS.heartwood_maul, { ...foes.enemy }, 0, s, none); assert.equal(s.health, 50);
+    assert.deepEqual(hit(ITEMS.steel_sword, { ...foes.enemy }, 78, s, none), { dmg: 78, note: '' });
   });
 });
