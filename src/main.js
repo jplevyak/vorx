@@ -60,7 +60,8 @@ import { createPlayer } from './game/player.js';
 import { FED } from './game/hunger.js';
 import { WET } from './game/thirst.js';
 import { fishOnLine } from './world/shoal.js';
-import { ITEMS, MOB_RESIST, DMG_TYPE_META, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
+import { DMG_TYPE_META, FAUNA, dmgMult, hitText, profileText, resolveHit } from './game/damage.js';
+import { ITEMS, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
 import { MOB_DEFS, SPAWNER_DEFS } from './game/encounters.js';
 import { getDungeonSites, findNearestDungeon } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
@@ -617,16 +618,16 @@ async function boot() {
     if ((burnT += dt) < 0.5) return;
     const step = burnT; burnT = 0;
     const me = F[CY] > 0 ? fires.heat(F[CX], F[CY] - 1.5, F[CZ]) : 0;
-    if (me > 0.2) { player.takeDamage(11 * me * step, '🔥 You are burning! Get out of the fire'); playSfx('hurt'); }
+    if (me > 0.2) { player.takeDamage(11 * me * step, '🔥 You are burning! Get out of the fire', 'fire'); playSfx('hurt'); }
     if (!burning.live.length && !blaze.alight.length) return;
     for (const c of new Set([...burning.live.map((b) => b.chunk), ...blaze.alight.map((b) => chunkAt(b.x, b.z)).filter(Boolean)])) for (const f of c.fauna || []) {
       if (f.dead) continue;
       const p = faunaPos(f, F[TIME]), k = fires.heat(p[0], p[1] - 0.3, p[2], 0.3, true);
-      if (k > 0.2 && (f.hp -= 14 * k * step) <= 0) { f.hp = 0; removeNodeFromChunk(c, f); scheduleSave(); }
+      if (k > 0.2 && (f.hp -= 14 * k * step * dmgMult(f.kind, 'fire')) <= 0) { f.hp = 0; removeNodeFromChunk(c, f); scheduleSave(); }
     }
     for (const m of dynMobs) if (!m.dead) {
       const k = fires.heat(m.x, m.y, m.z, 0.4, true);
-      if (k > 0.2 && (m.hp -= 14 * k * step) <= 0) { m.hp = m.part ? 1 : 0; m.dead = !m.part; } // fire leaves nothing behind, so it never finishes one that carries a part
+      if (k > 0.2 && (m.hp -= 14 * k * step * dmgMult(m.kind, 'fire')) <= 0) { m.hp = m.part ? 1 : 0; m.dead = !m.part; } // fire leaves nothing behind, so it never finishes one that carries a part
     }
   }
   const torchAt = { on: false, x: 0, y: 0, z: 0, s: 1, lx: 0, lz: 0 };
@@ -1200,7 +1201,7 @@ async function boot() {
       const spIdx = SPAWNER_DEFS.findIndex((s) => s.id === id);
       if (spIdx >= 0) return spawnDevSpawner(spIdx, F[CX], F[CZ], F[FX], F[FZ]);
       const m = spawnDynMob(id, F[CX] + F[FX] * 9, F[CZ] + F[FZ] * 9, max(1, cardinalAt(F[CX], F[CZ]).ring), null, stars);
-      return m ? `Spawned ${m.name} (${m.maxHp} HP · ${m.role} · Weak: ${m.weakTo})` : null;
+      return m ? `Spawned ${m.name} (${m.maxHp} HP · ${m.role} · ${profileText(m.kind, 13)})` : null;
     },
     tpIsles: (nth) => {
       const p = allMasts().slice().sort((a, b) => hypot(a.x - F[CX], a.z - F[CZ]) - hypot(b.x - F[CX], b.z - F[CZ]))[nth - 1]; if (!p) return null;
@@ -2385,7 +2386,7 @@ async function boot() {
   function struck(ch, f) {
     const p = faunaPos(f, F[TIME]), d = hypot(p[0] - F[CX], p[2] - F[CZ]);
     if (PREY[f.kind]) { hurtPrey(f, wake(f), d < PREY[f.kind].reach + 0.8, Math.random); scareHerd(ch, f); }
-    else if (NIP[f.kind] && d < 3 && Math.random() < NIP[f.kind][0]) { player.takeDamage(NIP[f.kind][1], `${f.name} ${f.kind === 'lizard' ? 'bit' : 'pinched'} you! (-${NIP[f.kind][1]} HP)`); playSfx('bite'); }
+    else if (NIP[f.kind] && d < 3 && Math.random() < NIP[f.kind][0]) { player.takeDamage(NIP[f.kind][1], (n) => `${f.name} ${f.kind === 'lizard' ? 'bit' : 'pinched'} you! (-${n} HP)`, FAUNA[f.kind].atk); playSfx('bite'); }
   }
   const preyGround = (x, z) => { const c = chunkAt(x, z); if (!c || isWet(x, z, 0.3) || inOutcrop(x, z, 0.5) || hypot(landH(x + 0.5, z) - landH(x - 0.5, z), landH(x, z + 0.5) - landH(x, z - 0.5)) > STEEP) return null; const y = landH(x, z); return y < 0.4 || propDChunk(c, x, y + 0.5, z) > -0.12 || buildingsD(buildings, x, y + 0.5, z) > -0.2 ? null : y; };
   const HOME = [0, 0], preyEnv = { ground: preyGround, home: HOME, rnd: Math.random };
@@ -2402,7 +2403,7 @@ async function boot() {
       const what = stepPrey(f, a, e);
       if (what === 'home' || (a.state === 'home' && hypot(a.x - e.px, a.z - e.pz) > 110)) { f.ai = null; PRED_INST.set([f.ax, 0, f.az, f.R, f.ph, f.spd, f.sz, f.sd]); } else posePrey(f, a, PRED_INST);
       if (what === 'fled') scareHerd(ch, f);
-      if (what === 'hit') { const dmg = round(preyDamage(f)); player.takeDamage(dmg, `${f.name} ${f.kind === 'deer' ? (f.variant ? 'gored' : 'kicked') : f.kind === 'turkey' ? 'pecked' : 'scratched'} you! (-${dmg} HP)`); playSfx('hurt'); }
+      if (what === 'hit') { player.takeDamage(round(preyDamage(f)), (n) => `${f.name} ${f.kind === 'deer' ? (f.variant ? 'gored' : 'kicked') : f.kind === 'turkey' ? 'pecked' : 'scratched'} you! (-${n} HP)`, f.variant && f.kind === 'deer' ? 'pierce' : FAUNA[f.kind].atk); playSfx('hurt'); }
       const buf = preyBuf(ch, f); if (buf) Q.writeBuffer(buf, f.instIdx * 32, PRED_INST);
     }
   }
@@ -3103,6 +3104,12 @@ async function boot() {
 
   // a stone or a log in the hand is no tool: it does what the bare hand would
   const inHand = (def) => (def && !def.wclass && !['food', 'boat', 'build'].includes(def.kind) ? ITEMS.hands : def);
+  // what to load: the most damaging to the creature in the sights, if there is one
+  const LIVING = { fauna: 1, dynMob: 1, spawner: 1 };
+  const ammoFor = (def, type) => {
+    const nd = aimTarget?.node, kind = nd && LIVING[nd.type] ? nd.kind : '', per = (def.pellets || 1) > 1 ? 2.5 : 1;
+    return player.findBestAmmo(type, (a) => ((def.huntDmg || 50) + (a.ammoDmg || 0) / per) * dmgMult(kind, a.dmgType || def.dmgType || 'pierce'));
+  };
   function primaryAction() {
     if (drivingTank) {
       if (player.state.actionCooldown > 0) return;
@@ -3112,7 +3119,7 @@ async function boot() {
       bolts.push({
         x: F[CX] + F[FX] * 2.2, y: F[CY] + F[FY] * 2.2 - 0.1, z: F[CZ] + F[FZ] * 2.2,
         vx: F[FX] * 55, vy: F[FY] * 55, vz: F[FZ] * 55,
-        life: 2.0, dmg: round(160 * tEff), mat: 18,
+        life: 2.0, dmg: round(160 * tEff), dmgType: 'ballistic', mat: 18,
       });
       playSfx('cannon');
       hudUI.sync();
@@ -3242,7 +3249,7 @@ async function boot() {
         return;
       }
       const ammoType = def.ammoType || (isLaser ? 'cell' : 'slug');
-      const ammo = player.findBestAmmo(ammoType);
+      const ammo = ammoFor(def, ammoType);
       if (!ammo) {
         const msg = ammoType === 'stone' ? '🪨 Out of Stones — pick some up off the ground' : ammoType === 'arrow'
           ? '🏹 Out of Arrows — craft Flint Arrows (Logs + Stone + Feathers from birds)'
@@ -3349,12 +3356,9 @@ async function boot() {
             ? (def.huntDmg || 14)
             : (def.rockDmg || 10);
       const dType = def.dmgType || 'blunt';
-      const resMult = node.type === 'fauna'
-        ? (MOB_RESIST[node.kind]?.[dType] ?? 1.0)
-        : (node.type === 'dynMob' || node.type === 'spawner')
-          ? (node.weakTo === dType ? 1.5 : 1.0)
-          : 1.0;
-      let dmg = max(1, round(rawDmg * axMult * resMult));
+      const living = !!LIVING[node.type];
+      const hit = resolveHit(living ? node.kind : '', rawDmg * axMult, dType);
+      let dmg = hit.dmg;
       let specNote = '';
       if (node.type === 'spawner') {
         combatAI.alertSpawnerPack(node.id);
@@ -3376,7 +3380,7 @@ async function boot() {
         } else if (def.special === 'solar_flare') {
           solarCombo = (solarCombo + 1) % 3;
           if (solarCombo === 0) {
-            dmg += 55;
+            dmg += resolveHit(node.kind, 55, 'arcane').dmg;
             player.state.stamina = min(player.state.maxStamina, player.state.stamina + 15);
             specNote = ' · ☀️ SOLAR FLARE +55!';
           }
@@ -3391,13 +3395,12 @@ async function boot() {
         } else if (def.special === 'shockwave') {
           const tNow = F[TIME];
           const p0 = faunaPos(node, tNow);
-          const splash = max(1, round(dmg * 0.45));
           let hits = 0;
           if (chunk.fauna) for (const f2 of chunk.fauna) {
             if (f2.dead || f2 === node) continue;
             const p2 = faunaPos(f2, tNow);
             if (hypot(p2[0] - p0[0], p2[2] - p0[2]) <= 6.0) {
-              f2.hp = max(0, f2.hp - splash);
+              f2.hp = max(0, f2.hp - resolveHit(f2.kind, rawDmg * axMult * 0.45, dType).dmg);
               hits++;
               if (f2.hp <= 0) removeNodeFromChunk(chunk, f2);
             }
@@ -3408,10 +3411,10 @@ async function boot() {
           player.state.health = min(player.state.maxHealth, player.state.health + def.healOnHit);
           specNote += ` · +${def.healOnHit} HP`;
         }
-        const dm = DMG_TYPE_META[dType] || DMG_TYPE_META.blunt;
-        if (resMult >= 1.2) player.setStatus(`💥 WEAK! ${dmg} ${dm.label} (${resMult.toFixed(1)}×)${specNote}`, 1.2);
-        else if (resMult <= 0.8) player.setStatus(`🛡 RESIST ${dmg} ${dm.label} (${resMult.toFixed(1)}×)${specNote}`, 1.2);
-        else if (specNote) player.setStatus(`${dm.icon} ${dmg} ${dm.label}${specNote}`, 1.2);
+      }
+      if (living) {
+        const said = hitText({ mult: hit.mult, dmg }, dType, specNote);
+        if (said) player.setStatus(said, 1.2);
       }
       node.hp = max(0, node.hp - dmg);
       if (node.type === 'fauna' && node.hp > 0) {
@@ -3462,7 +3465,7 @@ async function boot() {
         vx: F[FX] * spd, vy: F[FY] * spd, vz: F[FZ] * spd,
         life: clamp((def.range || 42) / spd + 0.25, 0.7, 1.8),
         dmg: max(1, round((def.spellDmg || 42) * mEff)),
-        dmgType: 'arcane',
+        dmgType: def.dmgType || 'arcane',
         siphonHp: def.siphonHp || 0,
         sz: 0.48,
         mat: def.boltMat || 20,
@@ -3505,7 +3508,7 @@ async function boot() {
             vx: (dx / dLen) * spd, vy: (dy / dLen) * spd, vz: (dz / dLen) * spd,
             life: clamp((def.range || 52) / spd + 0.35, 1.0, 2.4),
             dmg: shotDmg,
-            dmgType: 'arcane',
+            dmgType: def.dmgType || 'arcane',
             splash: def.splash || 0,
             siphonHp: def.siphonHp || 0,
             sz: def.splash ? 0.96 : 0.72,
@@ -4251,17 +4254,13 @@ async function boot() {
               if (dm.dead) continue;
               if (hypot(b.x - dm.x, b.z - dm.z) < max(1.1, dm.r * 1.15) && b.y >= dm.y - 0.5 && b.y <= dm.y + dm.h + 0.8) {
                 hit = true;
-                const resM = dm.weakTo === bType ? 1.5 : 1.0;
-                const dealt = max(1, round(b.dmg * resM));
-                dm.hp = max(0, dm.hp - dealt);
+                const h = resolveHit(dm.kind, b.dmg, bType);
+                dm.hp = max(0, dm.hp - h.dmg);
                 dm.aggro = true;
-                if (b.siphonHp > 0) player.state.health = min(player.state.maxHealth, player.state.health + b.siphonHp);
+                if (b.siphonHp > 0 && h.dmg > 0) player.state.health = min(player.state.maxHealth, player.state.health + b.siphonHp);
                 playSfx('crystal');
-                if (dm.hp <= 0) {
-                  killDynMob(dm);
-                } else if (resM > 1.2) {
-                  player.setStatus(`💥 WEAK! ${dealt} ${bType} (${dm.hp}/${dm.maxHp} HP)`, 1.0);
-                }
+                if (dm.hp <= 0) killDynMob(dm);
+                else { const said = hitText(h, bType); if (said) player.setStatus(`${said} (${ceil(dm.hp)}/${dm.maxHp} HP)`, 1.0); }
                 break;
               }
             }
@@ -4278,8 +4277,9 @@ async function boot() {
                   const p = faunaPos(f, tNow);
                   if (hypot(b.x - p[0], b.y - p[1], b.z - p[2]) < 1.35 * f.sz) {
                     hit = true;
-                    const resM = MOB_RESIST[f.kind]?.[bType] ?? 1.0;
-                    f.hp = max(0, f.hp - max(1, round(b.dmg * resM)));
+                    const h = resolveHit(f.kind, b.dmg, bType), said = hitText(h, bType);
+                    f.hp = max(0, f.hp - h.dmg);
+                    if (said) player.setStatus(said, 1.0);
                     if (f.hp > 0) struck(ch, f);
                     if (b.siphonHp > 0) player.state.health = min(player.state.maxHealth, player.state.health + b.siphonHp);
                     playSfx('crystal');
@@ -4304,7 +4304,9 @@ async function boot() {
                   if (hypot(b.x - nd.x, b.z - nd.z) < (nd.r || 2.0) + 0.5 && b.y >= nd.y - 0.5 && b.y <= nd.y + (nd.h || 3.5) + 0.8) {
                     hit = true;
                     combatAI.alertSpawnerPack(nd.id);
-                    nd.hp = max(0, nd.hp - b.dmg);
+                    const h = resolveHit(nd.kind, b.dmg, bType), said = hitText(h, bType);
+                    nd.hp = max(0, nd.hp - h.dmg);
+                    if (said) player.setStatus(said, 1.0);
                     playSfx('crystal');
                     if (nd.hp <= 0) {
                       removeNodeFromChunk(ch, nd);
@@ -4367,7 +4369,7 @@ async function boot() {
             for (const dm of dynMobs) {
               if (dm.dead) continue;
               if (hypot(b.x - dm.x, b.z - dm.z) < b.splash) {
-                dm.hp = max(0, dm.hp - round(b.dmg * 0.55));
+                dm.hp = max(0, dm.hp - resolveHit(dm.kind, b.dmg * 0.55, b.dmgType || 'pierce').dmg);
                 dm.aggro = true;
                 if (dm.hp <= 0) killDynMob(dm);
               }
@@ -4444,7 +4446,7 @@ async function boot() {
                   bolts.push({
                     x: dx, y: dy, z: dz,
                     vx: (p[0] - dx) * inv * 80, vy: (p[1] - dy) * inv * 80, vz: (p[2] - dz) * inv * 80,
-                    life: 0.7, dmg: 55, mat: 17,
+                    life: 0.7, dmg: 55, dmgType: 'electric', mat: 17,
                   });
                   playSfx('laser');
                   dhSt.cd = 0.9;
@@ -4479,7 +4481,7 @@ async function boot() {
                 bolts.push({
                   x: tb.x, y: tb.y + 1.65, z: tb.z,
                   vx: (p[0] - tb.x) * inv * 48, vy: (p[1] - (tb.y + 1.6)) * inv * 48, vz: (p[2] - tb.z) * inv * 48,
-                  life: 1.0, dmg: 45, mat: 18,
+                  life: 1.0, dmg: 45, dmgType: 'ballistic', mat: 18,
                 });
                 playSfx('cannon');
                 tbSt.cd = 1.1;
@@ -4522,7 +4524,7 @@ async function boot() {
                   bolts.push({
                     x: ix, y: iy, z: iz,
                     vx: (p[0] - ix) * inv * 38, vy: (p[1] - iy) * inv * 38, vz: (p[2] - iz) * inv * 38,
-                    life: 1.0, dmg: 38, mat: 18,
+                    life: 1.0, dmg: 38, dmgType: 'fire', mat: 18,
                   });
                   playSfx('bolt');
                   im.cd = 1.1;
@@ -4642,7 +4644,7 @@ async function boot() {
             if (!ai.didHit && ai.lungeT >= 0.35 && canAggro && hypot(F[CX] - ai.x, F[CZ] - ai.z) < 2.8) {
               ai.didHit = true;
               const dmg = f.kind === 'leopard' ? 18 : 12;
-              player.takeDamage(dmg, `${f.name} lunged! (-${round(dmg * (1 - (player.state.augBonuses.dmgReduce || 0)))} HP)`);
+              player.takeDamage(dmg, (n) => `${f.name} lunged! (-${n} HP)`, FAUNA[f.kind].atk);
               playSfx('hurt');
             }
             if (ai.timer <= 0) {
@@ -4785,9 +4787,9 @@ async function boot() {
         } else if (gliding) {
           hudUI.syncActionHint('🪂 Mana Gliding · Release [SPACE] to drop');
         } else if (selDef?.ammoType) {
-          const bestA = player.findBestAmmo(selDef.ammoType);
+          const bestA = ammoFor(selDef, selDef.ammoType);
           const cntA = player.countAmmoType(selDef.ammoType);
-          const aLbl = bestA ? `${bestA.icon} ${bestA.name} (${dev.god || dev.creative ? '∞' : `×${cntA}`})` : '⚠ No Ammo';
+          const aLbl = bestA ? `${bestA.icon} ${bestA.name} · ${DMG_TYPE_META[bestA.dmgType || selDef.dmgType || 'pierce'].label} (${dev.god || dev.creative ? '∞' : `×${cntA}`})` : '⚠ No Ammo';
           hudUI.syncActionHint(`${selDef.icon} ${selDef.name} · ${aLbl} · [LMB] Shoot`);
         } else if (selDef?.kind === 'wand') {
           const c = Math.round((selDef.mpCost || 7) * (player.state.research.t3 ? 0.75 : 1));

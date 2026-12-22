@@ -9,6 +9,7 @@ import { FED, MEALS, bestFood, cleanHunger, tickHunger } from './hunger.js';
 import { JUICE, WET, cleanThirst, juiciest, tickThirst } from './thirst.js';
 import { CARRY, KIT, booster, cleanCarry, emptyCarry, fits, remedy, room } from './carriers.js';
 import { LORE_MAP } from './lore.js';
+import { addResist, damageTaken } from './damage.js';
 import { AUGMENTS, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS, augmentFitsSlot, computeAugmentBonuses } from './augments.js';
 import { SKILL_DEFS, SKILL_MAP, MAX_SKILL_LVL, xpForLevel, createSkillsState, computeSkillBonuses } from './skills.js';
 import { BUILD_MATERIALS } from './buildings.js';
@@ -311,13 +312,14 @@ export function createPlayer() {
     return state.bag[id] || 0;
   }
 
-  function findBestAmmo(ammoType) {
+  // the hardest-hitting carried, by its own damage or by `worth` (what it would do to the creature aimed at)
+  function findBestAmmo(ammoType, worth = (a) => a.ammoDmg || 0) {
     let best = null;
     for (const [id, qty] of Object.entries(state.bag)) {
       if (!qty || qty <= 0) continue;
       const def = ITEMS[id];
       if (!def || (def.kind !== 'ammo' && def.kind !== 'mat') || def.ammoType !== ammoType) continue;
-      if (!best || (def.ammoDmg || 0) > (best.ammoDmg || 0)) best = def;
+      if (!best || worth(def) > worth(best)) best = def;
     }
     if (!best && (state.creative || state.god)) {
       const fallback = ammoType === 'stone' ? 'stone' : ammoType === 'arrow' ? 'flint_arrow' : ammoType === 'bolt' ? 'copper_bolt' : ammoType === 'slug' ? 'iron_slug' : 'energy_cell';
@@ -665,12 +667,13 @@ export function createPlayer() {
     }
   }
 
-  function takeDamage(amount, reason = '') {
+  // type: one of DMG_TYPES, or none for what no resistance helps with; reason: what to say, or a function of the health lost
+  function takeDamage(amount, reason = '', type = '') {
     if (state.god || amount <= 0) return false;
-    const effAmt = amount * (1 - (state.augBonuses.dmgReduce || 0));
+    const effAmt = damageTaken(amount, type, state.augBonuses);
     state.health = max0(state.health - effAmt);
     state.damagePulse = 1.0;
-    if (reason) setStatus(reason, 1.4);
+    if (reason) setStatus(typeof reason === 'function' ? reason(Math.max(1, Math.round(effAmt))) : reason, 1.4);
     return state.health <= 0;
   }
 
@@ -696,6 +699,7 @@ export function createPlayer() {
     state.augBonuses = computeAugmentBonuses(state.augments, { twoHanded });
     const b = state.augBonuses;
     b.toolMult += foodFx('toolMult'); b.dmgReduce = Math.min(0.65, b.dmgReduce + foodFx('dmgReduce'));
+    for (const fb of Object.values(state.foodBuffs)) if (fb?.buff?.resist) addResist(b.resist, fb.buff.resist);
     if (announceSynergy && b.synergies.length) {
       for (const sy of b.synergies) {
         if (!prevSyn.has(sy)) showLoot(`✨ Synergy Activated: ${sy}`, 3.0);

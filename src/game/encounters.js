@@ -5,109 +5,110 @@
 export const SPAWNER_DEFS = [
   {
     kind: 0, id: 'junk_totem', name: 'Junk Totem', icon: '💀',
-    mat: 15, seed: 0.42, hp: 180, weakTo: 'slash', maxActive: 3, interval: 19,
+    mat: 15, seed: 0.42, hp: 180, weakTo: 'slash', fam: 'plant', maxActive: 3, interval: 19,
     subtypes: ['goblin_grunt', 'goblin_grunt', 'goblin_slinger', 'goblin_brute'],
     drops: { wood: 6, ore_copper: 3, bone: 4, sinew: 3 },
   },
   {
     kind: 1, id: 'rift_brazier', name: 'Summoning Brazier', icon: '🔥',
-    mat: 17, seed: 0.42, hp: 240, weakTo: 'blunt', maxActive: 3, interval: 20,
+    mat: 17, seed: 0.42, hp: 240, weakTo: 'blunt', fam: 'ember', maxActive: 3, interval: 20,
     subtypes: ['cinder_imp', 'cinder_imp', 'ash_stalker', 'brimstone_shaman'],
     drops: { void_salt: 3, mana_shard: 5, stone_brick: 3 },
   },
   {
     kind: 2, id: 'thorn_mound', name: 'Thorn Mound', icon: '🌿',
-    mat: 17, seed: 0.88, hp: 220, weakTo: 'slash', maxActive: 3, interval: 20,
+    mat: 17, seed: 0.88, hp: 220, weakTo: 'slash', fam: 'plant', maxActive: 3, interval: 20,
     subtypes: ['rootling', 'rootling', 'spore_spitter', 'briar_brute'],
     drops: { spirit_dew: 3, resin: 4, wood: 6, fiber: 6 },
   },
   {
     kind: 3, id: 'auto_hatch', name: 'Automaton Hatch', icon: '⚙️',
-    mat: 18, seed: 0.42, hp: 340, weakTo: 'blunt', maxActive: 3, interval: 22,
+    mat: 18, seed: 0.42, hp: 340, weakTo: 'blunt', fam: 'construct', maxActive: 3, interval: 22,
     subtypes: ['rivet_hound', 'scrap_jack', 'heavy_loader'],
     drops: { steel_plate: 3, coal: 5, copper_wire: 3 },
   },
   {
     kind: 4, id: 'drone_pod', name: 'Drone Relay Pod', icon: '🛸',
-    mat: 18, seed: 0.88, hp: 320, weakTo: 'blunt', maxActive: 3, interval: 22,
+    mat: 18, seed: 0.88, hp: 320, weakTo: 'blunt', fam: 'drone', maxActive: 3, interval: 22,
     subtypes: ['scout_skimmer', 'aegis_drone', 'sniper_node'],
     drops: { silicon: 4, optic_chip: 2, copper_wire: 3 },
   },
   {
     kind: 5, id: 'brood_hive', name: 'Chitin Brood Hive', icon: '🦂',
-    mat: 15, seed: 0.25, hp: 230, weakTo: 'blunt', maxActive: 3, interval: 19,
+    mat: 15, seed: 0.25, hp: 230, weakTo: 'blunt', fam: 'insect', maxActive: 3, interval: 19,
     subtypes: ['acid_beetle', 'swarm_wasp', 'horned_scarab'],
     drops: { hide: 4, sinew: 3, resin: 4, bone: 3 },
   },
 ];
 
+// fam: whose resistances it has (damage.js), with its own in res; atk: the type it strikes with; bolt: of what it throws, if that differs
 export const MOB_DEFS = {
   // Group 1 — Scrap-Goblins (Junk Totem)
-  goblin_grunt:     { name: 'Scrap-Goblin',      role: 'melee',    mesh: 'goblin', mat: 6,  seed: 0.35, scale: 0.88, hp: 48,  dmg: 9,  speed: 6.4, atkRange: 2.3, aggroR: 28, cd: 1.3, weakTo: 'slash',  drops: { bone: 1, sinew: 1, ore_copper: 1 } },
-  goblin_slinger:   { name: 'Goblin Slinger',    role: 'ranged',   mesh: 'slinger', mat: 6,  seed: 0.65, scale: 0.82, hp: 38,  dmg: 8,  speed: 5.8, atkRange: 17,  aggroR: 32, cd: 2.2, weakTo: 'pierce', drops: { stone: 2, sinew: 1, fiber: 2 } },
-  goblin_brute:     { name: 'Scrap-Brute',       role: 'brute',    mesh: 'brute',  mat: 15, seed: 0.42, scale: 0.72, hp: 115, dmg: 17, speed: 4.5, atkRange: 2.8, aggroR: 26, cd: 1.9, weakTo: 'slash',  drops: { ore_copper: 2, hide: 2, bone: 2 } },
+  goblin_grunt:     { name: 'Scrap-Goblin',      role: 'melee',    mesh: 'goblin', mat: 6,  seed: 0.35, scale: 0.88, hp: 48,  dmg: 9,  speed: 6.4, atkRange: 2.3, aggroR: 28, cd: 1.3, weakTo: 'slash', fam: 'humanoid', atk: 'slash',  drops: { bone: 1, sinew: 1, ore_copper: 1 } },
+  goblin_slinger:   { name: 'Goblin Slinger',    role: 'ranged',   mesh: 'slinger', mat: 6,  seed: 0.65, scale: 0.82, hp: 38,  dmg: 8,  speed: 5.8, atkRange: 17,  aggroR: 32, cd: 2.2, weakTo: 'pierce', fam: 'humanoid', atk: 'blunt', drops: { stone: 2, sinew: 1, fiber: 2 } },
+  goblin_brute:     { name: 'Scrap-Brute',       role: 'brute',    mesh: 'brute',  mat: 15, seed: 0.42, scale: 0.72, hp: 115, dmg: 17, speed: 4.5, atkRange: 2.8, aggroR: 26, cd: 1.9, weakTo: 'slash', fam: 'humanoid', atk: 'blunt',  drops: { ore_copper: 2, hide: 2, bone: 2 } },
 
   // Group 2 — Cinder-Imps (Summoning Brazier · West)
-  cinder_imp:       { name: 'Cinder-Imp',        role: 'ranged',   mesh: 'cinder',    mat: 17, seed: 0.42, scale: 0.95, hp: 52,  dmg: 11, speed: 6.2, atkRange: 18,  aggroR: 32, cd: 2.1, weakTo: 'pierce', hoverY: 1.3, drops: { mana_shard: 1, void_salt: 1 } },
-  ash_stalker:      { name: 'Ash-Stalker',       role: 'melee',    mesh: 'stalker', mat: 17, seed: 0.42, scale: 1.02, hp: 72,  dmg: 14, speed: 7.0, atkRange: 2.5, aggroR: 30, cd: 1.2, weakTo: 'blunt',  drops: { void_salt: 1, bone: 2 } },
-  brimstone_shaman: { name: 'Brimstone Shaman',  role: 'healer',   mesh: 'shaman',    mat: 17, seed: 0.20, scale: 1.22, hp: 85,  dmg: 12, speed: 5.0, atkRange: 16,  aggroR: 32, cd: 2.8, weakTo: 'pierce', hoverY: 1.6, drops: { mana_shard: 2, void_salt: 2 } },
+  cinder_imp:       { name: 'Cinder-Imp',        role: 'ranged',   mesh: 'cinder',    mat: 17, seed: 0.42, scale: 0.95, hp: 52,  dmg: 11, speed: 6.2, atkRange: 18,  aggroR: 32, cd: 2.1, weakTo: 'pierce', fam: 'ember', atk: 'fire', hoverY: 1.3, drops: { mana_shard: 1, void_salt: 1 } },
+  ash_stalker:      { name: 'Ash-Stalker',       role: 'melee',    mesh: 'stalker', mat: 17, seed: 0.42, scale: 1.02, hp: 72,  dmg: 14, speed: 7.0, atkRange: 2.5, aggroR: 30, cd: 1.2, weakTo: 'blunt', fam: 'ember', atk: 'slash',  drops: { void_salt: 1, bone: 2 } },
+  brimstone_shaman: { name: 'Brimstone Shaman',  role: 'healer',   mesh: 'shaman',    mat: 17, seed: 0.20, scale: 1.22, hp: 85,  dmg: 12, speed: 5.0, atkRange: 16,  aggroR: 32, cd: 2.8, weakTo: 'pierce', fam: 'ember', atk: 'fire', hoverY: 1.6, drops: { mana_shard: 2, void_salt: 2 } },
 
   // Group 3 — Briar-Kin (Thorn Mound · East)
-  rootling:         { name: 'Rootling',          role: 'melee',    mesh: 'rootling', mat: 17, seed: 0.88, scale: 0.84, hp: 50,  dmg: 10, speed: 6.6, atkRange: 2.3, aggroR: 28, cd: 1.2, weakTo: 'slash',  drops: { wood: 2, resin: 1, fiber: 2 } },
-  spore_spitter:    { name: 'Spore-Spitter',     role: 'ranged',   mesh: 'spitter', mat: 17, seed: 0.88, scale: 0.92, hp: 56,  dmg: 10, speed: 5.2, atkRange: 18,  aggroR: 30, cd: 2.3, weakTo: 'slash',  drops: { spirit_dew: 1, resin: 2 } },
-  briar_brute:      { name: 'Briar-Brute',       role: 'brute',    mesh: 'briar',  mat: 17, seed: 0.88, scale: 0.88, hp: 145, dmg: 18, speed: 4.4, atkRange: 3.0, aggroR: 26, cd: 1.9, weakTo: 'slash',  drops: { wood: 4, spirit_dew: 2, resin: 2 } },
+  rootling:         { name: 'Rootling',          role: 'melee',    mesh: 'rootling', mat: 17, seed: 0.88, scale: 0.84, hp: 50,  dmg: 10, speed: 6.6, atkRange: 2.3, aggroR: 28, cd: 1.2, weakTo: 'slash', fam: 'plant', atk: 'slash',  drops: { wood: 2, resin: 1, fiber: 2 } },
+  spore_spitter:    { name: 'Spore-Spitter',     role: 'ranged',   mesh: 'spitter', mat: 17, seed: 0.88, scale: 0.92, hp: 56,  dmg: 10, speed: 5.2, atkRange: 18,  aggroR: 30, cd: 2.3, weakTo: 'slash', fam: 'plant', atk: 'poison',  drops: { spirit_dew: 1, resin: 2 } },
+  briar_brute:      { name: 'Briar-Brute',       role: 'brute',    mesh: 'briar',  mat: 17, seed: 0.88, scale: 0.88, hp: 145, dmg: 18, speed: 4.4, atkRange: 3.0, aggroR: 26, cd: 1.9, weakTo: 'slash', fam: 'plant', atk: 'pierce',  drops: { wood: 4, spirit_dew: 2, resin: 2 } },
 
   // Group 4 — Iron Scrap-Jacks (Automaton Hatch · North)
-  rivet_hound:      { name: 'Rivet-Hound',       role: 'melee',    mesh: 'rivet', mat: 18, seed: 0.42, scale: 0.96, hp: 90,  dmg: 16, speed: 7.4, atkRange: 2.5, aggroR: 32, cd: 1.1, weakTo: 'blunt',  drops: { coal: 2, ore_copper: 2 } },
-  scrap_jack:       { name: 'Scrap-Jack',        role: 'melee',    mesh: 'jack', mat: 18, seed: 0.42, scale: 0.78, hp: 135, dmg: 20, speed: 5.5, atkRange: 2.8, aggroR: 30, cd: 1.5, weakTo: 'blunt',  drops: { steel_plate: 1, coal: 2 } },
-  heavy_loader:     { name: 'Heavy Loader',      role: 'brute',    mesh: 'loader', mat: 18, seed: 0.42, scale: 1.05, hp: 220, dmg: 28, speed: 4.0, atkRange: 3.3, aggroR: 28, cd: 2.2, weakTo: 'blunt',  drops: { steel_plate: 2, copper_wire: 2 } },
+  rivet_hound:      { name: 'Rivet-Hound',       role: 'melee',    mesh: 'rivet', mat: 18, seed: 0.42, scale: 0.96, hp: 90,  dmg: 16, speed: 7.4, atkRange: 2.5, aggroR: 32, cd: 1.1, weakTo: 'blunt', fam: 'construct', atk: 'pierce',  drops: { coal: 2, ore_copper: 2 } },
+  scrap_jack:       { name: 'Scrap-Jack',        role: 'melee',    mesh: 'jack', mat: 18, seed: 0.42, scale: 0.78, hp: 135, dmg: 20, speed: 5.5, atkRange: 2.8, aggroR: 30, cd: 1.5, weakTo: 'blunt', fam: 'construct', atk: 'slash',  drops: { steel_plate: 1, coal: 2 } },
+  heavy_loader:     { name: 'Heavy Loader',      role: 'brute',    mesh: 'loader', mat: 18, seed: 0.42, scale: 1.05, hp: 220, dmg: 28, speed: 4.0, atkRange: 3.3, aggroR: 28, cd: 2.2, weakTo: 'blunt', fam: 'construct', atk: 'blunt',  drops: { steel_plate: 2, copper_wire: 2 } },
 
   // Group 5 — Solaris Drones (Drone Relay Pod · South)
-  scout_skimmer:    { name: 'Scout-Skimmer',     role: 'ranged',   mesh: 'skimmer',  mat: 18, seed: 0.88, scale: 0.95, hp: 78,  dmg: 14, speed: 7.2, atkRange: 20,  aggroR: 34, cd: 1.8, weakTo: 'blunt',  hoverY: 2.0, drops: { silicon: 2, copper_wire: 1 } },
-  aegis_drone:      { name: 'Aegis-Drone',       role: 'healer',   mesh: 'aegis',  mat: 18, seed: 0.88, scale: 1.15, hp: 120, dmg: 12, speed: 5.6, atkRange: 18,  aggroR: 32, cd: 2.6, weakTo: 'blunt',  hoverY: 2.2, drops: { silicon: 2, optic_chip: 1 } },
-  sniper_node:      { name: 'Sniper-Node',       role: 'ranged',   mesh: 'node',  mat: 18, seed: 0.88, scale: 1.05, hp: 92,  dmg: 24, speed: 5.0, atkRange: 28,  aggroR: 38, cd: 2.7, weakTo: 'pierce', hoverY: 2.6, drops: { optic_chip: 1, silicon: 3 } },
+  scout_skimmer:    { name: 'Scout-Skimmer',     role: 'ranged',   mesh: 'skimmer',  mat: 18, seed: 0.88, scale: 0.95, hp: 78,  dmg: 14, speed: 7.2, atkRange: 20,  aggroR: 34, cd: 1.8, weakTo: 'blunt', fam: 'drone', atk: 'electric',  hoverY: 2.0, drops: { silicon: 2, copper_wire: 1 } },
+  aegis_drone:      { name: 'Aegis-Drone',       role: 'healer',   mesh: 'aegis',  mat: 18, seed: 0.88, scale: 1.15, hp: 120, dmg: 12, speed: 5.6, atkRange: 18,  aggroR: 32, cd: 2.6, weakTo: 'blunt', fam: 'drone', atk: 'electric',  hoverY: 2.2, drops: { silicon: 2, optic_chip: 1 } },
+  sniper_node:      { name: 'Sniper-Node',       role: 'ranged',   mesh: 'node',  mat: 18, seed: 0.88, scale: 1.05, hp: 92,  dmg: 24, speed: 5.0, atkRange: 28,  aggroR: 38, cd: 2.7, weakTo: 'pierce', fam: 'drone', atk: 'ballistic', hoverY: 2.6, drops: { optic_chip: 1, silicon: 3 } },
 
   // Ring 1 Solitary Roamers (Sub-Biome-Specific Predators & Guardians)
-  scrap_hulk:       { name: 'Ironhide Scrap-Hulk', role: 'solitary', mesh: 'hulk',   mat: 18, seed: 0.42, scale: 1.15, hp: 165, dmg: 19, speed: 5.6, atkRange: 3.1, aggroR: 30, cd: 1.8, weakTo: 'pierce', drops: { coal: 3, ore_copper: 3, hide: 2, bone: 2 } },
-  mirror_strider:   { name: 'Mirror-Strider',      role: 'ranged',   mesh: 'strider', mat: 18, seed: 0.88, scale: 1.12, hp: 140, dmg: 17, speed: 6.2, atkRange: 22,  aggroR: 34, cd: 2.0, weakTo: 'blunt',  drops: { silicon: 3, copper_wire: 2, sinew: 2 } },
-  ash_hound:        { name: 'Ash-Hound Alpha',     role: 'solitary', mesh: 'hound',   mat: 17, seed: 0.42, scale: 1.05, hp: 145, dmg: 18, speed: 7.2, atkRange: 2.8, aggroR: 32, cd: 1.4, weakTo: 'pierce', drops: { void_salt: 2, hide: 2, raw_meat: 2 } },
-  moss_stag:        { name: 'Moss-Stag Guardian',  role: 'solitary', mesh: 'stag',   mat: 17, seed: 0.88, scale: 1.20, hp: 175, dmg: 20, speed: 6.0, atkRange: 3.2, aggroR: 28, cd: 1.7, weakTo: 'slash',  drops: { spirit_dew: 2, antler: 2, hide: 2, raw_meat: 2 } },
-  alpha_wolf:       { name: 'Alpha Timber Wolf',   role: 'solitary', mesh: 'wolf',   mat: 15, seed: 0.20, scale: 1.08, hp: 150, dmg: 18, speed: 7.4, atkRange: 2.8, aggroR: 32, cd: 1.3, weakTo: 'slash',  drops: { hide: 3, sinew: 2, bone: 2, raw_meat: 2 } },
+  scrap_hulk:       { name: 'Ironhide Scrap-Hulk', role: 'solitary', mesh: 'hulk',   mat: 18, seed: 0.42, scale: 1.15, hp: 165, dmg: 19, speed: 5.6, atkRange: 3.1, aggroR: 30, cd: 1.8, weakTo: 'pierce', fam: 'construct', atk: 'blunt', drops: { coal: 3, ore_copper: 3, hide: 2, bone: 2 } },
+  mirror_strider:   { name: 'Mirror-Strider',      role: 'ranged',   mesh: 'strider', mat: 18, seed: 0.88, scale: 1.12, hp: 140, dmg: 17, speed: 6.2, atkRange: 22,  aggroR: 34, cd: 2.0, weakTo: 'blunt', fam: 'drone', atk: 'electric',  drops: { silicon: 3, copper_wire: 2, sinew: 2 } },
+  ash_hound:        { name: 'Ash-Hound Alpha',     role: 'solitary', mesh: 'hound',   mat: 17, seed: 0.42, scale: 1.05, hp: 145, dmg: 18, speed: 7.2, atkRange: 2.8, aggroR: 32, cd: 1.4, weakTo: 'pierce', fam: 'ember', atk: 'fire', drops: { void_salt: 2, hide: 2, raw_meat: 2 } },
+  moss_stag:        { name: 'Moss-Stag Guardian',  role: 'solitary', mesh: 'stag',   mat: 17, seed: 0.88, scale: 1.20, hp: 175, dmg: 20, speed: 6.0, atkRange: 3.2, aggroR: 28, cd: 1.7, weakTo: 'slash', fam: 'beast', atk: 'pierce', res: { holy: 0.7, dark: 1.2 },  drops: { spirit_dew: 2, antler: 2, hide: 2, raw_meat: 2 } },
+  alpha_wolf:       { name: 'Alpha Timber Wolf',   role: 'solitary', mesh: 'wolf',   mat: 15, seed: 0.20, scale: 1.08, hp: 150, dmg: 18, speed: 7.4, atkRange: 2.8, aggroR: 32, cd: 1.3, weakTo: 'slash', fam: 'beast', atk: 'pierce', res: { ice: 0.7 },  drops: { hide: 3, sinew: 2, bone: 2, raw_meat: 2 } },
 
   // Solitary Giants (Ring 2–3 Roamers & Rare Elites with signature abilities)
-  siege_walker:       { name: 'Siege-Walker',       role: 'solitary', special: 'barrage',  mesh: 'siege',  mat: 18, seed: 0.42, scale: 1.45, hp: 380,  dmg: 34, speed: 4.3, atkRange: 3.8, aggroR: 36, cd: 2.3, weakTo: 'blunt',  drops: { steel_plate: 4, mech_frame: 1, uranium_rod: 1 } },
-  prism_sentinel:     { name: 'Prism Sentinel',     role: 'ranged',   special: 'tribeam',  mesh: 'sentinel',   mat: 18, seed: 0.88, scale: 1.65, hp: 340,  dmg: 30, speed: 5.6, atkRange: 28,  aggroR: 38, cd: 2.2, weakTo: 'blunt',  hoverY: 2.8, drops: { optic_chip: 3, silicon: 6, mana_core: 1 } },
-  obsidian_golem:     { name: 'Obsidian Golem',     role: 'solitary', special: 'slam',     mesh: 'golem',   mat: 17, seed: 0.42, scale: 1.38, hp: 420,  dmg: 36, speed: 4.1, atkRange: 4.2, aggroR: 34, cd: 2.4, weakTo: 'blunt',  drops: { void_salt: 4, mana_core: 1, stone_brick: 6 } },
-  briar_warden:       { name: 'Briar-Warden',       role: 'solitary', special: 'regen',    mesh: 'briar',   mat: 17, seed: 0.88, scale: 1.42, hp: 390,  dmg: 32, speed: 4.4, atkRange: 4.0, aggroR: 34, cd: 2.2, weakTo: 'slash',  drops: { spirit_dew: 4, resin: 6, wood: 10 } },
+  siege_walker:       { name: 'Siege-Walker',       role: 'solitary', special: 'barrage',  mesh: 'siege',  mat: 18, seed: 0.42, scale: 1.45, hp: 380,  dmg: 34, speed: 4.3, atkRange: 3.8, aggroR: 36, cd: 2.3, weakTo: 'blunt', fam: 'construct', atk: 'blunt', bolt: 'ballistic',  drops: { steel_plate: 4, mech_frame: 1, uranium_rod: 1 } },
+  prism_sentinel:     { name: 'Prism Sentinel',     role: 'ranged',   special: 'tribeam',  mesh: 'sentinel',   mat: 18, seed: 0.88, scale: 1.65, hp: 340,  dmg: 30, speed: 5.6, atkRange: 28,  aggroR: 38, cd: 2.2, weakTo: 'blunt', fam: 'drone', atk: 'fire', res: { holy: 0.6 },  hoverY: 2.8, drops: { optic_chip: 3, silicon: 6, mana_core: 1 } },
+  obsidian_golem:     { name: 'Obsidian Golem',     role: 'solitary', special: 'slam',     mesh: 'golem',   mat: 17, seed: 0.42, scale: 1.38, hp: 420,  dmg: 36, speed: 4.1, atkRange: 4.2, aggroR: 34, cd: 2.4, weakTo: 'blunt', fam: 'stone', atk: 'blunt',  drops: { void_salt: 4, mana_core: 1, stone_brick: 6 } },
+  briar_warden:       { name: 'Briar-Warden',       role: 'solitary', special: 'regen',    mesh: 'briar',   mat: 17, seed: 0.88, scale: 1.42, hp: 390,  dmg: 32, speed: 4.4, atkRange: 4.0, aggroR: 34, cd: 2.2, weakTo: 'slash', fam: 'plant', atk: 'pierce',  drops: { spirit_dew: 4, resin: 6, wood: 10 } },
 
   // Group 6 — Chitin Brood Hive Insects & Arachnids (small -> giant)
-  acid_beetle:        { name: 'Acid Beetle',          role: 'melee',    mesh: 'beetle',  mat: 6,  seed: 0.35, scale: 0.62, hp: 52,   dmg: 11, speed: 7.2, atkRange: 2.2, aggroR: 28, cd: 1.1, weakTo: 'blunt',  drops: { resin: 1, bone: 1, sinew: 1 } },
-  swarm_wasp:         { name: 'Swarm Wasp',           role: 'ranged',   mesh: 'wasp',  mat: 15, seed: 0.42, scale: 0.58, hp: 42,   dmg: 10, speed: 7.8, atkRange: 17,  aggroR: 32, cd: 1.8, weakTo: 'slash',  hoverY: 2.0, drops: { resin: 2, sinew: 1 } },
-  horned_scarab:      { name: 'Horned Scarab',        role: 'brute',    mesh: 'scarab',  mat: 18, seed: 0.42, scale: 1.05, hp: 165,  dmg: 22, speed: 4.8, atkRange: 2.8, aggroR: 28, cd: 1.8, weakTo: 'blunt',  drops: { ore_copper: 2, resin: 2, bone: 2 } },
-  dread_scorpion:     { name: 'Dread Scorpion',       role: 'solitary', special: 'barrage',  mesh: 'scorpion',  mat: 15, seed: 0.25, scale: 1.45, hp: 270,  dmg: 26, speed: 5.5, atkRange: 3.4, aggroR: 34, cd: 1.7, weakTo: 'blunt',  drops: { silicon: 3, resin: 4, bone: 4, sinew: 3 } },
-  broodmother:        { name: 'Broodmother Arachnid', role: 'solitary', special: 'barrage',  mesh: 'spider',  mat: 17, seed: 0.42, scale: 1.85, hp: 440,  dmg: 32, speed: 5.2, atkRange: 3.8, aggroR: 36, cd: 1.9, weakTo: 'slash',  drops: { void_salt: 4, resin: 6, sinew: 5, mana_shard: 3 } },
+  acid_beetle:        { name: 'Acid Beetle',          role: 'melee',    mesh: 'beetle',  mat: 6,  seed: 0.35, scale: 0.62, hp: 52,   dmg: 11, speed: 7.2, atkRange: 2.2, aggroR: 28, cd: 1.1, weakTo: 'blunt', fam: 'insect', atk: 'acid', res: { acid: 0 },  drops: { resin: 1, bone: 1, sinew: 1 } },
+  swarm_wasp:         { name: 'Swarm Wasp',           role: 'ranged',   mesh: 'wasp',  mat: 15, seed: 0.42, scale: 0.58, hp: 42,   dmg: 10, speed: 7.8, atkRange: 17,  aggroR: 32, cd: 1.8, weakTo: 'slash', fam: 'insect', atk: 'poison',  hoverY: 2.0, drops: { resin: 2, sinew: 1 } },
+  horned_scarab:      { name: 'Horned Scarab',        role: 'brute',    mesh: 'scarab',  mat: 18, seed: 0.42, scale: 1.05, hp: 165,  dmg: 22, speed: 4.8, atkRange: 2.8, aggroR: 28, cd: 1.8, weakTo: 'blunt', fam: 'insect', atk: 'pierce',  drops: { ore_copper: 2, resin: 2, bone: 2 } },
+  dread_scorpion:     { name: 'Dread Scorpion',       role: 'solitary', special: 'barrage',  mesh: 'scorpion',  mat: 15, seed: 0.25, scale: 1.45, hp: 270,  dmg: 26, speed: 5.5, atkRange: 3.4, aggroR: 34, cd: 1.7, weakTo: 'blunt', fam: 'insect', atk: 'poison',  drops: { silicon: 3, resin: 4, bone: 4, sinew: 3 } },
+  broodmother:        { name: 'Broodmother Arachnid', role: 'solitary', special: 'barrage',  mesh: 'spider',  mat: 17, seed: 0.42, scale: 1.85, hp: 440,  dmg: 32, speed: 5.2, atkRange: 3.8, aggroR: 36, cd: 1.9, weakTo: 'slash', fam: 'insect', atk: 'pierce', bolt: 'poison',  drops: { void_salt: 4, resin: 6, sinew: 5, mana_shard: 3 } },
 
   // Snakes & Giant Serpents (small -> giant)
-  sand_viper:         { name: 'Sand Viper',           role: 'melee',    mesh: 'viper', mat: 15, seed: 0.42, scale: 0.62, hp: 45,   dmg: 14, speed: 7.6, atkRange: 2.4, aggroR: 26, cd: 1.1, weakTo: 'slash',  drops: { hide: 1, raw_meat: 1, sinew: 1 } },
-  moss_adder:         { name: 'Moss Adder',           role: 'melee',    mesh: 'adder', mat: 6,  seed: 0.40, scale: 0.66, hp: 50,   dmg: 14, speed: 7.4, atkRange: 2.4, aggroR: 26, cd: 1.1, weakTo: 'slash',  drops: { hide: 1, raw_meat: 1, resin: 1 } },
-  cinder_cobra:       { name: 'Spitting Cinder-Cobra',role: 'ranged',   mesh: 'cobra', mat: 17, seed: 0.42, scale: 0.96, hp: 115,  dmg: 18, speed: 6.2, atkRange: 19,  aggroR: 32, cd: 1.8, weakTo: 'pierce', drops: { void_salt: 2, hide: 2, raw_meat: 2 } },
-  giant_basilisk:     { name: 'Giant Basilisk',       role: 'solitary', special: 'barrage',  mesh: 'basilisk', mat: 17, seed: 0.88, scale: 2.10, hp: 460,  dmg: 36, speed: 5.4, atkRange: 4.2, aggroR: 36, cd: 2.0, weakTo: 'pierce', drops: { spirit_dew: 4, hide: 6, bone: 6, mana_core: 1 } },
+  sand_viper:         { name: 'Sand Viper',           role: 'melee',    mesh: 'viper', mat: 15, seed: 0.42, scale: 0.62, hp: 45,   dmg: 14, speed: 7.6, atkRange: 2.4, aggroR: 26, cd: 1.1, weakTo: 'slash', fam: 'serpent', atk: 'poison',  drops: { hide: 1, raw_meat: 1, sinew: 1 } },
+  moss_adder:         { name: 'Moss Adder',           role: 'melee',    mesh: 'adder', mat: 6,  seed: 0.40, scale: 0.66, hp: 50,   dmg: 14, speed: 7.4, atkRange: 2.4, aggroR: 26, cd: 1.1, weakTo: 'slash', fam: 'serpent', atk: 'poison',  drops: { hide: 1, raw_meat: 1, resin: 1 } },
+  cinder_cobra:       { name: 'Spitting Cinder-Cobra',role: 'ranged',   mesh: 'cobra', mat: 17, seed: 0.42, scale: 0.96, hp: 115,  dmg: 18, speed: 6.2, atkRange: 19,  aggroR: 32, cd: 1.8, weakTo: 'pierce', fam: 'serpent', atk: 'fire', res: { fire: 0.2 }, drops: { void_salt: 2, hide: 2, raw_meat: 2 } },
+  giant_basilisk:     { name: 'Giant Basilisk',       role: 'solitary', special: 'barrage',  mesh: 'basilisk', mat: 17, seed: 0.88, scale: 2.10, hp: 460,  dmg: 36, speed: 5.4, atkRange: 4.2, aggroR: 36, cd: 2.0, weakTo: 'pierce', fam: 'serpent', atk: 'pierce', bolt: 'acid', drops: { spirit_dew: 4, hide: 6, bone: 6, mana_core: 1 } },
 
   // Gloom Moth: night hunter of the western woods (flight in moth.js)
-  gloom_moth:         { name: 'Gloom Moth',           role: 'swoop',    nocturnal: true,     mesh: 'moth',    mat: 21, seed: 0.42, scale: 1.35, hp: 130,  dmg: 20, speed: 7.0, atkRange: 2.1, aggroR: 28, cd: 1.5, weakTo: 'pierce', drops: { void_salt: 2, mana_shard: 2, fiber: 6, sinew: 2 } },
+  gloom_moth:         { name: 'Gloom Moth',           role: 'swoop',    nocturnal: true,     mesh: 'moth',    mat: 21, seed: 0.42, scale: 1.35, hp: 130,  dmg: 20, speed: 7.0, atkRange: 2.1, aggroR: 28, cd: 1.5, weakTo: 'pierce', fam: 'shadow', atk: 'dark', drops: { void_salt: 2, mana_shard: 2, fiber: 6, sinew: 2 } },
   // Dragons & Wyverns (aerial predators & Ring 3 mountain apex boss)
-  ash_wyvern:         { name: 'Ash-Wing Wyvern',      role: 'ranged',   special: 'tribeam',  mesh: 'wyvern',  mat: 17, seed: 0.42, scale: 1.45, hp: 420,  dmg: 34, speed: 7.2, atkRange: 28,  aggroR: 42, cd: 2.1, weakTo: 'pierce', hoverY: 3.4, drops: { void_salt: 4, hide: 6, bone: 5, mana_shard: 4 } },
-  elder_dragon:       { name: '👑 Elder Dragon',       role: 'solitary', special: 'barrage5', mesh: 'dragon',  mat: 17, seed: 0.42, scale: 2.35, hp: 1150, dmg: 52, speed: 6.8, atkRange: 5.2, aggroR: 50, cd: 2.0, weakTo: 'pierce', hoverY: 4.4, drops: { mana_core: 4, void_salt: 8, steel_plate: 6, spirit_dew: 6 } },
+  ash_wyvern:         { name: 'Ash-Wing Wyvern',      role: 'ranged',   special: 'tribeam',  mesh: 'wyvern',  mat: 17, seed: 0.42, scale: 1.45, hp: 420,  dmg: 34, speed: 7.2, atkRange: 28,  aggroR: 42, cd: 2.1, weakTo: 'pierce', fam: 'dragon', atk: 'fire', hoverY: 3.4, drops: { void_salt: 4, hide: 6, bone: 5, mana_shard: 4 } },
+  elder_dragon:       { name: '👑 Elder Dragon',       role: 'solitary', special: 'barrage5', mesh: 'dragon',  mat: 17, seed: 0.42, scale: 2.35, hp: 1150, dmg: 52, speed: 6.8, atkRange: 5.2, aggroR: 50, cd: 2.0, weakTo: 'pierce', fam: 'dragon', atk: 'slash', bolt: 'fire', hoverY: 4.4, drops: { mana_core: 4, void_salt: 8, steel_plate: 6, spirit_dew: 6 } },
 
   // Mythical Beasts (Griffins & War-Zone Chimeras)
-  crag_griffin:       { name: 'Crag Griffin',         role: 'solitary', special: 'barrage',  mesh: 'griffin',  mat: 15, seed: 0.42, scale: 1.28, hp: 245,  dmg: 25, speed: 7.4, atkRange: 3.2, aggroR: 36, cd: 1.6, weakTo: 'pierce', hoverY: 1.8, drops: { hide: 4, bone: 4, sinew: 4, raw_meat: 3 } },
-  war_chimera:        { name: 'War-Zone Chimera',     role: 'solitary', special: 'barrage',  mesh: 'chimera',  mat: 17, seed: 0.42, scale: 1.58, hp: 480,  dmg: 36, speed: 6.6, atkRange: 3.8, aggroR: 38, cd: 1.8, weakTo: 'slash',  drops: { void_salt: 4, steel_plate: 4, mana_core: 1, hide: 5 } },
+  crag_griffin:       { name: 'Crag Griffin',         role: 'solitary', special: 'barrage',  mesh: 'griffin',  mat: 15, seed: 0.42, scale: 1.28, hp: 245,  dmg: 25, speed: 7.4, atkRange: 3.2, aggroR: 36, cd: 1.6, weakTo: 'pierce', fam: 'beast', atk: 'slash', res: { electric: 1.2 }, hoverY: 1.8, drops: { hide: 4, bone: 4, sinew: 4, raw_meat: 3 } },
+  war_chimera:        { name: 'War-Zone Chimera',     role: 'solitary', special: 'barrage',  mesh: 'chimera',  mat: 17, seed: 0.42, scale: 1.58, hp: 480,  dmg: 36, speed: 6.6, atkRange: 3.8, aggroR: 38, cd: 1.8, weakTo: 'slash', fam: 'beast', atk: 'slash', bolt: 'fire', res: { fire: 0.6 },  drops: { void_salt: 4, steel_plate: 4, mana_core: 1, hide: 5 } },
 
   // Ring 3 Capital Guardians (Rare Boss-Class Endgame Encounters)
-  fission_colossus:   { name: '👑 Fission Colossus',   role: 'solitary', special: 'barrage5', mesh: 'colossus',  mat: 18, seed: 0.42, scale: 2.15, hp: 950,  dmg: 46, speed: 4.6, atkRange: 4.8, aggroR: 44, cd: 2.1, weakTo: 'blunt',  drops: { uranium_rod: 3, steel_plate: 8, mech_frame: 2 } },
-  solaris_archon:     { name: '👑 Solaris Archon',     role: 'ranged',   special: 'tribeam5', mesh: 'archon', mat: 18, seed: 0.88, scale: 2.25, hp: 860,  dmg: 42, speed: 6.4, atkRange: 34,  aggroR: 46, cd: 2.0, weakTo: 'blunt',  drops: { optic_chip: 5, silicon: 10, mana_core: 2 } },
-  abyssal_gatekeeper: { name: '👑 Abyssal Gatekeeper', role: 'solitary', special: 'slam',     mesh: 'gatekeeper',   mat: 17, seed: 0.42, scale: 2.05, hp: 1020, dmg: 48, speed: 4.5, atkRange: 5.0, aggroR: 44, cd: 2.2, weakTo: 'blunt',  drops: { void_salt: 6, mana_core: 3, stone_brick: 10 } },
-  planar_elder:       { name: '👑 Planar Elder',       role: 'solitary', special: 'regen5',   mesh: 'elder',   mat: 17, seed: 0.88, scale: 2.10, hp: 940,  dmg: 44, speed: 4.7, atkRange: 4.8, aggroR: 44, cd: 2.1, weakTo: 'slash',  drops: { spirit_dew: 6, mana_core: 3, resin: 10 } },
+  fission_colossus:   { name: '👑 Fission Colossus',   role: 'solitary', special: 'barrage5', mesh: 'colossus',  mat: 18, seed: 0.42, scale: 2.15, hp: 950,  dmg: 46, speed: 4.6, atkRange: 4.8, aggroR: 44, cd: 2.1, weakTo: 'blunt', fam: 'construct', atk: 'blunt', bolt: 'fire', res: { fire: 0.4 },  drops: { uranium_rod: 3, steel_plate: 8, mech_frame: 2 } },
+  solaris_archon:     { name: '👑 Solaris Archon',     role: 'ranged',   special: 'tribeam5', mesh: 'archon', mat: 18, seed: 0.88, scale: 2.25, hp: 860,  dmg: 42, speed: 6.4, atkRange: 34,  aggroR: 46, cd: 2.0, weakTo: 'blunt', fam: 'drone', atk: 'holy', res: { holy: 0.3, dark: 1.3 },  drops: { optic_chip: 5, silicon: 10, mana_core: 2 } },
+  abyssal_gatekeeper: { name: '👑 Abyssal Gatekeeper', role: 'solitary', special: 'slam',     mesh: 'gatekeeper',   mat: 17, seed: 0.42, scale: 2.05, hp: 1020, dmg: 48, speed: 4.5, atkRange: 5.0, aggroR: 44, cd: 2.2, weakTo: 'blunt', fam: 'shadow', atk: 'dark', res: { arcane: 0.7 },  drops: { void_salt: 6, mana_core: 3, stone_brick: 10 } },
+  planar_elder:       { name: '👑 Planar Elder',       role: 'solitary', special: 'regen5',   mesh: 'elder',   mat: 17, seed: 0.88, scale: 2.10, hp: 940,  dmg: 44, speed: 4.7, atkRange: 4.8, aggroR: 44, cd: 2.1, weakTo: 'slash', fam: 'spirit', atk: 'arcane',  drops: { spirit_dew: 6, mana_core: 3, resin: 10 } },
 };
 
 export function rollStars(rng, ring = 1) {

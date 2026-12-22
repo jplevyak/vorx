@@ -1680,7 +1680,7 @@ export function* makeChunk(D, T, ci, cj) {
       nodes.push({
         id, name: `${def.icon} ${def.name} [Spawner]`, type: 'spawner', kind: def.id, spawnerKind: kind,
         ring: sp.card.ring, x, y: sp.h + 1.3 * sc, z, r: 1.5 * sc, h: 2.6 * sc,
-        hp, maxHp: hp, drops: { ...def.drops }, weakTo: def.weakTo,
+        hp, maxHp: hp, drops: { ...def.drops },
         bufKind: 'spawners', variant: kind, instIdx, sphRefs: [], capRefs: [], dead: false,
         spawnTimer: rr(2, 6),
       });

@@ -9,6 +9,7 @@ import { roundRocks } from '../world/outcrops.js';
 import { upCliff } from '../world/relief.js';
 import { stepMoth } from './moth.js';
 import { ITEMS } from './items.js';
+import { DMG_TYPE_META } from './damage.js';
 import { SPAWNER_DEFS, MOB_DEFS, rollStars, starStats } from './encounters.js';
 
 export const DYN_MOB_KEYS = ['moth', ...CREATURES];
@@ -26,6 +27,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
   const dynMobs = [];
   const enemyBolts = [];
   let dynMobSeq = 1;
+  const hit = (amount, type, what) => player.takeDamage(amount, (n) => `${what} (-${n} HP ${DMG_TYPE_META[type].icon})`, type);
   const dynMobBufs = Object.fromEntries(DYN_MOB_KEYS.map((k) => [
     k,
     { n: 0, buf: device.createBuffer({ size: MAX_DYN_MOBS * 48, usage: BU.VERTEX | BU.COPY_DST }), data: new Float32Array(MAX_DYN_MOBS * 12) },
@@ -60,7 +62,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       aggroR: def.aggroR,
       cd: def.cd,
       atkT: 0.6 + Math.random() * 0.6,
-      weakTo: def.weakTo,
+      atk: def.atk, bolt: def.bolt || def.atk,
       hoverY: def.hoverY || 0,
       r: (BIG[def.mesh] || 0.72) * st.scale,
       creature: CREATURES.includes(def.mesh), cseed: creatureSeed(def.mesh, Math.random()),
@@ -168,8 +170,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         const did = stepMoth(m, { dt, px, py, pz, dark, lit, canAggro, landH, lures, sfx: playSfx });
         if (did === 'gone') { m.nest.spawned = false; dynMobs.splice(i, 1); continue; }
         if (did === 'hit') {
-          const taken = max(2, round(m.dmg * (1 - min(0.65, (player.state.augBonuses?.armor || 0) * 0.025))));
-          player.takeDamage(taken, `${m.name} swept down on you! (-${taken} HP)`);
+          hit(m.dmg, m.atk, `${m.name} swept down on you!`);
           onDamageFlash(1.0); playSfx('bite');
         }
       } else if (m.aggro && dP > 0.1) {
@@ -191,7 +192,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           enemyBolts.push({
             x: bx, y: by, z: bz,
             vx: (aimX / len) * spd, vy: (aimY / len) * spd, vz: (aimZ / len) * spd,
-            dmg: max(4, round(m.dmg * dmgMul)), life: 2.4, src: m.name,
+            dmg: max(4, round(m.dmg * dmgMul)), dmgType: m.bolt, life: 2.4, src: m.name,
             mat: m.mat === 17 ? 17 : 20,
           });
           m.swingT = m.swingDur = 0.32;
@@ -261,10 +262,8 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             const nzP = m.z + (mz / mLen) * m.speed * spdMul * dt;
             walkTo(m, nxP, nzP);
           } else if (m.atkT <= 0) {
-            const arm = player.state.augBonuses?.armor || 0;
-            const hitMul = m.special === 'slam' ? 1.25 : 1.0;
-            const taken = max(2, round(m.dmg * hitMul * (1 - min(0.65, arm * 0.025))));
-            player.takeDamage(taken, m.special === 'slam' ? `💥 ${m.name} ground-slam! (-${taken} HP)` : `${m.name} struck you! (-${taken} HP)`);
+            if (m.special === 'slam') hit(round(m.dmg * 1.25), m.atk, `💥 ${m.name} ground-slam!`);
+            else hit(m.dmg, m.atk, `${m.name} struck you!`);
             onDamageFlash(1.0);
             playSfx('hit');
             m.atkT = m.cd;
@@ -297,9 +296,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       eb.x += eb.vx * dt; eb.y += eb.vy * dt; eb.z += eb.vz * dt; eb.life -= dt;
       if (hypot(eb.x - px, eb.z - pz) < 1.15 && abs(eb.y - py) < 1.35) {
         if (canAggro) {
-          const arm = player.state.augBonuses?.armor || 0;
-          const taken = max(2, round(eb.dmg * (1 - min(0.65, arm * 0.025))));
-          player.takeDamage(taken, `Hit by ${eb.src || 'enemy bolt'}! (-${taken} HP)`);
+          hit(eb.dmg, eb.dmgType, `Hit by ${eb.src || 'enemy bolt'}!`);
           onDamageFlash(0.85);
           playSfx('hit');
         }

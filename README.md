@@ -58,6 +58,7 @@ npm run build      # single-file production bundle -> dist/index.html
 - [x] **Milestone 12 — South (Solaris Lattice — Precision High-Tech)**: Silicon/optic chips, Laser Rifle, daylight- and cloud-scaled Solar Array (`☀️`), autonomous Drone Hub (`🛸`), and **Star-Drive Core** (`🌌`) capstone.
 - [x] **Milestone 13 — West & East (Magic Axis)**: Alchemical Alembic (`⚗️`) & potions, Bind Ash-Imp / Verdant Mend / Mind Sight spells, **Planetary Gate** (`🌀`) fast travel, Spirit Sanctuary (`🌳`), and **Planar Altar** (`✨`) capstone.
 - [x] **Milestone 14 — Dual Endgame Convergence & Victory**: Combine North + South capstones to launch the **Interstellar Starship**, or West + East capstones to cross the **Interplanar Gate**, with Victory & Ascension epilogue and New-Planet seed reset.
+- [x] **Damage Types & Resistances**: 13 types in four groups — physical (slash, blunt, pierce, ballistic), elemental (fire, ice, electric), mystic (arcane, holy, dark) and affliction (poison, bleed, acid). Creatures resist by family with their own exceptions, enemies strike with types of their own, and armor, rings, meals and potions protect against particular ones (`src/game/damage.js`)
 
 ## License
 

@@ -3,7 +3,8 @@
 // ============================================================================
 import { canPick } from '../world/fruits.js';
 import { seedKind } from '../world/planting.js';
-import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS, MOB_RESIST, DMG_TYPE_META } from '../game/items.js';
+import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS } from '../game/items.js';
+import { DMG_TYPE_META, profileText, resistText } from '../game/damage.js';
 import { SANCTUM_FORGES, recipesForSanctum } from '../game/sanctums.js';
 import { CIV_META, LORE_ENTRIES } from '../game/lore.js';
 import { AUGMENTS, AUG_LIST, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS } from '../game/augments.js';
@@ -253,9 +254,10 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     const def = ITEMS[id];
     if (!def) return '';
     const stats = [];
-    if (def.kind === 'tool' || def.kind === 'mana' || def.kind === 'gun' || def.kind === 'laser') {
+    if (def.kind === 'tool' || def.kind === 'mana' || def.kind === 'gun' || def.kind === 'laser' || def.kind === 'wand') {
       if (def.unique) stats.push('✨ UNIQUE RELIC');
-      if (def.dmgType && DMG_TYPE_META[def.dmgType]) stats.push(`${DMG_TYPE_META[def.dmgType].icon} ${DMG_TYPE_META[def.dmgType].label}`);
+      if (def.ammoType && def.ammoType !== 'stone') stats.push('Damage type: by ammo');
+      else if (def.dmgType && DMG_TYPE_META[def.dmgType]) stats.push(`${DMG_TYPE_META[def.dmgType].icon} ${DMG_TYPE_META[def.dmgType].label}`);
       if (def.wclass) stats.push(def.twoHanded ? '2H' : '1H');
       if (def.huntDmg) stats.push(`Dmg ${def.huntDmg}`);
       if (def.atkSpeed) stats.push(`${def.atkSpeed.toFixed(2)}s`);
@@ -264,7 +266,10 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       if (def.crystalDmg > 20) stats.push(`Crystal ${def.crystalDmg}`);
       if (def.range) stats.push(`Range ${def.range}m`); else if (def.reach) stats.push(`Reach ${def.reach}m`);
       if (def.lightR) stats.push(`Light ${def.lightR}m`);
+    } else if (def.kind === 'ammo') {
+      stats.push(`+${def.ammoDmg} ${DMG_TYPE_META[def.dmgType].icon} ${DMG_TYPE_META[def.dmgType].label}`);
     } else if (def.kind === 'food') {
+      if (def.buff?.resist) stats.push(`Resist ${resistText(def.buff.resist)}`);
       if (def.healHp) stats.push(`+${def.healHp} HP`);
       if (def.healSta) stats.push(`+${def.healSta} STA`);
       if (def.healMp) stats.push(`+${def.healMp} MP`);
@@ -1237,7 +1242,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
           : owned
             ? `<button class="m-btn primary" data-aug-equip="${a.id}">Equip</button>`
             : `<button class="m-btn primary" data-aug-craft="${a.id}" ${canForge ? '' : 'disabled'}>Forge</button>`);
-      return `<div class="craft-row" data-aug-id="${a.id}"><div class="cr-ico">${a.icon}</div><div><div class="cr-name">${a.name} <span style="font-size:10px;opacity:.7">(${a.slot} · ${a.axis})</span></div><div class="cr-desc">${a.desc}</div><div class="cr-cost">${costs}</div></div>${act}</div>`;
+      return `<div class="craft-row" data-aug-id="${a.id}"><div class="cr-ico">${a.icon}</div><div><div class="cr-name">${a.name} <span style="font-size:10px;opacity:.7">(${a.slot} · ${a.axis})</span></div><div class="cr-desc">${a.desc}${a.fx.resist ? ` Resist ${resistText(a.fx.resist)}.` : ''}</div><div class="cr-cost">${costs}</div></div>${act}</div>`;
     }).join('');
 
     const bonusPills = [
@@ -1248,6 +1253,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       { ico: '🔮', txt: `×${b.spellMult.toFixed(2)} Spell`, name: 'Spell Power', desc: `Multiplier to Mana spell damage, duration, and healing from equipped arcane gear.` },
       { ico: '🏃', txt: `×${b.moveMult.toFixed(2)} Move`, name: 'Movement Speed', desc: `Multiplier to walking, sprinting, and gliding speed from boots, greaves, and implants.` },
       ...(b.dmgReduce > 0 ? [{ ico: '🛡', txt: `-${Math.round(b.dmgReduce * 100)}% Dmg`, name: 'Damage Reduction', desc: `Incoming damage blocked by equipped armor & active 1H off-hand shield.` }] : []),
+      ...Object.keys(b.resist).map((t) => ({ ico: DMG_TYPE_META[t].icon, txt: `-${Math.round(b.resist[t] * 100)}% ${DMG_TYPE_META[t].label}`, name: `${DMG_TYPE_META[t].label} Resistance`, desc: `Taken off ${DMG_TYPE_META[t].label} damage after Damage Reduction. From gear, food & potions, up to 75%.` })),
     ];
     const bonusHtml = bonusPills.map((p) => `<span class="gb-pill" data-tip-name="${p.name}" data-tip-ico="${p.ico}" data-tip-desc="${p.desc}" title="${p.name}: ${p.desc}">${p.ico} ${p.txt}</span>`).join('');
 
@@ -1461,11 +1467,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'plant' ? '[LMB] Gather Plant' :
         node.type === 'skeleton' ? (node.scanned ? '[E] Read Castaway Journal' : '[E] Search Skeleton & Journal') :
         node.type === 'crystal' ? '[LMB] Harvest' :
-        node.type === 'fauna' ? (() => {
-          const mr = MOB_RESIST[node.kind];
-          return mr ? `[LMB] Hunt · Weak: ${mr.weak} · Resist: ${mr.resist}` : '[LMB] Hunt';
-        })() :
-        node.type === 'dynMob' ? `[LMB] Attack · Weak: ${node.weakTo}` :
+        node.type === 'fauna' ? ['[LMB] Hunt', profileText(node.kind)].filter(Boolean).join(' · ') :
+        node.type === 'dynMob' || node.type === 'spawner' ? `[LMB] Attack · ${profileText(node.kind)}` :
         node.type === 'sanctum_forge' ? `[E] Open ${node.name}` :
         node.type === 'workbench' ? '[E] Open Workbench' :
         node.type === 'campfire' ? '[E] Cook (Tier 1 Campfire)' :
@@ -1611,6 +1614,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
           if (b.staRegenMult) p.push(`+${Math.round(b.staRegenMult * 100)}% STA/s`);
           if (b.mpRegenMult) p.push(`+${Math.round(b.mpRegenMult * 100)}% MP/s`);
           if (b.dmgReduce) p.push(`-${Math.round(b.dmgReduce * 100)}% damage taken`);
+          if (b.resist) p.push(`Resist ${resistText(b.resist)}`);
           if (b.toolMult) p.push(`+${Math.round(b.toolMult * 100)}% damage`);
           if (b.staSave) p.push(`-${Math.round(b.staSave * 100)}% STA used`);
           if (b.o2Save) p.push(`-${Math.round(b.o2Save * 100)}% air used`);

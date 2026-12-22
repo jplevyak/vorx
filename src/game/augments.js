@@ -1,6 +1,8 @@
 // ============================================================================
 // Milestone 10: 7-Layer Augment Stack, Rare-Combo Crafting & Named Synergies
 // ============================================================================
+import { addResist } from './damage.js';
+
 export const MAX_RINGS = 10;
 export const MAX_PIERCINGS = 10;
 export const MAX_TATTOOS = 10;
@@ -23,67 +25,67 @@ export const AUGMENTS = {
     id: 'arm_hide_hood', slot: 'head', name: 'Forager Hide Hood', icon: '🪖', axis: 'neutral', load: 0,
     cost: { hide: 3, fiber: 4 },
     desc: 'Supple wilderness hood: +15 Max HP & +10 Max STA.',
-    fx: { maxHp: 15, maxSta: 10 },
+    fx: { maxHp: 15, maxSta: 10, resist: { ice: 0.10 } },
   },
   arm_steel_helm: {
     id: 'arm_steel_helm', slot: 'head', name: 'Iron Dominion Greathelm', icon: '⛑️', axis: 'tech', load: 1.0,
     cost: { steel_plate: 3, copper_wire: 2 },
     desc: 'Heavy riveted helm: +40 Max HP & 12% damage reduction.',
-    fx: { maxHp: 40, dmgReduce: 0.12 },
+    fx: { maxHp: 40, dmgReduce: 0.12, resist: { slash: 0.10, ballistic: 0.10 } },
   },
   arm_spirit_crown: {
     id: 'arm_spirit_crown', slot: 'head', name: 'Verdant Spirit Circlet', icon: '👑', axis: 'magic', load: 1.0,
     cost: { mana_shard: 3, spirit_dew: 1 },
     desc: 'Eastern resonance crown: +40 Max MP & +2.5 MP/s regen.',
-    fx: { maxMp: 40, mpRegen: 2.5 },
+    fx: { maxMp: 40, mpRegen: 2.5, resist: { dark: 0.15, arcane: 0.10 } },
   },
   arm_hide_vest: {
     id: 'arm_hide_vest', slot: 'body', name: 'Reinforced Hide Vest', icon: '🦺', axis: 'neutral', load: 0,
     cost: { hide: 4, sinew: 2 },
     desc: 'Stitched leather jerkin: +30 Max HP & 8% damage reduction.',
-    fx: { maxHp: 30, dmgReduce: 0.08 },
+    fx: { maxHp: 30, dmgReduce: 0.08, resist: { slash: 0.10, ice: 0.15 } },
   },
   arm_plate_cuirass: {
     id: 'arm_plate_cuirass', slot: 'body', name: 'Heavy Steel Cuirass', icon: '🦾', axis: 'tech', load: 1.5,
     cost: { steel_plate: 5, mech_frame: 1 },
     desc: 'Iron Dominion chestplate: +65 Max HP & 18% damage reduction.',
-    fx: { maxHp: 65, dmgReduce: 0.18 },
+    fx: { maxHp: 65, dmgReduce: 0.18, resist: { slash: 0.15, pierce: 0.15, ballistic: 0.20 } },
   },
   arm_obsidian_robe: {
     id: 'arm_obsidian_robe', slot: 'body', name: 'Obsidian Conclave Mantle', icon: '🧥', axis: 'magic', load: 1.5,
     cost: { mana_core: 1, void_salt: 1, hide: 3 },
     desc: 'Rune-woven mantle: +55 Max MP & +15% spell power.',
-    fx: { maxMp: 55, spellMult: 0.15 },
+    fx: { maxMp: 55, spellMult: 0.15, resist: { arcane: 0.20, dark: 0.20, fire: 0.10 } },
   },
   arm_hide_greaves: {
     id: 'arm_hide_greaves', slot: 'legs', name: 'Trail Hide Leggings', icon: '👖', axis: 'neutral', load: 0,
     cost: { hide: 3, fiber: 3 },
     desc: 'Flexible scout leggings: +20 Max STA & +6% move speed.',
-    fx: { maxSta: 20, moveMult: 0.06 },
+    fx: { maxSta: 20, moveMult: 0.06, resist: { bleed: 0.10 } },
   },
   arm_servo_greaves: {
     id: 'arm_servo_greaves', slot: 'legs', name: 'Solaris Exo-Greaves', icon: '🦿', axis: 'tech', load: 1.2,
     cost: { steel_plate: 3, optic_chip: 1 },
     desc: 'Assisted kinetic greaves: +35 Max STA & +12% move speed.',
-    fx: { maxSta: 35, moveMult: 0.12 },
+    fx: { maxSta: 35, moveMult: 0.12, resist: { electric: 0.15 } },
   },
   arm_bark_leggings: {
     id: 'arm_bark_leggings', slot: 'legs', name: 'Living-Bark Greaves', icon: '🌿', axis: 'magic', load: 1.0,
     cost: { wood: 6, root_heart: 1, mana_shard: 2 },
     desc: 'Eastern regenerative greaves: +30 Max HP & +1.5 HP/s regen.',
-    fx: { maxHp: 30, hpRegen: 1.5 },
+    fx: { maxHp: 30, hpRegen: 1.5, resist: { poison: 0.20, acid: 0.10 } },
   },
   arm_hide_boots: {
     id: 'arm_hide_boots', slot: 'feet', name: 'Leather Trail Boots', icon: '🥾', axis: 'neutral', load: 0,
     cost: { hide: 2, sinew: 2 },
     desc: 'Sturdy hiking boots: +10% move speed & +15 Max STA.',
-    fx: { moveMult: 0.10, maxSta: 15 },
+    fx: { moveMult: 0.10, maxSta: 15, resist: { acid: 0.10 } },
   },
   arm_mag_boots: {
     id: 'arm_mag_boots', slot: 'feet', name: 'Magnetic Thruster Boots', icon: '🧲', axis: 'tech', load: 1.0,
     cost: { steel_plate: 2, copper_wire: 3 },
     desc: 'High-traction industrial boots: +16% move speed & +25 Max STA.',
-    fx: { moveMult: 0.16, maxSta: 25 },
+    fx: { moveMult: 0.16, maxSta: 25, resist: { electric: 0.20 } },
   },
   arm_wind_sandals: {
     id: 'arm_wind_sandals', slot: 'feet', name: 'Wind-Step Sandals', icon: '🪽', axis: 'magic', load: 1.0,
@@ -123,13 +125,13 @@ export const AUGMENTS = {
     id: 'oh_buckler', slot: 'offhand', name: 'Timber Buckler', icon: '🛡', axis: 'neutral', load: 0,
     cost: { wood: 6, copper_ingot: 2 },
     desc: 'Sturdy off-hand shield: +25 Max HP & 15% damage reduction (1H only).',
-    fx: { maxHp: 25, dmgReduce: 0.15 },
+    fx: { maxHp: 25, dmgReduce: 0.15, resist: { blunt: 0.10, pierce: 0.10 } },
   },
   oh_iron_kite: {
     id: 'oh_iron_kite', slot: 'offhand', name: 'Dominion Iron Kite Shield', icon: '🛡️', axis: 'tech', load: 1.0,
     cost: { steel_plate: 3, copper_ingot: 2 },
     desc: 'North heavy tower shield: +40 Max HP & 22% damage reduction (1H only).',
-    fx: { maxHp: 40, dmgReduce: 0.22 },
+    fx: { maxHp: 40, dmgReduce: 0.22, resist: { blunt: 0.10, pierce: 0.15, ballistic: 0.15 } },
   },
   oh_dagger: {
     id: 'oh_dagger', slot: 'offhand', name: 'Obsidian Parrying Dagger', icon: '🗡️', axis: 'magic', load: 0.8,
@@ -147,7 +149,7 @@ export const AUGMENTS = {
     id: 'oh_aegis', slot: 'offhand', name: 'Aegis Energy Buckler', icon: '💠', axis: 'tech', load: 1.0,
     cost: { steel_plate: 3, copper_wire: 3, optic_chip: 1 },
     desc: 'Solaris deflector shield: +45 Max HP, +20 Max STA & 25% dmg reduction (1H only).',
-    fx: { maxHp: 45, maxSta: 20, dmgReduce: 0.25 },
+    fx: { maxHp: 45, maxSta: 20, dmgReduce: 0.25, resist: { fire: 0.20, electric: 0.20, arcane: 0.15 } },
   },
 
   // Rings (expandable up to 10)
@@ -161,13 +163,13 @@ export const AUGMENTS = {
     id: 'ring_ash', slot: 'ring', name: 'Ash-Bound Signet', icon: '💍', axis: 'magic', load: 1.2,
     cost: { void_salt: 1, mana_core: 1 },
     desc: 'Western demon-forged ring: +28% spell power & +25 Max MP.',
-    fx: { spellMult: 0.28, maxMp: 25 },
+    fx: { spellMult: 0.28, maxMp: 25, resist: { fire: 0.15, dark: 0.10 } },
   },
   ring_faraday: {
     id: 'ring_faraday', slot: 'ring', name: 'Micro-Faraday Band', icon: '⚖️', axis: 'neutral', load: 0,
     cost: { relay_pin: 2, static_quartz: 1 },
     desc: 'Rare war-zone combo: reduces Tech/Magic Interference by 28%.',
-    fx: { interfReduce: 0.28 },
+    fx: { interfReduce: 0.28, resist: { electric: 0.20 } },
   },
 
   // Piercings
@@ -181,7 +183,7 @@ export const AUGMENTS = {
     id: 'pierce_spirit', slot: 'piercing', name: 'Spirit Bone Bead', icon: '🦴', axis: 'magic', load: 1.0,
     cost: { spirit_dew: 1, bone: 2 },
     desc: 'Eastern spirit stud: +4 MP/s passive regen & +20 Max MP.',
-    fx: { mpRegen: 4, maxMp: 20 },
+    fx: { mpRegen: 4, maxMp: 20, resist: { poison: 0.10 } },
   },
 
   // Body Tattoos
@@ -195,7 +197,7 @@ export const AUGMENTS = {
     id: 'tat_iron', slot: 'tattoo', name: 'Iron-Vein Etching', icon: '🛡', axis: 'tech', load: 1.0,
     cost: { slag_lens: 1, copper_ingot: 2 },
     desc: 'Metallic sub-dermal weave: +35 Max HP & +1 HP/s regen.',
-    fx: { maxHp: 35, hpRegen: 1.0 },
+    fx: { maxHp: 35, hpRegen: 1.0, resist: { bleed: 0.15, slash: 0.05 } },
   },
 
   // Implants / Permanent Blessings
@@ -209,7 +211,7 @@ export const AUGMENTS = {
     id: 'bless_verdant', slot: 'implant', name: 'Verdant Ancestor Blessing', icon: '🌿', axis: 'magic', load: 1.5,
     cost: { spirit_dew: 1, root_heart: 1, mana_shard: 3 },
     desc: 'Eastern sanctuary blessing: +45 Max HP & +2.2 HP/s regen.',
-    fx: { maxHp: 45, hpRegen: 2.2 },
+    fx: { maxHp: 45, hpRegen: 2.2, resist: { poison: 0.20, holy: 0.20 } },
   },
 
   // Carried Passive Relics
@@ -217,7 +219,7 @@ export const AUGMENTS = {
     id: 'relic_veil', slot: 'relic', name: 'Veil-Sight Vial', icon: '🔮', axis: 'magic', load: 1.2,
     cost: { void_salt: 1, spirit_dew: 1 },
     desc: 'Rare W+E combo relic: +20% spell power & +3 MP/s regen.',
-    fx: { spellMult: 0.20, mpRegen: 3 },
+    fx: { spellMult: 0.20, mpRegen: 3, resist: { dark: 0.15, holy: 0.15 } },
   },
   relic_gyro: {
     id: 'relic_gyro', slot: 'relic', name: 'Zero-G Glider Trim', icon: '🪂', axis: 'neutral', load: 0,
@@ -248,7 +250,7 @@ export function computeAugmentBonuses(equipped, { twoHanded = false } = {}) {
     maxHp: 0, maxSta: 0, maxMp: 0,
     hpRegen: 0, mpRegen: 0,
     moveMult: 1, toolMult: 1, spellMult: 1,
-    rangeAdd: 0, interfReduce: 0, gliderMult: 1, dmgReduce: 0,
+    rangeAdd: 0, interfReduce: 0, gliderMult: 1, dmgReduce: 0, resist: {},
     techLoad: 0, magicLoad: 0,
     synergies: [],
   };
@@ -272,6 +274,7 @@ export function computeAugmentBonuses(equipped, { twoHanded = false } = {}) {
     if (f.interfReduce) out.interfReduce += f.interfReduce;
     if (f.gliderMult) out.gliderMult *= f.gliderMult;
     if (f.dmgReduce) out.dmgReduce = Math.min(0.65, out.dmgReduce + f.dmgReduce);
+    if (f.resist) addResist(out.resist, f.resist);
   };
   if (equipped) {
     for (const [k, v] of Object.entries(equipped)) {

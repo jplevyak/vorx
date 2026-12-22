@@ -5,6 +5,8 @@ import {
   ITEMS, RECIPES, STATIONS, stationsNear, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES,
 } from '../src/game/items.js';
 import { MOB_DEFS, SPAWNER_DEFS, pickSolitaryMob } from '../src/game/encounters.js';
+import { DMG_TYPES, DMG_TYPE_META, FAMILIES, FAUNA, MAX_RESIST, WEAK_TO, addResist, damageTaken, dmgMult, hitText, profileOf, profileText, resolveHit } from '../src/game/damage.js';
+import { AUG_LIST, computeAugmentBonuses } from '../src/game/augments.js';
 import { createCombatAI } from '../src/game/combatAI.js';
 import { stepMoth } from '../src/game/moth.js';
 import { createFires } from '../src/world/fire.js';
@@ -1578,5 +1580,79 @@ describe('creatures', () => {
       for (const a of m.aux) { const id = Math.round(a * 127) + 127; assert.ok(id >= 0 && id < B.length, `${k} bone ${id}`); }
     }
     assert.equal(creatureBones().n, KINDS.reduce((t, k) => t + bonesOf(k).length, 0));
+  });
+});
+
+describe('damage types', () => {
+  const kinds = [...Object.keys(FAUNA), ...Object.keys(MOB_DEFS), ...SPAWNER_DEFS.map((d) => d.id)];
+  it('uses only types there are, everywhere one is named', () => {
+    const known = (t, where) => assert.ok(DMG_TYPE_META[t], `${where}: ${t}`);
+    for (const [k, f] of Object.entries(FAMILIES)) for (const t in f) known(t, k);
+    for (const [k, d] of [...Object.entries(FAUNA), ...Object.entries(MOB_DEFS), ...SPAWNER_DEFS.map((n) => [n.id, n])]) {
+      assert.ok(FAMILIES[d.fam], `${k}: family ${d.fam}`);
+      for (const t in d.res) known(t, k);
+      if (d.weakTo) { known(d.weakTo, k); assert.equal(dmgMult(k, d.weakTo), WEAK_TO, k); }
+      if (!SPAWNER_DEFS.includes(d)) known(d.atk, k);
+      if (d.bolt) known(d.bolt, k);
+    }
+    for (const it of Object.values(ITEMS)) { if (it.dmgType) known(it.dmgType, it.id); for (const t in it.buff?.resist) known(t, it.id); }
+    for (const a of AUG_LIST) for (const t in a.fx.resist) known(t, a.id);
+  });
+  it('has for every type something that deals it, something that fears it, something that resists it, and gear or food against it', () => {
+    const gear = new Set([...AUG_LIST.flatMap((a) => Object.keys(a.fx.resist || {})), ...Object.values(ITEMS).flatMap((i) => Object.keys(i.buff?.resist || {}))]);
+    const foes = new Set([...Object.values(MOB_DEFS), ...Object.values(FAUNA)].flatMap((d) => [d.atk, d.bolt]));
+    for (const t of DMG_TYPES) {
+      assert.ok(Object.values(ITEMS).some((i) => i.dmgType === t), `no weapon: ${t}`);
+      assert.ok(kinds.some((k) => profileOf(k).weak.includes(t)), `none weak: ${t}`);
+      assert.ok(kinds.some((k) => [...profileOf(k).resist, ...profileOf(k).immune].includes(t)), `none resists: ${t}`);
+      assert.ok(gear.has(t), `no protection: ${t}`);
+      if (t !== 'ice' && t !== 'bleed') assert.ok(foes.has(t), `no foe deals it: ${t}`);
+    }
+  });
+  it('leaves no creature proof against everything, or against all that is physical', () => {
+    for (const k of kinds) {
+      assert.ok(profileOf(k).weak.length, k);
+      assert.ok(['slash', 'blunt', 'pierce'].some((t) => dmgMult(k, t) >= 1), k);
+    }
+  });
+  it('works out a hit', () => {
+    assert.deepEqual(resolveHit('wolf', 100, 'slash'), { mult: 1.4, dmg: 140 });
+    assert.equal(resolveHit('scrap_jack', 100, 'electric').dmg, 150);
+    assert.deepEqual(resolveHit('scrap_jack', 100, 'poison'), { mult: 0, dmg: 0 });
+    assert.equal(resolveHit('shoreCrab', 1, 'slash').dmg, 1, 'never less than 1 but to the immune');
+    assert.equal(resolveHit('', 42, 'fire').dmg, 42, 'trees and rock');
+    assert.match(hitText(resolveHit('scrap_jack', 100, 'bleed'), 'bleed'), /IMMUNE/);
+    assert.match(hitText(resolveHit('wolf', 100, 'slash'), 'slash'), /WEAK! 140 Slash/);
+    assert.match(hitText(resolveHit('wolf', 100, 'blunt'), 'blunt'), /RESIST 75 Blunt/);
+    assert.equal(hitText(resolveHit('wolf', 100, 'dark'), 'dark'), '');
+    assert.match(profileText('scrap_jack'), /Weak: .*Electric.*Immune: Poison \/ Bleed/);
+  });
+  it('protects the player by type, on top of the flat reduction, and never wholly', () => {
+    assert.equal(damageTaken(100, 'fire', { dmgReduce: 0.2, resist: { fire: 0.5 } }), 40);
+    assert.equal(damageTaken(100, '', { dmgReduce: 0.2, resist: { fire: 0.5 } }), 80);
+    assert.equal(addResist({ fire: 0.7 }, { fire: 0.7 }).fire, MAX_RESIST);
+    const b = computeAugmentBonuses({ body: 'arm_plate_cuirass', offhand: 'oh_iron_kite', rings: [] });
+    assert.ok(Math.abs(b.resist.pierce - 0.3) < 1e-9); assert.equal(b.resist.fire, undefined);
+    assert.equal(computeAugmentBonuses({ offhand: 'oh_iron_kite' }, { twoHanded: true }).resist.pierce, undefined, 'no shield behind a two-handed weapon');
+    const p = createPlayer(); p.state.health = 50; p.state.fed = 0; p.addItem('meal_ember', 1); p.tick(0.1, {}); p.state.health = 100;
+    let said = 0; p.takeDamage(20, (n) => { said = n; return ''; }, 'ice'); assert.equal(Math.round(p.state.health), 86); assert.equal(said, 14, 'says what was really lost');
+    p.state.health = 100; p.takeDamage(20, '', 'fire'); assert.equal(Math.round(p.state.health), 80);
+  });
+  it('loads the arrow that does the most to the creature aimed at', () => {
+    const p = createPlayer(); p.addItem('brimstone_arrow', 5); p.addItem('frost_arrow', 5);
+    const at = (kind) => p.findBestAmmo('arrow', (a) => (46 + a.ammoDmg) * dmgMult(kind, a.dmgType)).id;
+    assert.equal(p.findBestAmmo('arrow').id, 'brimstone_arrow'); assert.equal(at('rootling'), 'brimstone_arrow'); assert.equal(at('cinder_imp'), 'frost_arrow');
+  });
+  it('has enemies strike and shoot with their own types', () => {
+    const hits = [], player = createPlayer(); player.takeDamage = (n, why, type) => { hits.push([n, type, why(n)]); };
+    const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player, playSfx() {}, onDamageFlash() {} });
+    let spot = null; for (let x = 0; x < 4000 && !spot; x += 40) if (landH(x, 0) > 2 && landH(x + 6, 0) > 2) spot = [x, 0];
+    const [x, z] = spot, run = (id) => {
+      hits.length = 0; ai.dynMobs.length = 0; ai.enemyBolts.length = 0; const m = ai.spawnDynMob(id, x + 1.5, z, 1, null, 0);
+      for (let i = 0; i < 400 && !hits.length; i++) ai.tick({ dt: 0.03, tNow: i * 0.03, px: x, py: m.y + 1, pz: z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` });
+      assert.ok(hits.length, id); return hits[0];
+    };
+    assert.equal(run('acid_beetle')[1], 'acid'); assert.equal(run('acid_beetle')[0], MOB_DEFS.acid_beetle.dmg);
+    assert.equal(run('scout_skimmer')[1], 'electric'); assert.match(run('rivet_hound')[2], /Rivet-Hound struck you! \(-16 HP/);
   });
 });
