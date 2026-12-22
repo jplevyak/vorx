@@ -3,6 +3,7 @@
 // ============================================================================
 import { atan2, cos, floor, hypot, max, min, sin } from '../engine/math.js';
 import { biomeAt } from '../world/terrain.js';
+import { waterAt } from '../world/water.js';
 import { computePowerLinks, findNearestPort } from './buildings.js';
 
 export const POWER_GEN = { generator: 40, fission: 220, solar: 85 };
@@ -10,7 +11,7 @@ export const POWER_GEN = { generator: 40, fission: 220, solar: 85 };
 // (the divisors are the averages of the curves over the natural weather), so calm or grey spells are paid back.
 export const windYield = (str) => (0.35 + 1.3 * str * str) / 0.891;
 export const skyYield = (w) => (1 - min(0.8, w.cover * (0.25 + 0.6 * w.dark) + 0.15 * w.mid)) / 0.733;
-export const POWER_USE = { trip_hammer: 14, miner: 10, smelter: 12, assembler: 15, turret: 20, drone_hub: 25 };
+export const POWER_USE = { trip_hammer: 14, rolling_mill: 30, prism_saw: 24, miner: 10, smelter: 12, assembler: 15, turret: 20, drone_hub: 25 };
 
 export const MACHINE_RECIPES = {
   miner: [
@@ -43,6 +44,24 @@ export const MACHINE_RECIPES = {
     { id: 'r_tar', name: 'Draw Off Tar', in: { wood: 3 }, out: { tar: 1, charcoal: 1 }, time: 5.0 },
     { id: 'r_acid', name: 'Distil Acid', in: { brimstone_crystal: 1, charcoal: 1 }, out: { acid: 2 }, time: 6.0 },
   ],
+  sash_saw: [
+    { id: 'w_plank', name: 'Saw Heartwood Planks', in: { ironwood_log: 1 }, out: { plank: 2 }, time: 4.0 },
+    { id: 'w_board', name: 'Saw Boards', in: { wood: 1 }, out: { board: 4 }, time: 2.5 },
+  ],
+  rolling_mill: [
+    { id: 'l_sheet', name: 'Roll Steel Sheet', in: { steel_plate: 1 }, out: { steel_sheet: 2 }, time: 3.0 },
+    { id: 'l_steel', name: 'Roll Steel Plate', in: { ore_iron: 2, charcoal: 1 }, out: { steel_plate: 2 }, time: 4.0 },
+    { id: 'l_wire', name: 'Draw Copper Wire', in: { copper_ingot: 1 }, out: { copper_wire: 3 }, time: 2.5 },
+    { id: 'l_plank', name: 'Band-Saw Planks', in: { ironwood_log: 1 }, out: { plank: 1 }, time: 3.0 },
+  ],
+  prism_saw: [
+    { id: 'p_panel', name: 'Cut Prism Panels', in: { glass: 2, silicon: 1 }, out: { prism_panel: 2 }, time: 4.0 },
+    { id: 'p_chip', name: 'Cut Photonic Chips', in: { silicon: 2, copper_wire: 2, acid: 1 }, out: { optic_chip: 2 }, time: 4.5 },
+  ],
+  wire_saw: [
+    { id: 'c_slab', name: 'Cut Obsidian Slabs', in: { obsidian: 1 }, out: { obsidian_slab: 2 }, time: 4.0 },
+    { id: 'c_brick', name: 'Cut Stone Bricks', in: { stone: 2 }, out: { stone_brick: 3 }, time: 2.5 },
+  ],
   assembler: [
     { id: 'a_wire', name: 'Draw Copper Wire', in: { copper_ingot: 1 }, out: { copper_wire: 2 }, time: 3.2 },
     { id: 'a_core', name: 'Assemble Mana Core', in: { mana_shard: 2, copper_wire: 2 }, out: { mana_core: 1 }, time: 4.5 },
@@ -51,14 +70,28 @@ export const MACHINE_RECIPES = {
   ],
 };
 
-// The tools of the four peoples, one each from the first ring. part: what each is built around, which only that people's land holds (places.js).
-// Three are worked by hand or by their own fire; the hammer wants electricity
+// The tools of the four peoples, one each from every ring. part: what each is built around, which only that people's land holds (places.js).
+// power: it wants electricity; water: it wants fresh water beside it. The rest are worked by hand or by their own fire
 export const TOOLS = {
   shaving_horse: { civ: 'east', ring: 1, part: 'part_froe' },
   trip_hammer: { civ: 'north', ring: 1, part: 'part_cam', power: true },
   sand_kiln: { civ: 'south', ring: 1, part: 'part_lens' },
   ash_retort: { civ: 'west', ring: 1, part: 'part_coil' },
+  sash_saw: { civ: 'east', ring: 2, part: 'part_gang', water: true },
+  rolling_mill: { civ: 'north', ring: 2, part: 'part_roller', power: true },
+  prism_saw: { civ: 'south', ring: 2, part: 'part_disc', power: true },
+  wire_saw: { civ: 'west', ring: 2, part: 'part_wire' },
 };
+// is there a stream, pool or lake close enough to turn its wheel? Looked for once, where it stands
+export const WHEEL_REACH = 8;
+const wheels = new WeakMap();
+export function atWater(b) {
+  const w = wheels.get(b); if (w && w.x === b.x && w.z === b.z) return w.wet;
+  let wet = false;
+  for (let k = 0; k < 40 && !wet; k++) { const a = k * 2.39996, d = WHEEL_REACH * Math.sqrt(k / 39); wet = !!waterAt(b.x + cos(a) * d, b.z + sin(a) * d); }
+  wheels.set(b, { x: b.x, z: b.z, wet });
+  return wet;
+}
 export const partOf = (civ, ring) => Object.values(TOOLS).find((t) => t.civ === civ && t.ring === ring)?.part || null;
 
 export function isMachineType(type) {
@@ -208,7 +241,7 @@ export function tickFactory(buildings, dt, opts = {}) {
       if (hypot(b.x - sp.x, b.y - sp.y, b.z - sp.z) <= 16.0) { overclock = true; break; }
     }
     st.overclocked = overclock;
-    const localEff = TOOLS[b.type] && !TOOLS[b.type].power ? 1 : nodeGrid.get(b.id)?.eff || 0;
+    const tool = TOOLS[b.type], localEff = tool && !tool.power ? +(!tool.water || atWater(b)) : nodeGrid.get(b.id)?.eff || 0;
     const outFull = bufTotal(st.outBuf) >= 99;
     if (localEff > 0 && !outFull && hasInputs(st.inBuf, rec.in)) {
       st.progress += (dt * localEff * (overclock ? 1.35 : 1.0)) / rec.time;

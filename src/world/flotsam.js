@@ -156,7 +156,7 @@ export function createFlotsam({ landH, clear, saved, wrecks = () => [] }) {
     // for the console: one at a place, whatever the place
     call(x, z, whole, seed = Math.random()) { const f = make(`${floor(seed * 1e6)},${calls++},0`, x, z, whole, seed); f.kept = true; all.set(f.key, f); return f; },
     export() {
-      const now = [...got].filter((key) => { const [i, j, n] = key.split(',').map(Number); return /^(wreck|cave|isles|landmark)/.test(key) || n === turnOf(i, j); });
+      const now = [...got].filter((key) => { const [i, j, n] = key.split(',').map(Number); return /^(wreck|cave|isles|landmark|dungeon)/.test(key) || n === turnOf(i, j); });
       return { t, got: now };
     },
   };

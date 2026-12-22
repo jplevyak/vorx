@@ -14,7 +14,7 @@ import { SANCTUM_RECIPES } from '../src/game/sanctums.js';
 import { PREY, alarm, hurtPrey, newPrey, posePrey, preyDamage, stepPrey } from '../src/game/prey.js';
 import { BOATS, boatQ, driveBoat, onBoat, stepBoat } from '../src/game/boats.js';
 import {
-  TOOLS, partOf, POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, tickFactory, windYield,
+  TOOLS, atWater, partOf, POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, tickFactory, windYield,
 } from '../src/game/factory.js';
 import { setHarvestedList, validateSaveData } from '../src/engine/save.js';
 import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.js';
@@ -31,9 +31,9 @@ import { MAX_BIRDS, WALKERS, createFlocks, walkersAt } from '../src/world/flocks
 import { CHANCES, GOOD, JUNK, MAX_FLOTSAM, TIDE, createFlotsam, mapPiece, meshCrate, unpack, wayTo } from '../src/world/flotsam.js';
 import { isMachine, meshMachine, meshRuin, meshSanctumForge } from '../src/world/machines.js';
 import { caveCuts, caveD, cavesNear, inCave } from '../src/world/caves.js';
-import { getDungeonSites, isInsideDungeon } from '../src/world/dungeons.js';
+import { allDungeonChests, getDungeonSites, isInsideDungeon } from '../src/world/dungeons.js';
 import { BUILD_PAGES } from '../src/ui/hud.js';
-import { allPlaces, ashore, berth, chestsNear, fromPlace, mastOf as isleMast, onPlace, placeById, placeD, placesNear } from '../src/world/places.js';
+import { allPlaces, ashore, berth, chestsNear, fromPlace, partNearest, mastOf as isleMast, onPlace, placeById, placeD, placesNear } from '../src/world/places.js';
 import { PLACE_MESHES } from '../src/world/placemesh.js';
 import { isMasonry, meshDungeon } from '../src/world/masonry.js';
 import { isCarpentry, meshCarpentry } from '../src/world/carpentry.js';
@@ -1216,8 +1216,8 @@ describe('the tools of the four peoples', () => {
   const run = (b, secs, all = [b]) => { for (let t = 0; t < secs; t += 0.1) tickFactory(all, 0.1); return b.state.outBuf; };
   const at = (type, inBuf, recipe) => ({ id: type, type, x: 0, y: 0, z: 0, rot: 0, state: { recipe, progress: 0, inBuf, outBuf: {}, items: [] } });
 
-  it('are one to each people, each built round a part that lies under two of its landmarks', () => {
-    for (const [id, t] of Object.entries(TOOLS)) {
+  it('are one to each people in a ring, each built round a part that lies under two of its landmarks', () => {
+    for (const [id, t] of Object.entries(TOOLS).filter(([, t]) => t.ring === 1)) {
       assert.equal(PIECE_MAP[id].cost[t.part], 1); assert.equal(partOf(t.civ, t.ring), t.part); assert.ok(BUILD_PAGES.some((p) => p.ids.includes(id))); assert.ok(createPlayer().state.buildHotbars.includes(id));
       const all = allPlaces().filter((p) => p.part === t.part); assert.equal(all.length, 2, id);
       for (const p of all) {
@@ -1231,9 +1231,33 @@ describe('the tools of the four peoples', () => {
     assert.ok(!Object.values(TOOLS).some((t) => GOOD.some((g) => g[0] === t.part)));
   });
 
+  it('of the second ring are built round a part that lies in the middle of three dungeons', () => {
+    for (const [id, t] of Object.entries(TOOLS).filter(([, t]) => t.ring === 2)) {
+      assert.equal(PIECE_MAP[id].cost[t.part], 1); assert.equal(partOf(t.civ, 2), t.part); assert.ok(BUILD_PAGES.some((p) => p.ids.includes(id))); assert.ok(createPlayer().state.buildHotbars.includes(id));
+      const all = allDungeonChests().filter((c) => c.part === t.part); assert.equal(all.length, 3, id);
+      for (const c of all) {
+        const card = cardinalAt(c.x, c.z); assert.deepEqual([card.dominant, card.ring], [t.civ, 2], c.id); assert.ok(Math.abs(landH(c.box.x, c.box.z) - c.box.y) < 0.05 && c.box.y > 2, `${c.id} ${c.box.y}`); assert.equal(waterAt(c.box.x, c.box.z), null, c.id);
+        const mk = (saved) => { const f = createFlotsam({ landH, saved, clear: () => false, wrecks: chestsNear }); f.update([c.x, c.box.y, c.z]); return f; };
+        const F = mk(), f = F.all.get(c.id); assert.ok(f && !f.open, c.id); assert.deepEqual(F.take(f).items[0], [t.part, 1]); assert.ok(mk(JSON.parse(JSON.stringify(F.export()))).all.get(c.id).open);
+        assert.equal(partNearest(t.part, c.x, c.z).id, c.id);
+      }
+    }
+  });
+
+  it('of the second ring each need something only another people\'s tool or land gives', () => {
+    const from = { iron_fitting: 'north', steel_plate: 'north', tar: 'west', acid: 'west', glass: 'south', board: 'east', plank: 'east' };
+    for (const [id, t] of Object.entries(TOOLS).filter(([, t]) => t.ring === 2)) assert.ok(Object.keys(PIECE_MAP[id].cost).some((k) => from[k] && from[k] !== t.civ), id);
+  });
+
+  it('a water saw runs beside fresh water, and nowhere else', () => {
+    let wet = null, dry = null;
+    for (let i = 0; i < 90000 && !(wet && dry); i++) { const x = 9000 + (i % 300) * 20, z = -3000 + Math.floor(i / 300) * 20; if (landH(x, z) < 4) continue; const b = { ...at('sash_saw', { ironwood_log: 2 }), x, z }; if (atWater(b)) wet ||= b; else dry ||= b; }
+    assert.ok(wet && dry); assert.equal(run(wet, 9).plank, 4); assert.equal(run(dry, 9).plank, undefined);
+  });
+
   it('are the only machines that make steel, silicon and glass; the plain ones no longer do', () => {
     for (const m of ['miner', 'smelter', 'assembler']) for (const r of MACHINE_RECIPES[m]) for (const id of Object.keys(r.out)) assert.ok(!['steel_plate', 'silicon', 'optic_chip', 'uranium_rod', 'glass'].includes(id), `${m} makes ${id}`);
-    for (const id of ['steel_plate', 'silicon', 'optic_chip', 'uranium_rod', 'glass', 'board', 'iron_fitting', 'charcoal', 'tar', 'acid']) {
+    for (const id of ['steel_plate', 'silicon', 'optic_chip', 'uranium_rod', 'glass', 'board', 'iron_fitting', 'charcoal', 'tar', 'acid', 'plank', 'steel_sheet', 'prism_panel', 'obsidian_slab']) {
       const made = Object.entries(MACHINE_RECIPES).some(([, l]) => l.some((r) => r.out[id])) || SANCTUM_RECIPES.some((r) => r.out === id), used = [...RECIPES, ...WORKBENCH_RECIPES, ...SANCTUM_RECIPES].some((r) => r.cost[id]) || BUILD_PIECES.some((p) => costsOf(p).some((c) => c[id])) || Object.values(MACHINE_RECIPES).some((l) => l.some((r) => r.in[id]));
       assert.ok(made && used, `${id}: made ${made}, used ${used}`);
     }

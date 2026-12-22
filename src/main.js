@@ -18,7 +18,7 @@ import { meshFruit, meshFruitTree } from './world/fruitMeshes.js';
 import { createPlanting, homeOf, seedKind } from './world/planting.js';
 import { FLOWER_MESHES, MAX_SHOWN, clearFlowers, createShow, meshFlower } from './world/flowers.js';
 import { NIP, PREY, alarm, hurtPrey, newPrey, noise, posePrey, preyDamage, stepPrey } from './game/prey.js';
-import { FAR as SIGHT, GIANT, MAST, allMasts, ashore, berth, chestsNear, placeOf, WAY as WAYS, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
+import { FAR as SIGHT, GIANT, MAST, allMasts, ashore, berth, chestsNear, partNearest, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
 import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
 import { DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
 import { biomeAt, biomeSpec, cardinalAt, isleAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
@@ -666,13 +666,14 @@ async function boot() {
     flotsam.update([F[CX], F[CY], F[CZ]]);
     if (flotsam.pack()) Q.writeBuffer(flotsamBuf, 0, flotsam.data, 0, flotsam.count * 12);
   }
-  // what they say at a harbour of the first ring: where the part for that people's tool lies
-  function quayTalk(p) {
-    if (p.type !== 'harbor' || p.ring !== 1 || p.kind > 3) return;
-    const marks = [-1, 1].map((side) => placeOf(1, WAYS.indexOf(p.way), side, 1)).filter((q) => q?.box).sort((a, b) => hypot(a.x - p.x, a.z - p.z) - hypot(b.x - p.x, b.z - p.z)), q = marks[0]; if (!q) return;
-    const tool = Object.keys(TOOLS).find((k) => TOOLS[k].part === q.part);
-    player.setStatus(`Cut into the quay: “For the ${PIECE_MAP[tool].name.replace(/ \(.*/, '')}, a ${ITEMS[q.part].name} lies under ${q.name}, ${round(hypot(q.x - p.x, q.z - p.z) / 100) * 100} m ${wayTo(q.x - p.x, q.z - p.z)}”`, 12);
+  // what is cut into a quay, or the wall of a dungeon without one: where the nearest part for that people's tool of the ring lies
+  const PEOPLE = ['north', 'south', 'west', 'east'];
+  function carving(civ, ring, x, z, on) {
+    const tool = Object.keys(TOOLS).find((k) => TOOLS[k].civ === civ && TOOLS[k].ring === ring), q = tool && partNearest(TOOLS[tool].part, x, z); if (!q) return;
+    const d = hypot(q.x - x, q.z - z); if (d < 30) return;
+    player.setStatus(`Cut into the ${on}: “For the ${PIECE_MAP[tool].name.replace(/ \(.*/, '')}, a ${ITEMS[q.part].name} lies ${q.id.startsWith('dungeon') ? 'by' : 'under'} ${q.name.replace(/^(?!The )/, 'the ')}, ${d < 2000 ? `${round(d / 100) * 100} m` : `${(d / 1000).toFixed(1)} km`} ${wayTo(q.x - x, q.z - z)}”`, 12);
   }
+  const quayTalk = (p) => { if (p.type === 'harbor' && p.kind < 4) carving(PEOPLE[p.kind], p.ring, p.x, p.z, 'quay'); };
   function searchFlotsam(f) {
     const { map, items } = flotsam.take(f), parts = [], from = f.box ? 'Strongbox' : f.whole ? 'Crate' : 'Broken Crate';
     const piece = map && mapPiece({ x: f.x, z: f.z, landH, cell: FOG_CELL, known: (i, j) => fogAllRevealed || explored.has(`${i},${j}`), rnd: Math.random });
@@ -2565,7 +2566,7 @@ async function boot() {
         for (const p of placesNear(px, pz, 220)) if (hypot(p.x - px, p.z - pz) < { harbor: 90, landmark: 160, isles: 220 }[p.type] && player.discoverPlace(p)) { mapHud?.markDirty?.(); scheduleSave(); quayTalk(p); }
         for (const site of getDungeonSites()) {
           if (hypot(px - site.x, pz - site.z) < 48) {
-            if (player.discoverForge(site)) { mapHud?.markDirty?.(); scheduleSave(); }
+            if (player.discoverForge(site)) { mapHud?.markDirty?.(); scheduleSave(); carving(site.civ, site.ring, site.x, site.z, 'wall'); }
           }
         }
       }
@@ -3791,7 +3792,7 @@ async function boot() {
             playSfx('mana'); player.showLoot(`🗺 From ${nd.name} you chart the land for 1.5 km around`, 3.4); scheduleSave(); break;
           }
           if (!invOpen && aimTarget?.node?.type === 'sanctum_forge') {
-            if (player.discoverForge(aimTarget.node)) { mapHud?.markDirty?.(); scheduleSave(); }
+            if (player.discoverForge(aimTarget.node)) { mapHud?.markDirty?.(); scheduleSave(); carving(aimTarget.node.civ, aimTarget.node.ring, aimTarget.node.x, aimTarget.node.z, 'wall'); }
             toggleMach(aimTarget.node);
             break;
           }

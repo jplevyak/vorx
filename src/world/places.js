@@ -4,7 +4,7 @@
 // Where they stand is drawn from the seed and the lie of the land alone, so the chunk worker and the game agree on it
 import { abs, atan2, cos, floor, hypot, max, min, mix, PI, sin } from '../engine/math.js';
 import { chainIsles, chainName, hash2u, inlandOf, isleAt, rawH } from './terrain.js';
-import { getDungeonSites } from './dungeons.js';
+import { allDungeonChests, getDungeonSites } from './dungeons.js';
 import { wrecksNear } from './wrecks.js';
 import { RING_R, ringOf } from './rings.js';
 
@@ -12,7 +12,7 @@ export const FAR = 3200; // how far off a landmark or a lighthouse can be made o
 export const DECK = 2.2; // height of a quay over the sea
 // whose it is, by the way it lies from the start: 0 north, 1 south, 2 west, 3 east, 4 the war zones between
 const KIND = [3, 4, 1, 4, 2, 4, 0, 4];
-export const WAY = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
+const WAY = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
 export const GIANT = 2; // how many times the size below the landmarks are built
 export const LANDMARKS = [
   { name: 'The Twin Stacks', look: 8, h: 56, solid: [[-6, 0, 5.2, 3.4, 48], [7, 2, 4.4, 2.8, 56]], r: 13 },
@@ -84,8 +84,13 @@ function footBox(p) {
   }
   return best;
 }
-// the landmarks near a place that have one
-export const chestsNear = (x, z, r) => placesNear(x, z, r + 30).filter((p) => p.box && p.part && hypot(p.box.x - x, p.box.z - z) <= r);
+// the landmarks and dungeons near a place that have one
+export const chestsNear = (x, z, r) => [...placesNear(x, z, r + 30).filter((p) => p.part), ...allDungeonChests()].filter((p) => p.box && hypot(p.box.x - x, p.box.z - z) <= r);
+// the nearest of those that hold a part: { name, x, z, part, box }
+export function partNearest(part, x, z) {
+  const all = allDungeonChests(); for (let way = 0; way < 8; way += 2) for (const side of [-1, 1]) all.push(placeOf(1, way, side, 1));
+  return all.filter((p) => p?.box && p.part === part).sort((a, b) => hypot(a.x - x, a.z - z) - hypot(b.x - x, b.z - z))[0] || null;
+}
 
 const known = new Map();
 // what: 0 a harbour, 1 a landmark; way 0..7 (eastward, then round by south); side -1 or 1; or null where there is no room for one

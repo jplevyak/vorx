@@ -1607,6 +1607,7 @@ export function* makeChunk(D, T, ci, cj) {
       } else if (card.dominant === 'west' && nd.type !== 'tree') {
         nd.name = card.ring >= 3 ? 'Abyssal Runestone Monolith' : card.ring === 2 ? 'Runic Obsidian Pillar' : 'Brimstone Basalt';
         nd.drops.void_salt = (nd.drops.void_salt || 0) + card.ring;
+        if (card.ring >= 2) nd.drops.obsidian = card.ring;
         if (card.ring === 1 && (nd.type === 'crystal' || rnd() < 0.55)) nd.drops.brimstone_crystal = (nd.drops.brimstone_crystal || 0) + 1;
         if (card.ring >= 2) {
           nd.drops.mana_shard = (nd.drops.mana_shard || 0) + card.ring;

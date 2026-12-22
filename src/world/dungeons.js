@@ -105,6 +105,15 @@ export function getDungeonSites() {
   return sites;
 }
 
+// In the second ring the parts of the peoples' tools (TOOLS in factory.js) lie in the middle room of every other complex, in a strongbox beside the forge
+const PART2 = { east: 'part_gang', north: 'part_roller', south: 'part_disc', west: 'part_wire' };
+export function dungeonChest(s) {
+  if (s.ring !== 2 || s.idx % 2) return null;
+  const x = s.x + 4.3, z = s.z + 4.3;
+  return (s.chest ||= { id: `dungeon:${s.siteId}`, name: s.name, x: s.x, z: s.z, ring: 2, part: PART2[s.civ], box: { x, y: landH(x, z), z, yaw: PI * 0.75 } });
+}
+export const allDungeonChests = () => getDungeonSites().map(dungeonChest).filter(Boolean);
+
 export function findNearestDungeon(civ, ring, fromX = 0, fromZ = 0) {
   const sites = getDungeonSites().filter((s) => (!civ || s.civ === civ) && (!ring || s.ring === ring));
   let best = null, bestD = 1e9;
