@@ -6,7 +6,7 @@ import { abs, atan2, clamp, cos, hypot, min, PI, sin, TAU } from '../engine/math
 import { fishPos } from '../world/shoal.js';
 
 export const HUNTERS = {
-  // speed: m/s in pursuit (a player swims at 6.5, and at 14 for as long as their stamina lasts); reach: of a bite, from its middle; rest: seconds it veers off for after one
+  // speed: m/s in pursuit (a player starts out swimming at 4.5, and at 9.5 for as long as their stamina lasts: see SWIM in skills.js); reach: of a bite, from its middle; rest: seconds it veers off for after one
   // crowd: how near you may linger before it has had enough; see: attacks from this far, unasked; mad: seconds until it lets the matter drop; leash: m from home; pack: how many join in
   // drops: what one yields; back: another takes its place by the time you return, as with other fish
   reefShark:  { name: 'Blacktip Reef Shark', hp: 320,  dmg: 16, speed: 9,    reach: 2.1, rest: 2.0, turn: 3.2, crowd: 3,   mad: 30, leash: 60, pack: 1, bob: [1.8, 2], drops: { raw_fish: 5, hide: 2, bone: 1 } },

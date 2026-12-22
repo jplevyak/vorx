@@ -63,6 +63,7 @@ import { fishOnLine, shellOnLine, softWalk } from './world/shoal.js';
 import { HUNTERS, anger, notice, patrol, poseHunter, stepHunter } from './game/sharks.js';
 import { DMG_TYPE_META, FAUNA, weakText, dmgMult, hitText, profileText, resolveHit } from './game/damage.js';
 import { batter, between, hpOf, matOf, regrow, repairCost, soundness, stopAt } from './game/siege.js';
+import { SWIM } from './game/skills.js';
 import { createRelics } from './game/relics.js';
 import { cure, paceOf, strike, tickStatus } from './game/status.js';
 import { ITEMS, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
@@ -4236,9 +4237,9 @@ async function boot() {
           }
         }
       } else {
-        const sp = (fast ? 14 : 6.5) * (skb.swimSpeedMult || 1), k = 1 - exp(-dt * 4.5), mu = (ku || kj) - kd;
-        if (moving) player.gainSkillXp('swimming', dt * 2.4);
+        const sp = (fast ? SWIM.fast : SWIM.speed) * (skb.swimSpeedMult || 1), k = 1 - exp(-dt * 4.5), mu = (ku || kj) - kd;
         const w0 = swellY(F[CX], F[CZ], F[TIME]);
+        if (moving) player.gainSkillXp('swimming', dt * SWIM.xp * (F[CY] <= w0 + 0.05 ? SWIM.dive : 1)); // more for holding your breath
         const atSurface = F[CY] >= w0 - 0.15 && mu >= 0 && !(mf > 0 && pitch < -0.25);
         const hcp = atSurface ? 1 : cp;
         vx = F[VX] + ((sy * hcp * mf + cw * mr) * sp - F[VX]) * k;

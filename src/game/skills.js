@@ -3,6 +3,8 @@
 // ============================================================================
 
 export const MAX_SKILL_LVL = 100;
+// swimming before any skill: m/s, and sprinting; xp a second on the move, and how much more of it under water
+export const SWIM = { speed: 4.5, fast: 9.5, xp: 2.4, dive: 2 };
 
 export const SKILL_DEFS = [
   {
@@ -37,9 +39,9 @@ export const SKILL_DEFS = [
   },
   {
     id: 'swimming', name: 'Swimming & Breath', icon: '🏊', cat: 'mobility',
-    desc: 'Earned by swimming and diving. Boosts swim speed and slows underwater O₂ consumption.',
+    desc: 'Earned by swimming, and twice as fast by diving. Boosts swim speed and slows underwater O₂ consumption.',
     bonusText: (lvl) => `+${lvl}% Swim Spd · -${Math.min(55, Math.floor(lvl * 0.55))}% O₂ Drain`,
-    perks: [[10, 'Deep Lungs (-12% O₂ drain)'], [25, 'Streamlined (+15% swim speed)'], [50, 'Abyssal Diver (-25% O₂ drain)']],
+    perks: [[10, 'Deep Lungs (-12% O₂ drain)'], [25, 'Streamlined (+15% swim speed, -11% O₂ drain)'], [50, 'Abyssal Diver (-14% O₂ drain)']],
   },
   {
     id: 'sailing', name: 'Sailing', icon: '⛵', cat: 'mobility',
@@ -99,7 +101,7 @@ export function computeSkillBonuses(skills) {
     jumpStaMult: at >= 10 ? 0.9 : 1,
     gliderMpMult: Math.max(0.45, 1 - at * 0.0045 - (at >= 25 ? 0.15 : 0)),
     swimSpeedMult: (1 + sw * 0.01) * (sw >= 25 ? 1.15 : 1),
-    o2DrainMult: Math.max(0.30, 1 - sw * 0.0055 - (sw >= 10 ? 0.12 : 0) - (sw >= 50 ? 0.25 : 0)),
+    o2DrainMult: Math.max(0.30, 1 - sw * 0.0055 - (sw >= 10 ? 0.12 : 0) - (sw >= 25 ? 0.11 : 0) - (sw >= 50 ? 0.14 : 0)),
     sailSpeedMult: (1 + sa * 0.008) * (sa >= 10 ? 1.08 : 1) * (sa >= 50 ? 1.18 : 1),
     sailTurnMult: (1 + sa * 0.006) * (sa >= 25 ? 1.20 : 1),
     techDmgMult: (1 + ind * 0.012) * (ind >= 25 ? 1.12 : 1),

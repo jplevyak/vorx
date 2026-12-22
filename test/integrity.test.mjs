@@ -60,6 +60,7 @@ import { FED, MEALS } from '../src/game/hunger.js';
 import { JUICE, WET } from '../src/game/thirst.js';
 import { CARRY, cleanCarry } from '../src/game/carriers.js';
 import { CRAB_GAIT, SHELL_ITEMS, crawlPos, fishOnLine, fishPos, shellOnLine } from '../src/world/shoal.js';
+import { SWIM, computeSkillBonuses } from '../src/game/skills.js';
 import { HUNTERS, anger, notice, patrol, poseHunter, rouse, stepHunter } from '../src/game/sharks.js';
 import { FRUITS, REGROW, TREE_SHAPES, canPick, createOrchard, fruitsAt } from '../src/world/fruits.js';
 import { meshFruit, meshFruitTree } from '../src/world/fruitMeshes.js';
@@ -1835,5 +1836,12 @@ describe('hunting and gathering in the sea', () => {
       for (const f of w.fauna) if (HUNTERS[f.kind]) { hunters++; const D = { reefShark: w.sharks, greatWhite: w.whites, barracuda: w.barras[0], chevron: w.barras[1] }[f.kind]; assert.equal(D[f.instIdx * 8], Math.fround(f.ax)); assert.notEqual(f.kind, 'greatWhite', 'none among the home islands'); }
     }
     assert.ok(deep > 50 && crabs > 0 && hunters > 0);
+  });
+  it('makes a better swimmer of one who swims: slow at first, then faster and longer of breath', () => {
+    const at = (lvl) => computeSkillBonuses({ swimming: { lvl } }), breath = (l) => 100 / (4.2 * at(l).o2DrainMult), sprint = (l) => SWIM.fast * at(l).swimSpeedMult;
+    for (let l = 1; l <= 100; l++) assert.ok(at(l).swimSpeedMult > at(l - 1).swimSpeedMult && at(l).o2DrainMult <= at(l - 1).o2DrainMult, `level ${l}`);
+    assert.ok(Math.abs(SWIM.speed * at(25).swimSpeedMult - 6.5) < 0.1);
+    for (const [l, secs] of [[0, 24], [10, 29], [25, 38], [50, 67]]) assert.ok(Math.abs(breath(l) - secs) < 1, `breath at ${l}: ${breath(l)}`);
+    assert.ok(sprint(0) > HUNTERS.reefShark.speed && sprint(0) < HUNTERS.barracuda.speed && sprint(15) > HUNTERS.greatWhite.speed);
   });
 });
