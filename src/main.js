@@ -66,7 +66,7 @@ import { batter, between, hpOf, matOf, regrow, repairCost, soundness, stopAt } f
 import { SWIM } from './game/skills.js';
 import { useBed, wakeIn, wakeText } from './game/beds.js';
 import { DUSK, FIGHT_IN, LEAVE_AT, createRaids, crossed, reckon, report, undaunted } from './game/raids.js';
-import { FOOD, MAX_PETS, TAME, canTame, createPets, posePet, quarry, turnOn } from './game/pets.js';
+import { FOOD, MAX_PETS, TAME, canTame, createPets, hunting, posePet, quarry, turnOn, fairGame } from './game/pets.js';
 import { enclosure, natural } from './game/enclosure.js';
 import { AT_HAND, MAX_CHESTS, createLoot, timeLeft } from './game/loot.js';
 import { createRelics } from './game/relics.js';
@@ -2597,7 +2597,7 @@ async function boot() {
     if (!pets.list.length) return;
     petFoes.length = 0;
     for (const m of dynMobs) if (!m.dead && (m.aggro || m.raid) && m.role !== 'swoop') petFoes.push(m);
-    for (const [ch, f] of nearPreds) if (!f.dead && f.ai && !(f.calm > 0) && f.ai.state !== 'return') { const w = (f.asFoe ||= { r: 0.6, wild: f }); w.x = f.ai.x; w.z = f.ai.z; w.dead = f.dead; w.ch = ch; petFoes.push(w); }
+    for (const [ch, f] of nearPreds) if (hunting(f)) { const w = (f.asFoe ||= { r: 0.6, wild: f }); w.x = f.ai.x; w.z = f.ai.z; w.dead = f.dead; w.ch = ch; petFoes.push(w); }
     pets.step({ dt: min(dt, 0.05), x: F[CX], z: F[CZ], ashore: !!F[WALK] && !sailingRaft && footing(F[CX], F[CZ]) > 0.2, foes: petFoes, dry: petDry, ground: footing, bite,
       stop: (x, y, z, nx, nz) => stopAt(buildings, x, y, z, nx, nz, 0.45) });
     for (const [i, p] of pets.list.entries()) posePet(p, petRows, i * 8);
@@ -4635,34 +4635,18 @@ async function boot() {
             dhSt.outBuf[gotId] = min(99, (dhSt.outBuf[gotId] || 0) + 1);
           }
           if (powered && !(dhSt.cd > 0)) {
-            const ci = floor(dx / CHK), cj = floor(dz / CHK);
-            let fired = false;
-            for (let dj = -1; dj <= 1 && !fired; dj++) for (let di = -1; di <= 1 && !fired; di++) {
-              const ch = chunks.get(ckey(ci + di, cj + dj));
-              if (!ch || !ch.fauna) continue;
-              for (const f of ch.fauna) {
-                if (f.dead || (f.kind !== 'wolf' && f.kind !== 'leopard')) continue;
-                const p = faunaPos(f, tNow);
-                const dist = hypot(p[0] - dx, p[1] - dy, p[2] - dz);
-                if (dist < 34) {
-                  const inv = 1 / (dist || 1);
-                  bolts.push({
-                    x: dx, y: dy, z: dz,
-                    vx: (p[0] - dx) * inv * 80, vy: (p[1] - dy) * inv * 80, vz: (p[2] - dz) * inv * 80,
-                    life: 0.7, dmg: 55, dmgType: 'electric', mat: 17,
-                  });
-                  playSfx('laser');
-                  dhSt.cd = 0.9;
-                  fired = true;
-                  break;
-                }
-              }
+            for (const [, f] of nearPreds) {
+              if (!fairGame(f)) continue;
+              const p = faunaPos(f, tNow), dist = hypot(p[0] - dx, p[1] - dy, p[2] - dz), inv = 80 / (dist || 1);
+              if (dist >= 34) continue;
+              bolts.push({ x: dx, y: dy, z: dz, vx: (p[0] - dx) * inv, vy: (p[1] - dy) * inv, vz: (p[2] - dz) * inv, life: 0.7, dmg: 55, dmgType: 'electric', mat: 17 });
+              playSfx('laser'); dhSt.cd = 0.9; break;
             }
           }
         }
         if (droneCount > 0) Q.writeBuffer(droneBuf, 0, droneData.subarray(0, droneCount * 12));
 
-        // Automated Gun Emplacements (turret): powered bunkers track & shoot predators within 28 m
+        // Automated Gun Emplacements (turret): powered bunkers shoot enemies, and predators on the hunt, within 28 m
         for (let bi = 0; bi < buildings.length; bi++) {
           const tb = buildings[bi];
           if (tb.type !== 'turret') continue;
@@ -4670,31 +4654,21 @@ async function boot() {
           if (tbSt.cd > 0) tbSt.cd = max(0, tbSt.cd - dt);
           if (tbSt.cd > 0) continue;
           if ((lastGrid.nodeGrid?.get(tb.id)?.eff || 0) < 0.2) continue;
-          const ci = floor(tb.x / CHK), cj = floor(tb.z / CHK);
           let fired = false;
           for (const m of dynMobs) { // enemies first
             const my = m.y + m.h * 0.5, d = hypot(m.x - tb.x, my - (tb.y + 1.65), m.z - tb.z); if (m.dead || !(m.aggro || m.raid) || d > 28) continue;
             if (!turretShot(tb, m.x, my, m.z, d)) continue;
             playSfx('cannon'); tbSt.cd = 1.1; fired = true; break;
           }
-          for (let dj = -1; dj <= 1 && !fired; dj++) for (let di = -1; di <= 1 && !fired; di++) {
-            const ch = chunks.get(ckey(ci + di, cj + dj));
-            if (!ch || !ch.fauna) continue;
-            for (const f of ch.fauna) {
-              if (f.dead || (f.kind !== 'wolf' && f.kind !== 'leopard')) continue;
-              const p = faunaPos(f, tNow);
-              const d = hypot(p[0] - tb.x, p[1] - (tb.y + 1.6), p[2] - tb.z);
-              if (d < 28 && turretShot(tb, p[0], p[1], p[2], hypot(p[0] - tb.x, p[1] - (tb.y + 1.65), p[2] - tb.z))) {
-                playSfx('cannon');
-                tbSt.cd = 1.1;
-                fired = true;
-                break;
-              }
-            }
+          for (const [, f] of nearPreds) { // then what hunts you or yours; the rest are left in peace
+            if (fired) break;
+            if (!fairGame(f)) continue;
+            const p = faunaPos(f, tNow), d = hypot(p[0] - tb.x, p[1] - (tb.y + 1.65), p[2] - tb.z);
+            if (d < 28 && turretShot(tb, p[0], p[1], p[2], d)) { playSfx('cannon'); tbSt.cd = 1.1; fired = true; }
           }
         }
 
-        // Bound Western Ash-Imps orbiting the player & hurling firebolts at predators
+        // Bound Western Ash-Imps orbiting the player & hurling firebolts at predators on the hunt
         if (calmTimer > 0) calmTimer = max(0, calmTimer - dt);
         impCount = 0;
         for (let i = imps.length - 1; i >= 0; i--) {
@@ -4713,26 +4687,12 @@ async function boot() {
           impData[o + 8] = 18; impData[o + 9] = 0.5; impData[o + 10] = 1; impData[o + 11] = 0;
           impCount++;
           if (im.cd <= 0) {
-            const ci = floor(ix / CHK), cj = floor(iz / CHK);
-            for (let dj = -1; dj <= 1 && im.cd <= 0; dj++) for (let di = -1; di <= 1 && im.cd <= 0; di++) {
-              const ch = chunks.get(ckey(ci + di, cj + dj));
-              if (!ch || !ch.fauna) continue;
-              for (const f of ch.fauna) {
-                if (f.dead || (f.kind !== 'wolf' && f.kind !== 'leopard')) continue;
-                const p = faunaPos(f, tNow);
-                const d = hypot(p[0] - ix, p[1] - iy, p[2] - iz);
-                if (d < 26) {
-                  const inv = 1 / (d || 1);
-                  bolts.push({
-                    x: ix, y: iy, z: iz,
-                    vx: (p[0] - ix) * inv * 38, vy: (p[1] - iy) * inv * 38, vz: (p[2] - iz) * inv * 38,
-                    life: 1.0, dmg: 38, dmgType: 'fire', mat: 18,
-                  });
-                  playSfx('bolt');
-                  im.cd = 1.1;
-                  break;
-                }
-              }
+            for (const [, f] of nearPreds) {
+              if (!fairGame(f)) continue;
+              const p = faunaPos(f, tNow), d = hypot(p[0] - ix, p[1] - iy, p[2] - iz), inv = 38 / (d || 1);
+              if (d >= 26) continue;
+              bolts.push({ x: ix, y: iy, z: iz, vx: (p[0] - ix) * inv, vy: (p[1] - iy) * inv, vz: (p[2] - iz) * inv, life: 1.0, dmg: 38, dmgType: 'fire', mat: 18 });
+              playSfx('bolt'); im.cd = 1.1; break;
             }
           }
         }

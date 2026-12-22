@@ -412,7 +412,7 @@ export const SPELLS = [
   { id: 'bolt', name: 'Arcane Bolt', icon: '☄️', cost: 14, desc: 'Ranged mana projectile (55–80 dmg)' },
   { id: 'orb', name: 'Light Orb', icon: '💡', cost: 18, desc: 'Floating 60 s beacon light' },
   { id: 'pulse', name: 'Harvest Pulse', icon: '🌀', cost: 22, desc: '8 m AoE crystal/rock/tree shockwave' },
-  { id: 'summon', name: 'Bind Ash-Imp (W)', icon: '😈', cost: 28, desc: 'Summons a bound Western Ash-Imp for 45 s to attack predators' },
+  { id: 'summon', name: 'Bind Ash-Imp (W)', icon: '😈', cost: 28, desc: 'Summons a bound Western Ash-Imp for 45 s to attack predators on the hunt' },
   { id: 'briar', name: 'Verdant Mend (E)', icon: '🌿', cost: 24, desc: 'Eastern nature renewal: +45 HP, +40 STA & calms predators 10 s' },
   { id: 'mind', name: 'Mind Sight (E)', icon: '👁', cost: 20, desc: 'Eastern psionic scan locating nearest ruin, crystal & predator' },
 ];

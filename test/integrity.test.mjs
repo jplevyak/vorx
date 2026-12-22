@@ -63,7 +63,7 @@ import { CARRY, cleanCarry } from '../src/game/carriers.js';
 import { CRAB_GAIT, SHELL_ITEMS, crawlPos, fishOnLine, fishPos, shellOnLine } from '../src/world/shoal.js';
 import { enclosure, natural } from '../src/game/enclosure.js';
 import { AT_HAND, LASTS, MAX_CHESTS, createLoot, timeLeft } from '../src/game/loot.js';
-import { MAX_PETS, TAME, canTame, createPets, might, offerText, quarry, turnOn } from '../src/game/pets.js';
+import { MAX_PETS, TAME, canTame, createPets, hunting, might, offerText, quarry, turnOn, fairGame } from '../src/game/pets.js';
 import { approach, createRaids, crossed, findBases, reckon, report, undaunted } from '../src/game/raids.js';
 import { MAX_BEDS, readBeds, useBed, wakeIn, wakeText } from '../src/game/beds.js';
 import { SWIM, computeSkillBonuses } from '../src/game/skills.js';
@@ -1953,6 +1953,13 @@ describe('raids by night', () => {
 });
 
 describe('trained animals', () => {
+  it('are not shot by turrets, drones or imps while wild and peaceful, or while you win them over', () => {
+    const f = (o) => ({ kind: 'wolf', ai: { state: 'chase' }, ...o });
+    for (const state of ['chase', 'telegraph', 'lunge', 'recover']) assert.ok(fairGame(f({ ai: { state } })), state);
+    assert.ok(fairGame(f({ kind: 'leopard', trust: 0, calm: 0 })));
+    for (const o of [{ ai: null }, { ai: { state: 'return' } }, { dead: true }, { calm: 5, trust: 1 }]) { assert.ok(!hunting(f(o)), JSON.stringify(o)); assert.ok(!fairGame(f(o)), JSON.stringify(o)); }
+    assert.ok(hunting(f({ trust: 1 })) && !fairGame(f({ trust: 1 })), 'fed once, and after you again'); assert.ok(!fairGame(f({ kind: 'deer' })));
+  });
   const wild = (kind = 'wolf', o = {}) => ({ id: `${kind}1`, kind, hp: 20, maxHp: 85, ai: { yaw: 0 }, sz: 1, sd: 0.4, ...o }), land = { dry: () => true, ground: () => 2, stop: (x, y, z, nx, nz) => [nx, nz], bite() {} };
   const run = (pets, secs, o = {}) => { const e = { ...land, dt: 1 / 30, x: 0, z: 0, ashore: true, foes: [], ...o }; for (let i = 0; i < secs * 30; i++) { o.each?.(e, i / 30); pets.step(e); } };
   it('come over only when worn down', () => {
