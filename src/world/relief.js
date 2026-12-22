@@ -65,6 +65,8 @@ export const relief = (way, ring, x, z, qx, qz, inland, ridges) => LAND_OF[way](
 // Cliffs stop whoever walks into them: takes a step from x, z to nx, nz and gives back as much of it as can be made, sliding along the foot.
 // Ground near the sea never stops anyone, so nobody is left in the water
 const SHORE = 3.2, E = 0.5, STEP = [0, 0];
+// how steep the land is, as rise over run measured `e` to each side; 0 where it never stops anyone
+export const steepness = (x, z, e = E) => (landH(x, z) < SHORE ? 0 : hypot(landH(x + e, z) - landH(x - e, z), landH(x, z + e) - landH(x, z - e)) / (2 * e));
 export function upCliff(x, z, nx, nz) {
   STEP[0] = nx; STEP[1] = nz;
   const y = landH(nx, nz); if (y < SHORE || y <= landH(x, z)) return STEP;

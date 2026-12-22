@@ -53,14 +53,14 @@ export function target(buildings, base, x, z) {
 }
 
 // fought without the player. powered(b): whether a turret has power. Marks what is hurt; `lost` is for the caller to take away
-// guards: the damage trained animals do (pets.js); ground(x, z): the lie of the land.
+// guards: the damage trained animals do (pets.js); ground(x, z): the lie of the land; barred(x, z): cliffs and rocks (enclosure.js).
 // Walls that shut them out leave them only the outside to beat at. Where they can walk in, or once they have broken in, they do twice the harm
-export function reckon(plan, force, buildings, powered, rnd, guards = 0, ground = undefined) {
+export function reckon(plan, force, buildings, powered, rnd, guards = 0, ground = undefined, barred = undefined) {
   const came = undaunted(force, plan, buildings, rnd), out = { came: came.length, fled: force.length - came.length, stopped: 0, lost: [], hurt: 0 };
   const guns = buildings.filter((b) => b.type === 'turret' && within(plan, b, 12) && powered(b)).length;
   let fire = TURRET * guns + guards; out.by = guns && guards ? 'turrets and animals' : guards ? 'animals' : 'turrets';
   const through = came.filter((f) => { const hp = f.hp ?? starStats(MOB_DEFS[f.id], f.stars, plan.ring).maxHp; if (fire < hp) return true; fire -= hp; out.stopped++; return false; });
-  const hurt = new Set(), standing = buildings.filter(isPiece), ring = through.length ? enclosure(plan, buildings, ground) : { shut: 1, how: null };
+  const hurt = new Set(), standing = buildings.filter(isPiece), ring = through.length ? enclosure(plan, buildings, ground, barred) : { shut: 1, how: null };
   let shut = ring.shut; out.how = ring.how;
   const next = () => (shut === 1 && target([...ring.face], { ...plan, r: 1e3 }, plan.sx, plan.sz)) || target(standing, plan, plan.sx, plan.sz);
   for (const f of through) {

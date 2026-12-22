@@ -1270,6 +1270,10 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     alb = mix(alb, vec3f(1., .75, .6), ss(.8, 1., i.ao) * .35);
     emi = alb * .01; flu = .75; gloss = .25; bump = 1.5;
   }
+  if (mat == 15 && i.m.w < -2.5) { // a chest of loot (loot.js): gold light in the wood and along its edges
+    let k = -i.m.w - 3.; let rim = pow(1. - abs(dot(normalize(i.n), normalize(i.wp - g.cam.xyz))), 2.);
+    alb = mix(alb, vec3f(1., .72, .28), .45); emi = vec3f(1.5, .85, .22) * k * (.35 + 1.1 * rim + .5 * ss(.45, .8, B.h));
+  }
   let bw = select(i.m.w * f32(mat == 6 || mat == 12 || mat == 14 || mat == 27), i.m.w - 100., mat == 15 && i.m.w > 50.);
   if (bw > .004) { // a burnt tree, or timber (100 and up, see burnAux): charcoal, spreading in patches, red in the cracks while it is hot
     let br = burnOf(bw); let cv = ss(.0, .3, br.x * 1.4 - B.h * .5 - .1);

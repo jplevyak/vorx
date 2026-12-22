@@ -60,7 +60,8 @@ import { FED, MEALS } from '../src/game/hunger.js';
 import { JUICE, WET } from '../src/game/thirst.js';
 import { CARRY, cleanCarry } from '../src/game/carriers.js';
 import { CRAB_GAIT, SHELL_ITEMS, crawlPos, fishOnLine, fishPos, shellOnLine } from '../src/world/shoal.js';
-import { enclosure } from '../src/game/enclosure.js';
+import { enclosure, natural } from '../src/game/enclosure.js';
+import { AT_HAND, LASTS, MAX_CHESTS, createLoot, timeLeft } from '../src/game/loot.js';
 import { MAX_PETS, TAME, canTame, createPets, might, offerText, quarry, turnOn } from '../src/game/pets.js';
 import { approach, createRaids, crossed, findBases, reckon, report, undaunted } from '../src/game/raids.js';
 import { MAX_BEDS, readBeds, useBed, wakeIn, wakeText } from '../src/game/beds.js';
@@ -1922,6 +1923,11 @@ describe('raids by night', () => {
     }
     assert.equal(enclosure(at, house('wood').filter((b) => b.type !== 'wall')).how, 'bare');
     assert.equal(enclosure(at, house('wood', { skip: 3 }), (x, z) => (Math.hypot(x, z) < 8 || Math.hypot(x, z) > 14 ? 1.7 : -2)).how, null, 'deep water all round will do');
+    const three = house('wood').filter((b) => !(b.type === 'wall' && b.x === 3)), cliff = (from, wide) => (x, z, about) => x > from - (about ? 1.5 : 0) && x < from + 3 && Math.abs(z) < wide;
+    assert.equal(enclosure(at, three, () => 1.7).how, 'gap'); const from = { ...at, sx: -33 }; // a house of three walls, its back to a cliff
+    assert.equal(enclosure(from, three, () => 1.7, cliff(3, 2)).how, 'gap', 'one too narrow'); const long = cliff(3, 60);
+    assert.equal(enclosure(from, three, () => 1.7, long).how, null); assert.equal(enclosure(from, three, () => 1.7, (x, z, about) => long(x - 1.5, z, about)).how, 'gap', 'with room to squeeze behind');
+    const ledge = (x, z) => { const d = Math.hypot(x - at.sx, z - at.sz); return d > 3 && d < 6; }; assert.equal(enclosure(at, house('wood', { skip: 3 }), () => 1.7, ledge).how, 'gap', 'raiders that gather on a ledge come all the same');
     const yard = [...house('wood', { skip: 3 }), ...Array.from({ length: 24 }, (_, i) => { const e = i % 6 * 3 - 7.5, q = Math.floor(i / 6); return { id: `y${i}`, type: 'wall', x: q < 2 ? e : q === 2 ? -9 : 9, z: q < 2 ? (q ? 9 : -9) : e, y: 1.7, rot: q < 2 ? 0 : Math.PI / 2, matTier: 'steel', hp: 550 }; })];
     const ring = enclosure(at, yard, () => 1.7); assert.equal(ring.how, null); assert.ok(ring.face.size && [...ring.face].every((b) => b.id[0] === 'y'), 'only the outer wall can be got at');
     const fight = (b, extra = []) => { const p = plan({ ...at, broken: 0 }), all = [...b, ...extra], r = reckon(p, p.force, all, () => true, () => 0.5, 0, () => 1.7); assert.ok(r.lost.length <= p.cap); return r; };
@@ -1930,6 +1936,10 @@ describe('raids by night', () => {
     assert.match(report(loose, 'here'), /gap in your walls; lost/); assert.match(report(ajar, 'here'), /open door/); assert.match(report(fight(house('steel').filter((b) => b.type !== 'wall')), 'here'), /no walls/);
     const held = fight(yard); assert.ok(held.lost.length === 0 && held.hurt > 0, 'a wooden house is safe behind steel');
     const gun = [0, 1].map((i) => ({ id: `g${i}`, type: 'turret', x: i, y: 2, z: 0 })); assert.doesNotMatch(report(fight(house('wood', { skip: 3 }), gun), 'here'), /gap/, 'none got that far');
+  });
+  it('knows the cliffs and rocks of the land', () => {
+    let steep = 0, seen = 0; for (let i = 0; i < 40000; i++) { const x = (i % 200) * 13.7 - 1370, z = Math.floor(i / 200) * 13.7 - 1370; if (!natural(x, z)) continue; steep++; if (natural(x, z, true)) seen++; assert.ok(landH(x, z) > -5); }
+    assert.ok(steep > 20 && seen / steep > 0.97, `${seen} of ${steep} seen from afar`);
   });
   it('sends raiders at the walls when the player keeps away, and at the player when near', () => {
     let x = 0; while ([[-6, 0], [6, 0], [0, 6], [0, -6], [12, 0], [20, 0]].some(([a, c]) => landH(x + a, c) < 2 || Math.abs(landH(x + a, c) - landH(x, 0)) > 2)) { x += 20; assert.ok(x < 20000); }
@@ -1987,5 +1997,25 @@ describe('trained animals', () => {
     const m = ai.spawnDynMob('goblin_brute', x + 5, 0, 1, null, 0); m.rangedCd = 99; m.foe = { x: x + 6, z: 1, down: false }; m.foeT = 8;
     for (let i = 0; i < 180; i++) ai.tick({ dt: 1 / 30, tNow: i / 30, px: x, py: landH(x, 0) + 1.6, pz: 0, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` });
     assert.equal(me, 0); assert.ok(pet >= 2); m.foe.down = true; for (let i = 0; i < 180; i++) ai.tick({ dt: 1 / 30, tNow: i / 30, px: x, py: landH(x, 0) + 1.6, pz: 0, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` }); assert.ok(me > 0);
+  });
+});
+
+describe('loot left in a glowing chest', () => {
+  const on = { landH: (x) => 5 + x * 0.1 }, two = { raw_meat: 3, hide: 2 };
+  it('waits a day, shared by what falls together, and is gone after', () => {
+    const l = createLoot(undefined, on); assert.equal(LASTS, 720); assert.ok(AT_HAND > 5); assert.equal(l.drop(0, 5, 0, {}), null); assert.equal(l.drop(0, 5, 0, { nonsense: 3 }), null);
+    const c = l.drop(0, 5, 0, two); l.tick(700); assert.equal(timeLeft(c), 'under a minute'); assert.equal(l.drop(1, 5, 1, { hide: 1 }), c); assert.deepEqual(c.items, { raw_meat: 3, hide: 3 }); assert.equal(timeLeft(c), '12 min');
+    const d = l.drop(30, 8, 0, two); assert.equal(l.list.length, 2); l.tick(400); l.drop(30, 8, 0, two); l.tick(400); assert.deepEqual(l.list, [d]); l.tick(400); assert.equal(l.list.length, 0);
+    for (let i = 0; i < MAX_CHESTS + 5; i++) { l.drop(i * 10, 5, 0, two); l.tick(1); } assert.equal(l.list.length, MAX_CHESTS); assert.equal(l.list[0].x, 50, 'the oldest make room');
+  });
+  it('is found by looking at it, and keeps what does not fit', () => {
+    const l = createLoot(undefined, on), c = l.drop(0, 5, -3, two); assert.equal(l.onRay([0, 5.3, 0], [0, 0, -1], 4.5).c, c); assert.equal(l.onRay([0, 5.3, 0], [0, 0, 1], 4.5), null); assert.equal(l.onRay([0, 5.3, 0], [0, 0, -1], 2), null);
+    assert.deepEqual(l.take(c, (id, n) => (id === 'hide' ? n - 1 : 0)), [['raw_meat', 3], ['hide', 1]]); assert.deepEqual(c.items, { hide: 1 }); assert.equal(l.list.length, 1);
+    assert.deepEqual(l.take(c, () => 0), [['hide', 1]]); assert.equal(l.list.length, 0);
+  });
+  it('floats, shines, and is kept in a save', () => {
+    const l = createLoot(undefined, { landH: () => -8 }), lights = []; l.drop(0, -8, 0, two); l.drop(40, -20, 0, two, true); l.drop(500, -8, 0, two);
+    assert.equal(l.pack([0, 2, 0], 1, () => 0.3, (...a) => lights.push(a)), 2); assert.equal(lights.length, 2); assert.ok(Math.abs(l.list[0].at - 0.15) < 1e-9); assert.equal(l.list[1].at, -20); assert.ok(l.data[11] < -3 && l.data.subarray(0, 24).every(Number.isFinite));
+    l.tick(100); const q = createLoot(JSON.parse(JSON.stringify(l.export())), on); assert.deepEqual(q.export(), l.export()); assert.equal(createLoot([null, { x: 1 }, { x: 0, y: 0, z: 0, left: 50, items: { nonsense: 2 } }], on).list.length, 0);
   });
 });

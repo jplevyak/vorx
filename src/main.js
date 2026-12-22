@@ -67,7 +67,8 @@ import { SWIM } from './game/skills.js';
 import { useBed, wakeIn, wakeText } from './game/beds.js';
 import { DUSK, FIGHT_IN, LEAVE_AT, createRaids, crossed, reckon, report, undaunted } from './game/raids.js';
 import { FOOD, MAX_PETS, TAME, canTame, createPets, posePet, quarry, turnOn } from './game/pets.js';
-import { enclosure } from './game/enclosure.js';
+import { enclosure, natural } from './game/enclosure.js';
+import { AT_HAND, MAX_CHESTS, createLoot, timeLeft } from './game/loot.js';
 import { createRelics } from './game/relics.js';
 import { cure, paceOf, strike, tickStatus } from './game/status.js';
 import { ITEMS, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
@@ -616,7 +617,7 @@ async function boot() {
   function reckonRaid() { // without the player: what is left of them against the defences
     const p = raids.plan; if (!p) return;
     const force = raiders ? raiders.filter((m) => !m.dead).map((m) => ({ id: m.mobId, stars: m.stars, hp: m.hp })) : p.force;
-    const guards = pets.guards(p.x, p.z, p.r), r = reckon(p, force, buildings, (b) => (lastGrid.nodeGrid?.get(b.id)?.eff || 0) >= 0.2, Math.random, pets.strength(guards), footing);
+    const guards = pets.guards(p.x, p.z, p.r), r = reckon(p, force, buildings, (b) => (lastGrid.nodeGrid?.get(b.id)?.eff || 0) >= 0.2, Math.random, pets.strength(guards), footing, natural);
     if (r.came) for (const g of guards) g.hp = max(1, round(g.hp * 0.6));
     if (r.lost.length) { for (const b of r.lost) buildings.splice(buildings.indexOf(b), 1); rebuildBuildingBuffers(); }
     endRaid(force.length ? () => report(r, baseWay(p)) : null);
@@ -625,7 +626,7 @@ async function boot() {
     if (lastDay !== null && crossed(lastDay, dayTime, DAWN)) pets.dawn();
     if (news && !(player.state.lootTimer > 0)) { player.showLoot(typeof news === 'function' ? news() : news, 7); news = null; }
     if (lastDay !== null && crossed(lastDay, dayTime, DUSK) && dayTime < 0.9) {
-      const p = duskFalls(); if (p) { tell(`🥁 ${p.force.length} raiders are gathering near your base ${baseWay(p)}. They will come tonight${{ door: '. A door stands open!', gap: '. There is a gap in your walls!', bare: '. You have no walls there!' }[enclosure(p, buildings, footing).how] || ''}`); playSfx('growl'); }
+      const p = duskFalls(); if (p) { tell(`🥁 ${p.force.length} raiders are gathering near your base ${baseWay(p)}. They will come tonight${{ door: '. A door stands open!', gap: '. There is a gap in your walls!', bare: '. You have no walls there!' }[enclosure(p, buildings, footing, natural).how] || ''}`); playSfx('growl'); }
     }
     lastDay = dayTime;
     const p = raids.plan; if (!p) return;
@@ -721,7 +722,7 @@ async function boot() {
     }
   }
   const torchAt = { on: false, x: 0, y: 0, z: 0, s: 1, lx: 0, lz: 0 };
-  const growTrees = (dt) => { orchard.tick(dt, () => chunks.values()); planting.tick(dt); flotsam.tick(dt); };
+  const growTrees = (dt) => { orchard.tick(dt, () => chunks.values()); planting.tick(dt); flotsam.tick(dt); loot.tick(dt); };
   function frameFires(dt) {
     const yw = F[YAW], cp = cos(F[PIT]), right = [cos(yw), sin(yw)];
     fires.update(dt, F[TIME], [F[CX], F[CY], F[CZ]], buildings, [UB[76], UB[77]], lightOrbs, UB[63] * UB[99]);
@@ -743,6 +744,7 @@ async function boot() {
       const p = puffs[i];
       if ((p.t -= dt) <= 0) puffs.splice(i, 1); else fires.add(p.x, p.y, p.z, 0.3, 0.3, { on: 0, seed: p.x % 10, smoke: 0.9 * p.t / p.life, top: 60 });
     }
+    frameLoot(); // its lights too
     fires.pack([sin(yw) * cp, sin(F[PIT]), -cos(yw) * cp], right);
     weatherSound.fire = fires.roar; weatherSound.firePan = fires.pan;
     UB[129] = fires.nLights; UB.set(fires.lights, 132);
@@ -754,6 +756,26 @@ async function boot() {
   const grazing = createGrazing((x, z) => chunksNear(x, z), (c, from, to) => Q.writeBuffer(c.grass.buf, from * GRASS_STRIDE, c.grass.data, from * GRASS_STRIDE, (to - from) * GRASS_STRIDE));
   // what the sea has left on the beaches
   const startFlotsam = (saved) => createFlotsam({ landH, saved, wrecks: (x, z, r) => [...wrecksNear(x, z, r), ...cavesNear(x, z, r), ...chestsNear(x, z, r), ...allMasts().filter((p) => hypot(p.x - x, p.z - z) <= r)], clear: (x, y, z) => (chunkAt(x, z) ? standClear(x, y, z) : null) });
+  const startLoot = (saved) => createLoot(saved, { landH });
+  let loot = startLoot(); // what fell far off (game/loot.js)
+  const lootBuf = device.createBuffer({ size: MAX_CHESTS * 48, usage: BU.VERTEX | BU.COPY_DST }), GOLD = [2.4, 1.5, 0.45, 0.05];
+  const frameLoot = () => { if (loot.pack([F[CX], F[CY], F[CZ]], F[TIME], (x, z) => boatLevel(x, z, F[TIME]), (x, y, z, k) => fires.light(x, y, z, 12, GOLD, k * (1.3 - 0.85 * UB[63] * UB[99])))) Q.writeBuffer(lootBuf, 0, loot.data, 0, loot.count * 12); };
+  // what (x, y, z) leaves: into the pack if you are by, else into a chest there. Returns what to say of it, or '' for nothing
+  function reward(drops, x, y, z) {
+    if (hypot(x - F[CX], y - F[CY], z - F[CZ]) > AT_HAND) {
+      const top = footing(x, z), deep = y < top - 2.5 && top > 0.2; let at = deep ? y : landH(x, z);
+      if (!deep) for (const b of buildings) if ((b.type === 'foundation' || b.type === 'floor') && b.y > at && b.y < at + 2.2 && buildingPieceD(b, x, b.y - 0.1, z) > 0) at = b.y; // not under the floor
+      return loot.drop(x, at, z, drops, deep) ? `✨ Its loot glows ${round(hypot(x - F[CX], z - F[CZ]))} m to the ${wayTo(x - F[CX], z - F[CZ])}, for a day` : '';
+    }
+    const parts = [];
+    for (const [id, qty] of Object.entries(drops || {})) { const got = qty - player.addItem(id, qty); if (got > 0 && ITEMS[id]) parts.push(`+${got} ${ITEMS[id].icon} ${ITEMS[id].name}`); }
+    return parts.join(' · ');
+  }
+  function openLoot(c) {
+    const got = loot.take(c, (id, n) => player.addItem(id, n)).map(([id, n]) => `+${n} ${ITEMS[id].icon} ${ITEMS[id].name}`), rest = Object.keys(c.items).length > 0;
+    playSfx(got.length ? 'crystal' : 'chop'); player.showLoot(`${got.join(' · ')}${rest ? `${got.length ? ' · ' : ''}No room for the rest` : ''}`, 3);
+    aimTarget = null; hudUI.setTarget(null); scheduleSave(); hudUI.sync();
+  }
   let flotsam = startFlotsam();
   const flotsamBuf = device.createBuffer({ size: flotsam.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   function frameFlotsam() {
@@ -1251,7 +1273,7 @@ async function boot() {
       buildings,
       explored: packCells(explored),
       weather: weather.export(),
-      burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), pets: pets.export(),
+      burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), pets: pets.export(), loot: loot.export(),
     });
     if (toast) { player.showLoot('💾 Game Saved', 1.6); hudUI.sync(); }
   };
@@ -2226,6 +2248,7 @@ async function boot() {
     for (const c of vis) if (c.dist < HERB_FAR) c.herbs.forEach((h, k) => { if (h.n) { r.setVertexBuffer(1, h.buf); r.drawIndexed(HERB_M[k].ib.length, h.n, HERB_M[k].i0, HERB_M[k].v0, 0); } });
     if (flora.n) { r.setVertexBuffer(1, floraBuf); for (const [k, far, first, n] of flora.draws) { const m = FLOWER_M[far][k]; r.drawIndexed(m.ib.length, n, m.i0, m.v0, first); } }
     for (const c of vis) if (c.skeletons.n) { r.setVertexBuffer(1, c.skeletons.buf); r.drawIndexed(SKELETON_M.ib.length, c.skeletons.n, SKELETON_M.i0, SKELETON_M.v0, 0); }
+    if (loot.count) { r.setVertexBuffer(1, lootBuf); r.drawIndexed(CRATE_M[3].ib.length, loot.count, CRATE_M[3].i0, CRATE_M[3].v0, 0); }
     if (flotsam.count) { r.setVertexBuffer(1, flotsamBuf); for (const [k, first, n] of flotsam.draws) r.drawIndexed(CRATE_M[k].ib.length, n, CRATE_M[k].i0, CRATE_M[k].v0, first); }
     for (let k = 0; k < 3; k++) for (const c of vis) if (c.pines[k].n) { const m = PINE_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(m.ib.length, c.pines[k].n, m.i0, m.v0, 0); }
     for (let k = 0; k < 2; k++) for (const c of vis) if (c.oaks[k].n) { const m = OAK_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(m.ib.length, c.oaks[k].n, m.i0, m.v0, 0); }
@@ -2824,6 +2847,10 @@ async function boot() {
     {
       const far = min(bestT, faunaDist), f = flocks.onLine([ox, oy, oz], [ox + dx * far, oy + dy * far, oz + dz * far], 0.05);
       if (f) { bestT = f.at * far; best = { chunk: null, dist: bestT, node: { id: `bird${f.bird.seed}`, type: 'bird', name: f.bird.w.name, hp: 1, maxHp: 1, bird: f } }; }
+    }
+    {
+      const l = loot.onRay([ox, oy, oz], [dx, dy, dz], min(bestT, 4.5));
+      if (l) { bestT = l.dist; best = { chunk: null, dist: l.dist, node: { id: l.c.id, type: 'loot', name: 'Glowing Chest', hp: 1, maxHp: 1, loot: l.c, hint: `[E] Take · fades in ${timeLeft(l.c)}` } }; }
     }
     {
       const f = flotsam.onRay([ox, oy, oz], [dx, dy, dz], min(bestT, 4.5));
@@ -3500,6 +3527,7 @@ async function boot() {
       hudUI.sync();
       return;
     }
+    if (aimTarget?.node.type === 'loot') { if (player.consumeSwing(2, 0.4)) { triggerVmSwing(def, true); openLoot(aimTarget.node.loot); } return; }
     if (aimTarget?.node.type === 'flotsam') { if (player.consumeSwing(2, 0.4)) { triggerVmSwing(def, true); searchFlotsam(aimTarget.node.flotsam); } return; }
     if (aimTarget?.node.type === 'shell') { if (player.state.actionCooldown <= 0) { triggerVmSwing(def, true); pickShell(aimTarget.node.shell); } return; }
     if (aimTarget?.node.type === 'pet' && !def.ammoType && def.kind !== 'wand') return; // never at your own
@@ -3803,7 +3831,7 @@ async function boot() {
   $('btn-export').onclick = async () => {
     const rec = await writeSave({
       seed: WORLD_SEED, land: LAND, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
-      player: player.exportState(), buildings, explored: packCells(explored), weather: weather.export(), burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), pets: pets.export(),
+      player: player.exportState(), buildings, explored: packCells(explored), weather: weather.export(), burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), pets: pets.export(), loot: loot.export(),
     });
     if (!rec) return;
     const blob = new Blob([JSON.stringify(rec, null, 2)], { type: 'application/json' });
@@ -3941,6 +3969,7 @@ async function boot() {
           if (!invOpen && aimTarget?.node?.type === 'pet') { petOrder(aimTarget.node); break; }
           if (!invOpen && aimTarget?.node?.type === 'fauna' && aimTarget.dist < 6 && canTame(aimTarget.node)) { offerMeat(aimTarget.chunk, aimTarget.node); break; }
           if (!invOpen && aimTarget?.node?.type === 'shell') { pickShell(aimTarget.node.shell); break; }
+          if (!invOpen && aimTarget?.node?.type === 'loot') { openLoot(aimTarget.node.loot); break; }
           if (!invOpen && aimTarget?.node?.type === 'flotsam') { searchFlotsam(aimTarget.node.flotsam); break; }
           if (!invOpen && (aimTarget?.node?.type === 'ruin' || aimTarget?.node?.type === 'skeleton')) {
             const nd = aimTarget.node;
@@ -4400,25 +4429,17 @@ async function boot() {
         const tNow = F[TIME];
         const killDynMob = (dm) => {
           dm.dead = true;
-          const parts = [];
-          for (const [id, qty] of Object.entries(dm.drops || {})) {
-            const got = qty - player.addItem(id, qty);
-            if (got > 0 && ITEMS[id]) parts.push(`+${got} ${ITEMS[id].icon} ${ITEMS[id].name}`);
-          }
+          const near = hypot(dm.x - F[CX], dm.y - F[CY], dm.z - F[CZ]) <= AT_HAND, said = reward(dm.drops, dm.x, dm.y, dm.z);
           player.gainSkillXp('combat', 14);
-          playSfx('break'); noRoom(dm);
-          player.showLoot(parts.length ? `${dm.name}: ${parts.join(' · ')}` : `${dm.name} defeated!`);
+          playSfx('break'); if (near) noRoom(dm);
+          player.showLoot(said ? `${dm.name}: ${said}` : `${dm.name} defeated!`);
           scheduleSave();
         };
         const killFauna = (ch, f) => {
-          removeNodeFromChunk(ch, f);
-          const parts = [];
-          for (const [id, qty] of Object.entries(f.drops)) {
-            const got = qty - player.addItem(id, qty);
-            if (got > 0 && ITEMS[id]) parts.push(`+${got} ${ITEMS[id].icon} ${ITEMS[id].name}`);
-          }
+          const [x, y, z] = faunaPos(f, F[TIME]); removeNodeFromChunk(ch, f);
+          const said = reward(f.drops, x, y, z);
           playSfx('break');
-          player.showLoot(parts.length ? parts.join(' · ') : 'Inventory full!');
+          player.showLoot(said ? `${f.name}: ${said}` : 'Inventory full!');
           scheduleSave();
         };
         // what burns, poisons and bleeds goes on hurting
@@ -4494,13 +4515,9 @@ async function boot() {
                     playSfx('crystal');
                     if (nd.hp <= 0) {
                       removeNodeFromChunk(ch, nd);
-                      const parts = [];
-                      for (const [id, qty] of Object.entries(nd.drops || {})) {
-                        const got = qty - player.addItem(id, qty);
-                        if (got > 0 && ITEMS[id]) parts.push(`+${got} ${ITEMS[id].icon} ${ITEMS[id].name}`);
-                      }
+                      const said = reward(nd.drops, nd.x, nd.y, nd.z);
                       playSfx('break');
-                      player.showLoot(parts.length ? `${nd.name} destroyed: ${parts.join(' · ')}` : `${nd.name} destroyed!`);
+                      player.showLoot(said ? `${nd.name} destroyed: ${said}` : `${nd.name} destroyed!`);
                       scheduleSave();
                     }
                     break;
@@ -5185,7 +5202,7 @@ async function boot() {
     if (isleAt(F[CX], F[CZ]) > 0 && F[CY] < landH(F[CX], F[CZ])) { F[GND] = landH(F[CX], F[CZ]); F[CY] = F[GND] + EYE; F[WALK] = 1; } // an island has risen where they were at sea
     if (typeof saved.dayTime === 'number') dayTime = saved.dayTime;
     if (saved.weather) { weather = createWeather(WORLD_SEED, saved.weather); weather.step(0.01, F[CX], F[CZ]); }
-    burning = startBurning(saved.burnt); orchard = startOrchard(saved.picked); planting = startPlanting(saved.planted); flotsam = startFlotsam(saved.flotsam); raids = startRaids(saved.raids); pets = createPets(saved.pets);
+    burning = startBurning(saved.burnt); orchard = startOrchard(saved.picked); planting = startPlanting(saved.planted); flotsam = startFlotsam(saved.flotsam); raids = startRaids(saved.raids); pets = createPets(saved.pets); loot = startLoot(saved.loot);
     player.loadState(saved.player);
     if (Array.isArray(saved.buildings)) {
       buildings = saved.buildings; buildings.forEach(cleanFire);
