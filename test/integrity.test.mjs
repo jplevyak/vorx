@@ -5,6 +5,7 @@ import {
   ITEMS, RECIPES, STATIONS, stationsNear, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES,
 } from '../src/game/items.js';
 import { MOB_DEFS, SPAWNER_DEFS, pickSolitaryMob } from '../src/game/encounters.js';
+import { createCombatAI } from '../src/game/combatAI.js';
 import { stepMoth } from '../src/game/moth.js';
 import { createFires } from '../src/world/fire.js';
 import { createBurning, packBurn } from '../src/world/burning.js';
@@ -31,7 +32,7 @@ import { MAX_BIRDS, WALKERS, createFlocks, walkersAt } from '../src/world/flocks
 import { CHANCES, GOOD, JUNK, MAX_FLOTSAM, TIDE, createFlotsam, mapPiece, meshCrate, unpack, wayTo } from '../src/world/flotsam.js';
 import { isMachine, meshMachine, meshRuin, meshSanctumForge } from '../src/world/machines.js';
 import { caveCuts, caveD, cavesNear, inCave } from '../src/world/caves.js';
-import { allDungeonChests, getDungeonSites, isInsideDungeon } from '../src/world/dungeons.js';
+import { allDungeonChests, buildDungeonInChunk, partHolders, getDungeonSites, isInsideDungeon } from '../src/world/dungeons.js';
 import { BUILD_PAGES } from '../src/ui/hud.js';
 import { allPlaces, ashore, berth, chestsNear, fromPlace, partNearest, mastOf as isleMast, onPlace, placeById, placeD, placesNear } from '../src/world/places.js';
 import { PLACE_MESHES } from '../src/world/placemesh.js';
@@ -1244,9 +1245,44 @@ describe('the tools of the four peoples', () => {
     }
   });
 
-  it('of the second ring each need something only another people\'s tool or land gives', () => {
-    const from = { iron_fitting: 'north', steel_plate: 'north', tar: 'west', acid: 'west', glass: 'south', board: 'east', plank: 'east' };
-    for (const [id, t] of Object.entries(TOOLS).filter(([, t]) => t.ring === 2)) assert.ok(Object.keys(PIECE_MAP[id].cost).some((k) => from[k] && from[k] !== t.civ), id);
+  it('of the third ring are built round a part that the master of four dungeons carries', () => {
+    for (const [id, t] of Object.entries(TOOLS).filter(([, t]) => t.ring === 3)) {
+      assert.equal(PIECE_MAP[id].cost[t.part], 1); assert.equal(partOf(t.civ, 3), t.part); assert.ok(BUILD_PAGES.some((p) => p.ids.includes(id))); assert.ok(createPlayer().state.buildHotbars.includes(id));
+      const all = partHolders().filter((c) => c.part === t.part); assert.equal(all.length, 4, id);
+      for (const c of all) {
+        const site = getDungeonSites().find((s) => c.id === `guard:${s.siteId}`), out = { dungeonWalls: [], dungeonPillars: [], sanctumForges: [[], [], [], []], nodes: [], solitarySpawns: [], addBox() {} };
+        buildDungeonInChunk({ X0: c.x - 5, Z0: c.z - 5, X1: c.x + 5, Z1: c.z + 5, ...out });
+        assert.equal(site.civ, t.civ); assert.deepEqual(out.solitarySpawns.filter((q) => q.part).map((q) => [q.mobId, q.part]), [[c.guard, t.part]]); assert.ok(MOB_DEFS[c.guard]); assert.equal(partNearest(t.part, c.x, c.z).id, c.id);
+      }
+    }
+  });
+
+  it('a master left behind is there again with its part, and stays dead once killed', () => {
+    const [c] = partHolders(), out = { dungeonWalls: [], dungeonPillars: [], sanctumForges: [[], [], [], []], nodes: [], solitarySpawns: [], addBox() {} }; buildDungeonInChunk({ X0: c.x - 5, Z0: c.z - 5, X1: c.x + 5, Z1: c.z + 5, ...out });
+    const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player: createPlayer(), playSfx() {}, onDamageFlash() {} }), chunks = new Map([['0,0', { solitarySpawns: out.solitarySpawns, nodes: [] }]]);
+    const step = (x) => ai.tick({ dt: 0.05, tNow: 1, px: x, py: 8, pz: c.z, vx: 0, vz: 0, canAggro: false, ciP: 0, cjP: 0, chunks, ckey: (i, j) => `${i},${j}` }), boss = () => ai.dynMobs.filter((m) => m.part);
+    step(c.x); assert.equal(boss().length, 1); assert.equal(boss()[0].drops[c.part], 1); assert.ok(boss()[0].name.includes(ITEMS[c.part].name));
+    step(c.x + 300); assert.equal(boss().length, 0); step(c.x); assert.equal(boss().length, 1);
+    boss()[0].dead = true; step(c.x); step(c.x + 300); step(c.x); assert.equal(boss().length, 0);
+  });
+
+  it('each people has a third-ring weapon that can be forged before its master is beaten', () => {
+    const late = new Set(['laminate', 'tungsten_plate', 'photonic_lattice', 'void_alloy']);
+    for (const civ of ['north', 'south', 'east', 'west']) { const l = SANCTUM_RECIPES.filter((r) => r.civ === civ && r.ring === 3 && r.count === 1 && r.out !== 'uranium_rod'); assert.ok(l.some((r) => !Object.keys(r.cost).some((k) => late.has(k))), civ); assert.ok(l.some((r) => Object.keys(r.cost).some((k) => late.has(k))), civ); }
+  });
+
+  it('can all be built without going round in circles', () => {
+    const have = new Set(Object.keys(ITEMS).filter((k) => !Object.values(MACHINE_RECIPES).some((l) => l.some((r) => r.out[k])) && !RECIPES.some((r) => r.out === k))), all = new Set(), basic = ['miner', 'smelter', 'assembler'];
+    for (let n = 0; n < 40; n++) for (const [m, l] of Object.entries(MACHINE_RECIPES)) {
+      const c = PIECE_MAP[m].cost; if (basic.includes(m) || Object.keys(c).every((k) => have.has(k))) { all.add(m); for (const q of l) if (Object.keys(q.in).every((k) => have.has(k))) Object.keys(q.out).forEach((k) => have.add(k)); }
+      for (const q of RECIPES) if (Object.keys(q.cost).every((k) => have.has(k))) have.add(q.out);
+    }
+    for (const id in TOOLS) assert.ok(all.has(id), id);
+  });
+
+  it('of the outer rings each need something only another people\'s tool or land gives', () => {
+    const from = { iron_fitting: 'north', steel_plate: 'north', tar: 'west', acid: 'west', glass: 'south', board: 'east', plank: 'east', steel_sheet: 'north', prism_panel: 'south', obsidian_slab: 'west' };
+    for (const [id, t] of Object.entries(TOOLS).filter(([, t]) => t.ring > 1)) assert.ok(Object.keys(PIECE_MAP[id].cost).some((k) => from[k] && from[k] !== t.civ), id);
   });
 
   it('a water saw runs beside fresh water, and nowhere else', () => {
@@ -1257,7 +1293,7 @@ describe('the tools of the four peoples', () => {
 
   it('are the only machines that make steel, silicon and glass; the plain ones no longer do', () => {
     for (const m of ['miner', 'smelter', 'assembler']) for (const r of MACHINE_RECIPES[m]) for (const id of Object.keys(r.out)) assert.ok(!['steel_plate', 'silicon', 'optic_chip', 'uranium_rod', 'glass'].includes(id), `${m} makes ${id}`);
-    for (const id of ['steel_plate', 'silicon', 'optic_chip', 'uranium_rod', 'glass', 'board', 'iron_fitting', 'charcoal', 'tar', 'acid', 'plank', 'steel_sheet', 'prism_panel', 'obsidian_slab']) {
+    for (const id of ['steel_plate', 'silicon', 'optic_chip', 'uranium_rod', 'glass', 'board', 'iron_fitting', 'charcoal', 'tar', 'acid', 'plank', 'steel_sheet', 'prism_panel', 'obsidian_slab', 'laminate', 'tungsten_plate', 'photonic_lattice', 'void_alloy']) {
       const made = Object.entries(MACHINE_RECIPES).some(([, l]) => l.some((r) => r.out[id])) || SANCTUM_RECIPES.some((r) => r.out === id), used = [...RECIPES, ...WORKBENCH_RECIPES, ...SANCTUM_RECIPES].some((r) => r.cost[id]) || BUILD_PIECES.some((p) => costsOf(p).some((c) => c[id])) || Object.values(MACHINE_RECIPES).some((l) => l.some((r) => r.in[id]));
       assert.ok(made && used, `${id}: made ${made}, used ${used}`);
     }

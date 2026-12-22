@@ -11,7 +11,7 @@ export const POWER_GEN = { generator: 40, fission: 220, solar: 85 };
 // (the divisors are the averages of the curves over the natural weather), so calm or grey spells are paid back.
 export const windYield = (str) => (0.35 + 1.3 * str * str) / 0.891;
 export const skyYield = (w) => (1 - min(0.8, w.cover * (0.25 + 0.6 * w.dark) + 0.15 * w.mid)) / 0.733;
-export const POWER_USE = { trip_hammer: 14, rolling_mill: 30, prism_saw: 24, miner: 10, smelter: 12, assembler: 15, turret: 20, drone_hub: 25 };
+export const POWER_USE = { trip_hammer: 14, rolling_mill: 30, prism_saw: 24, fission_press: 60, laser_cutter: 45, miner: 10, smelter: 12, assembler: 15, turret: 20, drone_hub: 25 };
 
 export const MACHINE_RECIPES = {
   miner: [
@@ -62,6 +62,22 @@ export const MACHINE_RECIPES = {
     { id: 'c_slab', name: 'Cut Obsidian Slabs', in: { obsidian: 1 }, out: { obsidian_slab: 2 }, time: 4.0 },
     { id: 'c_brick', name: 'Cut Stone Bricks', in: { stone: 2 }, out: { stone_brick: 3 }, time: 2.5 },
   ],
+  living_loom: [
+    { id: 'v_lam', name: 'Weave Laminate', in: { worldroot_bough: 1, resin: 1 }, out: { laminate: 2 }, time: 5.0 },
+    { id: 'v_lam_pl', name: 'Weave Laminate (Planks)', in: { plank: 3, resin: 2, spirit_dew: 1 }, out: { laminate: 1 }, time: 8.0 },
+  ],
+  fission_press: [
+    { id: 'f_tung', name: 'Press Tungsten Plate', in: { ore_tungsten: 2, charcoal: 1 }, out: { tungsten_plate: 1 }, time: 5.0 },
+    { id: 'f_rod', name: 'Press Fission Rods', in: { steel_plate: 1, coal: 2, acid: 1 }, out: { uranium_rod: 2 }, time: 6.0 },
+  ],
+  laser_cutter: [
+    { id: 'e_lat', name: 'Cut Photonic Lattice', in: { prism_panel: 1, optic_chip: 1 }, out: { photonic_lattice: 2 }, time: 5.0 },
+    { id: 'e_chip', name: 'Etch Photonic Chips', in: { silicon: 2, copper_wire: 1 }, out: { optic_chip: 2 }, time: 3.0 },
+  ],
+  void_crucible: [
+    { id: 'u_alloy', name: 'Melt Void Alloy', in: { void_heart: 1, steel_plate: 2 }, out: { void_alloy: 3 }, time: 6.0 },
+    { id: 'u_core', name: 'Condense Mana Core', in: { mana_shard: 2, void_salt: 1 }, out: { mana_core: 1 }, time: 3.5 },
+  ],
   assembler: [
     { id: 'a_wire', name: 'Draw Copper Wire', in: { copper_ingot: 1 }, out: { copper_wire: 2 }, time: 3.2 },
     { id: 'a_core', name: 'Assemble Mana Core', in: { mana_shard: 2, copper_wire: 2 }, out: { mana_core: 1 }, time: 4.5 },
@@ -81,6 +97,10 @@ export const TOOLS = {
   rolling_mill: { civ: 'north', ring: 2, part: 'part_roller', power: true },
   prism_saw: { civ: 'south', ring: 2, part: 'part_disc', power: true },
   wire_saw: { civ: 'west', ring: 2, part: 'part_wire' },
+  living_loom: { civ: 'east', ring: 3, part: 'part_shuttle' },
+  fission_press: { civ: 'north', ring: 3, part: 'part_ram', power: true },
+  laser_cutter: { civ: 'south', ring: 3, part: 'part_emitter', power: true },
+  void_crucible: { civ: 'west', ring: 3, part: 'part_ember' },
 };
 // is there a stream, pool or lake close enough to turn its wheel? Looked for once, where it stands
 export const WHEEL_REACH = 8;

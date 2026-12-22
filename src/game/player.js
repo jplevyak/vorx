@@ -25,7 +25,8 @@ export const DEFAULT_BUILD_HOTBARS = [
   'smelter', 'assembler', 'storage', 'conveyor', 'splitter', 'hub', 'faraday_wall', 'raft', 'fission',
   'turret', 'tank', 'booster', 'solar', 'drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate',
   'sanctuary', 'planar_altar', 'torch_post', 'outrigger', 'longship', 'clipper', 'foilship', 'shaving_horse', 'trip_hammer',
-  'sand_kiln', 'ash_retort', 'sash_saw', 'rolling_mill', 'prism_saw', 'wire_saw', ...new Array(3 * 9 - 6).fill(null),
+  'sand_kiln', 'ash_retort', 'sash_saw', 'rolling_mill', 'prism_saw', 'wire_saw',
+  'living_loom', 'fission_press', 'laser_cutter', 'void_crucible', ...new Array(3 * 9 - 10).fill(null),
 ];
 
 export function createPlayer() {
@@ -1075,7 +1076,7 @@ export function createPlayer() {
       presets: { tech: state.presets.tech ? [...state.presets.tech] : null, magic: state.presets.magic ? [...state.presets.magic] : null },
       bag: { ...state.bag },
       hotbars: [...state.hotbars],
-      buildHotbars: [...state.buildHotbars], tools: 2,
+      buildHotbars: [...state.buildHotbars], tools: 3,
       unlockedBuildMats: [...state.unlockedBuildMats],
       seenItems: [...state.seenItems],
       bagTier: state.bagTier,

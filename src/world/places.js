@@ -4,7 +4,7 @@
 // Where they stand is drawn from the seed and the lie of the land alone, so the chunk worker and the game agree on it
 import { abs, atan2, cos, floor, hypot, max, min, mix, PI, sin } from '../engine/math.js';
 import { chainIsles, chainName, hash2u, inlandOf, isleAt, rawH } from './terrain.js';
-import { allDungeonChests, getDungeonSites } from './dungeons.js';
+import { allDungeonChests, getDungeonSites, partHolders } from './dungeons.js';
 import { wrecksNear } from './wrecks.js';
 import { RING_R, ringOf } from './rings.js';
 
@@ -86,10 +86,10 @@ function footBox(p) {
 }
 // the landmarks and dungeons near a place that have one
 export const chestsNear = (x, z, r) => [...placesNear(x, z, r + 30).filter((p) => p.part), ...allDungeonChests()].filter((p) => p.box && hypot(p.box.x - x, p.box.z - z) <= r);
-// the nearest of those that hold a part: { name, x, z, part, box }
+// the nearest place where a part is to be had: { name, x, z, part, and box or guard }
 export function partNearest(part, x, z) {
-  const all = allDungeonChests(); for (let way = 0; way < 8; way += 2) for (const side of [-1, 1]) all.push(placeOf(1, way, side, 1));
-  return all.filter((p) => p?.box && p.part === part).sort((a, b) => hypot(a.x - x, a.z - z) - hypot(b.x - x, b.z - z))[0] || null;
+  const all = [...allDungeonChests(), ...partHolders()]; for (let way = 0; way < 8; way += 2) for (const side of [-1, 1]) all.push(placeOf(1, way, side, 1));
+  return all.filter((p) => (p?.box || p?.guard) && p.part === part).sort((a, b) => hypot(a.x - x, a.z - z) - hypot(b.x - x, b.z - z))[0] || null;
 }
 
 const known = new Map();

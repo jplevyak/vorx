@@ -58,7 +58,7 @@ import { FED } from './game/hunger.js';
 import { WET } from './game/thirst.js';
 import { fishOnLine } from './world/shoal.js';
 import { ITEMS, MOB_RESIST, DMG_TYPE_META, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
-import { SPAWNER_DEFS } from './game/encounters.js';
+import { MOB_DEFS, SPAWNER_DEFS } from './game/encounters.js';
 import { getDungeonSites, findNearestDungeon } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectMood } from './world/insects.js';
@@ -623,7 +623,7 @@ async function boot() {
     }
     for (const m of dynMobs) if (!m.dead) {
       const k = fires.heat(m.x, m.y, m.z, 0.4, true);
-      if (k > 0.2 && (m.hp -= 14 * k * step) <= 0) { m.hp = 0; m.dead = true; }
+      if (k > 0.2 && (m.hp -= 14 * k * step) <= 0) { m.hp = m.part ? 1 : 0; m.dead = !m.part; } // fire leaves nothing behind, so it never finishes one that carries a part
     }
   }
   const torchAt = { on: false, x: 0, y: 0, z: 0, s: 1, lx: 0, lz: 0 };
@@ -671,9 +671,11 @@ async function boot() {
   function carving(civ, ring, x, z, on) {
     const tool = Object.keys(TOOLS).find((k) => TOOLS[k].civ === civ && TOOLS[k].ring === ring), q = tool && partNearest(TOOLS[tool].part, x, z); if (!q) return;
     const d = hypot(q.x - x, q.z - z); if (d < 30) return;
-    player.setStatus(`Cut into the ${on}: “For the ${PIECE_MAP[tool].name.replace(/ \(.*/, '')}, a ${ITEMS[q.part].name} lies ${q.id.startsWith('dungeon') ? 'by' : 'under'} ${q.name.replace(/^(?!The )/, 'the ')}, ${d < 2000 ? `${round(d / 100) * 100} m` : `${(d / 1000).toFixed(1)} km`} ${wayTo(q.x - x, q.z - z)}”`, 12);
+    player.setStatus(`Cut into the ${on}: “For the ${PIECE_MAP[tool].name.replace(/ \(.*/, '')}, a ${ITEMS[q.part].name} ${q.guard ? `is carried by the ${MOB_DEFS[q.guard].name.replace(/^\W+/, '')} of` : q.box && q.id.startsWith('dungeon') ? 'lies by' : 'lies under'} ${q.name.replace(/^(?!The )/, 'the ')}, ${d < 2000 ? `${round(d / 100) * 100} m` : `${(d / 1000).toFixed(1)} km`} ${wayTo(q.x - x, q.z - z)}”`, 12);
   }
   const quayTalk = (p) => { if (p.type === 'harbor' && p.kind < 4) carving(PEOPLE[p.kind], p.ring, p.x, p.z, 'quay'); };
+  // the pack was too full for the part a master carried
+  function noRoom(m) { if (m.part && !player.countItem(m.part)) player.setStatus(`No room for the ${ITEMS[m.part].name}! Make some, go a good way off, and its keeper will be back`, 12); }
   function searchFlotsam(f) {
     const { map, items } = flotsam.take(f), parts = [], from = f.box ? 'Strongbox' : f.whole ? 'Crate' : 'Broken Crate';
     const piece = map && mapPiece({ x: f.x, z: f.z, landH, cell: FOG_CELL, known: (i, j) => fogAllRevealed || explored.has(`${i},${j}`), rnd: Math.random });
@@ -3420,7 +3422,7 @@ async function boot() {
           const got = totalQty - left;
           if (got > 0 && ITEMS[itemId]) parts.push(`+${got} ${ITEMS[itemId].icon} ${ITEMS[itemId].name}`);
         }
-        playSfx('break');
+        playSfx('break'); noRoom(node);
         player.showLoot(parts.length ? parts.join(' · ') : 'Inventory full!');
         aimTarget = null;
         hudUI.setTarget(null);
@@ -4214,7 +4216,7 @@ async function boot() {
             if (got > 0 && ITEMS[id]) parts.push(`+${got} ${ITEMS[id].icon} ${ITEMS[id].name}`);
           }
           player.gainSkillXp('combat', 14);
-          playSfx('break');
+          playSfx('break'); noRoom(dm);
           player.showLoot(parts.length ? `${dm.name}: ${parts.join(' · ')}` : `${dm.name} defeated!`);
           scheduleSave();
         };

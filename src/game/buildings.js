@@ -74,22 +74,22 @@ export const BUILD_PIECES = [
   { id: 'fission', name: 'Fission Reactor (+220W)', icon: '☢️', mat: 18, cost: { steel_plate: 6, copper_wire: 4, uranium_rod: 1 }, snap: 'prop', cat: 'north', machine: true, desc: 'Heavy Northern nuclear reactor generating +220 W across your power grid.' },
   { id: 'turret', name: 'Gun Emplacement (-20W)', icon: '🎯', mat: 18, cost: { steel_plate: 4, copper_wire: 2, iron_fitting: 2 }, snap: 'prop', cat: 'north', machine: true, desc: 'Automated bunker autocannon (-20 W) engaging predators within 28 m.' },
   { id: 'tank', name: 'Armored Tank', icon: '🚜', mat: 18, cost: { steel_sheet: 10, mech_frame: 2, coal: 4, iron_fitting: 6 }, snap: 'prop', cat: 'north', desc: 'Press [E] to drive tracked heavy war-rig & fire 160-dmg cannon shells.' },
-  { id: 'booster', name: 'Orbital Booster', icon: '🚀', mat: 18, cost: { steel_sheet: 14, mech_frame: 3, uranium_rod: 2 }, snap: 'prop', cat: 'north', machine: true, desc: 'North Capstone: launches local orbital/lunar surveys (pair with South Star-Drive).' },
+  { id: 'booster', name: 'Orbital Booster', icon: '🚀', mat: 18, cost: { steel_sheet: 8, tungsten_plate: 6, mech_frame: 3, uranium_rod: 2 }, snap: 'prop', cat: 'north', machine: true, desc: 'North Capstone: launches local orbital/lunar surveys (pair with South Star-Drive).' },
   // Milestone 12: South — Solaris Lattice (Solar, Precision Lasers, Autonomous Drones & Star-Drive)
   { id: 'solar', name: 'Solar Array (+85W)', icon: '☀️', mat: 18, cost: { prism_panel: 3, copper_wire: 3, steel_plate: 2 }, snap: 'prop', cat: 'south', machine: true, desc: 'Solaris photovoltaic array rated +85 W at noon: more under a clear sky, far less under heavy cloud, none at night.' },
   { id: 'drone_hub', name: 'Drone Hub (-25W)', icon: '🛸', mat: 18, cost: { optic_chip: 2, prism_panel: 2, copper_wire: 4, mech_frame: 1 }, snap: 'prop', cat: 'south', machine: true, desc: 'Deploys an autonomous orbiting Solaris drone that zaps predators & gathers silicon/ore.' },
-  { id: 'stardrive', name: 'Star-Drive Core', icon: '🌌', mat: 18, cost: { optic_chip: 4, mech_frame: 2, mana_core: 1 }, snap: 'prop', cat: 'south', machine: true, desc: 'South Capstone: quantum interstellar navigation & warp core (pair with North Booster).' },
+  { id: 'stardrive', name: 'Star-Drive Core', icon: '🌌', mat: 18, cost: { photonic_lattice: 6, mech_frame: 2, mana_core: 1 }, snap: 'prop', cat: 'south', machine: true, desc: 'South Capstone: quantum interstellar navigation & warp core (pair with North Booster).' },
   // Milestone 13: Magic Axis — West (Obsidian Conclave) & East (Verdant Communion)
   { id: 'alembic', name: 'Alchemical Alembic', icon: '⚗️', mat: 17, cost: { stone_brick: 3, mana_shard: 3, void_salt: 1, glass: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'West Alchemy: press [E] to brew high-potency potions & transmute Mana Cores.' },
-  { id: 'plan_gate', name: 'Planetary Gate', icon: '🌀', mat: 17, cost: { obsidian_slab: 6, mana_core: 2, void_salt: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'West Capstone: instant teleport between your placed Gates (pair with East Altar).' },
+  { id: 'plan_gate', name: 'Planetary Gate', icon: '🌀', mat: 17, cost: { obsidian_slab: 6, void_alloy: 4, mana_core: 2, void_salt: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'West Capstone: instant teleport between your placed Gates (pair with East Altar).' },
   { id: 'sanctuary', name: 'Spirit Sanctuary', icon: '🌳', mat: 17, cost: { wood: 8, mana_shard: 4, spirit_dew: 1 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Shrine: 20 m peace & renewal aura (+6 HP/s, +12 MP/s, repels predators).' },
-  { id: 'planar_altar', name: 'Planar Altar', icon: '✨', mat: 17, cost: { stone_brick: 6, mana_core: 2, spirit_dew: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Capstone: communes with distant planes of existence (pair with West Gate).' },
+  { id: 'planar_altar', name: 'Planar Altar', icon: '✨', mat: 17, cost: { stone_brick: 6, laminate: 6, mana_core: 2, spirit_dew: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Capstone: communes with distant planes of existence (pair with West Gate).' },
   { id: 'torch_post', name: 'Standing Torch', icon: '🔥', mat: 15, cost: { wood: 2, fiber: 1, resin: 1 }, snap: 'prop', cat: 'struct', desc: 'A pitch torch on a stake: warm light for 18 m. Burns on through rain.' },
   { id: 'outrigger', name: 'Outrigger Canoe', icon: '🛶', mat: 15, cost: { board: 4, wood: 4, fiber: 10, resin: 2 }, snap: 'prop', cat: 'factory', desc: 'Slim hull between two floats: quick to turn, the fastest to row, faster than a raft under sail and steadier too.' },
   { id: 'longship', name: 'Longship', icon: '🚢', mat: 15, cost: { board: 14, fiber: 16, hide: 6, copper_ingot: 6 }, alt: [{ board: 14, fiber: 16, hide: 6, iron_fitting: 4 }], snap: 'prop', cat: 'factory', desc: 'Long keeled hull under a tall sail: the fastest and steadiest boat, at home in a storm. Slow to turn and to row, and needs deeper water.' },
   { id: 'canoe', name: 'Canoe', icon: '🛶', mat: 15, cost: { canoe: 1 }, snap: 'prop', cat: 'factory', desc: 'Light enough to carry: goes on lakes, down streams and along the shore. Swamps in a rough sea.' },
   { id: 'clipper', name: 'Clipper', icon: '⛵', mat: 15, cost: { board: 24, fiber: 24, tar: 4, steel_sheet: 8 }, alt: [{ board: 24, fiber: 24, tar: 4, prism_panel: 6, astral_prism: 3 }, { board: 16, fiber: 24, tar: 4, crimson_timber: 10, blood_quartz: 4 }, { plank: 14, fiber: 24, resin: 10, spirit_dew: 6, astral_prism: 3 }], snap: 'prop', cat: 'factory', desc: 'Two masts of square sail on a long hull: a quarter faster than a longship, and sails closer to the wind. Built from what any people of the second ring can give.' },
-  { id: 'foilship', name: 'Foilship', icon: '⛵', mat: 15, cost: { board: 24, fiber: 30, steel_sheet: 20, uranium_rod: 2 }, alt: [{ board: 24, fiber: 30, prism_panel: 14, optic_chip: 10, astral_prism: 4 }, { wood: 12, fiber: 30, petrified_wood: 12, void_heart: 3 }, { wood: 12, fiber: 30, worldroot_bough: 12, astral_prism: 6 }], snap: 'prop', cat: 'factory', desc: 'Twin hulls that rise out of the water on wings as it gathers speed: the fastest boat there is. Built from what any people of the third ring can give.' },
+  { id: 'foilship', name: 'Foilship', icon: '⛵', mat: 15, cost: { board: 24, fiber: 30, tungsten_plate: 10, uranium_rod: 2 }, alt: [{ board: 24, fiber: 30, photonic_lattice: 12, astral_prism: 4 }, { board: 12, fiber: 30, petrified_wood: 12, void_alloy: 8 }, { board: 12, fiber: 30, laminate: 14, astral_prism: 6 }], snap: 'prop', cat: 'factory', desc: 'Twin hulls that rise out of the water on wings as it gathers speed: the fastest boat there is. Built from what any people of the third ring can give.' },
   // the tools of the four peoples (TOOLS in factory.js)
   { id: 'shaving_horse', name: 'Shaving Horse', icon: '🪚', mat: 15, cost: { part_froe: 1, wood: 8, fiber: 4 }, snap: 'prop', cat: 'factory', machine: true, desc: 'East: splits a log into 2 Riven Boards, six times what a Hand Froe gets. Needs no power (1 IN → 1 OUT).' },
   { id: 'trip_hammer', name: 'Trip Hammer (-14W)', icon: '🔨', mat: 18, cost: { part_cam: 1, stone: 6, copper_ingot: 4, wood: 6 }, snap: 'prop', cat: 'factory', machine: true, desc: 'North: beats Iron Ore into Iron Fittings and Steel Plate. Steel comes quicker on Charcoal (1 IN → 1 OUT).' },
@@ -99,6 +99,10 @@ export const BUILD_PIECES = [
   { id: 'rolling_mill', name: 'Band Saw & Rolling Mill (-30W)', icon: '🛞', mat: 18, cost: { part_roller: 1, steel_plate: 4, glass: 2, acid: 4 }, snap: 'prop', cat: 'factory', machine: true, desc: 'North, Ring 2: rolls Steel Sheet, gets twice the steel from the same ore as a Trip Hammer, draws wire, saws planks (1 IN → 1 OUT).' },
   { id: 'prism_saw', name: 'Prism Table Saw (-24W)', icon: '💠', mat: 18, cost: { part_disc: 1, plank: 4, steel_plate: 3, acid: 3 }, snap: 'prop', cat: 'factory', machine: true, desc: 'South, Ring 2: cuts Prism Panels and Photonic Chips (1 IN → 1 OUT).' },
   { id: 'wire_saw', name: 'Obsidian Wire Saw', icon: '➰', mat: 18, cost: { part_wire: 1, iron_fitting: 6, glass: 3, stone_brick: 6 }, snap: 'prop', cat: 'factory', machine: true, desc: 'West, Ring 2: cuts Obsidian Slabs, and 3 bricks from 2 stone. Needs no power (1 IN → 1 OUT).' },
+  { id: 'living_loom', name: 'Living Loom', icon: '🌿', mat: 15, cost: { part_shuttle: 1, plank: 10, steel_sheet: 4, obsidian_slab: 4 }, snap: 'prop', cat: 'factory', machine: true, desc: 'East, Ring 3: weaves World-Root Laminate, for warbows and the fastest hulls. It is alive, and needs no power (1 IN → 1 OUT).' },
+  { id: 'fission_press', name: 'Fission Press (-60W)', icon: '🗜️', mat: 18, cost: { part_ram: 1, steel_sheet: 10, prism_panel: 3, obsidian_slab: 4 }, snap: 'prop', cat: 'factory', machine: true, desc: 'North, Ring 3: presses Tungsten Plate, and 2 Fission Rods where a forge makes 1 (1 IN → 1 OUT).' },
+  { id: 'laser_cutter', name: 'Laser Cutter (-45W)', icon: '🔦', mat: 18, cost: { part_emitter: 1, prism_panel: 6, steel_sheet: 4, plank: 4 }, snap: 'prop', cat: 'factory', machine: true, desc: 'South, Ring 3: cuts Photonic Lattice, and etches chips without acid (1 IN → 1 OUT).' },
+  { id: 'void_crucible', name: 'Void Crucible', icon: '🕳️', mat: 18, cost: { part_ember: 1, obsidian_slab: 8, steel_sheet: 4, prism_panel: 2 }, snap: 'prop', cat: 'factory', machine: true, desc: 'West, Ring 3: melts Void Alloy and condenses Mana Cores. Needs no power (1 IN → 1 OUT).' },
 ].map((p, idx) => ({ ...p, idx }));
 
 export const PIECE_MAP = Object.fromEntries(BUILD_PIECES.map((p) => [p.id, p]));
@@ -113,6 +117,8 @@ export const POWER_MAST_Y = {
   trip_hammer: 2.42,
   rolling_mill: 2.52,
   prism_saw: 2.22,
+  fission_press: 2.62,
+  laser_cutter: 2.32,
   smelter: 3.32,
   assembler: 1.98,
   turret: 2.15,
@@ -313,6 +319,22 @@ export const MACHINE_PORTS = {
     { kind: 'out', lx: 0, ly: 0.42, lz: -1.08, dx: 0, dz: -1, label: 'OUT' },
   ],
   wire_saw: [
+    { kind: 'in', lx: 0, ly: 0.42, lz: 1.08, dx: 0, dz: 1, label: 'IN' },
+    { kind: 'out', lx: 0, ly: 0.42, lz: -1.08, dx: 0, dz: -1, label: 'OUT' },
+  ],
+  living_loom: [
+    { kind: 'in', lx: 0, ly: 0.42, lz: 1.08, dx: 0, dz: 1, label: 'IN' },
+    { kind: 'out', lx: 0, ly: 0.42, lz: -1.08, dx: 0, dz: -1, label: 'OUT' },
+  ],
+  fission_press: [
+    { kind: 'in', lx: 0, ly: 0.42, lz: 1.08, dx: 0, dz: 1, label: 'IN' },
+    { kind: 'out', lx: 0, ly: 0.42, lz: -1.08, dx: 0, dz: -1, label: 'OUT' },
+  ],
+  laser_cutter: [
+    { kind: 'in', lx: 0, ly: 0.42, lz: 1.08, dx: 0, dz: 1, label: 'IN' },
+    { kind: 'out', lx: 0, ly: 0.42, lz: -1.08, dx: 0, dz: -1, label: 'OUT' },
+  ],
+  void_crucible: [
     { kind: 'in', lx: 0, ly: 0.42, lz: 1.08, dx: 0, dz: 1, label: 'IN' },
     { kind: 'out', lx: 0, ly: 0.42, lz: -1.08, dx: 0, dz: -1, label: 'OUT' },
   ],
@@ -571,6 +593,10 @@ export function buildingPieceD(b, px, py, pz) {
     case 'rolling_mill':
     case 'prism_saw':
     case 'wire_saw':
+    case 'living_loom':
+    case 'fission_press':
+    case 'laser_cutter':
+    case 'void_crucible':
       return boxD(lx, ly, lz, 0, 0.95, 0, 1.0, 0.95, 0.95);
     case 'assembler':
       return boxD(lx, ly, lz, 0, 1.0, 0, 1.15, 1.0, 0.95);

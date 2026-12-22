@@ -6,6 +6,7 @@ import { CREATURES, creatureSeed } from '../world/creatures.js';
 import { cardinalAt } from '../world/terrain.js';
 import { footing as landH } from '../world/water.js';
 import { stepMoth } from './moth.js';
+import { ITEMS } from './items.js';
 import { SPAWNER_DEFS, MOB_DEFS, rollStars, starStats } from './encounters.js';
 
 export const DYN_MOB_KEYS = ['moth', ...CREATURES];
@@ -98,7 +99,8 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           if (hypot(ss.x - px, ss.z - pz) < 68 && dynMobs.length < 28) {
             ss.spawned = true;
             const m = spawnDynMob(ss.mobId, ss.x, ss.z, ss.ring || 1, ss.id);
-            if (m && MOB_DEFS[ss.mobId].nocturnal) m.nest = ss; // goes at dawn, and is back the next night
+            if (m && (MOB_DEFS[ss.mobId].nocturnal || ss.part)) m.nest = ss; // goes at dawn, and is back the next night; or left behind, and there again when the player returns
+            if (m && ss.part) { m.part = ss.part; m.drops[ss.part] = 1; m.name += ` · bears the ${ITEMS[ss.part].name}`; } // others of its kind roam about, without one
           }
         }
       }

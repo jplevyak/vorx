@@ -112,6 +112,11 @@ export function dungeonChest(s) {
   const x = s.x + 4.3, z = s.z + 4.3;
   return (s.chest ||= { id: `dungeon:${s.siteId}`, name: s.name, x: s.x, z: s.z, ring: 2, part: PART2[s.civ], box: { x, y: landH(x, z), z, yaw: PI * 0.75 } });
 }
+// In the third the master of every other complex carries the part, and gives it up when beaten. guard: who that is
+const PART3 = { east: 'part_shuttle', north: 'part_ram', south: 'part_emitter', west: 'part_ember' };
+const MASTERS = { east: 'planar_elder', north: 'fission_colossus', south: 'solaris_archon', west: 'abyssal_gatekeeper' };
+export const heldPart = (s) => (s.ring === 3 && s.idx % 2 === 0 ? PART3[s.civ] : null);
+export const partHolders = () => getDungeonSites().filter(heldPart).map((s) => ({ id: `guard:${s.siteId}`, name: s.name, x: s.x, z: s.z, ring: 3, part: heldPart(s), guard: MASTERS[s.civ] }));
 export const allDungeonChests = () => getDungeonSites().map(dungeonChest).filter(Boolean);
 
 export function findNearestDungeon(civ, ring, fromX = 0, fromZ = 0) {
@@ -266,6 +271,7 @@ export function buildDungeonInChunk({
       mobId: gId,
       x: fx + 3.0, z: fz - 2.5,
       ring: site.ring,
+      part: heldPart(site),
       spawned: false,
     });
     if (site.ring >= 2) {

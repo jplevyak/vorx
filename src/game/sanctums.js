@@ -102,9 +102,9 @@ export const SANCTUM_RECIPES = [
   { id: 'sf_obsidian_spear', civ: 'west', ring: 2, out: 'obsidian_spear', count: 1, cost: { crimson_timber: 3, obsidian_slab: 2, sinew: 1 }, desc: '1H Runed Spear (92 Arcane · 9.2 m reach)' },
   { id: 'sf_ash_bow',      civ: 'west',  ring: 2, out: 'ashwood_recurve',         count: 1, cost: { crimson_timber: 4, sinew: 3, blood_quartz: 2 }, desc: '2H Arcane Recurve Bow (92 + Arrow dmg)' },
   { id: 'sf_wand_void',    civ: 'west',  ring: 3, out: 'wand_petrified_void',     count: 1, cost: { petrified_wood: 3, void_heart: 2, mana_core: 1 }, desc: '1H Void-Heart Wand (104 Arcane · 0.20s · 8 MP)' },
-  { id: 'sf_staff_abyss',  civ: 'west',  ring: 3, out: 'staff_abyssal_sovereign', count: 1, cost: { petrified_wood: 5, void_heart: 3, mana_core: 2 }, desc: '2H Capital Staff (165 Arcane · 5.5 m Rift Nova AoE)' },
-  { id: 'sf_runic_xbow',   civ: 'west',  ring: 3, out: 'runic_crossbow',          count: 1, cost: { petrified_wood: 4, void_heart: 2, mana_core: 1, sinew: 2 }, desc: '2H Runic Crossbow (128 + Bolt dmg · Arcane)' },
-  { id: 'sf_obs_sword',    civ: 'west',  ring: 3, out: 'obsidian_greatsword',     count: 1, cost: { obsidian_slab: 4, void_heart: 2, mana_core: 2 }, desc: '2H Capital Obsidian Greatsword (145 Arcane)' },
+  { id: 'sf_staff_abyss',  civ: 'west',  ring: 3, out: 'staff_abyssal_sovereign', count: 1, cost: { petrified_wood: 5, void_alloy: 4, mana_core: 2 }, desc: '2H Capital Staff (165 Arcane · 5.5 m Rift Nova AoE)' },
+  { id: 'sf_runic_xbow',   civ: 'west',  ring: 3, out: 'runic_crossbow',          count: 1, cost: { petrified_wood: 4, void_alloy: 3, mana_core: 1, sinew: 2 }, desc: '2H Runic Crossbow (128 + Bolt dmg · Arcane)' },
+  { id: 'sf_obs_sword',    civ: 'west',  ring: 3, out: 'obsidian_greatsword',     count: 1, cost: { obsidian_slab: 4, void_alloy: 4, mana_core: 2 }, desc: '2H Capital Obsidian Greatsword (145 Arcane)' },
   { id: 'sf_void_bolt',    civ: 'west',  ring: 3, out: 'void_bolt',               count: 18, cost: { void_heart: 1, void_salt: 1, feather: 2 }, desc: '18× Runic Void Bolts (+68 Arcane)' },
 
   // --- EAST: Verdant Communion (Living Wood x Crystal Wands, Staves & Spirit Bows) ---
@@ -114,8 +114,8 @@ export const SANCTUM_RECIPES = [
   { id: 'sf_heartwood_spear', civ: 'east', ring: 2, out: 'heartwood_spear', count: 1, cost: { ironwood_log: 3, spirit_dew: 2, sinew: 1 }, desc: '1H Living Spear (88 Pierce · 9.2 m reach · +3 HP per hit)' },
   { id: 'sf_verdant_bow',  civ: 'east',  ring: 2, out: 'verdant_longbow',         count: 1, cost: { plank: 4, sinew: 3, spirit_dew: 2 }, desc: '2H Spirit Longbow (74 + Arrow dmg)' },
   { id: 'sf_staff_crown',  civ: 'east',  ring: 3, out: 'staff_worldroot_crown',   count: 1, cost: { worldroot_bough: 5, astral_prism: 3, root_heart: 1 }, desc: '2H Capital Crown Staff (148 Arcane · 5 m Nova · +12 HP)' },
-  { id: 'sf_world_bow',    civ: 'east',  ring: 3, out: 'worldroot_warbow',        count: 1, cost: { worldroot_bough: 5, root_heart: 1, spirit_dew: 2, sinew: 3 }, desc: '2H Capital Living Warbow (118 + Arrow dmg)' },
-  { id: 'sf_heart_maul',   civ: 'east',  ring: 3, out: 'heartwood_maul',          count: 1, cost: { worldroot_bough: 5, root_heart: 1, spirit_dew: 2 }, desc: '2H Capital Heartwood Maul (138 Blunt · +8 HP/hit)' },
+  { id: 'sf_world_bow',    civ: 'east',  ring: 3, out: 'worldroot_warbow',        count: 1, cost: { laminate: 5, root_heart: 1, spirit_dew: 2, sinew: 3 }, desc: '2H Capital Living Warbow (118 + Arrow dmg)' },
+  { id: 'sf_heart_maul',   civ: 'east',  ring: 3, out: 'heartwood_maul',          count: 1, cost: { laminate: 5, root_heart: 1, spirit_dew: 2 }, desc: '2H Capital Heartwood Maul (138 Blunt · +8 HP/hit)' },
   { id: 'sf_spirit_arrow', civ: 'east',  ring: 3, out: 'spirit_arrow',            count: 15, cost: { worldroot_bough: 1, spirit_dew: 1, feather: 2 }, desc: '15× Astral Spirit Arrows (+54 Pierce)' },
 
   // --- NORTH: Iron Dominion (High-Tier Kinetic Firearms & Siege Tech) ---
@@ -127,8 +127,8 @@ export const SANCTUM_RECIPES = [
   { id: 'sf_autocannon',   civ: 'north', ring: 2, out: 'autocannon',              count: 1, cost: { steel_sheet: 5, mech_frame: 1, copper_wire: 2 }, desc: '2H Heavy Autocannon (76 + Slug dmg · rapid)' },
   { id: 'sf_steel_bolt',   civ: 'north', ring: 2, out: 'steel_bolt',              count: 15, cost: { steel_plate: 1, feather: 2 }, desc: '15× Dominion Steel Bolts (+38 Pierce)' },
   { id: 'sf_fission_rod', civ: 'north', ring: 3, out: 'uranium_rod', count: 1, cost: { steel_plate: 1, coal: 2, acid: 1 }, desc: 'Enriched Fission Fuel Rod' },
-  { id: 'sf_rail_rifle',   civ: 'north', ring: 3, out: 'rail_rifle',              count: 1, cost: { steel_plate: 5, mech_frame: 2, uranium_rod: 1, copper_wire: 3 }, desc: '2H Capital Rail Rifle (175 + Slug dmg · 95 m sniper)' },
-  { id: 'sf_arbalest',     civ: 'north', ring: 3, out: 'siege_arbalest',          count: 1, cost: { steel_plate: 4, mech_frame: 1, plank: 3, sinew: 3 }, desc: '2H Capital Siege Arbalest (152 + Bolt dmg)' },
+  { id: 'sf_rail_rifle',   civ: 'north', ring: 3, out: 'rail_rifle',              count: 1, cost: { tungsten_plate: 4, mech_frame: 2, uranium_rod: 1, copper_wire: 3 }, desc: '2H Capital Rail Rifle (175 + Slug dmg · 95 m sniper)' },
+  { id: 'sf_arbalest',     civ: 'north', ring: 3, out: 'siege_arbalest',          count: 1, cost: { tungsten_plate: 3, mech_frame: 1, plank: 3, sinew: 3 }, desc: '2H Capital Siege Arbalest (152 + Bolt dmg)' },
   { id: 'sf_greataxe',     civ: 'north', ring: 3, out: 'dominion_greataxe',       count: 1, cost: { steel_plate: 5, coal: 3, ironwood_log: 2 }, desc: '2H Capital Dominion Greataxe (142 Slash)' },
   { id: 'sf_fission_slug', civ: 'north', ring: 3, out: 'fission_slug',            count: 30, cost: { uranium_rod: 1, steel_plate: 1 }, desc: '30× Uranium Rail Slugs (+58 Pierce)' },
   { id: 'sf_uranium_bolt', civ: 'north', ring: 3, out: 'uranium_bolt',            count: 18, cost: { uranium_rod: 1, steel_plate: 1, feather: 2 }, desc: '18× Fission-Core Siege Bolts (+76 Pierce)' },
@@ -140,8 +140,8 @@ export const SANCTUM_RECIPES = [
   { id: 'sf_chip', civ: 'south', ring: 2, out: 'optic_chip', count: 2, cost: { silicon: 3, copper_wire: 3, acid: 1 }, desc: '2× Photonic Chip, etched with acid' },
   { id: 'sf_laser_rifle',  civ: 'south', ring: 2, out: 'laser_rifle',             count: 1, cost: { optic_chip: 2, prism_panel: 2, astral_prism: 1, copper_wire: 3 }, desc: '2H Solaris Laser Rifle (86 + Cell dmg · 0.18s)' },
   { id: 'sf_crystal_bolt', civ: 'south', ring: 2, out: 'crystal_bolt',            count: 14, cost: { astral_prism: 1, copper_wire: 1, feather: 2 }, desc: '14× Resonant Crystal Bolts (+42 Arcane)' },
-  { id: 'sf_plasma_lance', civ: 'south', ring: 3, out: 'plasma_lance',            count: 1, cost: { optic_chip: 3, silicon: 4, mech_frame: 1, mana_core: 1 }, desc: '2H Capital Plasma Cannon (155 + Cell dmg · 6 m splash)' },
-  { id: 'sf_sol_blade',    civ: 'south', ring: 3, out: 'solaris_blade',           count: 1, cost: { silicon: 3, optic_chip: 2, astral_prism: 2, steel_plate: 1 }, desc: '1H Capital Photonic Sabre (118 Slash)' },
+  { id: 'sf_plasma_lance', civ: 'south', ring: 3, out: 'plasma_lance',            count: 1, cost: { photonic_lattice: 4, optic_chip: 2, mech_frame: 1, mana_core: 1 }, desc: '2H Capital Plasma Cannon (155 + Cell dmg · 6 m splash)' },
+  { id: 'sf_sol_blade',    civ: 'south', ring: 3, out: 'solaris_blade',           count: 1, cost: { photonic_lattice: 3, astral_prism: 2, steel_plate: 1 }, desc: '1H Capital Photonic Sabre (118 Slash)' },
   { id: 'sf_sol_lance',    civ: 'south', ring: 3, out: 'solaris_lance',           count: 1, cost: { silicon: 3, optic_chip: 2, astral_prism: 2, copper_wire: 2 }, desc: '1H Capital Photonic Lance (128 Pierce · 9.8 m)' },
   { id: 'sf_quantum_cell', civ: 'south', ring: 3, out: 'quantum_cell',            count: 36, cost: { optic_chip: 1, mana_core: 1 }, desc: '36× Quantum Plasma Cells (+64 Arcane)' },
 ];

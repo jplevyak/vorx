@@ -1595,6 +1595,7 @@ export function* makeChunk(D, T, ci, cj) {
         nd.name = card.ring >= 3 ? 'Tungsten Fission Bulkhead' : card.ring === 2 ? 'Heavy Iron-Slag Vein' : 'Coal-Slag Boulder';
         nd.drops.coal = (nd.drops.coal || 0) + card.ring;
         nd.drops.ore_copper = (nd.drops.ore_copper || 0) + 1; nd.drops.ore_iron = 2 + card.ring;
+        if (card.ring >= 3) nd.drops.ore_tungsten = 2;
         if (card.ring >= 2) nd.drops.steel_plate = (nd.drops.steel_plate || 0) + (card.ring - 1);
         if (card.ring >= 3 && rnd() < 0.35) nd.drops.uranium_rod = (nd.drops.uranium_rod || 0) + 1;
       } else if (card.dominant === 'south' && nd.type !== 'tree') {
