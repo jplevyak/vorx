@@ -4,6 +4,7 @@
 import { ITEMS, RESEARCH_TIERS } from '../game/items.js';
 import { AUGMENTS, AUG_SLOT_META } from '../game/augments.js';
 import { SKILL_DEFS } from '../game/skills.js';
+import { inOutcrop } from '../world/outcrops.js';
 import { ringCentre } from '../world/terrain.js';
 
 const CARDINALS = {
@@ -103,7 +104,7 @@ export function createDevConsole(api) {
           const dir = args[0].toUpperCase();
           if (CARDINALS[dir]) {
             const ring = Math.max(0, Math.min(3, parseInt(args[1] ?? '1', 10) || 1));
-            const [tx, tz] = ringCentre(...CARDINALS[dir], ring); // the middle of the ring that way
+            const [tx, tz] = ringCentre(...CARDINALS[dir], ring, (x, z) => inOutcrop(x, z, 6)); // the middle of the ring that way
             const pos = api.teleport(tx, tz, null);
             print(`Teleported to ${dir} Ring ${ring} → (${pos[0].toFixed(1)}, ${pos[1].toFixed(1)}, ${pos[2].toFixed(1)})`, 'ok');
           } else {

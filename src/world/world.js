@@ -12,6 +12,8 @@ import {
 import { wrecksNear } from './wrecks.js';
 import { caveCuts, cavesNear } from './caves.js';
 import { fbm2, hash2u, landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone, isleWay } from './terrain.js';
+import { inOutcrop, outcropCuts, outcropsNear } from './outcrops.js';
+import { ARCHIPELAGO_R } from './rings.js';
 import { isWet, waterAt } from './water.js';
 import { isHarvested } from '../engine/save.js';
 import { pickLoreForLocation, CASTAWAY_JOURNALS } from '../game/lore.js';
@@ -72,10 +74,11 @@ export function chunkPrims(ci, cj) {
   for (const m of mesas) a.push(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]);
   for (const m of arches) a.push(m[0], m[1], m[2], m[3], m[4], m[5], m[6], 0);
   const cuts = caveCuts(ci, cj, mg); a.push(...cuts);
+  const crops = outcropCuts(ci, cj, mg); a.push(...crops);
 
   return {
     data: new Float32Array(a.length ? a : [0, 0, 0, 0]),
-    n: [mesas.length, arches.length, cuts.length / 8],
+    n: [mesas.length, arches.length, cuts.length / 8, crops.length / 8],
   };
 }
 
@@ -498,8 +501,9 @@ export function* makeChunk(D, T, ci, cj) {
   // --- coastal palms, temperate/highland pine forests, meadow/woodland oaks & mana crystal clusters
   const palms = [], fanPalms = [], ferns = [], elephantEars = [], fronds = [[], [], []], skeletons = [];
   const pines = [[], [], []], oaks = [[], []], crystals = [];
+  const crops = outcropsNear(X0 + CHK / 2, Z0 + CHK / 2, CHK * 0.71).length > 0;
   const topSurf = (x, z) => {
-    if (isWet(x, z, 0.35) || onPlace(x, z)) return null; // nothing of the land grows in fresh water, or on a quay
+    if (isWet(x, z, 0.35) || onPlace(x, z) || (crops && inOutcrop(x, z, 0.8))) return null; // nothing of the land grows in fresh water, on a quay, or on an outcrop
     const f = floorsAt(x, z);
     if (!f.length) return null;
     let lo = f[0] - 1, hi = f[0] + 1;
@@ -880,7 +884,7 @@ export function* makeChunk(D, T, ci, cj) {
   // --- land rocks & outcrops across beaches, meadows & rocky highlands
   if (maxLandY > -1.5) {
     let seqRk = 0;
-    const stone = (x, z, sc, kind, lh) => {
+    const stone = (x, z, sc, kind, lh, fallen = '') => {
       if (!inC(x, z) || nearSpawn(x, z, 6)) return;
       const y = topSurf(x, z);
       if (y === null || abs(y - lh) > 2.2) return;
@@ -888,7 +892,7 @@ export function* makeChunk(D, T, ci, cj) {
       const meshId = rnd() * 4 | 0;
       const q = qRand();
       const sVal = (kind + rnd() * 0.999) / 4;
-      const id = `rk:${ci}:${cj}:${seqRk++}`;
+      const id = fallen || `rk:${ci}:${cj}:${seqRk++}`;
       boulders.push(x, sy, z, ROCK_R * sc);
       if (isHarvested(id)) return;
       const instIdx = (solids[meshId] ||= []).length / 12;
@@ -934,6 +938,21 @@ export function* makeChunk(D, T, ci, cj) {
             stone(x + cos(a) * d, z + sin(a) * d, rr(0.14, 0.5) * sc * 0.6, max(kind, 0), lh);
           }
         }
+      }
+    }
+    // rock falls: here and there along a cliff, broken stone heaped against its foot, with the big blocks rolled furthest
+    cs(1801);
+    let seqRf = 0;
+    if (hypot(X0 + CHK / 2, Z0 + CHK / 2) > ARCHIPELAGO_R + 100) for (let gx = X0 + 0.8; gx < X1; gx += 1.6) {
+      for (let gz = Z0 + 0.8; gz < Z1; gz += 1.6) {
+        const x = gx + rr(-0.75, 0.75), z = gz + rr(-0.75, 0.75), u = rnd(), v = rnd(), fan = sstep(0.5, 0.64, fbm2(x * 0.034, z * 0.034, 2, 1553)); if (u > 0.03 + fan * 0.9) continue;
+        const lh = landH(x, z); if (lh < 2.8) continue;
+        const wx = landH(x + 9, z) - landH(x - 9, z), wz = landH(x, z + 9) - landH(x, z - 9), w = hypot(wx, wz); if (w < 3.6) continue; // no cliff near
+        const ux = wx / w, uz = wz / w; if (abs(landH(x + ux * 0.8, z + uz * 0.8) - landH(x - ux * 0.8, z - uz * 0.8)) > 1.5) continue; // on the face, or its brink
+        let far = 0; for (const d of [1.5, 3, 5, 7.5, 10.5]) if (landH(x + ux * d, z + uz * d) - lh > 1 + d * 0.45) { far = d; break; }
+        if (!far || landH(x + ux * (far + 4), z + uz * (far + 4)) - lh < 3.8 || u > 0.03 + fan * mix(0.95, 0.1, far / 10.5)) continue;
+        const sc = far < 4 ? (v < 0.45 ? rr(0.3, 0.7) : rr(0.7, 1.5)) : v < 0.6 ? rr(0.2, 0.6) : v < 0.9 ? rr(0.6, 1.2) : rr(1.4, 2.6);
+        stone(x, z, sc, { south: 2, west: 1 }[cardinalAt(x, z).dominant] ?? 0, lh, `rf:${ci}:${cj}:${seqRf++}`);
       }
     }
   }

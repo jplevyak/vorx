@@ -98,6 +98,30 @@ fn dens(p: vec3f, cut: vec2f) -> f32 {
     let cn = (fbm(p * .12, 3) - .5) * 2.4 + (.5 - wor(p * .18)) * 1.6;
     d += crag * cn;
   }
+  if (u.c.w > 0u && p.y > cut.x - 3.) { // outcrops (see outcrops.js)
+    var oc = -1e3; var k = (u.c.x + u.c.y + u.c.z) * 2u; let wob = vec3f(fbm(p * .16 + 3., 2), fbm(p * .16 + 29., 2), fbm(p * .16 + 61., 2)) - .5; var bed = 0.;
+    for (var i = 0u; i < u.c.w; i++) {
+      let a = P[k]; let b = P[k + 1u]; k += 2u; // a: middle and height; b: thickness, length, yaw, kind
+      let t = (p.y - a.y) / a.w; let kind = u32(b.w + .5); if (t > 1.35 || length(p.xz - a.xz) > a.w + b.x * 2. + b.y + 4.) { continue; }
+      let cs = cos(b.z); let sn = sin(b.z); let r = p - a.xyz + wob * vec3f(2.2, 0., 2.2); var q = vec2f(cs * r.x + sn * r.z, -sn * r.x + cs * r.z); let y = clamp(t, 0., 1.); var e: f32; var s = .35;
+      if (kind == 4u) { // an arch: half a ring, its legs thicker than its crown
+        let R = a.w * .72; e = b.x * mix(1.25, .8, y) - length(vec2f(length(vec2f(q.x, max(r.y, 0.) * .86)) - R, q.y));
+      } else {
+        if (kind == 2u) { q.y -= .32 * r.y; q.x -= .12 * r.y; }
+        var w = b.x; var len = b.y;
+        if (kind == 0u) { w *= 1.12 - .3 * y * y; s = .75; }
+        if (kind == 1u) { w *= 1.15 - .62 * ss(0., .5, y) + .62 * ss(.6, .82, y); s = .5; }
+        if (kind == 2u) { w *= 1.1 - .55 * y; len *= 1. - .4 * y; }
+        if (kind == 3u) { let o = abs(q) - vec2f(len + w * .82, w * .82); e = .25 * w - (length(max(o, vec2f(0.))) + min(max(o.x, o.y), 0.)); } else { e = w - length(vec2f(max(abs(q.x) - len, 0.), q.y)); }
+        e = smin(e, a.y + a.w + wob.y * 2. - p.y, select(.9, .3, kind == 3u));
+      }
+      if (e > oc) { oc = e; bed = s; }
+    }
+    if (oc > -3.) { // beds worn back between harder ones, and a broken face
+      oc += (.5 - wor(p * .42)) * .8 + (fbm(p * .6, 2) - .5) * .7 - bed * ss(.32, .06, abs(fract(p.y * .62 + wob.y * .8) - .5));
+      d = smax(d, oc, .7);
+    }
+  }
   if (u.c.z > 0u && p.y < 12.) { // sea caves (see caves.js): spheres strung together, with flat floors and rough walls
     var cav = -1e3; var k = (u.c.x + u.c.y) * 2u; var low = 0.;
     for (var i = 0u; i < u.c.z; i++) {

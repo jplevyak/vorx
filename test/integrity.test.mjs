@@ -22,6 +22,7 @@ import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.j
 import { GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, sea, seaGain, swellY } from '../src/engine/math.js';
 import { isleWay, chainIsles, chainName, isleAt, regionName, cardinalAt, findSpawn, inlandOf, landH, rawH, ringCentre } from '../src/world/terrain.js';
 import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells } from '../src/world/rings.js';
+import { groupOf, inOutcrop, outcropCuts, roundRocks } from '../src/world/outcrops.js';
 import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, streamOf, waterAt, waterSurface } from '../src/world/water.js';
 import { W_DENS } from '../src/shaders/wgsl.js';
 import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
@@ -301,6 +302,22 @@ describe('the rings of the world', () => {
   });
 });
 
+describe('outcrops', () => {
+  const about = (dx, dz, ring, n = 9) => { const d = ringMid(ring) / Math.hypot(dx, dz) / 78, I = Math.round(dx * d), J = Math.round(dz * d), out = []; for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) out.push(...(groupOf(I + i, J + j) || [])); return out; };
+  it('stand in every country, each with its own kind, on dry land', () => {
+    for (const [dx, dz, kinds] of [[0, -1, [3]], [0, 1, [1, 4]], [-1, 0, [2]], [1, 0, [0]]]) {
+      const all = about(dx, dz, 2), own = all.filter((q) => kinds.includes(q.kind)); assert.ok(all.length > 8, `${dx},${dz}: ${all.length}`); assert.ok(own.length > all.length * 0.8);
+      for (const q of all) { assert.ok(q.y > 3 && [q.x, q.z, q.h, q.r, q.long, q.yaw].every(Number.isFinite)); assert.ok(!isWet(q.x, q.z, 5)); }
+    }
+  });
+  it('leave the starting islands alone, are in the rock of their chunk, and turn walkers aside', () => {
+    for (let j = -19; j <= 19; j++) for (let i = -19; i <= 19; i++) assert.ok(Math.hypot(i, j) > 19 || !groupOf(i, j));
+    const q = about(-1, 0, 2).find((r) => r.kind === 2), cuts = outcropCuts(Math.floor(q.x / 96), Math.floor(q.z / 96), 3); assert.equal(cuts.length % 8, 0);
+    assert.ok(cuts.some((v, i) => i % 8 === 0 && v === q.x && cuts[i + 2] === q.z)); assert.ok(inOutcrop(q.x, q.z));
+    let x = q.x - Math.sin(q.yaw) * 12, z = q.z + Math.cos(q.yaw) * 12; for (let k = 0; k < 200; k++) { const a = Math.atan2(q.z - z, q.x - x); [x, z] = roundRocks(x, z, x + Math.cos(a) * 0.1, z + Math.sin(a) * 0.1); assert.ok(!inOutcrop(x, z, -0.3), 'walked into the rock'); }
+  });
+});
+
 describe('the shape of the land', () => {
   const at = (dx, dz, r) => { const l = Math.hypot(dx, dz); return [dx / l * ringMid(r), dz / l * ringMid(r)]; };
   const grid = (dx, dz, r, C, N) => { const [cx, cz] = at(dx, dz, r), H = new Float32Array(N * N); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) H[i + j * N] = rawH(cx + (i - N / 2) * C, cz + (j - N / 2) * C); return H; };
@@ -384,7 +401,7 @@ describe('fresh water', () => {
   it('is flat and smooth to look at, and goes to the GPU as it is on the CPU', () => {
     const { b } = all.find((w) => w.b.r > 12), ci = Math.floor(b.x / 96), cj = Math.floor(b.z / 96), m = waterSurface(ci, cj, landH);
     assert.ok(m.ib.length > 300); assert.ok(Math.max(...m.ib) < m.data.length / 6); assert.ok(m.data.every(Number.isFinite));
-    const pr = chunkPrims(ci, cj); assert.equal(pr.data.length || 4, (pr.n[0] + pr.n[1] + pr.n[2]) * 8 || 4);
+    const pr = chunkPrims(ci, cj); assert.equal(pr.data.length || 4, (pr.n[0] + pr.n[1] + pr.n[2] + pr.n[3]) * 8 || 4);
     const g = groundMap(40, 30, b.x - 20, b.z - 15, 1); assert.equal(g.length, 2400); for (const [i, j] of [[0, 0], [20, 15], [39, 2], [7, 29]]) assert.ok(Math.abs(g[(i + 40 * j) * 2] - landH(b.x - 20 + i, b.z - 15 + j)) < 1e-4); assert.ok(g[(20 + 40 * 15) * 2 + 1] < -5, 'under water');
     assert.ok(footing(b.x, b.z) > landH(b.x, b.z) + 0.5, 'animals swim');
     assert.equal(rawH(b.x + 60, b.z) >= landH(b.x + 60, b.z), true);

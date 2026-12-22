@@ -5,6 +5,7 @@ import { abs, atan2, clamp, cos, floor, hypot, max, min, qAxis, qFromY, qMul, ro
 import { CREATURES, creatureSeed } from '../world/creatures.js';
 import { cardinalAt } from '../world/terrain.js';
 import { footing as landH } from '../world/water.js';
+import { roundRocks } from '../world/outcrops.js';
 import { upCliff } from '../world/relief.js';
 import { stepMoth } from './moth.js';
 import { ITEMS } from './items.js';
@@ -213,7 +214,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           const radMove = dP > m.atkRange * 0.85 ? 0.9 : dP < 7.5 ? -0.75 : 0.0;
           const nxP = m.x + (nx * radMove + tx * 0.72) * m.speed * dt;
           const nzP = m.z + (nz * radMove + tz * 0.72) * m.speed * dt;
-          if (m.hoverY > 0) { m.x = nxP; m.z = nzP; } else if (landH(nxP, nzP) > 0.2) [m.x, m.z] = upCliff(m.x, m.z, nxP, nzP);
+          if (m.hoverY > 0) { m.x = nxP; m.z = nzP; } else if (landH(nxP, nzP) > 0.2) { const [cx, cz] = upCliff(m.x, m.z, nxP, nzP); [m.x, m.z] = roundRocks(m.x, m.z, cx, cz); }
           if (dP <= m.atkRange && m.atkT <= 0) {
             if (m.special === 'tribeam5') {
               for (const ang of [-0.22, -0.11, 0, 0.11, 0.22]) fireBolt(28, 0.72, ang);
@@ -252,7 +253,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             const mLen = max(0.01, hypot(mx, mz));
             const nxP = m.x + (mx / mLen) * m.speed * spdMul * dt;
             const nzP = m.z + (mz / mLen) * m.speed * spdMul * dt;
-            if (m.hoverY > 0) { m.x = nxP; m.z = nzP; } else if (landH(nxP, nzP) > 0.2) [m.x, m.z] = upCliff(m.x, m.z, nxP, nzP);
+            if (m.hoverY > 0) { m.x = nxP; m.z = nzP; } else if (landH(nxP, nzP) > 0.2) { const [cx, cz] = upCliff(m.x, m.z, nxP, nzP); [m.x, m.z] = roundRocks(m.x, m.z, cx, cz); }
           } else if (m.atkT <= 0) {
             const arm = player.state.augBonuses?.armor || 0;
             const hitMul = m.special === 'slam' ? 1.25 : 1.0;

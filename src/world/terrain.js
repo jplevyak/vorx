@@ -160,11 +160,11 @@ export function rawH(x, z) {
 export const landH = (x, z) => carveLand(rawH(x, z), x, z);
 
 // The place to arrive at in the middle of a ring, dir a unit vector: the dry, fairly level ground nearest to it
-export function ringCentre(dx, dz, ring) {
+export function ringCentre(dx, dz, ring, taken = () => false) { // taken(x, z): whether something stands there
   const d = ringMid(ring), cx = dx * d, cz = dz * d; if (!ring) return findSpawn();
   for (let r = 0; r < 3000; r += 20) for (let k = 0, n = max(1, Math.ceil(r / 8)); k < n; k++) {
     const a = k / n * Math.PI * 2, x = Math.round(cx + Math.cos(a) * r), z = Math.round(cz + Math.sin(a) * r), h = rawH(x, z);
-    if (h < 3 || h > 24 || landH(x, z) < h - 0.2) continue;
+    if (h < 3 || h > 24 || landH(x, z) < h - 0.2 || taken(x, z)) continue;
     if (Math.abs(rawH(x + 5, z) - rawH(x - 5, z)) < 3 && Math.abs(rawH(x, z + 5) - rawH(x, z - 5)) < 3) return [x, z];
   }
   return [Math.round(cx), Math.round(cz)];

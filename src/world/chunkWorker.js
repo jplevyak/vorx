@@ -4,7 +4,7 @@
 import { CHK, GN, MG, NY, VS } from '../engine/math.js';
 import { setHarvestedList } from '../engine/save.js';
 import { groundMap } from './water.js';
-import { buildCollide, buildTerrain, makeChunk } from './world.js';
+import { buildCollide, buildTerrain, chunkPrims, makeChunk } from './world.js';
 
 function drain(gen) {
   let r;
@@ -45,9 +45,9 @@ function collectBuffers(val, out) {
 self.onmessage = (e) => {
   const { id, ci, cj, D, harvested } = e.data;
   try {
-    if (!D) { // before the rock is made: the ground it is made to
+    if (!D) { // before the rock is made: the ground it is made to, and the shapes in it
       const H = groundMap(GN, GN, ci * CHK - MG * VS, cj * CHK - MG * VS, VS);
-      self.postMessage({ id, H }, [H.buffer]);
+      self.postMessage({ id, ground: { H, pr: chunkPrims(ci, cj) } }, [H.buffer]);
       return;
     }
     if (harvested) setHarvestedList(harvested);

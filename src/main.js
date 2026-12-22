@@ -22,7 +22,8 @@ import { FAR as SIGHT, GIANT, MAST, allMasts, ashore, berth, chestsNear, partNea
 import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
 import { DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
 import { biomeAt, biomeSpec, cardinalAt, isleAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
-import { upCliff } from './world/relief.js';
+import { inOutcrop } from './world/outcrops.js';
+import { STEEP, upCliff } from './world/relief.js';
 import { current, footing, groundMap, isWet, waterAt, waterSurface } from './world/water.js';
 import {
   W_DENS, W_DETAIL, W_BLIT, W_WATER, W_SOLID, W_LEAF, W_ANIM, W_BIRD,
@@ -790,7 +791,7 @@ async function boot() {
       const u = new ArrayBuffer(48), uu = new Uint32Array(u), uf = new Float32Array(u);
       uu[0] = nx; uu[1] = ny; uu[2] = nz; uu[3] = z;
       uf[4] = ox; uf[5] = oy; uf[6] = oz; uf[7] = VS;
-      uu[8] = pr.n[0]; uu[9] = pr.n[1]; uu[10] = pr.n[2];
+      uu[8] = pr.n[0]; uu[9] = pr.n[1]; uu[10] = pr.n[2]; uu[11] = pr.n[3];
       const bu = buf(new Uint8Array(u), BU.UNIFORM);
       const bg = device.createBindGroup({
         layout: pDens.getBindGroupLayout(0),
@@ -1628,12 +1629,12 @@ async function boot() {
       chunkWorker = new Worker(wUrl);
       URL.revokeObjectURL(wUrl);
       chunkWorker.onmessage = (ev) => {
-        const { id, col, T, Wd, H, error } = ev.data;
+        const { id, col, T, Wd, ground, error } = ev.data;
         const job = workerJobs.get(id);
         if (!job) return;
         workerJobs.delete(id);
         if (error) job.reject(new Error(error));
-        else job.resolve(H || { col, T, Wd });
+        else job.resolve(ground || { col, T, Wd });
       };
       chunkWorker.onerror = (err) => {
         console.warn('[vorx] chunkWorker fallback:', err?.message || err);
@@ -1653,7 +1654,7 @@ async function boot() {
     chunkWorker.postMessage({ id, ...msg }, xfer);
   });
   async function buildChunk(ci, cj) {
-    const rock = (H) => density(GN, NY, GN, ci * CHK - MG * VS, OY, cj * CHK - MG * VS, chunkPrims(ci, cj), 36, H);
+    const rock = ({ H, pr = chunkPrims(ci, cj) } = {}) => density(GN, NY, GN, ci * CHK - MG * VS, OY, cj * CHK - MG * VS, pr, 36, H);
     let D = null;
     if (chunkWorker) {
       try {
@@ -2384,7 +2385,7 @@ async function boot() {
     if (PREY[f.kind]) { hurtPrey(f, wake(f), d < PREY[f.kind].reach + 0.8, Math.random); scareHerd(ch, f); }
     else if (NIP[f.kind] && d < 3 && Math.random() < NIP[f.kind][0]) { player.takeDamage(NIP[f.kind][1], `${f.name} ${f.kind === 'lizard' ? 'bit' : 'pinched'} you! (-${NIP[f.kind][1]} HP)`); playSfx('bite'); }
   }
-  const preyGround = (x, z) => { const c = chunkAt(x, z); if (!c || isWet(x, z, 0.3)) return null; const y = landH(x, z); return y < 0.4 || propDChunk(c, x, y + 0.5, z) > -0.12 || buildingsD(buildings, x, y + 0.5, z) > -0.2 ? null : y; };
+  const preyGround = (x, z) => { const c = chunkAt(x, z); if (!c || isWet(x, z, 0.3) || inOutcrop(x, z, 0.5) || hypot(landH(x + 0.5, z) - landH(x - 0.5, z), landH(x, z + 0.5) - landH(x, z - 0.5)) > STEEP) return null; const y = landH(x, z); return y < 0.4 || propDChunk(c, x, y + 0.5, z) > -0.12 || buildingsD(buildings, x, y + 0.5, z) > -0.2 ? null : y; };
   const HOME = [0, 0], preyEnv = { ground: preyGround, home: HOME, rnd: Math.random };
   function framePrey(dt, threat, bold) {
     const e = preyEnv; e.dt = min(dt, 0.05); e.px = F[CX]; e.pz = F[CZ]; e.pv = hypot(F[VX], F[VZ]); e.threat = threat; e.bold = bold;
