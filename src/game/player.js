@@ -11,6 +11,7 @@ import { JUICE, WET, cleanThirst, juiciest, tickThirst } from './thirst.js';
 import { CARRY, KIT, booster, cleanCarry, emptyCarry, fits, remedy, room } from './carriers.js';
 import { LORE_MAP } from './lore.js';
 import { addResist, damageTaken } from './damage.js';
+import { cleanOil } from './oils.js';
 import { STATUS, afflicted, cure, has, inflict, statusIcon, tickStatus, vulnOf } from './status.js';
 import { AUGMENTS, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS, augmentFitsSlot, computeAugmentBonuses } from './augments.js';
 import { SKILL_DEFS, SKILL_MAP, MAX_SKILL_LVL, xpForLevel, createSkillsState, computeSkillBonuses } from './skills.js';
@@ -72,6 +73,7 @@ export function createPlayer() {
     seenItems: ['hands'],
     bagTier: 0, // 0 = 2 slots, 1 = 10 slots (1 bar), 2 = 2 bars, 3 = 4 bars, 4 = 8 bars
     foodBuffs: { meal: null, drink: null, med: null },
+    oil: null, // on what you strike with: { id, type, rem } (oils.js)
     fx: {}, // burning, poisoned and so on (status.js); not saved
     carry: emptyCarry(), // what is worn in the slots for food, water and medicine: { id, items, water }
     kitCd: 0,
@@ -298,7 +300,7 @@ export function createPlayer() {
       showLoot(msg, 3.4);
     }
     // Auto-pin newly acquired usable gear/consumables onto an empty slot on the active hotbar if not pinned anywhere
-    if (prev === 0 && (def.kind === 'tool' || def.kind === 'mana' || def.kind === 'build' || def.kind === 'food' || def.kind === 'boat')) {
+    if (prev === 0 && (def.kind === 'tool' || def.kind === 'mana' || def.kind === 'build' || def.kind === 'food' || def.kind === 'oil' || def.kind === 'boat')) {
       if (!state.hotbars.includes(id)) {
         const base = state.hotbarPage * SLOTS_PER_BAR;
         const cap = getHotbarSlots();
@@ -436,6 +438,14 @@ export function createPlayer() {
     if (def.kind === 'food') {
       eat(def);
       state.actionCooldown = 0.4;
+      return true;
+    }
+
+    if (def.kind === 'oil') {
+      takeOne(state.bag, id);
+      state.oil = { id, type: def.oil, rem: def.oilDur };
+      state.actionCooldown = 0.4;
+      setStatus(`${def.icon} ${def.name} on your weapon (${Math.round(def.oilDur / 60)}m)`, 1.8);
       return true;
     }
 
@@ -617,6 +627,7 @@ export function createPlayer() {
         if (fb.rem <= 0) { state.foodBuffs[k] = null; buffExpired = true; }
       }
     }
+    if (state.oil && (state.oil.rem -= dt) <= 0) { setStatus(`${ITEMS[state.oil.id].name} has worn off`, 1.8); state.oil = null; }
     if (buffExpired) applyUpgrades();
     const fStaMult = 1 + foodFx('staRegenMult');
     const fMpMult = 1 + foodFx('mpRegenMult');
@@ -1102,6 +1113,7 @@ export function createPlayer() {
         drink: state.foodBuffs.drink ? { ...state.foodBuffs.drink } : null,
         med: state.foodBuffs.med ? { ...state.foodBuffs.med } : null,
       },
+      oil: state.oil && { ...state.oil },
       wet: Math.round(state.wet * 10) / 10,
       parch: Math.round(state.parch),
       carry: Object.fromEntries(Object.entries(state.carry).map(([k, w]) => [k, w && { ...w, items: { ...w.items } }])),
@@ -1177,6 +1189,7 @@ export function createPlayer() {
     cleanHunger(state, data);
     cleanThirst(state, data);
     state.carry = cleanCarry(data.carry);
+    state.oil = cleanOil(data.oil, ITEMS);
     if (data.foodBuffs && typeof data.foodBuffs === 'object') {
       for (const k of ['meal', 'drink', 'med']) {
         const fb = data.foodBuffs[k];

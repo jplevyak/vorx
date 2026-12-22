@@ -70,6 +70,7 @@ import { FOOD, MAX_PETS, TAME, canTame, createPets, posePet, quarry, turnOn } fr
 import { enclosure, natural } from './game/enclosure.js';
 import { AT_HAND, MAX_CHESTS, createLoot, timeLeft } from './game/loot.js';
 import { createRelics } from './game/relics.js';
+import { oilHit } from './game/oils.js';
 import { cure, paceOf, strike, tickStatus } from './game/status.js';
 import { ITEMS, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
 import { MOB_DEFS, SPAWNER_DEFS } from './game/encounters.js';
@@ -3312,7 +3313,7 @@ async function boot() {
   }
 
   // a stone or a log in the hand is no tool: it does what the bare hand would
-  const inHand = (def) => (def && !def.wclass && !['food', 'boat', 'build'].includes(def.kind) ? ITEMS.hands : def);
+  const inHand = (def) => (def && !def.wclass && !['food', 'oil', 'boat', 'build'].includes(def.kind) ? ITEMS.hands : def);
   // a turret fires at what is `d` from its gun, unless something solid is in the way. The shot starts clear of its own body
   const MUZZLE = 1.6;
   function turretShot(tb, x, y, z, d) {
@@ -3452,7 +3453,7 @@ async function boot() {
       hudUI.sync();
       return;
     }
-    if (def.kind === 'food') {
+    if (def.kind === 'food' || def.kind === 'oil') {
       if (player.useSelected()) { playSfx('craft'); scheduleSave(); hudUI.sync(); }
       return;
     }
@@ -3580,9 +3581,8 @@ async function boot() {
       const dType = def.dmgType || 'blunt';
       const living = !!LIVING[node.type];
       const hit = living ? strike(node, rawDmg * axMult, dType) : resolveHit('', rawDmg * axMult, dType);
-      if (node.type === 'fauna' && node.fx) hurting.set(node, chunk);
       let dmg = hit.dmg;
-      let specNote = '';
+      let specNote = '', oiled = 0;
       if (node.type === 'spawner') {
         combatAI.alertSpawnerPack(node.id);
       } else if (node.type === 'dynMob') {
@@ -3609,10 +3609,12 @@ async function boot() {
           }
           return out;
         });
-        dmg = r.dmg; specNote += r.note;
+        const o = oilHit(player.state.oil, def, node, rawDmg * axMult);
+        oiled = o.dmg; dmg = r.dmg + oiled; specNote += r.note + o.note;
+        if (node.type === 'fauna' && node.fx) hurting.set(node, chunk);
       }
       if (living) {
-        const said = hitText({ mult: hit.mult, dmg }, dType, specNote + (hit.note || ''));
+        const said = hitText({ mult: hit.mult, dmg: dmg - oiled }, dType, specNote + (hit.note || ''));
         if (said) player.setStatus(said, 1.2);
       }
       node.hp = max(0, node.hp - dmg);
@@ -5001,6 +5003,8 @@ async function boot() {
           else hudUI.syncActionHint(`${PIECE_MAP[sailingRaft.type].icon} ${sName} · ${abs(raftSpeed).toFixed(1)} m/s · 🌬 Wind ${wDir} (${sailWindLbl}) · ${ctrl} · [E] Disembark`);
         } else if (gliding) {
           hudUI.syncActionHint('🪂 Mana Gliding · Release [SPACE] to drop');
+        } else if (selDef?.kind === 'oil') {
+          hudUI.syncActionHint(`${selDef.icon} ${selDef.name} · [LMB] Put on your weapon`);
         } else if (selDef?.ammoType) {
           const bestA = ammoFor(selDef, selDef.ammoType);
           const cntA = player.countAmmoType(selDef.ammoType);

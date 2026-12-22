@@ -8,6 +8,7 @@ import { MOB_DEFS, SPAWNER_DEFS, pickSolitaryMob } from '../src/game/encounters.
 import { DMG_TYPES, DMG_TYPE_META, FAMILIES, FAUNA, MAX_RESIST, WEAK_TO, addResist, damageTaken, dmgMult, hitText, profileOf, profileText, resolveHit } from '../src/game/damage.js';
 import { STATUS, STATUS_IDS, afflicted, cure, has, inflict, paceOf, strike, tickStatus, vulnOf } from '../src/game/status.js';
 import { batter, between, blowTo, hpOf, matOf, regrow, repairCost, soundness, stopAt } from '../src/game/siege.js';
+import { OIL_SHARE, cleanOil, oilHit, takesOil } from '../src/game/oils.js';
 import { createRelics } from '../src/game/relics.js';
 import { AUG_LIST, computeAugmentBonuses } from '../src/game/augments.js';
 import { createCombatAI } from '../src/game/combatAI.js';
@@ -2042,5 +2043,34 @@ describe('distilling', () => {
       assert.ok(Math.abs(lost(true) - lost(false) / 2) < 0.6, id);
     }
     const p = createPlayer(); p.addItem('pot_cordial', 1); p.useItem('pot_cordial'); assert.equal(p.state.foodBuffs.med.buff.hpRegen, 2);
+  });
+});
+
+describe('weapon oils', () => {
+  const foe = (kind) => ({ kind, type: 'dynMob', hp: 1000, maxHp: 1000 });
+  const oils = Object.values(ITEMS).filter((i) => i.kind === 'oil');
+  it('are brewed from the essences, one of each kind', () => {
+    assert.deepEqual(oils.map((o) => o.oil).sort(), ['fire', 'ice', 'poison']);
+    for (const o of oils) { const r = ALCHEMY_RECIPES.find((a) => a.out === o.id); assert.ok(r.cost.spirits && Object.keys(r.cost).some((c) => c.startsWith('ess_')), o.id); for (const c in r.cost) assert.ok(ITEMS[c], c); }
+  });
+  it('go on hand weapons only', () => {
+    for (const id of ['axe', 'copper_sword', 'bone_spear', 'stone_club', 'torch']) assert.ok(takesOil(ITEMS[id]), id);
+    for (const id of ['hands', 'bucket', 'hammer', 'sling', 'hunter_bow', 'laser_rifle', 'staff', 'wand_verdant_dew', 'berries']) assert.ok(!takesOil(ITEMS[id]), id);
+  });
+  it('add their share, as each creature takes it, and what it leaves behind', () => {
+    for (const [type, fx] of [['fire', 'burn'], ['ice', 'chill'], ['poison', 'poison']]) {
+      const m = foe('wolf'), h = oilHit({ type }, ITEMS.axe, m, 100); assert.equal(h.dmg, Math.round(100 * OIL_SHARE * dmgMult('wolf', type)), type); assert.deepEqual(afflicted(m), [fx]);
+    }
+    const jack = foe('scrap_jack'), h = oilHit({ type: 'poison' }, ITEMS.axe, jack, 100); assert.equal(h.dmg, 0); assert.match(h.note, /no effect/); assert.deepEqual(afflicted(jack), []);
+    const m = foe('wolf'); assert.equal(oilHit(null, ITEMS.axe, m, 100).dmg + oilHit({ type: 'fire' }, ITEMS.hunter_bow, m, 100).dmg, 0); assert.deepEqual(afflicted(m), []);
+  });
+  it('are used up, wear off, give way to another, and are kept in a save', () => {
+    const p = createPlayer(), s = p.state, use = (id) => { p.addItem(id, 1); s.actionCooldown = 0; assert.ok(p.useItem(id)); assert.equal(p.countItem(id), 0); };
+    use('oil_ember'); assert.equal(s.oil.type, 'fire'); use('oil_frost'); assert.equal(s.oil.type, 'ice');
+    for (let i = 0; i < 100; i++) p.tick(1, {});
+    const q = createPlayer(); q.loadState(JSON.parse(JSON.stringify(p.exportState()))); assert.equal(q.state.oil.type, 'ice'); assert.ok(Math.abs(q.state.oil.rem - 80) < 1);
+    for (let i = 0; i < 81; i++) p.tick(1, {}); assert.equal(s.oil, null);
+    for (const bad of [undefined, null, { id: 'berries', rem: 9 }, { id: 'oil_ember', rem: 'x' }, { id: 'oil_ember', rem: -1 }]) assert.equal(cleanOil(bad, ITEMS), null);
+    assert.equal(cleanOil({ id: 'oil_ember', rem: 1e9 }, ITEMS).rem, 180);
   });
 });

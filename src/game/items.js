@@ -249,6 +249,9 @@ export const ITEMS = {
   pot_coldward: { id: 'pot_coldward', name: 'Ember Draught', icon: '🌶️', kind: 'food', cures: ['chill'], med: true, axis: 'magic', load: 1, maxStack: 20, healHp: 20, healSta: 0, healMp: 0, buffSlot: 'med', buffDur: 300, buff: { resist: { ice: 0.5 } }, desc: 'A fire in the belly: half the harm from ice (5m), and warms you when chilled.' },
   pot_antivenom: { id: 'pot_antivenom', name: 'Antivenom', icon: '🟩', kind: 'food', cures: ['poison'], med: true, axis: 'magic', load: 1, maxStack: 20, healHp: 20, healSta: 0, healMp: 0, buffSlot: 'med', buffDur: 300, buff: { resist: { poison: 0.5 } }, desc: 'A little of the poison, to be ready for the rest: half the harm from poison (5m), and cures it.' },
   pot_cordial: { id: 'pot_cordial', name: 'Cactus Cordial', icon: '🌸', kind: 'food', cures: ['bleed'], med: true, axis: 'magic', load: 1, maxStack: 20, healHp: 130, healSta: 20, healMp: 0, buffSlot: 'med', buffDur: 120, buff: { hpRegen: 2 }, desc: 'Closes wounds: stops bleeding, and goes on healing for a while (+2 HP/s, 2m).' },
+  oil_ember: { id: 'oil_ember', name: 'Ember Oil', icon: '🏮', kind: 'oil', oil: 'fire', oilDur: 180, axis: 'magic', load: 0, maxStack: 20, desc: 'Rubbed on a weapon, it catches as you strike: blows with anything in the hand also burn (3m).' },
+  oil_frost: { id: 'oil_frost', name: 'Frost Oil', icon: '🥶', kind: 'oil', oil: 'ice', oilDur: 180, axis: 'magic', load: 0, maxStack: 20, desc: 'Rubbed on a weapon, it smokes with cold: blows with anything in the hand also chill, and slow what they hit (3m).' },
+  oil_venom: { id: 'oil_venom', name: 'Venom Oil', icon: '🐍', kind: 'oil', oil: 'poison', oilDur: 180, axis: 'magic', load: 0, maxStack: 20, desc: 'Rubbed on a weapon, it goes on working in the wound: blows with anything in the hand also poison (3m).' },
   pot_ironbark: { id: 'pot_ironbark', name: 'Verdant Bark Tonic', icon: '🟢', kind: 'food', cures: ['poison', 'corrode'], med: true, axis: 'magic', load: 1, maxStack: 20, healHp: 115, healSta: 50, healMp: 25, desc: 'Eastern living-sap draught restoring massive Health.' },
 
   // Tiered Cooked Meals (Max-Stat Buff Slot) & Infusions (Regen-Speed Buff Slot)
@@ -423,6 +426,9 @@ export const ALCHEMY_RECIPES = [
   { id: 'al_coldward', out: 'pot_coldward', count: 2, cost: { spirits: 1, ess_ember: 1 }, desc: '50% ice resistance (5m) · cures chill' },
   { id: 'al_antivenom', out: 'pot_antivenom', count: 2, cost: { spirits: 1, ess_venom: 1 }, desc: '50% poison resistance (5m) · cures poison' },
   { id: 'al_cordial', out: 'pot_cordial', count: 2, cost: { spirits: 1, ess_balm: 1 }, desc: '+130 HP, +2 HP/s (2m) · stops bleeding' },
+  { id: 'al_oil_ember', out: 'oil_ember', count: 2, cost: { spirits: 1, ess_ember: 1, fiber: 2 }, desc: '+30% of each hand blow as fire (3m) · sets alight' },
+  { id: 'al_oil_frost', out: 'oil_frost', count: 2, cost: { spirits: 1, ess_frost: 1, fiber: 2 }, desc: '+30% of each hand blow as ice (3m) · slows' },
+  { id: 'al_oil_venom', out: 'oil_venom', count: 2, cost: { spirits: 1, ess_venom: 1, fiber: 2 }, desc: '+30% of each hand blow as poison (3m) · poisons' },
   { id: 'al_core', out: 'mana_core', count: 1, cost: { mana_shard: 3, void_salt: 1 }, desc: 'Alchemical Mana Core transmutation' },
 ];
 

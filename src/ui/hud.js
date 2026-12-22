@@ -1,6 +1,7 @@
 // ============================================================================
 // first-person HUD, target prompt, inventory & crafting modal
 // ============================================================================
+import { OIL_SHARE } from '../game/oils.js';
 import { canPick } from '../world/fruits.js';
 import { seedKind } from '../world/planting.js';
 import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS } from '../game/items.js';
@@ -270,6 +271,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       if (def.lightR) stats.push(`Light ${def.lightR}m`);
     } else if (def.kind === 'ammo') {
       stats.push(`+${def.ammoDmg} ${DMG_TYPE_META[def.dmgType].icon} ${DMG_TYPE_META[def.dmgType].label}`);
+    } else if (def.kind === 'oil') {
+      stats.push(`+${Math.round(OIL_SHARE * 100)}% of each blow as ${DMG_TYPE_META[def.oil].icon} ${DMG_TYPE_META[def.oil].label}`, `${def.oilDur / 60} min`, 'Hand weapons only');
     } else if (def.kind === 'food') {
       if (def.buff?.resist) stats.push(`Resist ${resistText(def.buff.resist)}`);
       if (def.cures) stats.push(`Cures ${def.cures.map((c) => `${statusIcon(c)} ${STATUS[c].label}`).join(' · ')}`);
@@ -1008,7 +1011,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         syncInventory();
         onMachineChanged?.();
       }
-    } else if (ITEMS[id]?.kind === 'food' || ITEMS[id]?.carrier) {
+    } else if (ITEMS[id]?.kind === 'food' || ITEMS[id]?.kind === 'oil' || ITEMS[id]?.carrier) {
       if (ITEMS[id].carrier) player.wear(id); else player.useItem(id);
       sync();
       syncInventory();
@@ -1607,7 +1610,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const meal = s.foodBuffs?.meal;
       const drink = s.foodBuffs?.drink, med = s.foodBuffs?.med;
       const fmtT = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
-      const bk = `${meal ? `${meal.id}:${Math.floor(meal.rem)}` : ''}|${drink ? `${drink.id}:${Math.floor(drink.rem)}` : ''}|${med ? `${med.id}:${Math.floor(med.rem)}` : ''}|${afflicted(s).map((id) => id + Math.ceil(s.fx[id].rem)).join()}`;
+      const bk = `${meal ? `${meal.id}:${Math.floor(meal.rem)}` : ''}|${drink ? `${drink.id}:${Math.floor(drink.rem)}` : ''}|${med ? `${med.id}:${Math.floor(med.rem)}` : ''}|${s.oil ? s.oil.id + Math.floor(s.oil.rem) : ''}|${afflicted(s).map((id) => id + Math.ceil(s.fx[id].rem)).join()}`;
       if (bk !== lastBuffKey) {
         lastBuffKey = bk;
         const pills = [];
@@ -1630,6 +1633,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         if (meal && ITEMS[meal.id]) pills.push(`<span class="fb-pill">${ITEMS[meal.id].icon} ${ITEMS[meal.id].name} (${fmtFx(meal)}) · ${fmtT(meal.rem)}</span>`);
         if (drink && ITEMS[drink.id]) pills.push(`<span class="fb-pill drink">${ITEMS[drink.id].icon} ${ITEMS[drink.id].name} (${fmtFx(drink)}) · ${fmtT(drink.rem)}</span>`);
         if (med && ITEMS[med.id]) pills.push(`<span class="fb-pill">${ITEMS[med.id].icon} ${ITEMS[med.id].name} (${fmtFx(med)}) · ${fmtT(med.rem)}</span>`);
+        if (s.oil) pills.push(`<span class="fb-pill">${ITEMS[s.oil.id].icon} ${ITEMS[s.oil.id].name} (+${Math.round(OIL_SHARE * 100)}% ${DMG_TYPE_META[s.oil.type].label}, hand weapons) · ${fmtT(s.oil.rem)}</span>`);
         for (const id of afflicted(s)) pills.push(`<span class="fb-pill bad">${statusIcon(id)} ${STATUS[id].label} · ${Math.ceil(s.fx[id].rem)}s</span>`);
         buffBar.hidden = pills.length === 0;
         if (pills.length) buffBar.innerHTML = pills.join('');
