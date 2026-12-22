@@ -15,6 +15,13 @@ export const DYN_MOB_KEYS = ['moth', ...CREATURES];
 const BIG = { colossus: 1.2, gatekeeper: 1.25, elder: 1.0, archon: 0.9, basilisk: 0.9, wyvern: 1.2, griffin: 1, chimera: 1.1, golem: 1.15, brute: 1.05, siege: 1.3, strider: 1.2, loader: 1.1, briar: 1.1, walker: 1.15, dragon: 1.15, stag: 1, hulk: 1.1, scorpion: 1, spider: 1.1 }; // how far round them they block, at scale 1
 export const MAX_DYN_MOBS = 24;
 
+// a step of an enemy's: those on foot keep out of the sea, and go round cliffs and outcrops
+export function walkTo(m, x, z) {
+  if (m.hoverY > 0) { m.x = x; m.z = z; return; }
+  if (landH(x, z) <= 0.2) return;
+  const [cx, cz] = upCliff(m.x, m.z, x, z); [m.x, m.z] = roundRocks(m.x, m.z, cx, cz, m);
+}
+
 export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash }) {
   const dynMobs = [];
   const enemyBolts = [];
@@ -201,8 +208,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             }
           }
           const radMove = dP > 15 ? 0.85 : dP < 8 ? -0.65 : 0.0;
-          m.x += (nx * radMove + tx * 0.65) * m.speed * dt;
-          m.z += (nz * radMove + tz * 0.65) * m.speed * dt;
+          walkTo(m, m.x + (nx * radMove + tx * 0.65) * m.speed * dt, m.z + (nz * radMove + tz * 0.65) * m.speed * dt);
           if (hurt && m.atkT <= 0) {
             hurt.hp = min(hurt.maxHp, hurt.hp + round(hurt.maxHp * 0.22));
             m.atkT = m.cd;
@@ -214,7 +220,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           const radMove = dP > m.atkRange * 0.85 ? 0.9 : dP < 7.5 ? -0.75 : 0.0;
           const nxP = m.x + (nx * radMove + tx * 0.72) * m.speed * dt;
           const nzP = m.z + (nz * radMove + tz * 0.72) * m.speed * dt;
-          if (m.hoverY > 0) { m.x = nxP; m.z = nzP; } else if (landH(nxP, nzP) > 0.2) { const [cx, cz] = upCliff(m.x, m.z, nxP, nzP); [m.x, m.z] = roundRocks(m.x, m.z, cx, cz); }
+          walkTo(m, nxP, nzP);
           if (dP <= m.atkRange && m.atkT <= 0) {
             if (m.special === 'tribeam5') {
               for (const ang of [-0.22, -0.11, 0, 0.11, 0.22]) fireBolt(28, 0.72, ang);
@@ -253,7 +259,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             const mLen = max(0.01, hypot(mx, mz));
             const nxP = m.x + (mx / mLen) * m.speed * spdMul * dt;
             const nzP = m.z + (mz / mLen) * m.speed * spdMul * dt;
-            if (m.hoverY > 0) { m.x = nxP; m.z = nzP; } else if (landH(nxP, nzP) > 0.2) { const [cx, cz] = upCliff(m.x, m.z, nxP, nzP); [m.x, m.z] = roundRocks(m.x, m.z, cx, cz); }
+            walkTo(m, nxP, nzP);
           } else if (m.atkT <= 0) {
             const arm = player.state.augBonuses?.armor || 0;
             const hitMul = m.special === 'slam' ? 1.25 : 1.0;

@@ -67,10 +67,15 @@ export function inOutcrop(x, z, pad = 0) {
   }
   return IN.d + pad > 0;
 }
-// a step to x, z, turned aside by any rock there
+// a step to x, z, turned aside by any rock there. who, if given, remembers which way round it is going, so that a rock met square on does not hold it up
 const TO = [0, 0];
-export function roundRocks(fromX, fromZ, x, z) {
-  TO[0] = x; TO[1] = z; if (!inOutcrop(x, z, 0.4)) return TO;
-  const d0 = IN.d, e = 0.3; inOutcrop(x + e, z); const gx = IN.d - d0; inOutcrop(x, z + e); const gz = IN.d - d0, g = hypot(gx, gz); if (g < 1e-4) { TO[0] = fromX; TO[1] = fromZ; return TO; }
-  const out = min(d0 + 0.4, 0.5); TO[0] = x - gx / g * out; TO[1] = z - gz / g * out; return TO;
+export function roundRocks(fromX, fromZ, x, z, who = null) {
+  TO[0] = x; TO[1] = z; if (!inOutcrop(x, z, 0.4)) { if (who?.round && ++who.clear > 60) who.round = 0; return TO; }
+  const d0 = IN.d, q = IN.q, e = 0.3; inOutcrop(x + e, z); let gx = IN.d - d0; inOutcrop(x, z + e); let gz = IN.d - d0; const g = hypot(gx, gz); if (g < 1e-4) { TO[0] = fromX; TO[1] = fromZ; return TO; }
+  gx /= g; gz /= g; const out = min(d0 + 0.4, 0.5); TO[0] = x - gx * out; TO[1] = z - gz * out;
+  if (who) { // along the face, towards its nearer end
+    who.clear = 0; who.round ||= -gz * (x - q.x) + gx * (z - q.z) < 0 ? -1 : 1; const go = hypot(x - fromX, z - fromZ);
+    const bx = fromX - gz * who.round * go - gx * out, bz = fromZ + gx * who.round * go - gz * out; if (!inOutcrop(bx, bz)) { TO[0] = bx; TO[1] = bz; }
+  }
+  return TO;
 }

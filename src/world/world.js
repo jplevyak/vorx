@@ -3,7 +3,7 @@
 // ============================================================================
 import { LV, THIN } from '../engine/quality.js';
 import {
-  sin, cos, sqrt, min, max, abs, floor, PI, pow, atan2, hypot, round,
+  ceil, sin, cos, sqrt, min, max, abs, floor, PI, pow, atan2, hypot, round,
   TAU, rnd, rr, rseed, clamp, mix, sstep, fract, hash1, ihash, fbm,
   qAxis, qMul, qRand, qFromY, qRot,
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, NCHUNK,
@@ -1297,6 +1297,15 @@ export function* makeChunk(D, T, ci, cj) {
       const a = (i / 8) * TAU;
       const b = biomeAt(cx + R * cos(a), cz + R * kz * sin(a));
       if (b.h < minH || b.h > maxH || (!allowMystic && b.mystic > 0.52) || isWet(cx + R * cos(a), cz + R * kz * sin(a), 1)) return false;
+    }
+    // nor may it lead over a cliff or through an outcrop
+    for (const r of [R, max(R - 2, 0.5)]) { // they walk a little inside the line they ask about
+      const n = max(12, ceil(r * TAU / 1.5)); let px = cx + r, pz = cz, ph = landH(px, pz);
+      for (let i = 1; i <= n; i++) {
+        const a = i / n * TAU, x = cx + r * cos(a), z = cz + r * kz * sin(a), h = landH(x, z);
+        if (abs(h - ph) > 1.2 * hypot(x - px, z - pz) || (crops && inOutcrop(x, z, 1))) return false;
+        px = x; pz = z; ph = h;
+      }
     }
     return true;
   };

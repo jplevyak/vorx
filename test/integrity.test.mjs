@@ -22,6 +22,7 @@ import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.j
 import { GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, sea, seaGain, swellY } from '../src/engine/math.js';
 import { isleWay, chainIsles, chainName, isleAt, regionName, cardinalAt, findSpawn, inlandOf, landH, rawH, ringCentre } from '../src/world/terrain.js';
 import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells } from '../src/world/rings.js';
+import { walkTo } from '../src/game/combatAI.js';
 import { keepNews, learn, takeNews } from '../src/world/memo.js';
 import { groupOf, inOutcrop, outcropCuts, roundRocks } from '../src/world/outcrops.js';
 import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, streamOf, waterAt, waterSurface } from '../src/world/water.js';
@@ -322,6 +323,10 @@ describe('outcrops', () => {
     const q = about(-1, 0, 2).find((r) => r.kind === 2), cuts = outcropCuts(Math.floor(q.x / 96), Math.floor(q.z / 96), 3); assert.equal(cuts.length % 8, 0);
     assert.ok(cuts.some((v, i) => i % 8 === 0 && v === q.x && cuts[i + 2] === q.z)); assert.ok(inOutcrop(q.x, q.z));
     let x = q.x - Math.sin(q.yaw) * 12, z = q.z + Math.cos(q.yaw) * 12; for (let k = 0; k < 200; k++) { const a = Math.atan2(q.z - z, q.x - x); [x, z] = roundRocks(x, z, x + Math.cos(a) * 0.1, z + Math.sin(a) * 0.1); assert.ok(!inOutcrop(x, z, -0.3), 'walked into the rock'); }
+    // an enemy that meets it square on finds its way round, to someone standing right behind
+    const nx = -Math.sin(q.yaw), nz = Math.cos(q.yaw), m = { x: q.x + nx * 7, z: q.z + nz * 7, hoverY: 0 }, tx = q.x - nx * 7, tz = q.z - nz * 7; let near = 99;
+    for (let k = 0; k < 900; k++) { const d = Math.hypot(tx - m.x, tz - m.z); near = Math.min(near, d); if (d < 1.5) break; walkTo(m, m.x + (tx - m.x) / d * 0.08, m.z + (tz - m.z) / d * 0.08); assert.ok(!inOutcrop(m.x, m.z, -0.3)); }
+    assert.ok(near < 1.6, `stopped ${near.toFixed(1)} m short`);
   });
 });
 
