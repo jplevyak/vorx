@@ -60,6 +60,7 @@ import { FED, MEALS } from '../src/game/hunger.js';
 import { JUICE, WET } from '../src/game/thirst.js';
 import { CARRY, cleanCarry } from '../src/game/carriers.js';
 import { CRAB_GAIT, SHELL_ITEMS, crawlPos, fishOnLine, fishPos, shellOnLine } from '../src/world/shoal.js';
+import { approach, createRaids, crossed, findBases, reckon, report, undaunted } from '../src/game/raids.js';
 import { MAX_BEDS, readBeds, useBed, wakeIn, wakeText } from '../src/game/beds.js';
 import { SWIM, computeSkillBonuses } from '../src/game/skills.js';
 import { HUNTERS, anger, notice, patrol, poseHunter, rouse, stepHunter } from '../src/game/sharks.js';
@@ -1866,5 +1867,45 @@ describe('waking up after dying', () => {
     const p = createPlayer(); p.state.beds = useBed(useBed([], A), B); const q = createPlayer(); q.loadState(JSON.parse(JSON.stringify(p.exportState()))); assert.deepEqual(q.state.beds, p.state.beds);
     const old = { ...p.exportState(), spawnPos: [90, 3.6, 0] }; delete old.beds; q.loadState(old); assert.equal(wakeIn(q.state.beds, [A, C]).bed, C);
     assert.deepEqual(readBeds({ spawnPos: null }), []); assert.deepEqual(readBeds({ beds: [[1, 2], 'x', [1, null, 3], [1, 2, 3]] }), [[1, 2, 3]]);
+  });
+});
+
+describe('raids by night', () => {
+  const hut = (mt, x = 0, n = 12) => Array.from({ length: n }, (_, i) => ({ id: `${mt}${x}:${i}`, type: i % 3 ? 'wall' : 'foundation', x: x + (i % 4) * 3, y: 2, z: Math.floor(i / 4) * 3, rot: 0, matTier: mt, hp: BUILD_MATERIALS.find((m) => m.id === mt).hp }));
+  const seeded = (n) => () => (n = (n * 16807) % 2147483647) / 2147483647, flat = () => 5, north = () => ({ ring: 1, dominant: 'north' });
+  const plan = (o = {}) => ({ x: 4.5, z: 3, r: 9, ring: 1, cap: 3, broken: 0, sx: 40, sz: 3, at: 0.9, force: ['goblin_brute', 'goblin_grunt', 'goblin_grunt', 'goblin_slinger'].map((id) => ({ id, stars: 0 })), ...o });
+  it('finds bases, and leaves small huts, the home islands and what stands at sea alone', () => {
+    const all = [...hut('wood'), ...hut('stone', 200, 20), ...hut('wood', 400, 5), { id: 'c', type: 'crate', x: 0, y: 2, z: 0 }], b = findBases(all);
+    assert.deepEqual(b.map((q) => q.n), [12, 20]); assert.ok(all.slice(0, 12).every((p) => Math.hypot(p.x - b[0].x, p.z - b[0].z) < b[0].r));
+    const go = (o) => createRaids({ rest: 0 }, { landH: flat, cardinalAt: north, rnd: seeded(5), ...o }).dusk(all, true);
+    const p = go(); assert.ok(p.force.length >= 3 && p.force.filter((f) => SPAWNER_DEFS.some((d) => d.subtypes.at(-1) === f.id)).length === 1 && p.force.every((f) => MOB_DEFS[f.id]) && p.at > 0.8 && p.at < 1);
+    assert.equal(go({ cardinalAt: () => ({ ring: 0, dominant: 'neutral' }) }), null); assert.equal(go({ landH: () => -3 }), null); assert.equal(approach(b[0], (x) => (x > 0 ? 5 : -5), seeded(3)) !== null, true);
+  });
+  it('comes now and then, rests between, and is kept in a save', () => {
+    const r = createRaids(undefined, { landH: flat, cardinalAt: north, rnd: seeded(11) }), base = hut('wood', 0, 24), nights = [];
+    for (let i = 0; i < 400; i++) if (r.dusk(base)) { nights.push(i); r.over(); }
+    assert.ok(nights[0] > 0 && nights.length > 25 && nights.length < 90, `${nights.length} in 400 nights`); assert.ok(nights.every((n, i) => !i || n - nights[i - 1] > 3));
+    r.dusk(base, true); const q = createRaids(JSON.parse(JSON.stringify(r.export())), { landH: flat, cardinalAt: north }); assert.deepEqual(q.plan, r.plan); assert.ok(q.due(0.99, 0.27) && q.due(0.1, 0.27) && !q.due(0.5, 0.27) && !q.due(0.75, 0.27));
+    assert.equal(createRaids({ plan: { force: [{ id: 'nobody' }] } }, { landH: flat, cardinalAt: north }).plan, null);
+    assert.ok(crossed(0.69, 0.71, 0.7) && !crossed(0.71, 0.72, 0.7) && crossed(0.5, 0.27, 0.7) && !crossed(0.9, 0.27, 0.7) && !crossed(0.1, 0.27, 0.7));
+  });
+  it('is held off by strong walls, turrets with power, and fires, and never takes more than its fill', () => {
+    const fight = (mt, extra = [], o = {}, on = true) => { const b = [...hut(mt), ...extra], p = plan(o); const r = reckon(p, p.force, b, () => on, seeded(9)); assert.ok(r.lost.length <= p.cap); assert.ok(r.lost.every((q) => q.type !== 'crate' && q.type !== 'turret')); return r; };
+    const crate = { id: 'c', type: 'crate', x: 9, y: 2, z: 3, hp: 1 }, gun = (i) => ({ id: `g${i}`, type: 'turret', x: 3 * i, y: 2, z: 0 });
+    const wood = fight('wood', [crate]), stone = fight('stone'), steel = fight('steel');
+    assert.equal(wood.lost.length, 3); assert.ok(stone.lost.length < 3); assert.equal(steel.lost.length, 0); assert.ok(steel.hurt > 0); assert.match(report(steel, 'here'), /walls held/); assert.match(report(wood, 'to the north'), /4 raiders .*north.*Lost: .*Logs/);
+    assert.equal(wood.lost[0].type, 'wall', 'what bars the way goes first');
+    const one = fight('wood', [gun(0)]), two = fight('wood', [gun(0), gun(1)]), off = fight('wood', [gun(0), gun(1)], {}, false);
+    assert.ok(one.stopped > 0 && two.stopped === 4 && !two.lost.length && off.stopped === 0); assert.match(report(two, 'here'), /stopped them all$/);
+    const fires = Array.from({ length: 3 }, (_, i) => ({ id: `f${i}`, type: 'campfire', x: i, y: 2, z: 0 })), bugs = Array.from({ length: 40 }, () => ({ id: 'acid_beetle', stars: 0 }));
+    assert.ok(undaunted(bugs, plan(), fires, seeded(4)).length < 14); assert.equal(undaunted(bugs, plan(), fires.map((f) => ({ ...f, out: true })), seeded(4)).length, 40); assert.equal(undaunted(plan().force, plan(), fires, seeded(4)).length, 4, 'goblins do not mind');
+  });
+  it('sends raiders at the walls when the player keeps away, and at the player when near', () => {
+    let x = 0; while ([[-6, 0], [6, 0], [0, 6], [0, -6], [12, 0], [20, 0]].some(([a, c]) => landH(x + a, c) < 2 || Math.abs(landH(x + a, c) - landH(x, 0)) > 2)) { x += 20; assert.ok(x < 20000); }
+    const list = [{ id: 'w', type: 'wall', x, y: landH(x, 0) - 0.3, z: 0, rot: Math.PI / 2, matTier: 'wood', hp: 100 }], player = createPlayer(); let hits = 0, blows = 0; player.takeDamage = () => { hits++; };
+    const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player, playSfx() {}, onDamageFlash() {}, buildings: () => list, onBatter: (b, n, t) => { blows++; if (batter(b, n, t) && !b.hp) list.length = 0; } });
+    const m = ai.spawnDynMob('goblin_grunt', x + 14, 0, 1, null, 0); m.raid = { x, z: 0, r: 6 };
+    const run = (px, secs) => { for (let i = 0; i < secs * 30; i++) ai.tick({ dt: 1 / 30, tNow: i / 30, px, py: landH(x, 0) + 1.6, pz: 0, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` }); };
+    run(x - 70, 25); assert.equal(hits, 0); assert.ok(blows > 5 && !list.length, `${blows} blows`); run(m.x + 3, 8); assert.ok(hits > 0);
   });
 });

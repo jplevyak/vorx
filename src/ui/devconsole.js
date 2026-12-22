@@ -16,7 +16,7 @@ const CARDINALS = {
 const COMMANDS = [
   'help', 'tp', 'fly', 'noclip', 'speed', 'creative', 'god', 'heal',
   'give', 'clearinv', 'time', 'wind', 'weather', 'lightning', 'burn', 'grow', 'birds', 'research', 'upgrade', 'augment', 'skill', 'reveal', 'capstones', 'resonance',
-  'debug', 'inspect', 'biome', 'spawn', 'save', 'clearbuildings', 'resetworld', 'clear',
+  'debug', 'inspect', 'biome', 'spawn', 'raid', 'save', 'clearbuildings', 'resetworld', 'clear',
 ];
 
 export function createDevConsole(api) {
@@ -68,7 +68,7 @@ export function createDevConsole(api) {
         case 'help':
           print('Movement: tp <x> <z> [y] | tp <N|S|E|W|NE|NW|SE|SW> [0..3] | fly | noclip | speed <mult>');
           print('Creative: creative | god | heal | hunger <0..100> | thirst <0..100> | give <item|mats|all> [qty] | clearinv [all]');
-          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | weather [clear|fair|cloudy|overcast|rain|snow|storm|drystorm|fog|auto] | lightning [tree] | burn | grow [days] | birds <name> [metres] | crate [broken|find] | wreck | save | clearbuildings | resetworld [seed]');
+          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | raid | weather [clear|fair|cloudy|overcast|rain|snow|storm|drystorm|fog|auto] | lightning [tree] | burn | grow [days] | birds <name> [metres] | crate [broken|find] | wreck | save | clearbuildings | resetworld [seed]');
           print('Progress: research <all|t1..t4|reset> | upgrade <all|tunic|satchel|amulet|glider|reset>');
           print('Debug:    debug [on|off] | inspect | biome | spawn <mob|spawner> [0..2] | clear');
           break;
@@ -144,6 +144,10 @@ export function createDevConsole(api) {
 
         case 'god':
           print(`God Mode: ${api.toggleFlag('god') ? 'ON (invulnerable, infinite STA/MP/O2)' : 'OFF'}`, 'ok');
+          break;
+
+        case 'raid':
+          print(api.raid(), 'ok');
           break;
 
         case 'heal':

@@ -10,6 +10,7 @@ import { upCliff } from '../world/relief.js';
 import { stepMoth } from './moth.js';
 import { ITEMS } from './items.js';
 import { SIEGE, between, stopAt } from './siege.js';
+import { target } from './raids.js';
 import { DMG_TYPE_META } from './damage.js';
 import { has, paceOf } from './status.js';
 import { SPAWNER_DEFS, MOB_DEFS, rollStars, starStats } from './encounters.js';
@@ -159,7 +160,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       const dP = hypot(dxP, dzP);
       if (dP > 125) { if (m.nest) m.nest.spawned = false; dynMobs.splice(i, 1); continue; }
       if (canAggro && dP < m.aggroR) m.aggro = true;
-      if (!canAggro) m.aggro = false;
+      if (!canAggro || (m.raid && dP > m.aggroR * 1.6)) m.aggro = false; // raiders go back to what they came for
       if (m.atkT > 0) m.atkT = max(0, m.atkT - dt);
       if (m.swingT > 0) m.swingT = max(0, m.swingT - dt);
       if (m.sprintT > 0) m.sprintT = max(0, m.sprintT - dt);
@@ -282,6 +283,15 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             m.atkT = m.cd;
             m.swingT = m.swingDur = 0.42;
           }
+        }
+      }
+      if (m.raid && !m.aggro && m.role !== 'swoop') { // raids.js: at the nearest of the walls
+        if ((m.seekT = (m.seekT || 0) - dt) <= 0 || !buildings().includes(m.prey)) { m.seekT = 2; m.prey = target(buildings(), m.raid, m.x, m.z); }
+        const b = m.prey, ex = b ? b.x - m.x : 0, ez = b ? b.z - m.z : 0, d = hypot(ex, ez) || 1;
+        if (b) {
+          m.yaw = atan2(ex, ez); m.stopped = null;
+          if (d > 1.3) go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt);
+          if (m.atkT <= 0 && (m.stopped || d < 2.4)) bash(m, m.stopped || b);
         }
       }
       const moved = hypot(m.x - oxM, m.z - ozM) > 0.005;

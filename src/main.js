@@ -65,6 +65,7 @@ import { DMG_TYPE_META, FAUNA, weakText, dmgMult, hitText, profileText, resolveH
 import { batter, between, hpOf, matOf, regrow, repairCost, soundness, stopAt } from './game/siege.js';
 import { SWIM } from './game/skills.js';
 import { useBed, wakeIn, wakeText } from './game/beds.js';
+import { DUSK, FIGHT_IN, LEAVE_AT, createRaids, crossed, reckon, report, undaunted } from './game/raids.js';
 import { createRelics } from './game/relics.js';
 import { cure, paceOf, strike, tickStatus } from './game/status.js';
 import { ITEMS, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
@@ -589,9 +590,58 @@ async function boot() {
     steam(b.x, b.y + 1, b.z, 0.8);
     if (b.hp > 0) { player.setStatus(`🔨 ${who} is breaking your ${name} (${ceil(b.hp)}/${matOf(b).hp})`, 1.2); return; }
     buildings.splice(buildings.indexOf(b), 1);
+    if (raiders && raids.plan) raids.plan.broken++;
     if (machOpen === b) toggleMach(null);
     rebuildBuildingBuffers(); scheduleSave(); steam(b.x, b.y + 0.8, b.z, 3); playSfx('break');
     player.showLoot(`💥 ${who} broke down your ${name}`, 3);
+  }
+  // ---------------------------------------------------------------- night raids (game/raids.js)
+  const startRaids = (saved) => createRaids(saved, { landH: footing, cardinalAt });
+  let raids = startRaids(), raiders = null, lastDay = null, news = null; // raiders: those in the field, when it is fought in earnest
+  const baseWay = (p) => (hypot(p.x - F[CX], p.z - F[CZ]) < 60 ? 'here' : `to the ${wayTo(p.x - F[CX], p.z - F[CZ])}`);
+  const tell = (text) => { news = text; }; // once what is being said has been. A function is asked then, from where you are by that time
+  function duskFalls(sure = false) {
+    const p = siegeHarm ? raids.dusk(buildings, sure) : null;
+    if (p) scheduleSave();
+    return p;
+  }
+  function endRaid(text) {
+    for (const m of raiders || []) m.dead = true;
+    raiders = null; raids.over(); scheduleSave(); if (text) tell(text);
+  }
+  function reckonRaid() { // without the player: what is left of them against the defences
+    const p = raids.plan; if (!p) return;
+    const force = raiders ? raiders.filter((m) => !m.dead).map((m) => ({ id: m.mobId, stars: m.stars, hp: m.hp })) : p.force;
+    const r = reckon(p, force, buildings, (b) => (lastGrid.nodeGrid?.get(b.id)?.eff || 0) >= 0.2, Math.random);
+    if (r.lost.length) { for (const b of r.lost) buildings.splice(buildings.indexOf(b), 1); rebuildBuildingBuffers(); }
+    endRaid(force.length ? () => report(r, baseWay(p)) : null);
+  }
+  function frameRaids() {
+    if (news && !(player.state.lootTimer > 0)) { player.showLoot(typeof news === 'function' ? news() : news, 7); news = null; }
+    if (lastDay !== null && crossed(lastDay, dayTime, DUSK) && dayTime < 0.9) {
+      const p = duskFalls(); if (p) { tell(`🥁 ${p.force.length} raiders are gathering near your base ${baseWay(p)}. They will come tonight`); playSfx('growl'); }
+    }
+    lastDay = dayTime;
+    const p = raids.plan; if (!p) return;
+    if (!siegeHarm) { endRaid(); return; }
+    const d = hypot(p.x - F[CX], p.z - F[CZ]);
+    if (raiders) {
+      if (raiders.every((m) => m.dead)) endRaid('🛡️ The raid is beaten off!');
+      else if (p.broken >= p.cap) endRaid('The raiders have had enough, and make off');
+      else if (dayTime >= DAWN && dayTime < DUSK) endRaid('🌅 Day breaks, and the raiders melt away');
+      else if (d > LEAVE_AT) reckonRaid();
+    } else if (dayTime >= DAWN && dayTime < DUSK) endRaid(); // a night missed
+    else if (raids.due(dayTime, DAWN)) {
+      if (d > FIGHT_IN) { reckonRaid(); return; }
+      const came = undaunted(p.force, p, buildings, Math.random); if (!came.length) { endRaid('🔥 Your fires have turned the raiders back'); return; }
+      raiders = [];
+      for (const [i, f] of came.entries()) {
+        const a = i * 2.4, m = spawnDynMob(f.id, p.sx + cos(a) * (1 + i * 0.6), p.sz + sin(a) * (1 + i * 0.6), p.ring, null, f.stars);
+        if (m) { m.raid = p; raiders.push(m); }
+      }
+      if (!raiders.length) { raiders = null; reckonRaid(); return; }
+      tell(`⚔️ Raiders! ${raiders.length} of them, from the ${wayTo(p.sx - p.x, p.sz - p.z)}`); playSfx('growl');
+    }
   }
   // the piece of building you are looking at
   function aimedPiece() {
@@ -751,9 +801,11 @@ async function boot() {
   // on to the next dawn, asleep or after dying: the sky moves on, trees grow, and you get hungry
   const DAWN = 0.27; // 06:30
   function passNight() {
-    const secs = ((DAWN - dayTime + 1) % 1) * DAY_LEN, st = player.state;
+    const before = dayTime, secs = ((DAWN - dayTime + 1) % 1) * DAY_LEN, st = player.state;
     for (let left = secs; left > 0; left--) { weather.step(min(left, 1), F[CX], F[CZ]); tickFires(1, true); }
     growTrees(secs); clouds.redraw(); dayTime = DAWN;
+    if (crossed(before, DAWN, DUSK)) duskFalls();
+    reckonRaid(); lastDay = dayTime;
     st.fed = max(0, st.fed - secs * 0.4); st.wet = max(0, st.wet - secs * 0.35);
   }
   function tickFires(dt, asleep = false) {
@@ -1193,7 +1245,7 @@ async function boot() {
       buildings,
       explored: packCells(explored),
       weather: weather.export(),
-      burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(),
+      burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(),
     });
     if (toast) { player.showLoot('💾 Game Saved', 1.6); hudUI.sync(); }
   };
@@ -1343,6 +1395,11 @@ async function boot() {
       player.clearBag(all);
       hudUI.sync();
       scheduleSave();
+    },
+    raid: () => { // tonight, and at once
+      if (raiders || raids.plan) return 'A raid is already on its way';
+      const p = duskFalls(true); if (!p) return 'Nothing to raid: it takes 8 pieces of structure, away from the home islands, with dry land beside them';
+      dayTime = lastDay = 0.82; p.at = 0.82; return `${p.force.length} raiders on their way`;
     },
     setTime: (hr) => { dayTime = (((hr / 24) % 1) + 1) % 1; },
     setWind: (deg, str) => {
@@ -3694,7 +3751,7 @@ async function boot() {
   $('btn-export').onclick = async () => {
     const rec = await writeSave({
       seed: WORLD_SEED, land: LAND, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
-      player: player.exportState(), buildings, explored: packCells(explored), weather: weather.export(), burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(),
+      player: player.exportState(), buildings, explored: packCells(explored), weather: weather.export(), burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(),
     });
     if (!rec) return;
     const blob = new Blob([JSON.stringify(rec, null, 2)], { type: 'application/json' });
@@ -3805,6 +3862,7 @@ async function boot() {
           if (!invOpen && aimTarget?.node?.type === 'campfire_out') { relight(aimTarget.node.building); break; }
           if (!invOpen && aimTarget?.node?.type === 'bed') {
             const bb = aimTarget.node.building;
+            if (raiders) { player.setStatus('⚔️ You cannot sleep with raiders about', 2); break; }
             if (blaze.near(bb.x, bb.z, 60)) { player.setStatus('🔥 You cannot sleep with a fire near by', 2); break; }
             player.state.beds = useBed(player.state.beds, bb);
             const isNight = dayTime < 0.25 || dayTime > 0.72;
@@ -4541,7 +4599,7 @@ async function boot() {
           const ci = floor(tb.x / CHK), cj = floor(tb.z / CHK);
           let fired = false;
           for (const m of dynMobs) { // enemies first
-            const my = m.y + m.h * 0.5, d = hypot(m.x - tb.x, my - (tb.y + 1.65), m.z - tb.z); if (m.dead || !m.aggro || d > 28) continue;
+            const my = m.y + m.h * 0.5, d = hypot(m.x - tb.x, my - (tb.y + 1.65), m.z - tb.z); if (m.dead || !(m.aggro || m.raid) || d > 28) continue;
             if (!turretShot(tb, m.x, my, m.z, d)) continue;
             playSfx('cannon'); tbSt.cd = 1.1; fired = true; break;
           }
@@ -4624,6 +4682,7 @@ async function boot() {
         // Dynamic Spawners, Solitary Roamers, Mob Subtype AI & Enemy Bolts
         combatAI.tick({ dt, tNow, px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], canAggro, ciP, cjP, chunks, ckey,
           dark: isNightPred, lit: torchAt.on, lures: [...lightOrbs, ...buildings.filter((b) => b.type === 'campfire' && !b.out)] });
+        frameRaids();
         frameHunters(dt, !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.noclip && !dev.god && F[CY] - EYE < -0.9 && !waterAt(F[CX], F[CZ]));
         framePrey(dt, !dev.fly && !dev.noclip && !drivingTank, canAggro);
         nearPreds.length = 0;
@@ -5062,7 +5121,7 @@ async function boot() {
     if (isleAt(F[CX], F[CZ]) > 0 && F[CY] < landH(F[CX], F[CZ])) { F[GND] = landH(F[CX], F[CZ]); F[CY] = F[GND] + EYE; F[WALK] = 1; } // an island has risen where they were at sea
     if (typeof saved.dayTime === 'number') dayTime = saved.dayTime;
     if (saved.weather) { weather = createWeather(WORLD_SEED, saved.weather); weather.step(0.01, F[CX], F[CZ]); }
-    burning = startBurning(saved.burnt); orchard = startOrchard(saved.picked); planting = startPlanting(saved.planted); flotsam = startFlotsam(saved.flotsam);
+    burning = startBurning(saved.burnt); orchard = startOrchard(saved.picked); planting = startPlanting(saved.planted); flotsam = startFlotsam(saved.flotsam); raids = startRaids(saved.raids);
     player.loadState(saved.player);
     if (Array.isArray(saved.buildings)) {
       buildings = saved.buildings; buildings.forEach(cleanFire);
