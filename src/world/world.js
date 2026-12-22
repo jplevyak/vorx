@@ -11,7 +11,7 @@ import {
 } from '../engine/math.js';
 import { wrecksNear } from './wrecks.js';
 import { caveCuts, cavesNear } from './caves.js';
-import { landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone } from './terrain.js';
+import { landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone, isleWay } from './terrain.js';
 import { isWet, waterAt, waterCuts } from './water.js';
 import { isHarvested } from '../engine/save.js';
 import { pickLoreForLocation, CASTAWAY_JOURNALS } from '../game/lore.js';
@@ -1698,7 +1698,7 @@ export function* makeChunk(D, T, ci, cj) {
   const fruitTrees = FRUITS.map(() => []);
   cs(38);
   for (let p = 0; p < 7; p++) {
-    const px = X0 + rr(4, CHK - 4), pz = Z0 + rr(4, CHK - 4), r = rnd(), sp = biomeSpec(px, pz), all = fruitsAt(sp.card, sp.subBiome), k = pickBloom(all, rnd());
+    const px = X0 + rr(4, CHK - 4), pz = Z0 + rr(4, CHK - 4), r = rnd(), sp = biomeSpec(px, pz), all = fruitsAt(sp.card, sp.subBiome, isleWay(px, pz)), k = pickBloom(all, rnd());
     if (k < 0 || r > bloomOdds(all) || (p > 3 && sp.card.ring > 0)) continue; // more tries on the islands, which are mostly water
     const f = FRUITS[k], S = TREE_SHAPES[f.shape], count = round(rr(f.grove[0] - 0.49, f.grove[1] + 0.49));
     for (let i = 0; i < count; i++) {
@@ -1724,7 +1724,7 @@ export function* makeChunk(D, T, ci, cj) {
   const herbs = HERBS.map(() => []);
   cs(36);
   for (let p = 0, seqHb = 0; p < 9; p++) {
-    const px = X0 + rr(5, CHK - 5), pz = Z0 + rr(5, CHK - 5), count = 2 + (rnd() * 3 | 0), k = HERBS.findIndex((h) => h.home === cardinalAt(px, pz).dominant);
+    const px = X0 + rr(5, CHK - 5), pz = Z0 + rr(5, CHK - 5), count = 2 + (rnd() * 3 | 0), home = isStarterZone(px, pz) ? isleWay(px, pz) : cardinalAt(px, pz).dominant, k = HERBS.findIndex((h) => h.home === home);
     if (k < 0 || rnd() < 0.3) continue;
     const H = HERBS[k];
     for (let i = 0; i < count; i++) {

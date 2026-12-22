@@ -6,7 +6,8 @@ export const DAYS_PER_RING = 1;
 export const DAY_LEN = 720; // seconds from one midnight to the next
 // what that boat makes good in ordinary wind, all headings averaged, m/s: the longship, the clipper, the foilship
 export const RING_PACE = [9.5, 12, 15];
-export const ARCHIPELAGO_R = 620; // the starting islands stay as they are
+export const ARCHIPELAGO_R = 1500; // how far the starting islands reach: about four minutes on a raft, without stopping
+export const INNER_R = 620; // up to here they lie close together; further out they are thinner on the water
 // how far out each ring ends: the islands, the fringe, the heartland, the capitals. Beyond the last is open ocean
 export const RING_R = [ARCHIPELAGO_R];
 for (const v of RING_PACE) RING_R.push(Math.round((RING_R[RING_R.length - 1] + v * DAY_LEN * DAYS_PER_RING) / 10) * 10);

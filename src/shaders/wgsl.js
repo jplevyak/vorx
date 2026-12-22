@@ -6,7 +6,8 @@ import { FRUITS } from "../world/fruits.js";
 import { LV, SHADOW, AA, WATER, RAYN } from "../engine/quality.js";
 import { YTOP, SWELL_Q, SWELL, KS, CHK, NY, VS, OY, SURF_R, SURF_S } from "../engine/math.js";
 import { WORLD_SEED } from "../world/terrain.js";
-import { RING_R } from "../world/rings.js";
+import { ARCHIPELAGO_R, INNER_R, RING_R } from "../world/rings.js";
+import { THIN } from "../world/terrain.js";
 import { clawFrame } from "../world/crawlers.js";
 import { KINDS, GAIT, creatureBones } from '../world/creatures.js';
 import { BIRDS, hipOf } from "../world/birds.js";
@@ -81,7 +82,7 @@ fn inlandOf(p: vec2f, r: f32) -> f32 {
   let a = abs(m); let l = length(m);
   LF = vec3f(max(a.x, a.y) * .92388 + min(a.x, a.y) * .382683, max(a.x, a.y) * .382683 - min(a.x, a.y) * .92388, select(0., 1., m.x > 0.) + select(0., 2., m.y > 0.) + select(0., 4., a.x > a.y));
   let mid = abs(LF.y); let lane = mid - clamp(r * .1, 160., 750.) - max(0., 150. - mid) * 40.;
-  return min(lane, min(abs(l - ${RING_R[1]}.) - 500., min(abs(l - ${RING_R[2]}.) - 700., ${RING_R[3]}. - 500. - l)));
+  return min(lane, min(l - ${ARCHIPELAGO_R + 150}., min(abs(l - ${RING_R[1]}.) - 500., min(abs(l - ${RING_R[2]}.) - 700., ${RING_R[3]}. - 500. - l))));
 }
 // the twin of isleOf() and isleHere() in terrain.js
 fn isleHere(p: vec2f) -> f32 {
@@ -105,14 +106,14 @@ fn landH(p: vec2f) -> f32 {
   var cont = fbm2(q * .00115, 4, 101u);
   let d0 = length(p);
   var open = 0.; var isle = 0.;
-  if (d0 > 560.) { let w = inlandOf(p, d0); open = ss(-1200., -3000., w); cont = min(cont + mix(-.32, .11, ss(-130., 450., w)), mix(1., .4, open)); if (w < 0.) { isle = isleHere(p); } }
-  let archFade = ss(700., 560., d0);
+  if (d0 > ${ARCHIPELAGO_R - 60}.) { let w = inlandOf(p, d0); open = ss(-1200., -3000., w); cont = min(cont + mix(-.32, .11, ss(-130., 450., w)), mix(1., .4, open)); if (w < 0.) { isle = isleHere(p); } }
+  let archFade = ss(${ARCHIPELAGO_R + 80}., ${ARCHIPELAGO_R - 60}., d0);
   cont = mix(cont, .28, archFade);
   cont = max(cont, .62 * ss(115., 45., d0));
   let islN = fbm2(q * .0044, 3, 211u);
   let islMask = ss(.64, .78, islN) * ss(.56, .44, cont) * (1. - open);
-  let archN = fbm2(q * .0068, 3, 211u);
-  let archIsl = ss(.54, .68, archN) * ss(590., 480., d0) * ss(95., 155., d0);
+  let archN = fbm2(q * .0068, 3, 211u) - ${THIN} * ss(${INNER_R}., ${INNER_R + 280}., d0);
+  let archIsl = ss(.54, .68, archN) * ss(${ARCHIPELAGO_R - 30}., ${ARCHIPELAGO_R - 140}., d0) * ss(95., 155., d0);
   let land = clamp(mix(cont, max(cont, .65), max(max(islMask, archIsl), isle)), 0., 1.);
   if (land < .49) {
     let t = ss(.49, .26, land);
@@ -716,7 +717,7 @@ struct Rg { wN: f32, wS: f32, wE: f32, wW: f32, diag: f32, deep: f32, dist: f32 
 fn region(xz: vec2f) -> Rg {
   var r: Rg;
   r.dist = length(xz);
-  let ring = ss(560., 860., r.dist); let d = xz / max(r.dist, 1.);
+  let ring = ss(${ARCHIPELAGO_R - 60}., ${ARCHIPELAGO_R + 240}., r.dist); let d = xz / max(r.dist, 1.);
   r.deep = ss(${RING_R[1] - 50}., ${Math.round(RING_R[1] + (RING_R[2] - RING_R[1]) * 0.85)}., r.dist);
   r.wN = pow(max(0., -d.y), 2.2) * ring; r.wS = pow(max(0., d.y), 2.2) * ring;
   r.wE = pow(max(0., d.x), 2.2) * ring; r.wW = pow(max(0., -d.x), 2.2) * ring;

@@ -20,7 +20,7 @@ import { FLOWER_MESHES, MAX_SHOWN, clearFlowers, createShow, meshFlower } from '
 import { NIP, PREY, alarm, hurtPrey, newPrey, noise, posePrey, preyDamage, stepPrey } from './game/prey.js';
 import { FAR as SIGHT, GIANT, MAST, allMasts, ashore, berth, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
 import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
-import { ARCHIPELAGO_R, DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
+import { DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
 import { biomeAt, biomeSpec, cardinalAt, isleAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
 import { current, footing, isWet, waterAt, waterSurface } from './world/water.js';
 import {
@@ -3623,7 +3623,7 @@ async function boot() {
     if (!f) return;
     try {
       const data = JSON.parse(await f.text());
-      const check = validateSaveData(data);
+      const check = validateSaveData(data, LAND);
       if (!check.ok) {
         player.setStatus(`Import rejected: ${check.error}`, 3.0);
         hudUI.sync();
@@ -4946,9 +4946,13 @@ async function boot() {
 
   // ---------------------------------------------------------------- load IndexedDB save & initial world build
   await say('Loading saved world…', 0.16, 400);
-  const saved = await loadSave();
+  let saved = await loadSave();
+  if (saved && (saved.land !== LAND || saved.seed !== WORLD_SEED)) { // made on other land: what it says of places means nothing here
+    if (saved.land !== LAND) { await backupSave(`before:${LAND}`); player.showLoot('🗺 The world has been remade, and old saves no longer fit it. This is a new game', 9); }
+    setHarvestedList([]); saved = null;
+  }
   await say('Sculpting starting coast…', 0.20, 800);
-  if (saved && saved.seed === WORLD_SEED && Array.isArray(saved.pos)) {
+  if (saved && Array.isArray(saved.pos)) {
     F[CX] = saved.pos[0]; F[CY] = saved.pos[1]; F[CZ] = saved.pos[2];
     F[YAW] = saved.yaw || 0; F[PIT] = saved.pitch || 0;
     F[WALK] = saved.walk ? 1 : 0; F[GND] = saved.gnd ?? (saved.pos[1] - EYE);
@@ -4963,15 +4967,6 @@ async function boot() {
     }
     if (Array.isArray(saved.explored)) {
       unpackCells(saved.explored, explored);
-    }
-    if (saved.land !== LAND) { // made when the world was smaller: beyond the starting islands nothing is where it was
-      await backupSave('before-rescale');
-      for (const k of explored) { const [x, z] = k.split(','); if (hypot(x, z) * FOG_CELL > ARCHIPELAGO_R) explored.delete(k); }
-      if (player.state.spawnPos && hypot(player.state.spawnPos[0], player.state.spawnPos[2]) > ARCHIPELAGO_R) player.state.spawnPos = null;
-      if (hypot(F[CX], F[CZ]) > ARCHIPELAGO_R) {
-        [F[CX], F[CZ]] = SPAWN_XZ; F[GND] = await groundY(...SPAWN_XZ); F[CY] = F[GND] + EYE; F[WALK] = 1; F[VX] = F[VY] = F[VZ] = 0;
-      }
-      player.showLoot('🗺 The world has grown. Only the starting islands are as you left them', 8);
     }
     revealFogAt(F[CX], F[CZ], 150);
     hudUI.sync();

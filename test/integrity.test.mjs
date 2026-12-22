@@ -19,8 +19,8 @@ import {
 import { setHarvestedList, validateSaveData } from '../src/engine/save.js';
 import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.js';
 import { GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, sea, seaGain, swellY } from '../src/engine/math.js';
-import { chainIsles, chainName, isleAt, regionName, cardinalAt, findSpawn, inlandOf, landH, rawH, ringCentre } from '../src/world/terrain.js';
-import { DAY_LEN, DAYS_PER_RING, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells } from '../src/world/rings.js';
+import { isleWay, chainIsles, chainName, isleAt, regionName, cardinalAt, findSpawn, inlandOf, landH, rawH, ringCentre } from '../src/world/terrain.js';
+import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells } from '../src/world/rings.js';
 import { bank, current, deepest, greatOf, isWet, footing, stillOf, streamOf, waterAt, waterSurface } from '../src/world/water.js';
 import { W_DENS } from '../src/shaders/wgsl.js';
 import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
@@ -248,6 +248,18 @@ describe('the rings of the world', () => {
   it('are as wide as the days it takes to sail them, each wider than the last', () => {
     RING_PACE.forEach((v, k) => { const w = RING_R[k + 1] - RING_R[k]; assert.ok(Math.abs(w / v / DAY_LEN - DAYS_PER_RING) < 0.01); assert.equal(ringOf(RING_R[k] + w / 2), k + 1); if (k) assert.ok(w > RING_R[k] - RING_R[k - 1]); });
   });
+  it('begin beyond starting islands that take a while to leave, with some on every side to stop at', () => {
+    const C = 12, N = Math.ceil(ARCHIPELAGO_R / C), dry = new Set(), isles = [], ways = Array(8).fill(0);
+    for (let i = -N; i <= N; i++) for (let j = -N; j <= N; j++) if (Math.hypot(i, j) * C < ARCHIPELAGO_R - 40 && rawH(i * C, j * C) > 0.6) dry.add(`${i},${j}`);
+    for (const k of dry) { let n = 0, x = 0, z = 0; const q = [k]; dry.delete(k); while (q.length) { const [i, j] = q.pop().split(',').map(Number); n++; x += i * C; z += j * C; for (const m of [`${i + 1},${j}`, `${i - 1},${j}`, `${i},${j + 1}`, `${i},${j - 1}`]) if (dry.delete(m)) q.push(m); } if (n * C * C > 2500) isles.push([x / n, z / n]); }
+    for (const [x, z] of isles) if (Math.hypot(x, z) > 400) ways[Math.round(Math.atan2(x, -z) / Math.PI * 4 + 8) % 8]++;
+    assert.ok(isles.length >= 25 && isles.length <= 45, `${isles.length} islands`); assert.ok(ways.every((n) => n), `${ways}`);
+    assert.ok(ARCHIPELAGO_R / 6.4 > 200, 'minutes on a raft, not seconds'); assert.equal(isleWay(0, 100), null); assert.equal(isleWay(0, 1000), 'south'); assert.equal(isleWay(0, 5000), null);
+    assert.ok(fruitsAt({ ring: 0, dominant: 'neutral' }, 'plains', 'south').some((e) => FRUITS[e.k].id === 'orange')); assert.ok(!fruitsAt({ ring: 0, dominant: 'neutral' }, 'plains').some((e) => FRUITS[e.k].id === 'orange'));
+  });
+  it('make a save from another lie of the land no use', () => {
+    assert.ok(validateSaveData({ land: LAND, buildings: [] }, LAND).ok); for (const land of [undefined, 'rings-620-7460-16100-26900']) assert.match(validateSaveData({ land }, LAND).error, /older version/);
+  });
   it('have dry land to arrive on at the middle of each, all eight ways', () => {
     for (const d of D) for (let r = 1; r < 4; r++) {
       const [x, z] = ringCentre(...d, r); assert.ok(landH(x, z) >= 2.7, `${d} ${r}`); assert.equal(cardinalAt(x, z).ring, r);
@@ -258,8 +270,8 @@ describe('the rings of the world', () => {
     const C = 100;
     for (let k = 0; k < 8; k++) { // spread over water in the wedge about each lane, outward from the islands' edge
       const a = (k + 0.5) * Math.PI / 4, ux = Math.cos(a), uz = Math.sin(a), seen = new Set(), todo = [];
-      const go = (i, j) => { const key = i * 1000 + j, x = i * C, z = j * C, along = x * ux + z * uz; if (seen.has(key) || along < 640 || Math.abs(x * uz - z * ux) > along * 0.4142 || rawH(x, z) > -1.5) return; seen.add(key); todo.push([i, j]); };
-      for (let i = -9; i <= 9; i++) for (let j = -9; j <= 9; j++) if (Math.hypot(i, j) * C < 900) go(i, j);
+      const go = (i, j) => { const key = i * 1000 + j, x = i * C, z = j * C, along = x * ux + z * uz; if (seen.has(key) || along < ARCHIPELAGO_R + 20 || Math.abs(x * uz - z * ux) > along * 0.4142 || rawH(x, z) > -1.5) return; seen.add(key); todo.push([i, j]); };
+      for (let i = -18; i <= 18; i++) for (let j = -18; j <= 18; j++) if (Math.hypot(i, j) * C < ARCHIPELAGO_R + 280) go(i, j);
       let far = 0; while (todo.length && far < RING_R[3]) { const [i, j] = todo.pop(); far = Math.max(far, Math.hypot(i, j) * C); const n = [[i, j + 1], [i, j - 1], [i + 1, j], [i - 1, j]].sort((p, q) => Math.hypot(...p) - Math.hypot(...q)); for (const p of n) go(...p); }
       assert.ok(far >= RING_R[3], `lane ${k} ends at ${far}`);
     }
@@ -287,7 +299,7 @@ describe('the rings of the world', () => {
 });
 
 describe('fresh water', () => {
-  const all = []; for (let j = -10; j < 10; j++) for (let i = -10; i < 10; i++) { const b = stillOf(i, j); if (b) all.push({ i, j, b, s: streamOf(i, j) }); }
+  const all = []; for (let j = -16; j < 16; j++) for (let i = -16; i < 16; i++) { const b = stillOf(i, j); if (b) all.push({ i, j, b, s: streamOf(i, j) }); }
   it('has lakes, pools and streams, with a pool near the start', () => {
     assert.ok(all.filter((w) => w.b.r > 12).length > 15); assert.ok(all.filter((w) => w.b.r < 9).length > 20); assert.ok(all.filter((w) => w.s).length > 40);
     const [x, z] = findSpawn(), d = all.map((w) => Math.hypot(w.b.x - x, w.b.z - z)).sort((a, b) => a - b); assert.ok(d[0] > 12 && d[0] < 120, `${d[0]}`); assert.equal(waterAt(x, z), null);
@@ -306,10 +318,10 @@ describe('fresh water', () => {
     assert.ok(edge > 5000 && over / edge < 0.002, `${over} of ${edge}`);
   });
   it('has great lakes to boat on, some with an island', () => {
-    const G = []; for (let J = -3; J < 3; J++) for (let I = -3; I < 3; I++) { const b = greatOf(I, J); if (b) G.push(b); }
+    const G = []; for (let J = -5; J < 5; J++) for (let I = -5; I < 5; I++) { const b = greatOf(I, J); if (b) G.push(b); }
     assert.ok(G.length > 8, `${G.length}`); assert.ok(G.some((b) => b.isle));
     for (const b of G) {
-      assert.ok(b.r >= 36); assert.ok(Math.hypot(b.x, b.z) > 620);
+      assert.ok(b.r >= 36); assert.ok(Math.hypot(b.x, b.z) > ARCHIPELAGO_R);
       assert.equal(stillOf(Math.floor(b.x / 170), Math.floor(b.z / 170)), b, 'and each is a lake like any other');
       if (b.isle) { assert.ok(landH(b.isle[0], b.isle[1]) > b.level + 0.8); assert.equal(waterAt(b.isle[0], b.isle[1]), null); assert.equal(isWet(b.isle[0], b.isle[1], 0.35), false); }
       let afloat = 0, n = 0; for (let k = 0; k < 200; k++) { const a = k * 2.4, d = b.r * 0.9 * Math.sqrt(k / 200), x = b.x + Math.cos(a) * d, z = b.z + Math.sin(a) * d; n++; if (waterAt(x, z) && landH(x, z) < waterAt(x, z).level - BOATS.raft.draft) afloat++; }
@@ -467,7 +479,7 @@ describe('Undergrowth', () => {
         D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS);
       }
       const w = drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj));
-      const rocks = w.nodes.filter((n) => n.bufKind === 'solid').map((n) => [...w.solids.data.subarray(n.finalIdx * 12, n.finalIdx * 12 + 4)]);
+      const rocks = w.nodes.filter((n) => n.bufKind === 'solid' && n.type !== 'coconut').map((n) => [...w.solids.data.subarray(n.finalIdx * 12, n.finalIdx * 12 + 4)]);
       for (const n of w.nodes) {
         const shape = PLANT_SHAPE[n.bufKind];
         if (!shape) continue;
@@ -535,7 +547,7 @@ describe('regional food', () => {
     const found = {}, extra = new Set();
     for (const [k, h] of HERBS.entries()) {
       {
-        const [ci, cj] = { north: [5, -34], south: [-4, 52], west: [-43, -6], east: [20, -1] }[h.home], D = new Float32Array(GN * NY * GN);
+        const [ci, cj] = { north: [5, -34], south: [-4, 52], west: [-43, -6], east: [22, -2] }[h.home], D = new Float32Array(GN * NY * GN);
         for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS);
         const w = drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj));
         for (const n of w.nodes.filter((n) => n.type === 'herb')) {

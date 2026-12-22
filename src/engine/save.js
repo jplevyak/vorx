@@ -7,10 +7,12 @@ const STORE = 'saves';
 const KEY = 'primary';
 const BACKUP_KEY = 'backup';
 
-export function validateSaveData(data) {
+// land: the lie of the land now (LAND in rings.js); a save made on any other does not fit it
+export function validateSaveData(data, land = data?.land) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return { ok: false, error: 'Save must be a JSON object' };
   }
+  if (data.land !== land) return { ok: false, error: 'it was made in an older version of the world' };
   if (data.buildings !== undefined) {
     if (!Array.isArray(data.buildings)) return { ok: false, error: 'buildings must be an array' };
     for (let i = 0; i < data.buildings.length; i++) {

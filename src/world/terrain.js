@@ -6,7 +6,7 @@
 import { keep } from '../engine/quality.js';
 import { clamp, floor, hypot, max, min, mix, pow, sstep } from '../engine/math.js';
 import { carveLand } from './water.js';
-import { ARCHIPELAGO_R, RING_R, ringMid, ringOf } from './rings.js';
+import { ARCHIPELAGO_R, INNER_R, RING_R, ringMid, ringOf } from './rings.js';
 
 let seed = (typeof self !== 'undefined' && self.__VORX_SEED) ? (self.__VORX_SEED >>> 0) : 20261207;
 if (!(typeof self !== 'undefined' && self.__VORX_SEED)) {
@@ -65,7 +65,7 @@ export function inlandOf(x, z, r) {
   const ax = Math.abs(mx), az = Math.abs(mz), m = hypot(mx, mz);
   LF[0] = max(ax, az) * LANE_C + min(ax, az) * LANE_S; LF[1] = max(ax, az) * LANE_S - min(ax, az) * LANE_C; LF[2] = (mx > 0 ? 1 : 0) + (mz > 0 ? 2 : 0) + (ax > az ? 4 : 0);
   const mid = Math.abs(LF[1]), lane = mid - clamp(r * 0.1, 160, 750) - max(0, 150 - mid) * 40;
-  return min(lane, min(Math.abs(m - RING_R[1]) - 500, min(Math.abs(m - RING_R[2]) - 700, RING_R[3] - 500 - m)));
+  return min(lane, min(m - ARCHIPELAGO_R - 150, min(Math.abs(m - RING_R[1]) - 500, min(Math.abs(m - RING_R[2]) - 700, RING_R[3] - 500 - m))));
 }
 
 // Island chains in the sea lanes: five islands and then a gap, first to one side of a lane and then the other, never in the middle of it
@@ -108,6 +108,7 @@ const ISLES_A = ['Lantern', 'Gull', 'Drowned', 'Copper', 'Whistling', 'Seven Bel
 export const chainName = (lane, g) => { const n = lane * 10 + g - 1; return `The ${ISLES_A[n % 11]} ${ISLES_B[n % 10]}`; };
 
 // The land before fresh water has cut its beds into it. What decides where things of the land itself lie (caves, dungeons, the spawn) goes by this
+export const THIN = 0.18; // how much rarer islands are in the outer part of the archipelago
 export function rawH(x, z) {
   // Subtle domain warp for organic coastlines
   const wx = (fbm2(x * 0.0022, z * 0.0022, 3, 11) - 0.5) * 140;
@@ -118,17 +119,17 @@ export function rawH(x, z) {
   let cont = fbm2(qx * 0.00115, qz * 0.00115, 4, 101);
   const d0 = hypot(x, z);
   let open = 0, isle = 0;
-  if (d0 > 560) { const w = inlandOf(x, z, d0); open = sstep(-1200, -3000, w); cont = min(cont + mix(-0.32, 0.11, sstep(-130, 450, w)), mix(1, 0.4, open)); if (w < 0) isle = isleHere(x, z); }
-  // Castaway Archipelago (r < 620 m): open sea ringed with tropical islands around a central starter island
-  const archFade = sstep(700, 560, d0);
+  if (d0 > ARCHIPELAGO_R - 60) { const w = inlandOf(x, z, d0); open = sstep(-1200, -3000, w); cont = min(cont + mix(-0.32, 0.11, sstep(-130, 450, w)), mix(1, 0.4, open)); if (w < 0) isle = isleHere(x, z); }
+  // Castaway Archipelago (r < ARCHIPELAGO_R): open sea ringed with tropical islands around a central starter island
+  const archFade = sstep(ARCHIPELAGO_R + 80, ARCHIPELAGO_R - 60, d0);
   cont = mix(cont, 0.28, archFade);
   cont = max(cont, 0.62 * sstep(115, 45, d0));
 
-  // Outer ocean island chains + denser inner archipelago islands (~120-580 m)
+  // Outer ocean island chains + denser starting islands, from 120 m out
   const islN = fbm2(qx * 0.0044, qz * 0.0044, 3, 211);
   const islMask = sstep(0.64, 0.78, islN) * sstep(0.56, 0.44, cont) * (1 - open);
-  const archN = fbm2(qx * 0.0068, qz * 0.0068, 3, 211);
-  const archIsl = sstep(0.54, 0.68, archN) * sstep(590, 480, d0) * sstep(95, 155, d0);
+  const archN = fbm2(qx * 0.0068, qz * 0.0068, 3, 211) - THIN * sstep(INNER_R, INNER_R + 280, d0);
+  const archIsl = sstep(0.54, 0.68, archN) * sstep(ARCHIPELAGO_R - 30, ARCHIPELAGO_R - 140, d0) * sstep(95, 155, d0);
 
   // Combined land factor (0 = deep ocean, 0.5 = coastline, 1 = deep inland)
   const land = clamp(mix(cont, max(cont, 0.65), max(islMask, archIsl, isle)), 0, 1);
@@ -196,7 +197,7 @@ function seekSpawn() {
 export function cardinalAt(x, z) {
   const dist = hypot(x, z);
   const ring = ringOf(dist);
-  const ringF = sstep(560, 820, dist);
+  const ringF = sstep(ARCHIPELAGO_R - 60, ARCHIPELAGO_R + 200, dist);
   if (dist < 1e-3 || ringF <= 0.001) {
     return { dist, ring: 0, wN: 0, wS: 0, wE: 0, wW: 0, warZone: 0, dominant: 'neutral', civName: 'Castaway Archipelago', marginName: '' };
   }
@@ -230,6 +231,12 @@ export function cardinalAt(x, z) {
     else { dominant = 'east'; civName = `Verdant Communion ${tier}`; }
   }
   return { dist, ring, wN, wS, wE, wW, warZone, dominant, civName, marginName };
+}
+
+// The outer starting islands grow a little of what the land beyond them does: which people's land that is, or null
+export function isleWay(x, z) {
+  const d = hypot(x, z); if (d < INNER_R || d >= ARCHIPELAGO_R) return null;
+  return Math.abs(x) > Math.abs(z) ? (x > 0 ? 'east' : 'west') : z > 0 ? 'south' : 'north';
 }
 
 // Region/Biome parameters at (x, z)

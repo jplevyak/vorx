@@ -5,6 +5,7 @@
 // The systems, the clouds and the wind-blown layers all move by adding up wind x time, so a change of wind
 // bends their path and never makes them jump.
 import { cardinalAt } from './terrain.js';
+import { ARCHIPELAGO_R } from './rings.js';
 import { PI, SEA_MAX, SWELL, TAU, clamp, cos, fbm, max, min, mix, seaGain, sin, sstep, vnoise } from '../engine/math.js';
 
 // cover: share of the sky the low clouds fill; type: 0 stratus, .5 cumulus, 1 cumulonimbus; dark: how much water they hold;
@@ -55,7 +56,7 @@ export const nameOf = (h, snow = h.cold > 0.5) => (h.fog > 0.6 ? 'Fog' : h.storm
 // height above which rain falls as snow
 export function snowLine(x, z, cold = 0) {
   const c = cardinalAt(x, z);
-  return mix(mix(34, 16.5, sstep(560, 860, c.dist)), 7, c.wN) + c.wS * 9 - cold * 60; // none in the tropical islands at the centre
+  return mix(mix(34, 16.5, sstep(ARCHIPELAGO_R - 60, ARCHIPELAGO_R + 240, c.dist)), 7, c.wN) + c.wS * 9 - cold * 60; // none in the tropical islands at the centre
 }
 
 export function createWeather(seed, saved) {

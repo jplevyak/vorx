@@ -42,9 +42,10 @@ export const FRUITS = [
   { id: 'apple', name: 'Abandoned Apple Tree', plural: 'Apples', home: 'warzone', tiers: [1, 2, 3], sub: [PL, FO, CO, MT], rarity: 'uncommon', shape: 'orchard', hang: 'round', size: 0.85, grove: [3, 6], qty: 2, skin: '#a89a3a', blush: '#a0301c', leaf: ['#3c4a20', '#86843c'], bark: '#544c42' },
 ];
 
-export function fruitsAt(card, sub) {
+// way: on the outer starting islands, the people whose land lies beyond; their commonest fruit has spread there
+export function fruitsAt(card, sub, way = null) {
   const home = card.ring === 0 ? 'isles' : card.dominant, weight = { common: 12, uncommon: 4 }, out = [];
-  FRUITS.forEach((f, k) => { if (f.home === home && f.tiers.includes(card.ring) && f.sub.includes(sub)) out.push({ k, w: weight[f.rarity] }); });
+  FRUITS.forEach((f, k) => { if (!f.sub.includes(sub)) return; if (f.home === home && f.tiers.includes(card.ring)) out.push({ k, w: weight[f.rarity] }); else if (card.ring === 0 && f.home === way && f.rarity === 'common') out.push({ k, w: 14 }); });
   return out;
 }
 export const fruitSeed = (k, r) => (k + 0.03 + 0.94 * r) / FRUITS.length; // the instance's seed says its kind
