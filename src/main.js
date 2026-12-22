@@ -1,6 +1,7 @@
 // ============================================================================
 // Vorx — Pure WebGPU First-Person Renderer, World Streamer & Game Loop
 // ============================================================================
+import { BRANCHES, meshBranch } from './world/branches.js';
 import { GCELLS, GCELLW, GRASS, GRASS_STRIDE, clearGrass, createGrazing, grassBlades, grassIndices } from './world/grass.js';
 import { LV, SV, SHADOW, AA, WATER, mob, keep } from './engine/quality.js';
 import {
@@ -16,10 +17,15 @@ import { FRUITS, TREE_SHAPES, canPick, createOrchard } from './world/fruits.js';
 import { meshFruit, meshFruitTree } from './world/fruitMeshes.js';
 import { createPlanting, homeOf, seedKind } from './world/planting.js';
 import { FLOWER_MESHES, MAX_SHOWN, clearFlowers, createShow, meshFlower } from './world/flowers.js';
-import { biomeAt, biomeSpec, cardinalAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
+import { NIP, PREY, alarm, hurtPrey, newPrey, noise, posePrey, preyDamage, stepPrey } from './game/prey.js';
+import { FAR as SIGHT, GIANT, MAST, allMasts, ashore, berth, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
+import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
+import { ARCHIPELAGO_R, DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
+import { biomeAt, biomeSpec, cardinalAt, isleAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
+import { current, footing, isWet, waterAt, waterSurface } from './world/water.js';
 import {
   W_DENS, W_DETAIL, W_BLIT, W_WATER, W_SOLID, W_LEAF, W_ANIM, W_BIRD,
-  W_SURF, W_SPR, W_RAYS, W_RBLUR, W_POST, W_GHOST, RAIN,
+  W_SURF, W_FRESH, W_SPR, W_RAYS, W_RBLUR, W_POST, W_GHOST, RAIN,
   CREATURE_BONES,
 } from './shaders/wgsl.js';
 import {
@@ -28,7 +34,7 @@ import {
 import {
   meshChunk, meshLathe, meshCoral, meshTubes, meshFluke, meshShip,
   meshManta,
-  meshTurtle, meshPalm, meshFanPalm, meshFern, meshElephantEar, meshFallenFrond, meshCoconut, meshLizard, meshSkeleton, meshMob, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
+  meshTurtle, meshPalm, meshFanPalm, meshFern, meshElephantEar, meshFallenFrond, FROND_KINDS, meshCoconut, meshLizard, meshSkeleton, meshMob, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
 } from './world/meshes.js';
 import { meshBeltSeg, meshRuin, meshSanctumForge } from './world/machines.js';
 import { meshDungeon } from './world/masonry.js';
@@ -49,6 +55,7 @@ import { LEAF_ATLAS, LEAF_HIGH, LEAF_STRIDE, makeLeafAtlas } from './world/folia
 import { initAudio, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
 import { FED } from './game/hunger.js';
+import { WET } from './game/thirst.js';
 import { fishOnLine } from './world/shoal.js';
 import { ITEMS, MOB_RESIST, DMG_TYPE_META, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
 import { SPAWNER_DEFS } from './game/encounters.js';
@@ -56,7 +63,7 @@ import { getDungeonSites, findNearestDungeon } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectMood } from './world/insects.js';
 import { BOATS, SAILS, boatQ, driveBoat, hullPoints, onBoat, stepBoat } from './game/boats.js';
-import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, mastOf, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
+import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, mastOf, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
 import { POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, skyYield, tickFactory, windYield } from './game/factory.js';
 import { createHud } from './ui/hud.js';
 import { createDevConsole } from './ui/devconsole.js';
@@ -303,6 +310,7 @@ async function boot() {
   const pJelly = scenePipe(mAnim, 'vsJelly', 'fsJelly', [vbSolid, ibAnim], { blend: PRE });
   const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: PRE });
   const pSurfA = scenePipe(mSurf, 'vs', 'fsA', [], { blend: PRE });
+  const pFresh = scenePipe(mod(W_FRESH), 'vs', 'fs', [{ arrayStride: 24, attributes: [A(0, 0, 'float32x3'), A(1, 12, 'float32x3')] }], { blend: PRE });
   const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
   const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD });
   const pRain = scenePipe(mSpr, 'vsRain', 'fsRain', [ibSnow], { strip: true, blend: PRE });
@@ -336,7 +344,6 @@ async function boot() {
 
   // ---------------------------------------------------------------- dynamic day-night sun & shadow matrix
   let dayTime = 0.32; // 0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset; start at bright morning ~07:40
-  const DAY_LEN = 720; // 12 minutes per full day-night cycle
   const SUN = [0.27, 0.92, -0.24];
   let lastSunSh = [0, 1, 0];
 
@@ -373,12 +380,20 @@ async function boot() {
     for (let i = 0; i < 3; i++) UB[48 + i] = SUN[i];
   }
 
+  // Eyes get used to a dull day: as cloud takes the light the picture is exposed for longer, which gives back a good half of what was lost (EYES; 0: none, 0.75: all, and a storm is as bright as a clear day).
+  // It takes them a few seconds, so a dark cloud is still seen to come over. Mist is bright in itself and needs no help
+  const EYES = 0.45, EYES_TAKE = 3, eyes = { gain: 1, at: -1 };
+  function adaptEyes(over, lum, fog) {
+    const want = (lum * (1 - 0.22 * over)) ** -EYES, to = mix(want, 1, min(1, fog)), dt = F[TIME] - eyes.at;
+    eyes.gain = eyes.at < 0 || dt < 0 || dt > 5 ? to : mix(to, eyes.gain, exp(-dt / EYES_TAKE)); eyes.at = F[TIME];
+  }
   // what the weather overhead does to the light, the haze and the wind-blown things
   function frameWeather() {
     weather.putSea(sea);
     const w = weather.here, st = weather.state;
     const lid = sstep(0.5, 0.95, w.cover), sheet = sstep(0.5, 0.95, w.mid);
     const over = max(lid, sheet * 0.8), lum = 1 - (0.1 * over + 0.28 * w.dark * lid) * mix(0.2, 1, UB[63]);
+    adaptEyes(over, lum, w.fog);
     // low sun through a still, damp morning raises mist
     const dawn = sstep(0.2, 0.26, dayTime) * sstep(0.36, 0.29, dayTime) * (1 - sstep(0.3, 0.6, st.str));
     const haze = 0.0018 * 9 ** min(1, w.fog + 0.35 * dawn);
@@ -556,13 +571,26 @@ async function boot() {
   const puffs = [];
   const steam = (x, y, z, life = 2.5) => { if (puffs.length > 11) puffs.shift(); puffs.push({ x, y, z, life, t: life }); };
   // the bucket: filled at the water's edge, four throws to a fill
+  // the water you are looking at within reach: 'fresh', 'salt' or null
+  function aimWater() {
+    const here = waterAt(F[CX], F[CZ]); if (here && F[CY] - EYE < here.level - 0.25) return 'fresh';
+    for (let t = 0.4; t < 4.2; t += 0.2) {
+      const x = F[CX] + F[FX] * t, y = F[CY] + F[FY] * t, z = F[CZ] + F[FZ] * t, f = waterAt(x, z);
+      if (f && y < f.level + 0.05) return y > f.level - 1 ? 'fresh' : null;
+      const h = landH(x, z); if (y < 0.1 && h < 0) return 'salt';
+      if (y < h) return null;
+    }
+    return null;
+  }
+  // how hot it is, 0..1: the south by day, less under cloud
+  const heatAt = (x, z) => cardinalAt(x, z).wS * clamp(sin((dayTime - 0.25) * TAU) * 1.4, 0, 1) * skyYield(weather.here);
   function useBucket(def) {
     const st = player.state;
     let wet = F[CY] < 0;
-    for (let t = 0.5; t < 4.5 && !wet; t += 0.25) { const x = F[CX] + F[FX] * t, z = F[CZ] + F[FZ] * t; if (F[CY] + F[FY] * t < 0.1) { wet = landH(x, z) < 0; break; } }
+    for (let t = 0.5; t < 4.5 && !wet; t += 0.25) { const x = F[CX] + F[FX] * t, z = F[CZ] + F[FZ] * t; const f = waterAt(x, z), y = F[CY] + F[FY] * t; if (f && y < f.level + 0.1) { wet = true; break; } if (y < 0.1) { wet = landH(x, z) < 0; break; } }
     if (st.actionCooldown > 0) return;
     if (wet && st.water < 4) { st.water = 4; st.actionCooldown = 0.6; triggerVmSwing(def); playSfx('splash'); player.setStatus('🪣 Bucket filled', 1.2); scheduleSave(); return; }
-    if (!st.water) { st.actionCooldown = 0.4; player.setStatus('🪣 Empty. Look at the sea from the shore and click to fill it', 2); return; }
+    if (!st.water) { st.actionCooldown = 0.4; player.setStatus('🪣 Empty. Look at the sea or fresh water and click to fill it', 2); return; }
     if (!player.consumeSwing(def.staCost, def.atkSpeed)) return;
     st.water--; triggerVmSwing(def, true); playSfx('splash');
     player.setStatus(`🪣 ${st.water} of 4 left`, 1.2);
@@ -627,11 +655,11 @@ async function boot() {
     if (fires.n) Q.writeBuffer(fireBuf, 0, fires.data, 0, fires.n * FIRE_FLOATS);
   }
   // birds that come down to feed. A spot is clear if nothing stands there
-  const flocks = createFlocks({ landH, clear: (x, y, z) => !!chunkAt(x, z) && standClear(x, y + 0.45, z) });
+  const flocks = createFlocks({ landH, clear: (x, y, z) => !!chunkAt(x, z) && !isWet(x, z, 0.3) && standClear(x, y + 0.45, z) && !onPlace(x, z, 1) });
   const flockBuf = device.createBuffer({ size: flocks.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   const grazing = createGrazing((x, z) => chunksNear(x, z), (c, from, to) => Q.writeBuffer(c.grass.buf, from * GRASS_STRIDE, c.grass.data, from * GRASS_STRIDE, (to - from) * GRASS_STRIDE));
   // what the sea has left on the beaches
-  const startFlotsam = (saved) => createFlotsam({ landH, saved, wrecks: (x, z, r) => [...wrecksNear(x, z, r), ...cavesNear(x, z, r)], clear: (x, y, z) => (chunkAt(x, z) ? standClear(x, y, z) : null) });
+  const startFlotsam = (saved) => createFlotsam({ landH, saved, wrecks: (x, z, r) => [...wrecksNear(x, z, r), ...cavesNear(x, z, r), ...allMasts().filter((p) => hypot(p.x - x, p.z - z) <= r)], clear: (x, y, z) => (chunkAt(x, z) ? standClear(x, y, z) : null) });
   let flotsam = startFlotsam();
   const flotsamBuf = device.createBuffer({ size: flotsam.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   function frameFlotsam() {
@@ -866,6 +894,9 @@ async function boot() {
   const cableGhostBuf = device.createBuffer({ size: MAX_CABLE_GHOST * 48, usage: BU.VERTEX | BU.COPY_DST });
   let cableGhostCount = 0;
   let sailingRaft = null;
+  const PASSAGE = 25; // m/s a passage between harbours makes good
+  let machOpenLast = null; // the harbour whose bell was last rung
+  let seenPlaces = [], closePlaces = []; // harbours and landmarks in sight, and those near enough to walk into
   let raftSpeed = 0;
   let drivingTank = null;
   let tankSpeed = 0;
@@ -922,7 +953,7 @@ async function boot() {
     const isSol = id.includes('solaris') || id === 'uniq_sunsplitter' || id === 'laser_rifle' || id === 'arc_carbine' || id === 'plasma_lance';
     const isObs = id.includes('obsidian') || id === 'uniq_ashreaver' || id === 'ashwood_recurve' || id === 'runic_crossbow';
     const isHrt = id.includes('heartwood') || id.includes('verdant') || id === 'uniq_thornpiercer' || id === 'worldroot_warbow';
-    const headMat = isObs || isHrt ? 17 : (id === 'axe' || id === 'crude_axe' || id === 'pickaxe' || id === 'stone_club' || id === 'bone_spear') ? 16 : 18;
+    const headMat = isObs || isHrt ? 17 : (id === 'axe' || id === 'crude_axe' || id === 'pickaxe' || id === 'stone_club' || id === 'bone_spear' || id === 'wooden_spear') ? 16 : 18;
     const headSeed = isSol || isHrt ? 0.88 : 0.42;
     if (id === 'crude_axe') return { parts: [{ part: 'crude_haft', mat: 6, seed: 0.42 }, { part: 'crude_axe_head', mat: 7, seed: 0.05 }], style: 'chop', scale: 0.58, off: [0.22, -0.21, -0.36], rot: [-0.14, 0.46, 0.10] };
     if (wc === 'axe') return { parts: [{ part: 'haft', mat: 15, seed: 0.42 }, { part: 'axe_head', mat: headMat, seed: headSeed }], style: 'chop', scale: def?.tier >= 4 || def?.unique ? 0.64 : 0.56, off: [0.22, -0.21, -0.36], rot: [-0.14, 0.24, 0.10] };
@@ -944,6 +975,7 @@ async function boot() {
     }
     if (wc === 'bucket') return { parts: [{ part: 'bucket', mat: 15, seed: 0.42 }, ...(player.state.water ? [{ part: 'bucket_water', mat: 23, seed: 0.42 }] : [])], style: 'chop', scale: 0.80, off: [0.25, -0.12, -0.50], rot: [0.12, 0.5, 0] };
     if (wc === 'torch') return { parts: [{ part: 'haft', mat: 15, seed: 0.42 }, { part: 'torch_head', mat: 16, seed: 0.50 }], style: 'chop', scale: 0.52, off: [0.24, -0.22, -0.36], rot: [-0.20, 0.12, 0.08] };
+    if (wc === 'sling') return { parts: [{ part: 'sling', mat: 6, seed: 0.42 }], style: 'slash', scale: 0.40, off: [0.19, -0.075, -0.42], rot: [-0.10, 0.30, 0.10] };
     if (wc === 'bow') return { parts: [{ part: 'bow_body', mat: isHrt ? 17 : isObs ? 20 : 15, seed: isHrt ? 0.88 : 0.42 }], style: 'recoil', scale: id === 'crude_bow' ? 0.52 : 0.58, off: [0.21, -0.15, -0.38], rot: [-0.08, 0.18, 0.22] };
     if (wc === 'crossbow') return { parts: [{ part: 'crossbow_body', mat: headMat, seed: headSeed }], style: 'recoil', scale: id === 'light_crossbow' ? 0.56 : 0.64, off: [0.21, -0.16, -0.35], rot: [-0.02, 0.06, 0.02] };
     if (wc === 'gun') return { parts: [{ part: 'gun_body', mat: isSol ? 17 : 18, seed: isSol ? 0.88 : 0.42 }], style: 'recoil', scale: id === 'rivet_revolver' ? 0.48 : (id === 'rail_rifle' || id === 'plasma_lance' ? 0.70 : 0.62), off: [0.21, -0.17, -0.35], rot: [-0.02, 0.06, 0.02] };
@@ -1091,7 +1123,7 @@ async function boot() {
 
   const doSave = async (toast = false) => {
     await writeSave({
-      seed: WORLD_SEED,
+      seed: WORLD_SEED, land: LAND,
       dayTime,
       pos: [F[CX], F[CY], F[CZ]],
       yaw: F[YAW],
@@ -1100,7 +1132,7 @@ async function boot() {
       gnd: F[GND],
       player: player.exportState(),
       buildings,
-      explored: Array.from(explored),
+      explored: packCells(explored),
       weather: weather.export(),
       burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(),
     });
@@ -1124,7 +1156,7 @@ async function boot() {
   };
   const toggleMach = (b, reCapture = true) => {
     if (menu || dead) return;
-    machOpen = b || null;
+    machOpen = b || null; if (b?.type === 'harbor') machOpenLast = b.id;
     hudUI.setMachineOpen(machOpen, lastGrid);
     if (machOpen) {
       release();
@@ -1154,6 +1186,17 @@ async function boot() {
       if (spIdx >= 0) return spawnDevSpawner(spIdx, F[CX], F[CZ], F[FX], F[FZ]);
       const m = spawnDynMob(id, F[CX] + F[FX] * 9, F[CZ] + F[FZ] * 9, max(1, cardinalAt(F[CX], F[CZ]).ring), null, stars);
       return m ? `Spawned ${m.name} (${m.maxHp} HP · ${m.role} · Weak: ${m.weakTo})` : null;
+    },
+    tpIsles: (nth) => {
+      const p = allMasts().slice().sort((a, b) => hypot(a.x - F[CX], a.z - F[CZ]) - hypot(b.x - F[CX], b.z - F[CZ]))[nth - 1]; if (!p) return null;
+      const [x, z] = fromPlace(p, 0, 9), y = landH(x, z);
+      sailingRaft = null; drivingTank = null; F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; F[YAW] = -p.rot; placesAt = [1e9, 0]; revealFogAt(x, z);
+      return `Teleported to ${p.name} → (${round(x)}, ${round(z)})`;
+    },
+    tpPlace: (what, dir, ring, second) => {
+      const p = placeById(`${what === 'port' ? 'harbor' : 'landmark'}:${dir}${ring}${second ? 'b' : 'a'}`); if (!p) return null;
+      const [x, y, z] = p.type === 'harbor' ? ashore(p) : [...fromPlace(p, 0, -48), 0].map((v, i, a) => (i === 1 ? landH(a[0], a[1]) : i === 2 ? a[1] : v));
+      sailingRaft = null; drivingTank = null; F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; F[YAW] = p.type === 'harbor' ? -p.rot : PI - p.rot; placesAt = [1e9, 0]; revealFogAt(x, z); return `Teleported to ${p.name} → (${round(x)}, ${round(z)})`;
     },
     tpForge: (dir, ring) => {
       const cmap = { N: 'north', S: 'south', E: 'east', W: 'west', NORTH: 'north', SOUTH: 'south', EAST: 'east', WEST: 'west' };
@@ -1189,7 +1232,7 @@ async function boot() {
       if (ty === null && gy < 2.2) {
         // Spiral search nearby for solid dry inland ground (well above surf/waves)
         let bestH = gy;
-        outer: for (let r = 14; r <= 260; r += 14) {
+        outer: for (let r = 14; r <= 700; r += 14) {
           const steps = max(8, floor((TAU * r) / 16));
           for (let k = 0; k < steps; k++) {
             const a = (k / steps) * TAU;
@@ -1208,9 +1251,10 @@ async function boot() {
       F[GND] = max(gy, 0);
       return [bx, y, bz];
     },
+    setWet: (pct) => { player.state.wet = WET.full * pct / 100; player.state.parch = 0; hudUI.sync(); },
     setFed: (pct) => { player.state.fed = FED.full * pct / 100; player.state.starve = 0; hudUI.sync(); },
     heal: () => {
-      player.state.fed = max(player.state.fed, FED.full);
+      player.state.fed = max(player.state.fed, FED.full); player.state.wet = WET.full;
       player.state.health = player.state.maxHealth;
       player.state.stamina = player.state.maxStamina;
       player.state.mana = player.state.maxMana;
@@ -1367,6 +1411,13 @@ async function boot() {
       keep('vorxSeed', (Math.random() * 0x7fffffff) | 1);
       location.reload();
     },
+    voyages: (id) => {
+      const from = placeById(id), boat = mooredAt(from), HOME = { id: 'home', name: 'The Starting Islands', x: SPAWN_XZ[0], z: SPAWN_XZ[1] };
+      return { boat: boat && PIECE_MAP[boat.type].name, to: [HOME, ...player.state.places.filter((k) => k !== id).map(placeById).filter((p) => p?.type === 'harbor')].map((p) => {
+        const dist = hypot(p.x - from.x, p.z - from.z); return { id: p.id, name: p.name, dist, way: wayTo(p.x - from.x, p.z - from.z), hours: dist / PASSAGE / DAY_LEN * 24 };
+      }).sort((a, b) => a.dist - b.dist) };
+    },
+    onVoyage: (id) => voyage(id),
     onGateTeleport: (tx, ty, tz) => {
       sailingRaft = null; drivingTank = null; raftSpeed = 0; tankSpeed = 0;
       const gy = landH(tx, tz);
@@ -1474,7 +1525,8 @@ async function boot() {
   const FAN_PALM = meshFanPalm().build(); meshes.push(FAN_PALM);
   const FERN_M = meshFern().build(); meshes.push(FERN_M);
   const ELEPHANT_M = meshElephantEar().build(); meshes.push(ELEPHANT_M);
-  const FROND_M = meshFallenFrond().build(); meshes.push(FROND_M);
+  const FROND_M = Array.from({ length: FROND_KINDS }, (_, k) => meshFallenFrond(k).build()); meshes.push(...FROND_M);
+  const BRANCH_M = BRANCHES.map((_, k) => meshBranch(k).build()); meshes.push(...BRANCH_M);
   const COCONUT_M = meshCoconut().build(); meshes.push(COCONUT_M);
   const HERB_M = HERBS.map((_, k) => meshHerb(k).build()); meshes.push(...HERB_M);
   const SHAPE_M = Object.fromEntries(Object.keys(TREE_SHAPES).map((s) => [s, (LV > 1 ? [1, 2, 2] : [0, 1, 2]).map((lod) => meshFruitTree(s, lod).build())]));
@@ -1504,6 +1556,7 @@ async function boot() {
   const PINE_LOD1 = [0, 1, 2].map((k) => { const pm = meshPine(k, 1).build(); meshes.push(pm); return pm; });
   const PINE_LOD2 = [0, 1, 2].map((k) => { const pm = meshPine(k, 2).build(); meshes.push(pm); return pm; });
   meshes.push(...OAK_LOD[1], ...OAK_LOD[2]);
+  const PLACE_M = PLACE_MESHES.map((f) => { const pm = f().build(); meshes.push(pm); return pm; });
   let nV = 0, nI = 0;
   for (const m of meshes) { m.v0 = nV; m.i0 = nI; nV += m.nv; nI += m.ib.length; }
   const allV = new Uint8Array(nV * 16), allI = new Uint32Array(nI);
@@ -1615,6 +1668,8 @@ async function boot() {
     const gr = Wd.grass;
     clearGrass(gr, ci, cj, buildings);
     c.grass = { n: gr.n, data: gr.data, start: gr.start, lo: gr.lo, hi: gr.hi, buf: gr.n ? mk(gr.data, BU.VERTEX | BU.COPY_DST) : null };
+    const fresh = waterSurface(ci, cj, landH);
+    c.fresh = fresh && { n: fresh.ib.length, vb: mk(fresh.data, BU.VERTEX), ib: mk(fresh.ib, BU.INDEX) };
     c.ibS = mk(solidData, BU.VERTEX); c.nSolid = nSolid; c.solids = Wd.solids.ranges;
     const inst = (o, data) => ({ n: o.n, start: o.start, lo: o.lo, hi: o.hi, buf: o.n ? mk(data, BU.VERTEX) : null });
     c.shells = Wd.shells.map((o) => inst(o, o.data));
@@ -1631,7 +1686,7 @@ async function boot() {
     c.turtles = Wd.turtles.map((t) => list(t, 8)); c.reef = Wd.reef.map(crawlers);
     c.bubbles = list(Wd.bubbles, 8); c.palms = list(Wd.palms, 12);
     c.fanPalms = list(Wd.fanPalms || [], 12); c.ferns = list(Wd.ferns || [], 12);
-    c.elephantEars = list(Wd.elephantEars || [], 12); c.fronds = list(Wd.fronds || [], 12);
+    c.elephantEars = list(Wd.elephantEars || [], 12); c.fronds = Wd.fronds.map((f) => list(f, 12)); c.branches = Wd.branches.map((b) => list(b, 12));
     c.herbs = Wd.herbs.map((h) => list(h, 12)); c.flowerHosts = Wd.flowerHosts; c.fruitTrees = Wd.fruitTrees.map((t) => ({ n: t.length / 12, buf: t.length ? mk(t, BU.VERTEX | BU.COPY_SRC) : null })); // copied from, when one is planted
     c.flowers = Wd.flowers.map((data) => {
       const n = data.length / 12, f = { n, data, live: new Uint8Array(n).fill(1), sizes: Float32Array.from({ length: n }, (_, i) => data[i * 12 + 3]) };
@@ -1692,6 +1747,26 @@ async function boot() {
     buildChunk(w[0], w[1]).then(addChunk).catch((e) => console.error(e)).finally(() => { building = false; });
   }
 
+  // ---------------------------------------------------------------- harbours and landmarks: drawn from much further off than the chunks they stand in
+  const MAX_PARTS = 160, placeData = new Float32Array(MAX_PARTS * 12), placeBuf = device.createBuffer({ size: placeData.byteLength, usage: BU.VERTEX | BU.COPY_DST });
+  const placeParts = []; // [mesh, first instance, how many]; and which place each instance belongs to
+  let placeOwner = [], placesAt = [1e9, 0];
+  function framePlaces() {
+    const cx = F[CX], cz = F[CZ];
+    if (hypot(cx - placesAt[0], cz - placesAt[1]) > 60) { placesAt = [cx, cz]; const all = placesNear(cx, cz, SIGHT); seenPlaces = all; closePlaces = all.filter((p) => hypot(p.x - cx, p.z - cz) < 320); }
+    const parts = seenPlaces.flatMap((p) => partsOf(p).map((q) => [p, ...q])).sort((a, b) => a[1] - b[1]).slice(0, MAX_PARTS), night = UB[67];
+    placeParts.length = 0; placeOwner = parts.map((q) => q[0]);
+    parts.forEach(([p, k, mat, seed], i) => {
+      const last = placeParts[placeParts.length - 1]; if (last && last[0] === k) last[2]++; else placeParts.push([k, i, 1]);
+      let x = p.x, y = p.y, z = p.z, sc = p.type === 'landmark' ? GIANT : 1;
+      if (k === 1 && p.type === 'isles') { const a = fromPlace(p, 5.2, -4); x -= a[0] - p.x; z -= a[1] - p.z; y += MAST - LAMP_Y; } // the same lamp, but at the masthead
+      if (k === 1 && night > 0.05) { // a light at night looks as large from far off as its glare
+        sc = 1 + clamp((hypot(x - cx, z - cz) - 150) / 260, 0, 8) * night; const a = fromPlace(p, 5.2, -4); x -= (a[0] - p.x) * (sc - 1); z -= (a[1] - p.z) * (sc - 1); y -= LAMP_Y * (sc - 1);
+      }
+      placeData.set([x, y, z, sc, 0, sin(p.rot / 2), 0, cos(p.rot / 2), mat, seed, 1.25, 0], i * 12); // 1.25: seen from afar (fogFar)
+    });
+    if (parts.length) Q.writeBuffer(placeBuf, 0, placeData, 0, parts.length * 12);
+  }
   // ---------------------------------------------------------------- rolling shadow maps
   const shS = [0, 1].map(() => ({ cx: 0, cz: 0, set: new Set(), clear: true, view: null }));
   shS[0].view = tShadow[0].createView(); shS[1].view = tShadow[1].createView();
@@ -1718,6 +1793,10 @@ async function boot() {
       for (let k = 0; k < 3; k++) drawLeaves(r, c.pines[k], PINE_LOD1[k]);
       drawLeaves(r, c.palms, PALM); drawLeaves(r, c.fanPalms, FAN_PALM);
       c.fruitTrees.forEach((t, k) => drawLeaves(r, t, FRUIT_TREE_M[k][1]));
+    }
+    if (placeParts.length && closePlaces.some((p) => floor(p.x / CHK) === c.ci && floor(p.z / CHK) === c.cj)) {
+      r.setPipeline(pSolidSh); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); r.setVertexBuffer(1, placeBuf);
+      for (const [k, first, n] of placeParts) for (let i = first; i < first + n; i++) { const p = placeOwner[i], m = PLACE_M[k]; if (floor(p.x / CHK) === c.ci && floor(p.z / CHK) === c.cj) r.drawIndexed(m.ib.length, 1, m.i0, m.v0, i); }
     }
     if (c.big.n) { r.setPipeline(pLeafSh); r.setVertexBuffer(0, c.big.buf); r.draw(6, c.big.n); }
     r.end();
@@ -1951,6 +2030,7 @@ async function boot() {
     m[56] = air ? EXPO_A : EXPO * (0.6 + 0.4 * ek); m[57] = RAYS; m[58] = det; m[59] = +air;
     updateSunUniforms();
     frameWeather();
+    m[56] *= eyes.gain;
     // Held light source (Torch emits warm flickering firelight above water; Mana Focus emits cool cyan glow anywhere)
     const heldId = player.getSelectedDef()?.id;
     if (heldId === 'torch' && air) {
@@ -1986,6 +2066,7 @@ async function boot() {
     }
     vis.sort((a, b) => a.dist - b.dist);
 
+    framePlaces();
     const e = device.createCommandEncoder();
     updateShadow(e, blocking ? 1e9 : 3);
     let tsSlot = null;
@@ -2012,7 +2093,8 @@ async function boot() {
     for (const c of vis) if (c.fanPalms.n) { r.setVertexBuffer(1, c.fanPalms.buf); r.drawIndexed(FAN_PALM.ib.length, c.fanPalms.n, FAN_PALM.i0, FAN_PALM.v0, 0); }
     for (const c of vis) if (c.ferns.n) { r.setVertexBuffer(1, c.ferns.buf); r.drawIndexed(FERN_M.ib.length, c.ferns.n, FERN_M.i0, FERN_M.v0, 0); }
     for (const c of vis) if (c.elephantEars.n) { r.setVertexBuffer(1, c.elephantEars.buf); r.drawIndexed(ELEPHANT_M.ib.length, c.elephantEars.n, ELEPHANT_M.i0, ELEPHANT_M.v0, 0); }
-    for (const c of vis) if (c.fronds.n) { r.setVertexBuffer(1, c.fronds.buf); r.drawIndexed(FROND_M.ib.length, c.fronds.n, FROND_M.i0, FROND_M.v0, 0); }
+    for (const c of vis) c.fronds.forEach((f, k) => { const m = FROND_M[k]; if (f.n) { r.setVertexBuffer(1, f.buf); r.drawIndexed(m.ib.length, f.n, m.i0, m.v0, 0); } });
+    for (const c of vis) if (c.dist < HERB_FAR) c.branches.forEach((b, k) => { const m = BRANCH_M[k]; if (b.n) { r.setVertexBuffer(1, b.buf); r.drawIndexed(m.ib.length, b.n, m.i0, m.v0, 0); } });
     for (const c of vis) if (c.dist < HERB_FAR) c.herbs.forEach((h, k) => { if (h.n) { r.setVertexBuffer(1, h.buf); r.drawIndexed(HERB_M[k].ib.length, h.n, HERB_M[k].i0, HERB_M[k].v0, 0); } });
     if (flora.n) { r.setVertexBuffer(1, floraBuf); for (const [k, far, first, n] of flora.draws) { const m = FLOWER_M[far][k]; r.drawIndexed(m.ib.length, n, m.i0, m.v0, first); } }
     for (const c of vis) if (c.skeletons.n) { r.setVertexBuffer(1, c.skeletons.buf); r.drawIndexed(SKELETON_M.ib.length, c.skeletons.n, SKELETON_M.i0, SKELETON_M.v0, 0); }
@@ -2030,12 +2112,13 @@ async function boot() {
       for (let k = 0; k < 2; k++) drawLeaves(r, c.oaks[k], OAK_LOD[lod][k]);
       for (let k = 0; k < 3; k++) drawLeaves(r, c.pines[k], PINE_LOD[lod][k]);
       drawLeaves(r, c.palms, PALM); drawLeaves(r, c.fanPalms, FAN_PALM); drawLeaves(r, c.ferns, FERN_M);
-      drawLeaves(r, c.elephantEars, ELEPHANT_M); drawLeaves(r, c.fronds, FROND_M);
-      if (c.dist < HERB_FAR) c.herbs.forEach((h, k) => drawLeaves(r, h, HERB_M[k]));
+      drawLeaves(r, c.elephantEars, ELEPHANT_M); c.fronds.forEach((f, k) => drawLeaves(r, f, FROND_M[k]));
+      if (c.dist < HERB_FAR) { c.herbs.forEach((h, k) => drawLeaves(r, h, HERB_M[k])); c.branches.forEach((b, k) => drawLeaves(r, b, BRANCH_M[k])); }
       c.fruitTrees.forEach((t, k) => drawLeaves(r, t, FRUIT_TREE_M[k][lod]));
     }
     if (F[CY] > 0) { r.setPipeline(pGrass); r.setIndexBuffer(ibGrass, 'uint16'); for (const c of vis) if (c.dist < GRASS.range * GRASS.range) drawGrass(r, c); }
     r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+    if (placeParts.length && F[CY] > -2) { r.setVertexBuffer(1, placeBuf); for (const [k, first, n] of placeParts) r.drawIndexed(PLACE_M[k].ib.length, n, PLACE_M[k].i0, PLACE_M[k].v0, first); }
     for (const c of vis) if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
     for (let k = 0; k < 5; k++) for (const c of vis) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
     for (let k = 0; k < 6; k++) for (const c of vis) if (c.spawners?.[k]?.n) { r.setVertexBuffer(1, c.spawners[k].buf); r.drawIndexed(SPAWNER_M[k].ib.length, c.spawners[k].n, SPAWNER_M[k].i0, SPAWNER_M[k].v0, 0); }
@@ -2119,6 +2202,7 @@ async function boot() {
         r.drawIndexed(CABLE_SEG.ib.length, cableGhostCount, CABLE_SEG.i0, CABLE_SEG.v0, 0);
       }
       r.setPipeline(pSurfA); r.draw(SURF_R * SURF_S * 6);
+      r.setPipeline(pFresh); for (const c of vis) if (c.fresh) { r.setVertexBuffer(0, c.fresh.vb); r.setIndexBuffer(c.fresh.ib, 'uint32'); r.drawIndexed(c.fresh.n); }
       if (striking) { r.setPipeline(pBolt); r.draw(122, 14); }
       if (fires.n) {
         r.setVertexBuffer(0, fireBuf);
@@ -2221,6 +2305,7 @@ async function boot() {
   };
   const midY = (f) => (f.kind === 'coconutCrab' ? 0.3 : 0.62) * f.sz; // height of a predator's middle
   function faunaPos(f, t) {
+    if (f.ai && PREY[f.kind]) { FPOS[0] = f.ai.x; FPOS[1] = f.ai.y + PREY[f.kind].mid * f.sz; FPOS[2] = f.ai.z; return FPOS; }
     if (f.kind === 'lizard') {
       const ta = softWalk(t * 0.22 + f.sd * 13, 0.7) * f.spd * 2.6 + f.ph;
       const px = f.ax + f.R * cos(ta), pz = f.az + f.R * 0.75 * sin(ta);
@@ -2265,6 +2350,41 @@ async function boot() {
       FPOS[0] = px; FPOS[1] = landH(px, pz) + 0.95 * f.sz; FPOS[2] = pz;
     }
     return FPOS;
+  }
+
+  // ---------------------------------------------------------------- prey (game/prey.js)
+  let handTips = 3; // how many more times to say that fists are a poor way to hunt
+  const preyBuf = (ch, f) => (f.kind === 'rabbit' ? ch.rabbits : f.kind === 'turkey' ? ch.turkeys : ch.deer[f.variant])?.buf;
+  function wake(f) { // from where it is on its loop, facing the way it was going
+    if (f.ai) return f.ai;
+    const [x2, , z2] = faunaPos(f, F[TIME] + 0.2), [x, , z] = faunaPos(f, F[TIME]);
+    return (f.ai = newPrey(f, x, landH(x, z), z, atan2(z2 - z, x2 - x)));
+  }
+  function scareHerd(ch, f) { for (const o of ch.fauna) if (o !== f && !o.dead && o.kind === f.kind) { const p = faunaPos(o, F[TIME]); if (hypot(p[0] - f.ai.x, p[2] - f.ai.z) < PREY[f.kind].herd) alarm(o, wake(o)); } }
+  // an animal has been hit and lives: from a distance, or within its own reach
+  function struck(ch, f) {
+    const p = faunaPos(f, F[TIME]), d = hypot(p[0] - F[CX], p[2] - F[CZ]);
+    if (PREY[f.kind]) { hurtPrey(f, wake(f), d < PREY[f.kind].reach + 0.8, Math.random); scareHerd(ch, f); }
+    else if (NIP[f.kind] && d < 3 && Math.random() < NIP[f.kind][0]) { player.takeDamage(NIP[f.kind][1], `${f.name} ${f.kind === 'lizard' ? 'bit' : 'pinched'} you! (-${NIP[f.kind][1]} HP)`); playSfx('bite'); }
+  }
+  const preyGround = (x, z) => { const c = chunkAt(x, z); if (!c || isWet(x, z, 0.3)) return null; const y = landH(x, z); return y < 0.4 || propDChunk(c, x, y + 0.5, z) > -0.12 || buildingsD(buildings, x, y + 0.5, z) > -0.2 ? null : y; };
+  const HOME = [0, 0], preyEnv = { ground: preyGround, home: HOME, rnd: Math.random };
+  function framePrey(dt, threat, bold) {
+    const e = preyEnv; e.dt = min(dt, 0.05); e.px = F[CX]; e.pz = F[CZ]; e.pv = hypot(F[VX], F[VZ]); e.threat = threat; e.bold = bold;
+    for (const ch of chunksNear(F[CX], F[CZ])) for (const f of ch.fauna || []) {
+      const P = PREY[f.kind]; if (!P || f.dead) continue;
+      if (!f.ai) {
+        const lim = P.see * 1.25 + f.R; if (!threat || (f.ax - e.px) ** 2 + (f.az - e.pz) ** 2 > lim * lim) continue;
+        const p = faunaPos(f, F[TIME]); if (hypot(p[0] - e.px, p[2] - e.pz) > P.see * noise(e.pv)) continue;
+        wake(f);
+      }
+      const a = f.ai; f.ai = null; const h = faunaPos(f, F[TIME]); HOME[0] = h[0]; HOME[1] = h[2]; f.ai = a; // where it would be on its loop by now
+      const what = stepPrey(f, a, e);
+      if (what === 'home' || (a.state === 'home' && hypot(a.x - e.px, a.z - e.pz) > 110)) { f.ai = null; PRED_INST.set([f.ax, 0, f.az, f.R, f.ph, f.spd, f.sz, f.sd]); } else posePrey(f, a, PRED_INST);
+      if (what === 'fled') scareHerd(ch, f);
+      if (what === 'hit') { const dmg = round(preyDamage(f)); player.takeDamage(dmg, `${f.name} ${f.kind === 'deer' ? (f.variant ? 'gored' : 'kicked') : f.kind === 'turkey' ? 'pecked' : 'scratched'} you! (-${dmg} HP)`); playSfx('hurt'); }
+      const buf = preyBuf(ch, f); if (buf) Q.writeBuffer(buf, f.instIdx * 32, PRED_INST);
+    }
   }
 
   const standClear = (x, y, z) => { const c = chunkAt(x, z); return propDChunk(c, x, y, z) < -0.2 && buildingsD(buildings, x, y, z) < -0.3; };
@@ -2315,6 +2435,7 @@ async function boot() {
     }
     best = max(best, flotsam.depth(px, py, pz));
     for (const w of wrecksNear(px, pz, 28)) best = max(best, wreckD(w, px, py, pz));
+    for (const p of closePlaces) best = max(best, placeD(p, px, py, pz));
     const fd = faunaD(px, py, pz);
     if (fd > best) best = fd;
     return best;
@@ -2342,24 +2463,28 @@ async function boot() {
       const bd = buildingPieceD(ob, px, py, pz);
       if (bd > best) best = bd;
     }
+    for (const p of closePlaces) best = max(best, placeD(p, px, py, pz, true));
     return best;
   }
+  // the height of the water a boat floats on: a lake's or a stream's, or the sea's. (At a mouth, whichever is higher.) still: without the waves
+  const boatLevel = (x, z, t) => { const w = waterAt(x, z, 0.6), s = t === undefined ? 0 : w && w.level > 1.5 ? -9 : swellY(x, z, t); return w ? max(w.level, s) : s; };
   // can a boat lie at nx, nz: deep enough, and clear of rocks, trees and walls? One that is aground may always move to deeper water
   function boatClear(b, nx, nz) {
     if (!chunkAt(nx, nz)) return false;
-    const { draft } = BOATS[b.type], h = landH(nx, nz), rfx = -sin(b.rot), rfz = -cos(b.rot);
-    const off = h < 0.8 && h < landH(b.x, b.z) - 1e-5;
-    if (!off && h >= -draft) return false;
+    const { draft, fresh, slim } = BOATS[b.type], under = (px, pz) => landH(px, pz) - boatLevel(px, pz), h = under(nx, nz), rfx = -sin(b.rot), rfz = -cos(b.rot);
+    if (!fresh && waterAt(nx, nz) && landH(nx, nz) > -draft) return false; // the big ones keep to the sea
+    const off = h < 0.8 && h < under(b.x, b.z) - 1e-5;
+    if (!off && h >= (slim ? -0.03 : -draft)) return false; // a canoe scrapes over the shallows
     const pts = hullPoints(b.type);
     for (let i = 0; i < pts.length; i++) {
       const [lx, lz] = pts[i], px = nx - rfz * lx - rfx * lz, pz = nz + rfx * lx - rfz * lz;
-      if (!off && landH(px, pz) >= -draft - 0.07) return false;
-      if (raftObstacleD(px, b.y + 0.35, pz, b) > -0.32) return false;
+      if (!off && under(px, pz) >= (slim ? 0.1 : -draft - 0.07)) return false; // a slim one's ends ride up a bank a little
+      if (raftObstacleD(px, b.y + 0.35, pz, b) > (slim ? -0.12 : -0.32)) return false;
       if (i < 3 && raftObstacleD(px, b.y + 1.05, pz, b) > -0.25) return false;
     }
     return true;
   }
-  let raftBumpCd = 0;
+  let raftBumpCd = 0, swamp = 0; // swamp: seconds of water shipped by a canoe on a rough sea
 
   function rockD(px, py, pz) {
     const x = px / VS, y = (py - OY) / VS, z = pz / VS;
@@ -2385,7 +2510,8 @@ async function boot() {
     return -1e9;
   }
 
-  const CR = 0.5, EYE = 1.7;
+  const CR = 0.5, EYE = 1.7, AFLOAT = 1.25; // AFLOAT: how much of you is under fresh water when your feet leave the bed
+  let wadeWas = 0;
   function collide() {
     const n = floor(sqrt(F[MX] * F[MX] + F[MY] * F[MY] + F[MZ] * F[MZ]) / 0.4) + 1;
     for (let i = 0; i < n; i++) {
@@ -2423,12 +2549,13 @@ async function boot() {
 
   // ---------------------------------------------------------------- biome minimap, world map & wind gauge (src/ui/minimap.js)
   mapHud = createMapHud({
-    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, discoveredForges: player.state.discoveredForges }),
+    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, discoveredForges: player.state.discoveredForges, places: player.state.places }),
     fogVis,
     sky: { at: (x, z, out) => weather.at(x, z, out), forecast: (times) => weather.forecast(F[CX], F[CY], F[CZ], times), day: DAY_LEN },
     onMoveReveal: (px, pz) => {
       if (hypot(px - lastFogX, pz - lastFogZ) > 16) {
         revealFogAt(px, pz);
+        for (const p of placesNear(px, pz, 220)) if (hypot(p.x - px, p.z - pz) < { harbor: 90, landmark: 160, isles: 220 }[p.type] && player.discoverPlace(p)) { mapHud?.markDirty?.(); scheduleSave(); }
         for (const site of getDungeonSites()) {
           if (hypot(px - site.x, pz - site.z) < 48) {
             if (player.discoverForge(site)) { mapHud?.markDirty?.(); scheduleSave(); }
@@ -2438,6 +2565,7 @@ async function boot() {
     },
   });
   const { mmBox, bmBox, minimap, windGauge, bigMap } = mapHud;
+  addEventListener('wheel', (e) => { if (!bmBox.hidden && !menu && !invOpen && !machOpen && !devOpen) mapHud.zoomBy(Math.sign(e.deltaY)); }, { passive: true });
 
   // ---------------------------------------------------------------- raycast targeting & harvesting
   const ZERO_INST = new Float32Array(12);
@@ -2448,10 +2576,10 @@ async function boot() {
     const ox = F[CX], oy = F[CY], oz = F[CZ];
     const dx = F[FX], dy = F[FY], dz = F[FZ];
     const maxDist = 6.8;
-    const faunaDist = (player.getSelectedDef()?.range || maxDist) + (player.state.augBonuses.rangeAdd || 0);
+    const held = inHand(player.getSelectedDef()), faunaDist = (held?.reach || held?.range || maxDist) + (player.state.augBonuses.rangeAdd || 0); // reach: how near a living thing has to be
     const ci = floor(ox / CHK), cj = floor(oz / CHK);
     const t = F[TIME];
-    let best = null, bestT = faunaDist;
+    let best = null, bestT = max(faunaDist, maxDist);
     for (let dj = -1; dj <= 1; dj++) {
       for (let di = -1; di <= 1; di++) {
         const ch = chunks.get(ckey(ci + di, cj + dj));
@@ -2470,10 +2598,10 @@ async function boot() {
           } else {
             const by = nd.y - oy;
             const proj = bx * dx + by * dy + bz * dz;
-            if (proj < 0.2 || proj > limT) continue;
+            const big = nd.type === 'landmark'; if (proj < (big ? -nd.r : 0.2) || proj > limT + (big ? nd.r : 0)) continue; // the middle of a landmark is out of reach, its side is not
             const d2 = (bx * bx + by * by + bz * bz) - proj * proj;
             if (d2 <= nd.r * nd.r) {
-              const tHit = proj - sqrt(nd.r * nd.r - d2);
+              let tHit = proj - sqrt(nd.r * nd.r - d2); if (big && tHit < 0.15) tHit = maxDist - 0.1; // among its feet: behind all else
               if (tHit >= 0.15 && tHit < limT) { bestT = tHit; best = { chunk: ch, node: nd, dist: tHit }; }
             }
           }
@@ -2491,11 +2619,11 @@ async function boot() {
           const bx = p[0] - ox, by = p[1] - oy, bz = p[2] - oz;
           if (bx * bx + bz * bz > (faunaDist + rad + 1) * (faunaDist + rad + 1)) continue;
           const proj = bx * dx + by * dy + bz * dz;
-          if (proj < 0.2 || proj > bestT) continue;
+          if (proj < 0.2 || proj - rad > bestT) continue;
           const d2 = (bx * bx + by * by + bz * bz) - proj * proj;
           if (d2 <= rad * rad) {
             const tHit = max(0.15, proj - sqrt(rad * rad - d2));
-            if (tHit < bestT) { bestT = tHit; best = { chunk: ch, node: f, dist: tHit }; }
+            if (tHit < bestT && tHit <= faunaDist) { bestT = tHit; best = { chunk: ch, node: f, dist: tHit }; }
           }
         }
       }
@@ -2521,11 +2649,11 @@ async function boot() {
       const maxR = faunaDist + m.r + 1;
       if (bx * bx + bz * bz > maxR * maxR) continue;
       const proj = bx * dx + by * dy + bz * dz;
-      if (proj < 0.2 || proj > bestT) continue;
+      if (proj < 0.2 || proj - m.r > bestT) continue;
       const d2 = (bx * bx + by * by + bz * bz) - proj * proj;
       if (d2 <= m.r * m.r) {
         const tHit = max(0.15, proj - sqrt(m.r * m.r - d2));
-        if (tHit < bestT) { bestT = tHit; best = { chunk: null, node: m, dist: tHit }; }
+        if (tHit < bestT && tHit <= faunaDist) { bestT = tHit; best = { chunk: null, node: m, dist: tHit }; }
       }
     }
     for (let i = 0; i < buildings.length; i++) {
@@ -2656,7 +2784,8 @@ async function boot() {
     else if (nd.bufKind === 'fanPalms') gpuBuf = ch.fanPalms.buf;
     else if (nd.bufKind === 'ferns') gpuBuf = ch.ferns.buf;
     else if (nd.bufKind === 'elephantEars') gpuBuf = ch.elephantEars.buf;
-    else if (nd.bufKind === 'fronds') gpuBuf = ch.fronds.buf;
+    else if (nd.bufKind === 'fronds') gpuBuf = ch.fronds[nd.variant].buf;
+    else if (nd.bufKind === 'branches') gpuBuf = ch.branches[nd.variant].buf;
     else if (nd.bufKind === 'herbs') gpuBuf = ch.herbs[nd.variant].buf;
     else if (nd.bufKind === 'fruitTrees') gpuBuf = ch.fruitTrees[nd.variant].buf;
     else if (nd.bufKind === 'pines') gpuBuf = ch.pines[nd.variant]?.buf;
@@ -2782,8 +2911,8 @@ async function boot() {
     beltStart = null;
     const isMat = isMaterialPiece(piece.id);
     const matObj = isMat ? activeBuildMat() : null;
-    const reqCost = isMat ? costForMaterial(piece, matObj.id) : piece.cost;
-    const ok = player.hasIngredients(reqCost);
+    const reqCost = isMat ? costForMaterial(piece, matObj.id) : costNow(piece, player);
+    let ok = player.hasIngredients(reqCost);
     if (buildLocked && buildPreview) {
       buildPreview.piece = piece;
       buildPreview.cost = reqCost;
@@ -2805,14 +2934,16 @@ async function boot() {
         }
       }
       if (hitT < 0) hitT = 7.0;
-      const hx = ox + dx * hitT, hz = oz + dz * hitT;
+      const flat = hypot(dx, dz) || 1e-3, off = BOATS[piece.id]?.len > 5 ? max(hitT * flat, BOATS[piece.id].len + 1.5) / flat : hitT; // a great boat clear of where you stand
+      const hx = ox + dx * off, hz = oz + dz * off;
       const hy = oy + dy * hitT;
       const pl = snapPlacement(piece.id, hx, hy, hz, buildRot, buildings, buildMode);
       if (BOATS[piece.id]) {
-        const wy = swellY(pl.x, pl.z, F[TIME]);
+        const wy = boatLevel(pl.x, pl.z, F[TIME]);
         const gy = ground(pl.x, hy + 4, pl.z, 18);
         const { draft, ride } = BOATS[piece.id];
         pl.y = gy + draft > wy + ride && gy < 1e8 ? gy + draft : wy + ride;
+        if (!BOATS[piece.id].fresh && isWet(pl.x, pl.z)) ok = false; // too big for a lake
       } else if (!pl.snapped && buildMode !== 'grid') {
         const gy = ground(pl.x, hy + 4, pl.z, 18);
         if (gy > -1e8 && gy < 1e8) pl.y = piece.id === 'foundation' ? gy + 0.55 : gy;
@@ -2894,6 +3025,64 @@ async function boot() {
     }
   }
 
+  function board(b) {
+    sailingRaft = b;
+    raftSpeed = 0;
+    playSfx('splash');
+    swamp = 0;
+    if (BOATS[sailingRaft.type].paddled) player.setStatus('Got into the canoe · W/S Paddle · A/D Steer · E Get Out · R Pick Up', 2.2);
+    else player.setStatus(`Boarded ${PIECE_MAP[sailingRaft.type].name} · Space Sail · W/S Row · A/D Steer · E Disembark`, 2.2);
+  }
+  // passage from a harbour to another one, or home. The boat moored at the pier comes along
+  function mooredAt(p) {
+    const [x, z] = fromPlace(p, 0, -28);
+    return buildings.filter((b) => BOATS[b.type] && b.type !== 'canoe').map((b) => [hypot(b.x - x, b.z - z), b]).filter(([d]) => d < 40).sort((a, b) => a[0] - b[0])[0]?.[1];
+  }
+  function voyage(id) {
+    const from = machOpenLast && placeById(machOpenLast), to = id === 'home' ? null : placeById(id); if (!from || (id !== 'home' && !to)) return;
+    const boat = mooredAt(from), [tx, ty, tz] = to ? ashore(to) : [SPAWN_XZ[0], max(landH(...SPAWN_XZ), 0), SPAWN_XZ[1]], secs = hypot(tx - from.x, tz - from.z) / PASSAGE;
+    for (let left = secs; left > 0; left--) weather.step(min(left, 1), tx, tz);
+    growTrees(secs); clouds.redraw(); dayTime = (dayTime + secs / DAY_LEN) % 1;
+    for (const k of ['fed', 'wet']) player.state[k] = max(min(player.state[k], 90), player.state[k] - secs * 0.4); // there is a little to eat aboard
+    if (boat) {
+      const c = BOATS[boat.type]; let at = to && berth(to, c.len, c.wid);
+      for (let k = 0; !at && k < 4000; k++) { const a = k * 2.39996, r = 20 + k * 0.09, x = tx + cos(a) * r, z = tz + sin(a) * r; if ([[0, 0], [9, 0], [-9, 0], [0, 9], [0, -9]].every(([u, v]) => landH(x + u, z + v) < -2.2)) at = [x, z, 0]; }
+      if (at) { [boat.x, boat.z, boat.rot] = at; boat.y = swellY(boat.x, boat.z, F[TIME]) + c.ride; boat.sail = 0; boat.lift = 0; rebuildBuildingBuffers(); }
+    }
+    F[CX] = tx; F[CY] = ty + EYE + 0.05; F[CZ] = tz; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = ty; if (to) F[YAW] = -to.rot;
+    placesAt = [1e9, 0]; revealFogAt(tx, tz); playSfx('splash');
+    player.showLoot(`⚓ ${to ? to.name : 'The Starting Islands'}, after ${max(1, round(secs / DAY_LEN * 24))} h at sea${boat ? ` with your ${PIECE_MAP[boat.type].name}` : ''}`, 3.4);
+    scheduleSave(); hudUI.sync();
+  }
+  // the canoe is carried in the pack: set down on the water you look at, and picked up again
+  function launchCanoe() {
+    if (sailingRaft || player.state.actionCooldown > 0) return;
+    player.state.actionCooldown = 0.4;
+    const flat = hypot(F[FX], F[FZ]) || 1, dx = F[FX] / flat, dz = F[FZ] / flat;
+    for (let t = 1.8; t < 6; t += 0.2) { // broadside on, clear of where you stand; along a stream
+      const x = F[CX] + dx * t, z = F[CZ] + dz * t, lv = boatLevel(x, z, F[TIME]);
+      if (F[CY] + F[FY] / flat * t > lv + 0.1) continue;
+      const run = current(x, z);
+      const b = { id: makeBuildingId(), type: 'canoe', x, y: lv + BOATS.canoe.ride, z, rot: run ? atan2(-run.vx, -run.vz) : -F[YAW] + PI / 2, matTier: null, hp: 100, maxHp: 100, cost: { canoe: 1 } };
+      if (landH(x, z) > boatLevel(x, z) - BOATS.canoe.draft - 0.05 || !boatClear(b, x, z)) continue;
+      if (!player.consumeIngredients({ canoe: 1 })) return;
+      buildings.push(b); rebuildBuildingBuffers(); playSfx('splash');
+      player.setStatus('🛶 [E] to get in · [R] to pick it up', 2); scheduleSave();
+      return;
+    }
+    player.setStatus('🛶 Look at open water close by to set it down', 1.8);
+  }
+  function takeCanoe(b) {
+    const i = buildings.indexOf(b); if (i < 0) return;
+    buildings.splice(i, 1);
+    if (sailingRaft === b) { sailingRaft = null; raftSpeed = 0; }
+    aimTarget = null;
+    player.addItem('canoe', 1); player.showLoot('🛶 Canoe picked up', 1.6);
+    rebuildBuildingBuffers(); playSfx('splash'); scheduleSave(); hudUI.sync();
+  }
+
+  // a stone or a log in the hand is no tool: it does what the bare hand would
+  const inHand = (def) => (def && !def.wclass && !['food', 'boat', 'build'].includes(def.kind) ? ITEMS.hands : def);
   function primaryAction() {
     if (drivingTank) {
       if (player.state.actionCooldown > 0) return;
@@ -2909,8 +3098,9 @@ async function boot() {
       hudUI.sync();
       return;
     }
-    const def = player.getSelectedDef();
+    const def = inHand(player.getSelectedDef());
     if (def.id === 'bucket') { useBucket(def); hudUI.sync(); return; }
+    if (def.kind === 'boat') { launchCanoe(); hudUI.sync(); return; }
     if (def.kind === 'build') {
       if (!buildPreview) return;
       if (buildPreview.piece.id === 'conveyor') {
@@ -2968,7 +3158,7 @@ async function boot() {
         return;
       }
       if (!buildPreview.ok) {
-        player.setStatus('Not enough materials', 1.2);
+        player.setStatus(BOATS[buildPreview.piece.id] && player.hasIngredients(buildPreview.cost || buildPreview.piece.cost) ? 'Too big for fresh water. A raft or a canoe will float here' : 'Not enough materials', 1.6);
         hudUI.sync();
         return;
       }
@@ -3034,7 +3224,7 @@ async function boot() {
       const ammoType = def.ammoType || (isLaser ? 'cell' : 'slug');
       const ammo = player.findBestAmmo(ammoType);
       if (!ammo) {
-        const msg = ammoType === 'arrow'
+        const msg = ammoType === 'stone' ? '🪨 Out of Stones — pick some up off the ground' : ammoType === 'arrow'
           ? '🏹 Out of Arrows — craft Flint Arrows (Logs + Stone + Feathers from birds)'
           : ammoType === 'bolt'
             ? '🎯 Out of Bolts — craft Crossbow Bolts (Feathers + Ingots/Plates)'
@@ -3082,7 +3272,7 @@ async function boot() {
           dmgType: ammo.dmgType || def.dmgType || 'pierce',
           splash: def.splash || 0,
           sz: def.splash ? 0.92 : isBow ? 0.34 : (def.wclass === 'crossbow' ? 0.42 : 0.52),
-          mat: ammo.mat || (isLaser ? 17 : 18),
+          mat: ammo.mat || (isLaser ? 17 : ammoType === 'stone' ? 16 : 18),
         });
       }
       playSfx(isLaser ? 'laser' : isGun ? 'cannon' : 'hit');
@@ -3097,7 +3287,7 @@ async function boot() {
       if (player.consumeSwing(def.staCost ?? 7, def.atkSpeed ?? 0.30)) { triggerVmSwing(def, true); shotBird(aimTarget.node.bird); aimTarget = null; hudUI.setTarget(null); }
       hudUI.sync(); return;
     }
-    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'sanctum_forge' && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'campfire' && aimTarget.node.type !== 'hearth' && aimTarget.node.type !== 'culinary_forge' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'boat' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'door' && aimTarget.node.type !== 'bed' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin' && aimTarget.node.type !== 'skeleton') {
+    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'harbor' && aimTarget.node.type !== 'landmark' && aimTarget.node.type !== 'sanctum_forge' && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'campfire' && aimTarget.node.type !== 'hearth' && aimTarget.node.type !== 'culinary_forge' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'boat' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'door' && aimTarget.node.type !== 'bed' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin' && aimTarget.node.type !== 'skeleton') {
       const { chunk, node } = aimTarget;
       if (def.id === 'hands' && canPick(node)) { player.state.actionCooldown = 0.3; triggerVmSwing(def, true); pickFruit(chunk, node); return; }
       if (node.type === 'tree' && def.id === 'hands') {
@@ -3112,7 +3302,7 @@ async function boot() {
         hudUI.sync();
         return;
       }
-      const isPickup = node.type === 'pebble' || node.type === 'frond' || node.type === 'coconut' || node.type === 'herb';
+      const isPickup = node.type === 'pebble' || node.type === 'frond' || node.type === 'branch' || node.type === 'coconut' || node.type === 'herb';
       const isManaHarvest = def.kind === 'mana' && node.type === 'crystal';
       if (isPickup) {
         player.state.actionCooldown = 0.16;
@@ -3204,6 +3394,10 @@ async function boot() {
         else if (specNote) player.setStatus(`${dm.icon} ${dmg} ${dm.label}${specNote}`, 1.2);
       }
       node.hp = max(0, node.hp - dmg);
+      if (node.type === 'fauna' && node.hp > 0) {
+        struck(chunk, node);
+        if (def.id === 'hands' && handTips > 0) { handTips--; player.setStatus('✊ Bare hands barely hurt it — a Sling needs only 5 Fiber, and throws Stones', 2.6); }
+      }
       player.gainSkillXp(node.type === 'tree' ? 'woodcutting' : node.type === 'fauna' ? 'combat' : 'mining', 4);
       playSfx(node.type === 'tree' || node.type === 'fauna' ? 'chop' : node.type === 'crystal' ? 'crystal' : 'mine');
       if (node.hp <= 0) {
@@ -3411,8 +3605,8 @@ async function boot() {
   $('btn-save').onclick = () => doSave(true);
   $('btn-export').onclick = async () => {
     const rec = await writeSave({
-      seed: WORLD_SEED, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
-      player: player.exportState(), buildings, explored: Array.from(explored), weather: weather.export(), burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(),
+      seed: WORLD_SEED, land: LAND, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
+      player: player.exportState(), buildings, explored: packCells(explored), weather: weather.export(), burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(),
     });
     if (!rec) return;
     const blob = new Blob([JSON.stringify(rec, null, 2)], { type: 'application/json' });
@@ -3484,7 +3678,7 @@ async function boot() {
             sailingRaft = null; raftSpeed = 0;
             rebuildBuildingBuffers();
             playSfx('splash');
-            player.setStatus(`Disembarked ${left} (Sail Down)`, 1.4);
+            player.setStatus(`Disembarked ${left}`, 1.4);
             break;
           }
           if (drivingTank) {
@@ -3494,6 +3688,13 @@ async function boot() {
             break;
           }
           if (machOpen) { toggleMach(null); break; }
+          if (!invOpen && !aimTarget) { // nothing nearer in the way
+            const on = buildings.find((b) => BOATS[b.type] && hypot(b.x - F[CX], b.z - F[CZ]) < BOATS[b.type].len && abs(F[GND] - b.y) < 0.8); // the boat you stand in
+            if (on) { board(on); break; }
+            const w = aimWater();
+            if (w === 'fresh') { if (player.drinkFresh()) { playSfx('splash'); scheduleSave(); } hudUI.sync(); break; }
+            if (w === 'salt' && player.state.wet < WET.full * 0.6) { player.setStatus('🌊 Salt water. It would only make you thirstier', 1.8); break; }
+          }
           if (!invOpen && canPick(aimTarget?.node)) { pickFruit(aimTarget.chunk, aimTarget.node); break; }
           if (!invOpen && aimTarget?.node?.type === 'tank') {
             drivingTank = aimTarget.node.building;
@@ -3525,13 +3726,14 @@ async function boot() {
               clouds.redraw();
               const slept = dayTime;
               dayTime = 0.27; // 06:30 dawn
-              const ate = player.state.fed > 0;
+              const ate = player.state.fed > 0 && player.state.wet > 0;
               if (ate) player.state.health = player.state.maxHealth; // nobody heals on an empty stomach
               player.state.fed = max(0, player.state.fed - ((0.27 - slept + 1) % 1) * DAY_LEN * 0.4);
+              player.state.wet = max(0, player.state.wet - ((0.27 - slept + 1) % 1) * DAY_LEN * 0.35);
               player.state.stamina = player.state.maxStamina;
               player.state.mana = player.state.maxMana;
               playSfx('mana');
-              player.showLoot(ate ? '🛏️ Slept until dawn · Spawn point set & Vitals restored!' : '🛏️ Slept until dawn, but too hungry to heal', 2.8);
+              player.showLoot(ate ? '🛏️ Slept until dawn · Spawn point set & Vitals restored!' : '🛏️ Slept until dawn, but too hungry or thirsty to heal', 2.8);
             } else {
               playSfx('craft');
               player.showLoot('🛏️ Respawn point set! (Rest here after dusk to sleep until dawn)', 2.4);
@@ -3541,10 +3743,7 @@ async function boot() {
             break;
           }
           if (!invOpen && aimTarget?.node?.type === 'boat') {
-            sailingRaft = aimTarget.node.building;
-            raftSpeed = 0;
-            playSfx('splash');
-            player.setStatus(`Boarded ${PIECE_MAP[sailingRaft.type].name} · Space Sail · W/S Row · A/D Steer · E Disembark`, 2.2);
+            board(aimTarget.node.building);
             break;
           }
           if (!invOpen && aimTarget?.node?.type === 'flotsam') { searchFlotsam(aimTarget.node.flotsam); break; }
@@ -3578,6 +3777,12 @@ async function boot() {
             toggleMach({ id: 'codex', type: 'codex' });
             break;
           }
+          if (!invOpen && aimTarget?.node?.type === 'harbor') { const p = placeById(aimTarget.node.id); player.discoverPlace(p); playSfx('mine'); toggleMach(aimTarget.node); break; }
+          if (!invOpen && aimTarget?.node?.type === 'landmark') {
+            const nd = aimTarget.node; if (nd.scanned || isHarvested(nd.id)) { nd.scanned = true; player.setStatus('You have surveyed the land from here', 1.6); break; }
+            nd.scanned = true; markHarvested(nd.id); player.discoverPlace(placeById(nd.id)); revealFogAt(nd.x, nd.z, 1500); mapHud?.markDirty?.();
+            playSfx('mana'); player.showLoot(`🗺 From ${nd.name} you chart the land for 1.5 km around`, 3.4); scheduleSave(); break;
+          }
           if (!invOpen && aimTarget?.node?.type === 'sanctum_forge') {
             if (player.discoverForge(aimTarget.node)) { mapHud?.markDirty?.(); scheduleSave(); }
             toggleMach(aimTarget.node);
@@ -3589,6 +3794,7 @@ async function boot() {
         ku = v;
         break;
       case 'Space':
+        if (v && !e.repeat && sailingRaft && BOATS[sailingRaft.type].paddled) break;
         if (v && !e.repeat && sailingRaft) {
           sailingRaft.sail = ((sailingRaft.sail || 0) + 1) % 4;
           const lbl = SAILS[sailingRaft.sail];
@@ -3662,6 +3868,7 @@ async function boot() {
             player.setStatus(`Material: ${m.icon} ${m.name} (${m.hp} HP · ${round(m.resist * 100)}% resist)`, 1.5);
             hudUI.sync();
           }
+          else if (e.code === 'KeyR' && !invOpen && (sailingRaft?.type === 'canoe' || (!sailingRaft && aimTarget?.node?.building?.type === 'canoe'))) takeCanoe(sailingRaft || aimTarget.node.building);
           else if (e.code === 'KeyR' && sailingRaft) {
             sailingRaft.sail = ((sailingRaft.sail || 0) + 1) % 4;
             const lbl = SAILS[sailingRaft.sail];
@@ -3851,8 +4058,15 @@ async function boot() {
         raftSpeed += (dr.speed * moveMult * (skb.sailSpeedMult || 1) - raftSpeed) * (1 - exp(-dt * boat.gain));
         if (abs(raftSpeed) > 1.2 && dr.speed) player.gainSkillXp('sailing', dt * 2.2);
         raftBumpCd = max(0, raftBumpCd - dt);
-        const nx = sailingRaft.x + rfx * raftSpeed * dt;
-        const nz = sailingRaft.z + rfz * raftSpeed * dt;
+        const cur = boat.fresh && current(sailingRaft.x, sailingRaft.z);
+        if (cur && boat.slim) { // a stream swings the bow round to run with it, and keeps you off the banks
+          const run = hypot(cur.vx, cur.vz), side = (-rfz * cur.vx + rfx * cur.vz) / run, along = (rfx * cur.vx + rfz * cur.vz) / run;
+          const turn = (along < -0.2 ? Math.sign(side || 1) : side) * min(run, 3) * (kl || kr ? 0.5 : 1.3) * (kb > 0 ? 0 : 1) * dt;
+          sailingRaft.rot -= turn; yaw += turn;
+        }
+        const push = cur ? 1.5 : 0;
+        const nx = sailingRaft.x + (rfx * raftSpeed + (cur ? cur.vx * push + cur.inX * 1.6 : 0)) * dt;
+        const nz = sailingRaft.z + (rfz * raftSpeed + (cur ? cur.vz * push + cur.inZ * 1.6 : 0)) * dt;
         if (boatClear(sailingRaft, nx, nz)) {
           sailingRaft.x = nx; sailingRaft.z = nz;
         } else if (abs(nx - sailingRaft.x) > 1e-4 && boatClear(sailingRaft, nx, sailingRaft.z)) {
@@ -3864,28 +4078,39 @@ async function boot() {
           raftSpeed = 0;
         }
         // The hull rides the waves as they are drawn, or rests on the sand; running down the face of one speeds it up
-        const lie = stepBoat(sailingRaft, dt, F[TIME], landH, dr.heel);
+        if (boat.foil) sailingRaft.lift = (sailingRaft.lift || 0) + (sstep(7, 12, raftSpeed) - (sailingRaft.lift || 0)) * (1 - exp(-dt * 1.2));
+        const lie = stepBoat(sailingRaft, dt, F[TIME], landH, dr.heel, boatLevel);
+        if (boat.slim && !waterAt(sailingRaft.x, sailingRaft.z) && landH(sailingRaft.x, sailingRaft.z) < -3 && sea.k > 1.15) { // a rough sea fills an open canoe
+          if (!swamp) player.setStatus('🌊 Your canoe is taking on water! Make for the shore', 3);
+          swamp += dt * (sea.k - 0.9) * 2;
+        } else swamp = max(0, swamp - dt);
         if (!lie.touch) raftSpeed -= 9.81 * lie.slope * boat.surf * dt;
         updateBuildingGroupInPlace(sailingRaft.type);
         // The view goes where the helm goes, but stays level: a horizon that rolls makes people ill
         [x, y, z] = onBoat(sailingRaft, 0, boat.eye, boat.helm);
-        vx = rfx * raftSpeed; vy = 0; vz = rfz * raftSpeed;
+        vx = rfx * raftSpeed + (cur ? cur.vx * push : 0); vy = 0; vz = rfz * raftSpeed + (cur ? cur.vz * push : 0);
         F[WALK] = 1; F[GND] = sailingRaft.y + boat.deck;
+        if (swamp > 14) { swamp = 0; sailingRaft = null; raftSpeed = 0; F[WALK] = 0; playSfx('splash'); player.showLoot('🌊 A wave tips you out of your canoe', 3); }
       } else if (F[WALK] && !chunkAt(F[CX], F[CZ])) {
         vx = vy = vz = 0; x = F[CX]; y = F[CY]; z = F[CZ];
       } else if (F[WALK]) {
-        const sp = (fast ? 9.2 : 4.4) * moveMult, k = 1 - exp(-dt * 8);
+        const pond = waterAt(F[CX], F[CZ]), wade = pond ? clamp((pond.level - (F[CY] - EYE)) / AFLOAT, 0, 1) : 0; // how deep you stand in fresh water: 1 is out of your depth
+        const sp = (fast ? 9.2 : 4.4) * moveMult * (1 - 0.5 * wade), k = 1 - exp(-dt * 8);
+        if (wade > 0.25 && wadeWas <= 0.25 && F[VY] <= 0) playSfx('splash');
+        wadeWas = wade;
         if (fast && moving) player.gainSkillXp('athletics', dt * 2.0);
         vx = F[VX] + ((sy * mf + cw * mr) * sp - F[VX]) * k;
         vz = F[VZ] + ((-cw * mf + sy * mr) * sp - F[VZ]) * k;
         vy = F[VY];
         x = F[CX] + vx * dt; y = F[CY]; z = F[CZ] + vz * dt;
+        if (wade > 0.4) { x += pond.vx * wade * 0.45 * dt; z += pond.vz * wade * 0.45 * dt; } // the current
         if (chunkAt(F[CX], F[CZ]) && !chunkAt(x, z)) { x = F[CX]; z = F[CZ]; }
         // Allow stepping up ~0.65 m ledges (foundations, stairs, low rocks) and jumping onto taller ledges
-        let g = ground(x, y + 0.2, z, 14);
+        const floorAt = (gx, gz) => { const g = ground(gx, y + 0.2, gz, 14), w = waterAt(gx, gz); return w && g > -1e8 && g < w.level - AFLOAT && y > w.level - 3 ? w.level - AFLOAT : g; }; // you float, head up, where it is deep
+        let g = floorAt(x, z);
         const footY = max(F[GND], y - EYE);
         if (g > footY + 0.65 + 1.2 * hypot(x - F[CX], z - F[CZ])) {
-          x = F[CX]; z = F[CZ]; vx = vz = 0; g = ground(x, y + 0.2, z, 14);
+          x = F[CX]; z = F[CZ]; vx = vz = 0; g = floorAt(x, z);
         }
         F[GND] = g;
         const lhWalk = landOver(x, y, z);
@@ -3953,7 +4178,8 @@ async function boot() {
         const moored = new Set();
         for (const b of buildings) {
           if (!BOATS[b.type] || b === sailingRaft || hypot(b.x - F[CX], b.z - F[CZ]) > 140) continue;
-          stepBoat(b, dt, F[TIME], landH); moored.add(b.type);
+          if (b.lift) b.lift = max(0, b.lift - dt * 0.6);
+          stepBoat(b, dt, F[TIME], landH, 0, boatLevel); moored.add(b.type);
         }
         for (const type of moored) updateBuildingGroupInPlace(type);
 
@@ -4030,6 +4256,7 @@ async function boot() {
                     hit = true;
                     const resM = MOB_RESIST[f.kind]?.[bType] ?? 1.0;
                     f.hp = max(0, f.hp - max(1, round(b.dmg * resM)));
+                    if (f.hp > 0) struck(ch, f);
                     if (b.siphonHp > 0) player.state.health = min(player.state.maxHealth, player.state.health + b.siphonHp);
                     playSfx('crystal');
                     if (f.hp <= 0) {
@@ -4301,6 +4528,7 @@ async function boot() {
         // Dynamic Spawners, Solitary Roamers, Mob Subtype AI & Enemy Bolts
         combatAI.tick({ dt, tNow, px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], canAggro, ciP, cjP, chunks, ckey,
           dark: isNightPred, lit: torchAt.on, lures: [...lightOrbs, ...buildings.filter((b) => b.type === 'campfire' && !b.out)] });
+        framePrey(dt, !dev.fly && !dev.noclip && !drivingTank, canAggro);
         nearPreds.length = 0;
         for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
           const ch = chunks.get(ckey(ciP + di, cjP + dj));
@@ -4352,7 +4580,7 @@ async function boot() {
             ai.yaw += clamp(diff, -turnRate * dt, turnRate * dt);
             const nx = ai.x + cos(ai.yaw) * sp * dt;
             const nz = ai.z + sin(ai.yaw) * sp * dt;
-            const nh = landH(nx, nz);
+            const nh = footing(nx, nz);
             if (nh > -0.35) { ai.x = nx; ai.y = nh; ai.z = nz; }
           };
 
@@ -4476,6 +4704,7 @@ async function boot() {
           sailingRaft = null; drivingTank = null; raftSpeed = 0; tankSpeed = 0;
           calmTimer = 3.5; // brief respawn grace while chunks settle
           player.state.fed = max(player.state.fed, FED.respawn); player.state.starve = 0;
+          player.state.wet = max(player.state.wet, WET.respawn); player.state.parch = 0;
           player.state.health = player.state.maxHealth;
           player.state.stamina = player.state.maxStamina;
           player.state.mana = player.state.maxMana;
@@ -4515,6 +4744,7 @@ async function boot() {
           swimmingFast: Boolean(!F[WALK] && wantFast),
           moving,
           inWater: submerged,
+          heat: heatAt(F[CX], F[CZ]),
         });
         raycastNodes();
         updateBuildPreview();
@@ -4526,7 +4756,8 @@ async function boot() {
           let wDeg = (windAngle * 180 / PI) % 360; if (wDeg < 0) wDeg += 360;
           const wDir = COMPASS[round(wDeg / 45) % 8];
           const ctrl = (sailingRaft.sail || 0) === 0 ? '[W/S] Row Fwd/Back · [SPACE] Raise Sail' : '[SPACE] Sail · [A/D] Steer';
-          hudUI.syncActionHint(`${PIECE_MAP[sailingRaft.type].icon} ${sName} · ${abs(raftSpeed).toFixed(1)} m/s · 🌬 Wind ${wDir} (${sailWindLbl}) · ${ctrl} · [E] Disembark`);
+          if (BOATS[sailingRaft.type].paddled) hudUI.syncActionHint(`🛶 CANOE · ${hypot(F[VX], F[VZ]).toFixed(1)} m/s · [W/S] Paddle · [A/D] Steer · [E] Get Out · [R] Pick Up`);
+          else hudUI.syncActionHint(`${PIECE_MAP[sailingRaft.type].icon} ${sName} · ${abs(raftSpeed).toFixed(1)} m/s · 🌬 Wind ${wDir} (${sailWindLbl}) · ${ctrl} · [E] Disembark`);
         } else if (gliding) {
           hudUI.syncActionHint('🪂 Mana Gliding · Release [SPACE] to drop');
         } else if (selDef?.ammoType) {
@@ -4542,7 +4773,8 @@ async function boot() {
           const c = Math.round(sp.cost * (player.state.research.t3 ? 0.75 : 1));
           hudUI.syncActionHint(`${sp.icon} ${sp.name} (${c} MP) · [LMB] Cast · [R] Switch`);
         } else {
-          hudUI.syncActionHint('');
+          const st = player.state, fl = st.carry.drink, dry = !aimTarget && (st.wet < WET.full - 30 || (fl && fl.water < ITEMS[fl.id].sips));
+          hudUI.syncActionHint(dry && aimWater() === 'fresh' ? `💧 [E] Drink${fl && fl.water < ITEMS[fl.id].sips ? ' and fill your flask' : ''}` : '');
         }
         hudUI.sync();
       }
@@ -4720,6 +4952,7 @@ async function boot() {
     F[CX] = saved.pos[0]; F[CY] = saved.pos[1]; F[CZ] = saved.pos[2];
     F[YAW] = saved.yaw || 0; F[PIT] = saved.pitch || 0;
     F[WALK] = saved.walk ? 1 : 0; F[GND] = saved.gnd ?? (saved.pos[1] - EYE);
+    if (isleAt(F[CX], F[CZ]) > 0 && F[CY] < landH(F[CX], F[CZ])) { F[GND] = landH(F[CX], F[CZ]); F[CY] = F[GND] + EYE; F[WALK] = 1; } // an island has risen where they were at sea
     if (typeof saved.dayTime === 'number') dayTime = saved.dayTime;
     if (saved.weather) { weather = createWeather(WORLD_SEED, saved.weather); weather.step(0.01, F[CX], F[CZ]); }
     burning = startBurning(saved.burnt); orchard = startOrchard(saved.picked); planting = startPlanting(saved.planted); flotsam = startFlotsam(saved.flotsam);
@@ -4729,7 +4962,16 @@ async function boot() {
       rebuildBuildingBuffers();
     }
     if (Array.isArray(saved.explored)) {
-      for (const k of saved.explored) explored.add(k);
+      unpackCells(saved.explored, explored);
+    }
+    if (saved.land !== LAND) { // made when the world was smaller: beyond the starting islands nothing is where it was
+      await backupSave('before-rescale');
+      for (const k of explored) { const [x, z] = k.split(','); if (hypot(x, z) * FOG_CELL > ARCHIPELAGO_R) explored.delete(k); }
+      if (player.state.spawnPos && hypot(player.state.spawnPos[0], player.state.spawnPos[2]) > ARCHIPELAGO_R) player.state.spawnPos = null;
+      if (hypot(F[CX], F[CZ]) > ARCHIPELAGO_R) {
+        [F[CX], F[CZ]] = SPAWN_XZ; F[GND] = await groundY(...SPAWN_XZ); F[CY] = F[GND] + EYE; F[WALK] = 1; F[VX] = F[VY] = F[VZ] = 0;
+      }
+      player.showLoot('🗺 The world has grown. Only the starting islands are as you left them', 8);
     }
     revealFogAt(F[CX], F[CZ], 150);
     hudUI.sync();

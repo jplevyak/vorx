@@ -3,7 +3,8 @@
 // ============================================================================
 import { abs, atan2, clamp, cos, floor, hypot, max, min, qAxis, qFromY, qMul, round, sin, TAU } from '../engine/math.js';
 import { CREATURES, creatureSeed } from '../world/creatures.js';
-import { cardinalAt, landH } from '../world/terrain.js';
+import { cardinalAt } from '../world/terrain.js';
+import { footing as landH } from '../world/water.js';
 import { stepMoth } from './moth.js';
 import { SPAWNER_DEFS, MOB_DEFS, rollStars, starStats } from './encounters.js';
 

@@ -4,7 +4,7 @@
 // Drawn from the seed and the lie of the land alone, like wrecks.js. The rock is hollowed out by dens() in wgsl.js, from the spheres strung along `path`
 import { CHK, PI, TAU, abs, clamp, cos, floor, hypot, max, min, mix, sin } from '../engine/math.js';
 import { isInsideDungeon } from './dungeons.js';
-import { hash2u, landH } from './terrain.js';
+import { hash2u, rawH as landH } from './terrain.js';
 import { wrecksNear } from './wrecks.js';
 
 const CELL = 260, ODDS = 0.8, REACH = 62, BED = -3.4; // metres between chances; share that may hold one; the most one can span; depth of the sea bed at the mouth

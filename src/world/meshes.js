@@ -795,7 +795,14 @@ export function meshBuilding(type) {
   if (isCarpentry(type)) { const w = meshCarpentry(type); if (type === 'raft') addSail(w, -0.78, 2.25, 3.9, 1.72, -0.35); return w; }
   if (isMasonry(type)) return meshMasonry(type); if (isMasonry('stone_' + type)) return meshMasonry('stone_' + type); if (isMachine(type)) return meshMachine(type);
   const m = new Mesh();
-  if (type === 'outrigger') {
+  if (type === 'canoe') {
+    // Canoe: a light open hull with a thwart and two seats, and a paddle laid along it
+    addHull(m, { len: 2.3, beam: 0.44, keel: -0.13, gun: 0.36, sheer: 0.24, deck: 0.1 });
+    for (const [z, w] of [[-1.15, 0.62], [0, 0.82], [0.95, 0.68]]) addBox(m, 0, 0.29, z, w, 0.035, z ? 0.2 : 0.08, partCode(BOARD, 0));
+    for (let k = -3; k <= 3; k++) { const z = k * 0.5 + 0.2, b = 0.41 * (1 - (abs(z) / 2.3) ** 2.4) ** 0.8; m.tube([-1, -0.6, 0, 0.6, 1].map((u) => [u * b * 0.93, 0.115 + 0.2 * u ** 4, z]), () => 0.016, 5, true, () => partCode(POLE, 0)); } // ribs
+    m.tube([[0.2, 0.34, -0.9], [0.24, 0.34, 0.5]], () => 0.018, 6, true, () => partCode(POLE, 2));
+    addBox(m, 0.26, 0.345, 0.72, 0.15, 0.022, 0.46, partCode(BOARD, 2));
+  } else if (type === 'outrigger') {
     // Outrigger Canoe: a slim hull held upright by a float on either side, with a small square sail
     addHull(m, { len: 3, beam: 0.46, keel: -0.24, gun: 0.46, sheer: 0.34, deck: 0.18 });
     for (const sx of [-1.7, 1.7]) m.tube([-1.95, -1.6, -0.9, 0, 0.9, 1.6, 1.95].map((z) => [sx, 0.02 + 0.05 * z * z * 0.6, z]), (k) => [0.03, 0.11, 0.15, 0.16, 0.15, 0.11, 0.03][k], 10, true, () => partCode(POLE, 2));
@@ -814,8 +821,43 @@ export function meshBuilding(type) {
     m.tube([[0, 0.5, -0.5], [0, 6.9, -0.5]], (k) => [0.12, 0.07][k], 10, true, () => partCode(POLE, 1));
     m.tube([[-2.15, 6.54, -0.62], [0, 6.58, -0.62], [2.15, 6.54, -0.62]], (k) => [0.05, 0.075, 0.05][k], 8, true, () => partCode(POLE, 0)); // yard
     addSail(m, -0.72, 4.1, 6.5, 3.4, -0.45);
-    for (const z of [-4.3, 4.3]) m.tube([[0, 6.8, -0.5], [0, 1.5, z]], () => 0.016, 4, true, () => partCode(ROPE, 1)); // stays
+    for (const z of [-4.3, 4.3]) m.tube([[0, 6.88, -0.5], [0, 1.5, z]], () => 0.016, 4, true, () => partCode(ROPE, 1)); // stays, made fast above the yard so as to pass over the sail
     m.tube([[1.2, 1.5, 3.2], [1.42, 0.5, 3.5], [1.5, -0.75, 3.85]], (k) => [0.045, 0.05, 0.13][k], 8, true, () => partCode(POLE, 1)); // steering oar
+  } else if (type === 'clipper') {
+    // Clipper: a deep, long hull with a bowsprit, a raised stern, and two masts each with a tall square sail
+    addHull(m, { len: 6.4, beam: 1.65, keel: -0.95, gun: 1.3, sheer: 0.7, deck: 0.8 });
+    for (const z of [-5, -3.6, 0, 3.2]) addBox(m, 0, 0.84, z, 1.5 - abs(z) * 0.12, 0.05, 0.16, partCode(BOARD, 0)); // deck beams
+    addBox(m, 0, 0.98, -0.35, 1.0, 0.32, 1.2, partCode(BOARD, 2)); addBox(m, 0, 1.17, -0.35, 1.12, 0.06, 1.32, partCode(BOARD, 0)); // hatch
+    m.tube([[0, 1.75, -5.7], [0, 2.3, -7.2], [0, 2.75, -8.4]], (k) => [0.13, 0.1, 0.06][k], 8, true, () => partCode(POLE, 2)); // bowsprit
+    for (const z of [-2.2, 1.5]) {
+      addBox(m, 0, 0.92, z, 0.55, 0.24, 0.55, partCode(BOARD, 2));
+      m.tube([[0, 0.7, z], [0, 4, z], [0, 7.3, z]], (k) => [0.15, 0.12, 0.06][k], 10, true, () => partCode(POLE, 1));
+      m.tube([[-2.3, 6.54, z - 0.13], [0, 6.58, z - 0.13], [2.3, 6.54, z - 0.13]], (k) => [0.05, 0.08, 0.05][k], 8, true, () => partCode(POLE, 0));
+      addSail(m, z - 0.23, 4.4, 6.5, 3.4, -0.45);
+      for (const s of [-1, 1]) for (const d of [0.5, 1.2]) m.tube([[0, 6.3, z], [s * 1.5, 1.45, z + d]], () => 0.016, 4, true, () => partCode(ROPE, 1)); // shrouds
+    }
+    m.tube([[0, 7.1, -2.2], [0, 2.7, -8.3]], () => 0.016, 4, true, () => partCode(ROPE, 1)); m.tube([[0, 7.1, 1.5], [0, 2.0, 6.2]], () => 0.016, 4, true, () => partCode(ROPE, 1));
+    m.tube([[0, 0.8, 3.5], [0, 1.5, 3.5]], () => 0.06, 8, true, () => partCode(POLE, 1)); // the wheel, on its post
+    m.tube(Array.from({ length: 17 }, (_, i) => [0.42 * cos(i * TAU / 16), 1.55 + 0.42 * sin(i * TAU / 16), 3.42]), () => 0.03, 6, false, () => partCode(POLE, 0));
+    for (let i = 0; i < 4; i++) { const a = i * PI / 4, c = 0.52 * cos(a), s = 0.52 * sin(a); m.tube([[-c, 1.55 - s, 3.42], [c, 1.55 + s, 3.42]], () => 0.018, 5, true, () => partCode(POLE, 0)); }
+    addBox(m, 0, 0.65, 6.52, 0.09, 2.3, 0.5, partCode(BOARD, 1)); // rudder
+  } else if (type === 'foilship') {
+    // Foilship: two slim hulls joined by a deck, a tall sail over each, and iron wings below that lift it clear at speed
+    for (const s of [-1, 1]) {
+      const from = m.p.length;
+      addHull(m, { len: 5.8, beam: 0.5, keel: -0.42, gun: 0.72, sheer: 0.4, deck: 0.45 });
+      for (let i = from; i < m.p.length; i += 3) m.p[i] += s * 2.4;
+      m.tube([[s * 2.4, 0.4, -1.2], [s * 2.4, 4, -1.2], [s * 2.4, 7.1, -1.2]], (k) => [0.12, 0.1, 0.05][k], 10, true, () => partCode(POLE, 1));
+      m.tube([[s * 2.4 - 1.35, 6.54, -1.33], [s * 2.4 + 1.35, 6.54, -1.33]], () => 0.055, 8, true, () => partCode(POLE, 0));
+      const at = m.p.length; addSail(m, -1.43, 2.5, 6.5, 3.4, -0.45); for (let i = at; i < m.p.length; i += 3) m.p[i] += s * 2.4;
+      for (const z of [-5.3, 3.6]) m.tube([[s * 2.4, 7.05, -1.2], [s * 2.4, 0.95, z]], () => 0.016, 4, true, () => partCode(ROPE, 1));
+      for (const z of [-2.8, 3.4]) addBox(m, s * 2.4, -0.68, z, 0.07, 0.75, 0.42, 0.6); // the legs of the wings
+    }
+    for (const z of [-2.8, 3.4]) addBox(m, 0, -1.02, z, 5.7, 0.06, 0.5, 0.6); // the wings
+    for (const z of [-2.3, -0.4, 1.5, 3]) m.tube([[-2.5, 0.55, z], [2.5, 0.55, z]], () => 0.09, 8, true, () => partCode(POLE, 0));
+    for (let i = 0; i < 17; i++) addBox(m, 0, 0.67, -2.42 + i * 0.34, 4.3, 0.05, 0.31, partCode(BOARD, 0)); // deck
+    m.tube([[-2.4, 6.9, -1.2], [2.4, 6.9, -1.2]], () => 0.05, 8, true, () => partCode(POLE, 0));
+    m.tube([[0, 0.7, 1.9], [0, 1.45, 1.75]], () => 0.045, 8, true, () => partCode(POLE, 1)); m.tube([[-0.45, 1.45, 1.75], [0.45, 1.45, 1.75]], () => 0.035, 6, true, () => partCode(POLE, 0)); // tiller bar
   } else if (type === 'campfire') {
     // Tier-1 Campfire: ring of field stones, a bed of coals and logs leant together (the flames: shaders/fire.js)
     for (let i = 0; i < 10; i++) {
@@ -1230,7 +1272,7 @@ export function meshLeopard() {
 export const VM_PARTS = [
   'hand', 'hand_half', 'hand_fist', 'haft', 'crude_haft', 'axe_head', 'crude_axe_head', 'pick_head', 'hammer_head',
   'sword_hilt', 'sword_blade', 'shortsword_blade', 'mace_head', 'spear_head',
-  'staff_head', 'wand_shaft', 'wand_gem', 'torch_head', 'bucket', 'bucket_water', 'gun_body', 'bow_body', 'crossbow_body',
+  'staff_head', 'wand_shaft', 'wand_gem', 'torch_head', 'bucket', 'bucket_water', 'gun_body', 'bow_body', 'crossbow_body', 'sling',
 ];
 
 export function meshViewmodel(kind) {
@@ -1419,6 +1461,11 @@ export function meshViewmodel(kind) {
     m.tube([[0, 0.032, -0.12], [0, 0.032, -0.36]], () => 0.018, 8, true, () => 0.28);
     // Top sight rail
     box(-0.012, 0.058, -0.11, 0.012, 0.076, 0.02, 0.45);
+  } else if (kind === 'sling') {
+    // two plaited cords from the hand down to a cradle with a stone in it
+    for (const s of [-1, 1]) m.tube([[0.012 * s, 0.10, 0], [0.018 * s, 0.02, 0], [0.034 * s, -0.12, -0.01], [0.052 * s, -0.25, -0.02], [0.046 * s, -0.31, -0.02]], () => 0.007, 6, true, (k) => 0.24 + 0.04 * (k & 1));
+    m.tube([[-0.05, -0.30, -0.02], [-0.03, -0.335, -0.02], [0, -0.35, -0.02], [0.03, -0.335, -0.02], [0.05, -0.30, -0.02]], (k) => [0.012, 0.03, 0.036, 0.03, 0.012][k], 8, true, () => 0.3);
+    m.tube([[0, 0.08, 0], [0, 0.13, 0]], () => 0.022, 7, true, () => 0.2);
   } else if (kind === 'bow_body') {
     // Curved hunting bow limbs + grip
     m.tube([
@@ -1496,12 +1543,18 @@ export function meshElephantEar() {
   return m;
 }
 
-// Fallen Palm Frond lying on the ground (pickable by hand to craft Crude Axe & Crude Bag)
-export function meshFallenFrond() {
+// Fallen Palm Frond lying on the ground (pickable by hand to craft Crude Axe & Crude Bag): 0 bowed, 1 with a snapped
+// midrib, 2 dried and curling up at the tip. The shader bends each one a little further (lieBend).
+export const FROND_KINDS = 3;
+export function meshFallenFrond(k) {
   const m = new Mesh(), lm = new LeafMesh();
-  const path = (u) => [-0.9 + 1.85 * u, 0.09 + 0.10 * sin(u * PI), 0];
-  m.tube([path(0), path(0.3), path(0.6)], (k) => 0.028 - 0.009 * k, 4, true, () => -0.3); // woody midrib butt
-  leafStrip(lm, { path, yaw: 0, width: 0.95, sag: 0.06, cell: CELLS.palm[0], segs: 6, aux: (u) => 0.12 + 0.75 * u });
+  const path = [
+    (u) => [-0.9 + 1.85 * u, 0.09 + 0.10 * sin(u * PI), 0.16 * u * u - 0.05],
+    (u) => { const o = max(0, u - 0.46); return [-0.9 + 1.85 * u - 0.12 * o, 0.09 + (o ? 0.13 * (1 - o / 0.54) : 0.13 * u / 0.46), -0.42 * o + 0.05]; },
+    (u) => [-0.9 + 1.75 * u, 0.08 + 0.06 * sin(u * PI) + 0.24 * max(0, u - 0.55) ** 1.5, 0.07 * sin(u * 5)],
+  ][k];
+  m.tube([0, 0.15, 0.3, 0.46, 0.6].map(path), (i) => 0.028 - 0.0045 * i, 4, true, () => -0.3); // woody midrib butt
+  leafStrip(lm, { path, yaw: 0, width: [0.95, 0.9, 0.8][k], sag: [0.06, 0.07, 0.04][k], roll: [0.03, -0.05, 0.06][k], cell: [CELLS.torn[0], CELLS.torn[1], CELLS.palm[1]][k], segs: 8, aux: (u) => 0.12 + 0.75 * u });
   m.leaves = lm.build();
   return m;
 }

@@ -3,6 +3,9 @@
 // ============================================================================
 import { abs, ceil, clamp, cos, floor, mix, PI, round, sin, sstep, TAU } from '../engine/math.js';
 import { biomeAt, regionName, WORLD_SEED } from '../world/terrain.js';
+import { isWet } from '../world/water.js';
+import { RING_R, ringMid } from '../world/rings.js';
+import { placeById } from '../world/places.js';
 
 export const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const num = (v) => (v < 0 ? '−' : '') + abs(round(v));
@@ -15,7 +18,8 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
   const $ = (id) => document.getElementById(id);
   const mmC = $('n'), mg = mmC.getContext('2d'), mmBox = $('nm'), mmTxt = $('nc'), MMR = 420;
   const wgC = $('wc'), wg = wgC.getContext('2d'), wgBox = $('wg'), wgTxt = $('wt');
-  const bmC = $('bc'), bg = bmC.getContext('2d'), bmBox = $('bm'), BMR = 2000, BMG = 500;
+  const bmC = $('bc'), bg = bmC.getContext('2d'), bmBox = $('bm');
+  const ZOOM = [[2000, 500], [8000, 2000], [RING_R[3] * 1.06, 5000]]; let zoom = 0, [BMR, BMG] = ZOOM[0]; // how far the map reaches, and its grid
 
   let mmDirty = true, bmDirty = true;
   let wgPx = 0, wgT = 0;
@@ -96,6 +100,8 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
           gr = mix(54, 178, sh) * (1 - 0.35 * t);
           bl = mix(78, 188, sh) * (1 - 0.25 * t);
           if (b.mystic > 0.5) { r = mix(r, 72, 0.35); bl = mix(bl, 145, 0.35); }
+        } else if (isWet(wx, wz, 0.5)) {
+          r = 52; gr = 138; bl = 196;
         } else if (h < 2.8) {
           r = 228; gr = 208; bl = 158;
         } else if (b.mystic > 0.52) {
@@ -264,13 +270,13 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
     }
     const px = st.x, pz = st.z;
     onMoveReveal(px, pz);
-    if (bmDirty || abs(px - bmCx) > 120 || abs(pz - bmCz) > 120) {
+    if (bmDirty || abs(px - bmCx) > BMR * 0.06 || abs(pz - bmCz) > BMR * 0.06) {
       bmDirty = false;
       bmCx = px; bmCz = pz;
-      paintBiomeMap(bmOff, bmCx, bmCz, BMR + 200, 220);
+      paintBiomeMap(bmOff, bmCx, bmCz, BMR * 1.1, 220);
     }
     bg.setTransform(1, 0, 0, 1, 0, 0);
-    const ox = (bmCx - px) * s, oz = (bmCz - pz) * s, half = (BMR + 200) * s;
+    const ox = (bmCx - px) * s, oz = (bmCz - pz) * s, half = BMR * 1.1 * s;
     bg.drawImage(bmOff, c + ox - half, c + oz - half, half * 2, half * 2);
     readSky(st);
     bg.drawImage(rainC, c + (rainX - px) * s - S / 2, c + (rainZ - pz) * s - S / 2, S, S);
@@ -283,20 +289,20 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
     bg.setLineDash([6 * dp, 5 * dp]);
     bg.lineWidth = 1.4 * dp;
     bg.strokeStyle = '#7ff3ff55';
-    for (const rad of [620, 1500, 3000]) {
+    for (const rad of RING_R) {
       bg.beginPath(); bg.arc(ox0, oz0, rad * s, 0, TAU); bg.stroke();
     }
     bg.setLineDash([]);
     bg.font = bmF[0]; bg.textAlign = 'center'; bg.textBaseline = 'middle';
-    const labels = [
-      ['⚙ IRON DOMINION (N)', 0, -1100, '#fbbf24'],
-      ['☀ SOLARIS LATTICE (S)', 0, 1100, '#38bdf8'],
-      ['🔮 OBSIDIAN CONCLAVE (W)', -1100, 0, '#c084fc'],
-      ['🌿 VERDANT COMMUNION (E)', 1100, 0, '#4ade80'],
-      ['⚔ NE WAR ZONE', 950, -950, '#fca5a5cc'],
-      ['⚔ NW WAR ZONE', -950, -950, '#fca5a5cc'],
-      ['⚔ SE WAR ZONE', 950, 950, '#fca5a5cc'],
-      ['⚔ SW WAR ZONE', -950, 950, '#fca5a5cc'],
+    const m1 = ringMid(1), w1 = m1 * 0.7071, labels = [
+      ['⚙ IRON DOMINION (N)', 0, -m1, '#fbbf24'],
+      ['☀ SOLARIS LATTICE (S)', 0, m1, '#38bdf8'],
+      ['🔮 OBSIDIAN CONCLAVE (W)', -m1, 0, '#c084fc'],
+      ['🌿 VERDANT COMMUNION (E)', m1, 0, '#4ade80'],
+      ['⚔ NE WAR ZONE', w1, -w1, '#fca5a5cc'],
+      ['⚔ NW WAR ZONE', -w1, -w1, '#fca5a5cc'],
+      ['⚔ SE WAR ZONE', w1, w1, '#fca5a5cc'],
+      ['⚔ SW WAR ZONE', -w1, w1, '#fca5a5cc'],
     ];
     for (const [txt, lx, lz, col] of labels) {
       if (fogVis(lx, lz) < 0.25) continue;
@@ -305,6 +311,13 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
         bg.fillStyle = '#031520b8'; bg.fillRect(sx - 74 * dp, sy - 9 * dp, 148 * dp, 18 * dp);
         bg.fillStyle = col; bg.fillText(txt, sx, sy);
       }
+    }
+    for (const id of st.places || []) {
+      const p = placeById(id); if (!p) continue;
+      const sx = c + (p.x - px) * s, sy = c + (p.z - pz) * s; if (sx < 14 || sx > S - 14 || sy < 14 || sy > S - 14) continue;
+      bg.fillStyle = '#031520d0'; bg.beginPath(); bg.arc(sx, sy, 8 * dp, 0, TAU); bg.fill();
+      bg.fillStyle = p.type === 'harbor' ? '#ffd58a' : '#e8fbff'; bg.fillText(p.type === 'harbor' ? '⚓' : p.type === 'isles' ? '◆' : '▲', sx, sy);
+      if (BMR < 5000) { bg.fillStyle = '#031520cc'; bg.fillRect(sx - 56 * dp, sy + 9 * dp, 112 * dp, 14 * dp); bg.fillStyle = '#e8fbff'; bg.fillText(p.name, sx, sy + 16 * dp); }
     }
     // Permanent pins for discovered Fixed Sanctum Forges
     const forges = st.discoveredForges || [];
@@ -326,10 +339,10 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
     compass(bg, 'N', c, 20 * dp, dp, '#ff6b6b'); compass(bg, 'S', c, S - 34 * dp, dp, '#e8fbff');
     compass(bg, 'E', S - 20 * dp, c, dp, '#e8fbff'); compass(bg, 'W', 56 * dp, c, dp, '#e8fbff');
     bg.font = bmF[3]; bg.textAlign = 'left'; bg.textBaseline = 'top'; bg.fillStyle = '#fff';
-    bg.fillText(`WORLD MAP (SEED ${WORLD_SEED}) · ${fmtClock(st.dayTime)} · J CODEX · M CLOSE`, 12 * dp, 10 * dp);
-    const bw = 500 * s, bx = S - 16 * dp - bw, by = S - 30 * dp;
+    bg.fillText(`WORLD MAP (SEED ${WORLD_SEED}) · ${fmtClock(st.dayTime)} · WHEEL ZOOM · J CODEX · M CLOSE`, 12 * dp, 10 * dp);
+    const bw = BMG * s, bx = S - 16 * dp - bw, by = S - 30 * dp;
     bg.fillStyle = '#e8fbff'; bg.fillRect(bx, by, bw, 2 * dp); bg.fillRect(bx, by - 4 * dp, dp, 6 * dp); bg.fillRect(bx + bw - dp, by - 4 * dp, dp, 6 * dp);
-    bg.textAlign = 'center'; bg.textBaseline = 'bottom'; bg.fillText('500 m', bx + bw / 2, by - 4 * dp);
+    bg.textAlign = 'center'; bg.textBaseline = 'bottom'; bg.fillText(BMG < 1000 ? `${BMG} m` : `${BMG / 1000} km`, bx + bw / 2, by - 4 * dp);
     drawForecast(st, S, dp);
     arrow(bg, c, 1.6 * dp, st.yaw);
   }
@@ -337,6 +350,7 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
   return {
     mmBox, bmBox,
     markDirty: () => { mmDirty = true; bmDirty = true; },
+    zoomBy: (d) => { const z = clamp(zoom + d, 0, ZOOM.length - 1); if (z !== zoom) { zoom = z; [BMR, BMG] = ZOOM[z]; bmDirty = true; skyT = -1e9; } },
     minimap, windGauge, bigMap,
   };
 }

@@ -4,13 +4,13 @@
 import { ITEMS, RESEARCH_TIERS } from '../game/items.js';
 import { AUGMENTS, AUG_SLOT_META } from '../game/augments.js';
 import { SKILL_DEFS } from '../game/skills.js';
+import { ringCentre } from '../world/terrain.js';
 
 const CARDINALS = {
   N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0],
   NE: [0.7071, -0.7071], NW: [-0.7071, -0.7071],
   SE: [0.7071, 0.7071], SW: [-0.7071, 0.7071],
 };
-const RING_DIST = [0, 950, 1950, 3400];
 
 const COMMANDS = [
   'help', 'tp', 'fly', 'noclip', 'speed', 'creative', 'god', 'heal',
@@ -66,7 +66,7 @@ export function createDevConsole(api) {
       switch (cmd) {
         case 'help':
           print('Movement: tp <x> <z> [y] | tp <N|S|E|W|NE|NW|SE|SW> [0..3] | fly | noclip | speed <mult>');
-          print('Creative: creative | god | heal | hunger <0..100> | give <item|mats|all> [qty] | clearinv [all]');
+          print('Creative: creative | god | heal | hunger <0..100> | thirst <0..100> | give <item|mats|all> [qty] | clearinv [all]');
           print('World:    time <0..24> | wind <deg> [0..1] | wind auto | weather [clear|fair|cloudy|overcast|rain|snow|storm|drystorm|fog|auto] | lightning [tree] | burn | grow [days] | birds <name> [metres] | crate [broken|find] | wreck | save | clearbuildings | resetworld [seed]');
           print('Progress: research <all|t1..t4|reset> | upgrade <all|tunic|satchel|amulet|glider|reset>');
           print('Debug:    debug [on|off] | inspect | biome | spawn <mob|spawner> [0..2] | clear');
@@ -97,13 +97,13 @@ export function createDevConsole(api) {
           break;
         }
         case 'tp': {
-          if (!args.length) { print('Usage: tp <x> <z> [y]  or  tp <N|S|E|W|NE|NW|SE|SW> [ring 0..3]', 'err'); break; }
+          if (!args.length) { print('Usage: tp <x> <z> [y]  or  tp <N|S|E|W|NE|NW|SE|SW> [ring 0..3]  or  tp <port|landmark> <dir> [ring 1..3] [1|2]  or  tp isles [1=nearest..80]', 'err'); break; }
+          if (args[0] === 'isles') { print(api.tpIsles(parseInt(args[1], 10) || 1) || 'None there', 'ok'); break; }
+          if (args[0] === 'port' || args[0] === 'landmark') { print(api.tpPlace(args[0], (args[1] || 'N').toUpperCase(), parseInt(args[2], 10) || 1, args[3] === '2') || 'None there', 'ok'); break; }
           const dir = args[0].toUpperCase();
           if (CARDINALS[dir]) {
             const ring = Math.max(0, Math.min(3, parseInt(args[1] ?? '1', 10) || 1));
-            const dist = RING_DIST[ring];
-            const tx = Math.round(CARDINALS[dir][0] * dist);
-            const tz = Math.round(CARDINALS[dir][1] * dist);
+            const [tx, tz] = ringCentre(...CARDINALS[dir], ring); // the middle of the ring that way
             const pos = api.teleport(tx, tz, null);
             print(`Teleported to ${dir} Ring ${ring} → (${pos[0].toFixed(1)}, ${pos[1].toFixed(1)}, ${pos[2].toFixed(1)})`, 'ok');
           } else {
@@ -154,6 +154,13 @@ export function createDevConsole(api) {
           const pct = Number(args[0]);
           if (!args.length || !(pct >= 0 && pct <= 100)) { print('Usage: hunger <0..100>  (how full you are)', 'err'); break; }
           api.setFed(pct); print(`Food at ${pct}%`, 'ok');
+          break;
+        }
+
+        case 'thirst': {
+          const pct = Number(args[0]);
+          if (!args.length || !(pct >= 0 && pct <= 100)) { print('Usage: thirst <0..100>  (how much water is left in you)', 'err'); break; }
+          api.setWet(pct); print(`Water at ${pct}%`, 'ok');
           break;
         }
 

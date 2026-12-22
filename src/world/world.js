@@ -12,14 +12,17 @@ import {
 import { wrecksNear } from './wrecks.js';
 import { caveCuts, cavesNear } from './caves.js';
 import { landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone } from './terrain.js';
+import { isWet, waterAt, waterCuts } from './water.js';
 import { isHarvested } from '../engine/save.js';
 import { pickLoreForLocation, CASTAWAY_JOURNALS } from '../game/lore.js';
 import { SPAWNER_DEFS, pickSpawnerKind, pickSolitaryMob } from '../game/encounters.js';
 import { buildDungeonInChunk, isInsideDungeon } from './dungeons.js';
+import { GIANT, LANDMARKS, bellOf, onPlace, placesNear } from './places.js';
 import { packGrass } from './grass.js';
 import { HERBS } from './herbs.js';
 import { FLOWERS, FLOWER_FAR, FLOWER_MESHES, bloomOdds, bloomsAt, meshIndex, pickBloom, seedOf } from './flowers.js';
 import { trunkOf } from './trunks.js';
+import { BRANCHES, branchKind } from './branches.js';
 import { NESTS, creatureSeed } from './creatures.js';
 import { FRUITS, TREE_SHAPES, YOUNG, fruitSeed, fruitsAt } from './fruits.js';
 
@@ -69,10 +72,11 @@ export function chunkPrims(ci, cj) {
   for (const m of mesas) a.push(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]);
   for (const m of arches) a.push(m[0], m[1], m[2], m[3], m[4], m[5], m[6], 0);
   const cuts = caveCuts(ci, cj, mg); a.push(...cuts);
+  const wet = waterCuts(x0 - mg, z0 - mg, x1 + mg, z1 + mg); a.push(...wet);
 
   return {
     data: new Float32Array(a.length ? a : [0, 0, 0, 0]),
-    n: [mesas.length, arches.length, cuts.length / 8, 0, 0],
+    n: [mesas.length, arches.length, cuts.length / 8, wet.length / 8, 0],
   };
 }
 
@@ -493,9 +497,10 @@ export function* makeChunk(D, T, ci, cj) {
   }
 
   // --- coastal palms, temperate/highland pine forests, meadow/woodland oaks & mana crystal clusters
-  const palms = [], fanPalms = [], ferns = [], elephantEars = [], fronds = [], skeletons = [];
+  const palms = [], fanPalms = [], ferns = [], elephantEars = [], fronds = [[], [], []], skeletons = [];
   const pines = [[], [], []], oaks = [[], []], crystals = [];
   const topSurf = (x, z) => {
+    if (isWet(x, z, 0.35) || onPlace(x, z)) return null; // nothing of the land grows in fresh water, or on a quay
     const f = floorsAt(x, z);
     if (!f.length) return null;
     let lo = f[0] - 1, hi = f[0] + 1;
@@ -617,7 +622,7 @@ export function* makeChunk(D, T, ci, cj) {
       const n = grad(x, lo, z);
       return [lo + 0.02, qMul(qFromY(n[0] * 0.65, n[1] * 0.65 + 0.35, n[2] * 0.65), q)];
     }
-    // a frond lies flat: level it with the ground under its whole length and width, then lift it over any bump
+    // a frond or a branch lies flat: level it with the ground under its whole length and width, then lift it over any bump
     const [ax, , az] = qRot(q, 1, 0, 0), L = 0.9 * sc, B = 0.42 * sc;
     const at = (u, v) => topSurf(x + ax * u - az * v, z + az * u + ax * v) ?? lo;
     const su = (at(L, 0) - at(-L, 0)) / (2 * L), sv = (at(0, B) - at(0, -B)) / (2 * B);
@@ -646,11 +651,11 @@ export function* makeChunk(D, T, ci, cj) {
           const id = `fr:${ci}:${cj}:${seqFr++}`;
           if (isHarvested(id)) continue;
           const sc = rr(0.75, 1.15);
-          const instIdx = fronds.length / 12;
+          const variant = floor(fract(sd * 61.7) * fronds.length), instIdx = fronds[variant].length / 12;
           const [fy, qf] = seat('fronds', x, z, sc, q);
-          fronds.push(x, fy, z, sc, qf[0], qf[1], qf[2], qf[3], 6, sd, 1, -1); // -1: lies still, no wind
+          fronds[variant].push(x, fy, z, sc, qf[0], qf[1], qf[2], qf[3], 6, sd, 1, -1); // -1: lies still, no wind
           const frondDrops = rnd() < 0.35 ? { frond: 1, fiber: 1, feather: 1 } : { frond: 1, fiber: 1 };
-          nodes.push({ id, name: 'Fallen Palm Frond', type: 'frond', x, y: lo + 0.15, z, r: 0.95 * sc, h: 0, hp: 1, maxHp: 1, drops: frondDrops, bufKind: 'fronds', variant: 0, instIdx, sphRefs: [], capRefs: [], dead: false });
+          nodes.push({ id, name: 'Fallen Palm Frond', type: 'frond', x, y: lo + 0.15, z, r: 0.95 * sc, h: 0, hp: 1, maxHp: 1, drops: frondDrops, bufKind: 'fronds', variant, instIdx, sphRefs: [], capRefs: [], dead: false });
           yawOf.set(nodes[nodes.length - 1], q);
         } else if (u < (starter ? 0.56 : 0.16) && lh > 1.6) {
           const id = `fn:${ci}:${cj}:${seqFn++}`;
@@ -704,6 +709,7 @@ export function* makeChunk(D, T, ci, cj) {
   // smooth 30%-overlap ring-to-ring species stands, and multi-age mother-tree + sapling/juvenile clusters.
   cs(21);
   let seqPn = 0, seqOk = 0;
+  const shed = []; // every tree here, felled or not, that may have dropped branches
   // Smooth ring-to-ring tree type transition (30% overlap across ring borders) with stand clustering
   const rollTreeRing = (dist, x, z) => {
     const t12 = sstep(1235, 1950, dist);
@@ -739,6 +745,7 @@ export function* makeChunk(D, T, ci, cj) {
     const lo = topSurf(x, z);
     if (lo === null || grad(x, lo, z)[1] < 0.72) return false;
     const id = `pn:${ci}:${cj}:${seqPn++}`;
+    shed.push({ id, x, z, sc: sc, clearR, tRing, oak: false, dead: v === 2 });
     if (isHarvested(id)) return false;
     recordTree(x, z, clearR);
     const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(0, 0, 1, rr(-0.06, 0.06)));
@@ -763,6 +770,7 @@ export function* makeChunk(D, T, ci, cj) {
     const lo = topSurf(x, z);
     if (lo === null || grad(x, lo, z)[1] < 0.78) return false;
     const id = `ok:${ci}:${cj}:${seqOk++}`;
+    shed.push({ id, x, z, sc: oakSc, clearR, tRing, oak: true, dead: false });
     if (isHarvested(id)) return false;
     recordTree(x, z, clearR);
     const q = qMul(qAxis(0, 1, 0, rnd() * TAU), qAxis(0, 0, 1, rr(-0.04, 0.04)));
@@ -932,7 +940,7 @@ export function* makeChunk(D, T, ci, cj) {
   // --- undergrowth was placed before the rocks: move plants that reach into one just clear of it, shrinking them in
   // tight spots and dropping them where nothing fits
   {
-    const kinds = { ferns, elephantEars, fronds };
+    const kinds = { ferns, elephantEars };
     const doomed = new Set();
     // how far (dx, dz) a plant of scale sc must move to clear its worst overlap, or null if it is clear
     const overlap = (x, y, z, sc, [reach, leafY, base]) => {
@@ -948,7 +956,7 @@ export function* makeChunk(D, T, ci, cj) {
       return out;
     };
     for (const nd of nodes) {
-      const a = kinds[nd.bufKind], shape = PLANT_SHAPE[nd.bufKind];
+      const a = nd.bufKind === 'fronds' ? fronds[nd.variant] : kinds[nd.bufKind], shape = PLANT_SHAPE[nd.bufKind];
       if (!a) continue;
       const o = nd.instIdx * 12, x0 = a[o], y0 = a[o + 1], z0 = a[o + 2], sc0 = a[o + 3];
       if (!overlap(x0, y0, z0, sc0, shape)) continue;
@@ -972,6 +980,33 @@ export function* makeChunk(D, T, ci, cj) {
       nd.x = x; nd.y = y + (nd.y - y0) * k; nd.z = z; nd.r *= k;
     }
     if (doomed.size) nodes.splice(0, nodes.length, ...nodes.filter((nd) => !doomed.has(nd)));
+  }
+
+  // --- fallen branches under the oaks and pines: placed after the rocks, to lie clear of them. Each tree draws its own random
+  // numbers, so picking up a branch or felling a tree moves none of the others
+  const branches = BRANCHES.map(() => []);
+  for (const t of shed) {
+    if (t.sc < 0.6) continue;
+    rseed(floor(ihash(round(t.x * 64), 71, round(t.z * 64)) * 2 ** 31));
+    const n = (rnd() < (t.dead ? 0.6 : 0.4) ? 1 : 0) + (t.sc > 1.4 && rnd() < 0.6 ? 1 : 0);
+    for (let k = 0; k < n; k++) {
+      const id = `br:${t.id}:${k}`, sc = rr(0.65, 0.95) * min(1.35, 0.7 + 0.35 * t.sc), v = branchKind(t.oak, t.dead, rnd()), sd = (t.tRing - 1) / 3 + rnd() * 0.3;
+      const q = qAxis(0, 1, 0, rnd() * TAU), resin = !t.oak && rnd() < 0.3;
+      let at = null;
+      for (let go = 0; go < 4 && !at; go++) {
+        const a = rnd() * TAU, d = t.clearR + rr(0.4, 0.9 + 1.5 * t.sc), x = t.x + cos(a) * d, z = t.z + sin(a) * d;
+        if (!inC(x, z) || !treeFits(x, z, 0.3) || isInsideDungeon(x, z)) continue;
+        const lo = topSurf(x, z);
+        if (lo === null || lo < 1.2 || grad(x, lo, z)[1] < 0.75) continue;
+        let clear = true;
+        for (let i = 0; i < boulders.length && clear; i += 4) clear = hypot(x - boulders[i], z - boulders[i + 2]) > boulders[i + 3] + 1.05 * sc || boulders[i + 1] + boulders[i + 3] < lo;
+        if (clear) at = [x, lo, z];
+      }
+      if (!at || isHarvested(id)) continue;
+      const [x, lo, z] = at, [y, qb] = seat('branches', x, z, sc, q), instIdx = branches[v].length / 12;
+      branches[v].push(x, y, z, sc, qb[0], qb[1], qb[2], qb[3], t.oak ? 14 : 12, sd, 1, -1); // -1: lies still, no wind
+      nodes.push({ id, name: t.oak ? 'Fallen Oak Branch' : t.dead ? 'Fallen Dead Branch' : 'Fallen Pine Branch', type: 'branch', x, y: lo + 0.15, z, r: 0.95 * sc, h: 0, hp: 1, maxHp: 1, drops: { wood: sc > 0.95 ? 2 : 1, ...(resin ? { resin: 1 } : {}) }, bufKind: 'branches', variant: v, instIdx, sphRefs: [], capRefs: [], dead: false });
+    }
   }
 
   // --- shells along coastlines & sea floor
@@ -1067,7 +1102,8 @@ export function* makeChunk(D, T, ci, cj) {
     for (let i = 0; i < 128; i++) {
       const x = X0 + (i + 0.5) / 128 * CHK, z = Z0 + (j + 0.5) / 128 * CHK, o = (i + 128 * j) * 4;
       const b = biomeAt(x, z);
-      gm[o] = magAt(x, z) * 255;
+      const f = b.h > 0 ? waterAt(x, z, 1.5) : null; // on land, where nothing magenta grows, it holds how near fresh water is: 0.5 at the edge
+      gm[o] = b.h > 0 ? (f ? clamp(0.5 - f.o / 3, 0, 1) * 255 : 0) : magAt(x, z) * 255;
       hm[i + 128 * j] = b.h;
       gm[o + 1] = clamp(round((b.h + 52) / 96 * 255), 0, 255);
       gm[o + 2] = b.mystic * 255;
@@ -1240,7 +1276,7 @@ export function* makeChunk(D, T, ci, cj) {
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * TAU;
       const b = biomeAt(cx + R * cos(a), cz + R * kz * sin(a));
-      if (b.h < minH || b.h > maxH || (!allowMystic && b.mystic > 0.52)) return false;
+      if (b.h < minH || b.h > maxH || (!allowMystic && b.mystic > 0.52) || isWet(cx + R * cos(a), cz + R * kz * sin(a), 1)) return false;
     }
     return true;
   };
@@ -1597,7 +1633,7 @@ export function* makeChunk(D, T, ci, cj) {
     for (let t = 0; t < 24 && seqSp < wantSp; t++) {
       const x = X0 + rr(12, CHK - 12), z = Z0 + rr(12, CHK - 12);
       const sp = biomeSpec(x, z);
-      if (sp.h < 3.4 || sp.card.ring <= 0) continue;
+      if (sp.h < 3.4 || sp.card.ring <= 0 || isWet(x, z, 3)) continue;
       if (abs(landH(x + 2, z) - landH(x - 2, z)) > 2.2 || abs(landH(x, z + 2) - landH(x, z - 2)) > 2.2) continue;
       const kind = pickSpawnerKind(sp.card, sp.subBiome, rnd());
       if (kind < 0) continue;
@@ -1623,7 +1659,7 @@ export function* makeChunk(D, T, ci, cj) {
       for (let t = 0; t < 12; t++) {
         const x = X0 + rr(14, CHK - 14), z = Z0 + rr(14, CHK - 14);
         const sp = biomeSpec(x, z);
-        if (sp.h < 3.6 || sp.card.ring <= 0) continue;
+        if (sp.h < 3.6 || sp.card.ring <= 0 || isWet(x, z, 1)) continue;
         const mobId = pickSolitaryMob(sp.card, sp.subBiome, rnd());
         if (!mobId) continue;
         solitarySpawns.push({ id: `sol:${ci}:${cj}:0`, mobId, x, z, ring: sp.card.ring, spawned: false });
@@ -1649,6 +1685,11 @@ export function* makeChunk(D, T, ci, cj) {
       addCap(mx, y0 + 2.3, z0 + r, mx, y0 + 2.3, z1 - r, r);
     }
   };
+  for (const p of placesNear(X0 + CHK / 2, Z0 + CHK / 2, CHK * 1.3)) {
+    if (p.type === 'isles') continue;
+    const L = p.type === 'landmark' ? LANDMARKS[p.kind] : null, [x, y, z] = L ? [p.x, p.y + 1.8, p.z] : bellOf(p);
+    if (inC(x, z)) nodes.push({ id: p.id, name: p.name, type: p.type, x, y, z, r: L ? L.look * GIANT : 0.75, h: 0, hp: 1, maxHp: 1, drops: null, bufKind: 'place', variant: 0, instIdx: 0, sphRefs: [], capRefs: [], dead: false });
+  }
   buildDungeonInChunk({
     X0, Z0, X1, Z1, dungeonWalls, dungeonPillars, sanctumForges, nodes, solitarySpawns, addBox: addBoxCol,
   });
@@ -1740,7 +1781,7 @@ export function* makeChunk(D, T, ci, cj) {
   // grass on open ground: not in caves (well below the land surface) nor on dungeon floors
   const grass = packGrass(T, ci, cj, (x, y, z) => {
     const i = clamp(floor((x - X0) / CHK * 128), 0, 127), j = clamp(floor((z - Z0) / CHK * 128), 0, 127);
-    return y < gm[(i + 128 * j) * 4 + 1] / 255 * 96 - 52 - 2.5 || isInsideDungeon(x, z, 0.5);
+    return y < gm[(i + 128 * j) * 4 + 1] / 255 * 96 - 52 - 2.5 || isInsideDungeon(x, z, 0.5) || isWet(x, z, -0.15);
   });
 
   return {
@@ -1768,7 +1809,8 @@ export function* makeChunk(D, T, ci, cj) {
     fanPalms: new Float32Array(fanPalms),
     ferns: new Float32Array(ferns),
     elephantEars: new Float32Array(elephantEars),
-    fronds: new Float32Array(fronds),
+    fronds: fronds.map((f) => new Float32Array(f)),
+    branches: branches.map((b) => new Float32Array(b)),
     herbs: herbs.map((h) => new Float32Array(h)),
     fruitTrees: fruitTrees.map((t) => new Float32Array(t)),
     flowers: flowers.map((f) => new Float32Array(f)),

@@ -19,6 +19,15 @@ export const BUILD_MATERIALS = [
 ];
 export const BUILD_MAT_MAP = Object.fromEntries(BUILD_MATERIALS.map((m) => [m.id, m]));
 
+// the ways a piece may be paid for
+export const costsOf = (piece) => [piece.cost, ...(piece.alt || [])];
+// the way of paying that can be met, or else the one nearest to it
+export function costNow(piece, player) {
+  if (!piece.alt) return piece.cost;
+  const all = costsOf(piece), met = (c) => Object.entries(c).reduce((s, [id, n]) => s + min(1, player.countItem(id) / n), 0) / Object.keys(c).length;
+  return all.find((c) => player.hasIngredients(c)) || all.reduce((a, c) => (met(c) > met(a) + 1e-9 ? c : a));
+}
+
 export function costForMaterial(piece, matId = 'wood') {
   if (!piece || !isMaterialPiece(piece.id)) return piece?.cost || {};
   const scale = piece.id === 'pillar' ? 1 : piece.id === 'foundation' || piece.id === 'ramp' ? 3 : 2;
@@ -60,7 +69,7 @@ export const BUILD_PIECES = [
   { id: 'hub', name: 'Research Hub', icon: '📡', mat: 18, cost: { stone: 4, wood: 4, mana_shard: 2 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Press [E] to unlock global Research Tiers (belt speed, wind, glider, vitals).' },
   { id: 'spire', name: 'Mana Spire (+35% Aura)', icon: '🔮', mat: 17, cost: { stone_brick: 3, mana_core: 1, mana_shard: 3 }, snap: 'prop', cat: 'factory', machine: true, desc: 'Wireless 16 m aura: +35% machine overclock, +18 MP/s regen & 26 m light.' },
   { id: 'faraday_wall', name: 'Faraday Shield Wall', icon: '🛡', mat: 18, cost: { copper_ingot: 2, copper_wire: 2 }, snap: 'wall', cat: 'factory', desc: 'Blocks 65% of nearby Tech/Magic environmental interference within 10 m.' },
-  { id: 'raft', name: 'Log Raft', icon: '⛵', mat: 15, cost: { wood: 8, fiber: 4 }, snap: 'prop', cat: 'factory', desc: 'Lashed log raft — place on water & press [E] to sail out of the archipelago. Rides up and down every wave, and rough seas slow it.' },
+  { id: 'raft', name: 'Log Raft', icon: '⛵', mat: 15, cost: { wood: 8, fiber: 4 }, snap: 'prop', cat: 'factory', desc: 'Lashed log raft, for the sea or a lake — place on water & press [E] to sail out of the archipelago. Rides up and down every wave, and rough seas slow it.' },
   // Milestone 11: North — Iron Dominion (Heavy Industry, Tanks, Fission & Orbital Boosters)
   { id: 'fission', name: 'Fission Reactor (+220W)', icon: '☢️', mat: 18, cost: { steel_plate: 6, copper_wire: 4, uranium_rod: 1 }, snap: 'prop', cat: 'north', machine: true, desc: 'Heavy Northern nuclear reactor generating +220 W across your power grid.' },
   { id: 'turret', name: 'Gun Emplacement (-20W)', icon: '🎯', mat: 18, cost: { steel_plate: 4, copper_wire: 2 }, snap: 'prop', cat: 'north', machine: true, desc: 'Automated bunker autocannon (-20 W) engaging predators within 28 m.' },
@@ -78,6 +87,9 @@ export const BUILD_PIECES = [
   { id: 'torch_post', name: 'Standing Torch', icon: '🔥', mat: 15, cost: { wood: 2, fiber: 1, resin: 1 }, snap: 'prop', cat: 'struct', desc: 'A pitch torch on a stake: warm light for 18 m. Burns on through rain.' },
   { id: 'outrigger', name: 'Outrigger Canoe', icon: '🛶', mat: 15, cost: { wood: 12, fiber: 10, resin: 2 }, snap: 'prop', cat: 'factory', desc: 'Slim hull between two floats: quick to turn, the fastest to row, faster than a raft under sail and steadier too.' },
   { id: 'longship', name: 'Longship', icon: '🚢', mat: 15, cost: { wood: 24, fiber: 16, hide: 6, copper_ingot: 4 }, snap: 'prop', cat: 'factory', desc: 'Long keeled hull under a tall sail: the fastest and steadiest boat, at home in a storm. Slow to turn and to row, and needs deeper water.' },
+  { id: 'canoe', name: 'Canoe', icon: '🛶', mat: 15, cost: { canoe: 1 }, snap: 'prop', cat: 'factory', desc: 'Light enough to carry: goes on lakes, down streams and along the shore. Swamps in a rough sea.' },
+  { id: 'clipper', name: 'Clipper', icon: '⛵', mat: 15, cost: { wood: 30, fiber: 24, hide: 8, steel_plate: 6 }, alt: [{ wood: 30, fiber: 24, hide: 8, silicon: 10, astral_prism: 3 }, { wood: 20, fiber: 24, hide: 8, crimson_timber: 10, blood_quartz: 4 }, { wood: 30, fiber: 24, resin: 10, spirit_dew: 6, astral_prism: 3 }], snap: 'prop', cat: 'factory', desc: 'Two masts of square sail on a long hull: a quarter faster than a longship, and sails closer to the wind. Built from what any people of the second ring can give.' },
+  { id: 'foilship', name: 'Foilship', icon: '⛵', mat: 15, cost: { wood: 24, fiber: 30, steel_plate: 14, uranium_rod: 2 }, alt: [{ wood: 24, fiber: 30, silicon: 24, optic_chip: 10, astral_prism: 4 }, { wood: 12, fiber: 30, petrified_wood: 12, void_heart: 3 }, { wood: 12, fiber: 30, worldroot_bough: 12, astral_prism: 6 }], snap: 'prop', cat: 'factory', desc: 'Twin hulls that rise out of the water on wings as it gathers speed: the fastest boat there is. Built from what any people of the third ring can give.' },
 ].map((p, idx) => ({ ...p, idx }));
 
 export const PIECE_MAP = Object.fromEntries(BUILD_PIECES.map((p) => [p.id, p]));
@@ -408,10 +420,13 @@ function boxD(lx, ly, lz, cx, cy, cz, hx, hy, hz) {
 
 // a boat, from a point in its own frame: deck, mast, and what floats beside it
 function boatD(type, x, y, z) {
+  if (type === 'canoe') return boxD(x, y, z, 0, 0.06, 0, 0.38, 0.2, 2.0);
   if (type === 'outrigger') {
     const hull = max(boxD(x, y, z, 0, 0, 0, 0.42, 0.22, 2.3), boxD(x, y, z, 0, 2.05, -0.7, 0.2, 1.95, 0.2));
     return max(hull, boxD(abs(x), y, z, 1.7, 0.06, 0, 0.16, 0.16, 1.8));
   }
+  if (type === 'clipper') return max(boxD(x, y, z, 0, 0.05, 0, 1.35, 0.75, 5), boxD(x, y, z, 0, 3.7, -2.2, 0.25, 3.2, 0.25), boxD(x, y, z, 0, 3.7, 1.5, 0.25, 3.2, 0.25));
+  if (type === 'foilship') return max(boxD(x, y, z, 0, 0.32, 0.3, 2.3, 0.38, 2.9), boxD(abs(x), y, z, 2.4, 0.2, 0, 0.4, 0.6, 4.8), boxD(abs(x), y, z, 2.4, 3.8, -1.2, 0.22, 3.1, 0.22));
   if (type === 'longship') return max(boxD(x, y, z, 0, 0, 0, 1.15, 0.54, 3.5), boxD(x, y, z, 0, 3.6, -0.5, 0.25, 3.2, 0.25));
   return max(boxD(x, y, z, 0, 0.14, 0, 1.35, 0.22, 2.05), boxD(x, y, z, 0, 2.05, -0.65, 0.34, 1.95, 0.34));
 }

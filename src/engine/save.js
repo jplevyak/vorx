@@ -113,7 +113,7 @@ export async function writeSave(payload) {
   }
 }
 
-export async function backupSave() {
+export async function backupSave(key = BACKUP_KEY) {
   try {
     const db = await openDB();
     await new Promise((resolve, reject) => {
@@ -121,7 +121,7 @@ export async function backupSave() {
       const store = tx.objectStore(STORE);
       const req = store.get(KEY);
       req.onsuccess = () => {
-        if (req.result) store.put({ ...req.result, backedUpAt: Date.now() }, BACKUP_KEY);
+        if (req.result) store.put({ ...req.result, backedUpAt: Date.now() }, key);
       };
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);

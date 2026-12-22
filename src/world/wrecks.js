@@ -3,7 +3,7 @@
 // ============================================================================
 // Where they lie is drawn from the seed and the lie of the land alone, so the chunk worker and the game agree on it. The mesh is meshShip in meshes.js
 import { abs, acos, atan2, CHK, clamp, cos, floor, hypot, max, min, mix, PI, pow, qAxis, qMul, qRot, sin } from '../engine/math.js';
-import { hash2u, landH } from './terrain.js';
+import { hash2u, rawH as landH } from './terrain.js';
 
 // the hull in its own frame: bow at +x, waterline at y 0. Half-length, half-width, depth of the keel
 export const HULL = { L: 17, beam: 5.6, depth: 7.6 };

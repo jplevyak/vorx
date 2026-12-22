@@ -1,10 +1,12 @@
 import { SQUASH } from '../world/caves.js';
+import { BANK } from '../world/water.js';
 import { GRASS } from "../world/grass.js";
 import { FLOWERS } from "../world/flowers.js";
 import { FRUITS } from "../world/fruits.js";
 import { LV, SHADOW, AA, WATER, RAYN } from "../engine/quality.js";
 import { YTOP, SWELL_Q, SWELL, KS, CHK, NY, VS, OY, SURF_R, SURF_S } from "../engine/math.js";
 import { WORLD_SEED } from "../world/terrain.js";
+import { RING_R } from "../world/rings.js";
 import { clawFrame } from "../world/crawlers.js";
 import { KINDS, GAIT, creatureBones } from '../world/creatures.js';
 import { BIRDS, hipOf } from "../world/birds.js";
@@ -71,20 +73,47 @@ fn fbm2(p: vec2f, n: i32, s: u32) -> f32 {
   }
   return sum / (1. - 2. * a);
 }
+// the twin of inlandOf() in terrain.js
+var<private> LF: vec3f; // how far along the nearest lane, how far to its side, and which it is
+fn inlandOf(p: vec2f, r: f32) -> f32 {
+  let k = min(r * .16, 1500.);
+  let m = p + (vec2f(fbm2(p * .00022, 2, 1201u), fbm2(p * .00022 + vec2f(9.1, 4.7), 2, 1229u)) - .5) * 2. * k;
+  let a = abs(m); let l = length(m);
+  LF = vec3f(max(a.x, a.y) * .92388 + min(a.x, a.y) * .382683, max(a.x, a.y) * .382683 - min(a.x, a.y) * .92388, select(0., 1., m.x > 0.) + select(0., 2., m.y > 0.) + select(0., 4., a.x > a.y));
+  let mid = abs(LF.y); let lane = mid - clamp(r * .1, 160., 750.) - max(0., 150. - mid) * 40.;
+  return min(lane, min(abs(l - ${RING_R[1]}.) - 500., min(abs(l - ${RING_R[2]}.) - 700., ${RING_R[3]}. - 500. - l)));
+}
+// the twin of isleOf() and isleHere() in terrain.js
+fn isleHere(p: vec2f) -> f32 {
+  let s = i32(floor(LF.x / 360.)); let lane = i32(LF.z); var f = 0.; var bend = -1.;
+  for (var i = max(s - 1, 7); i <= min(s + 1, 74); i++) {
+    let g = i / 7; let j = i - g * 7; if (j > 4) { continue; }
+    let along = (f32(i) + .5 + (hash2u(lane, i, 98000u) - .5) * .3) * 360.; let room = clamp(along * .1, 160., 750.) - 150.;
+    let r = min(mix(50., 90., hash2u(lane, i, 98001u)) + select(0., 35., j == 2), room * .34);
+    let wave = sin(f32(j) * .9 + hash2u(lane, g, 98101u) * 6.2831853) * .7 + (hash2u(lane, i, 98002u) - .5) * .6;
+    let side = (150. + room * .5 + wave * (room * .5 - 1.2 * r)) * select(1., -1., hash2u(lane, g, 98100u) < .5);
+    let d = length(LF.xy - vec2f(along, side)) / r; if (d > 1.8) { continue; }
+    if (bend < 0.) { bend = fbm2(p * .014, 2, 1301u); }
+    f = max(f, ss(1.3, .6, d + (bend - .5) * .9));
+  }
+  return f;
+}
 fn landH(p: vec2f) -> f32 {
   let wx = (fbm2(p * .0022, 3, 11u) - .5) * 140.;
   let wz = (fbm2(p * .0022 + vec2f(5.2, 1.3), 3, 29u) - .5) * 140.;
   let q = p + vec2f(wx, wz);
   var cont = fbm2(q * .00115, 4, 101u);
   let d0 = length(p);
+  var open = 0.; var isle = 0.;
+  if (d0 > 560.) { let w = inlandOf(p, d0); open = ss(-1200., -3000., w); cont = min(cont + mix(-.32, .11, ss(-130., 450., w)), mix(1., .4, open)); if (w < 0.) { isle = isleHere(p); } }
   let archFade = ss(700., 560., d0);
   cont = mix(cont, .28, archFade);
   cont = max(cont, .62 * ss(115., 45., d0));
   let islN = fbm2(q * .0044, 3, 211u);
-  let islMask = ss(.64, .78, islN) * ss(.56, .44, cont);
+  let islMask = ss(.64, .78, islN) * ss(.56, .44, cont) * (1. - open);
   let archN = fbm2(q * .0068, 3, 211u);
   let archIsl = ss(.54, .68, archN) * ss(590., 480., d0) * ss(95., 155., d0);
-  let land = clamp(mix(cont, max(cont, .65), max(islMask, archIsl)), 0., 1.);
+  let land = clamp(mix(cont, max(cont, .65), max(max(islMask, archIsl), isle)), 0., 1.);
   if (land < .49) {
     let t = ss(.49, .26, land);
     let floorN = (fbm2(p * .012, 3, 307u) - .5) * 7.5;
@@ -102,8 +131,25 @@ fn landH(p: vec2f) -> f32 {
 fn smax(a: f32, b: f32, k: f32) -> f32 { let h = max(k - abs(a - b), 0.) / k; return max(a, b) + h * h * k * .25; }
 fn smin(a: f32, b: f32, k: f32) -> f32 { return -smax(-a, -b, k); }
 fn seg2(p: vec2f, a: vec2f, b: vec2f) -> f32 { let pa = p - a; let ba = b - a; let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0., 1.); return length(pa - ba * h); }
+// lakes and streams: the twin of carveLand() in water.js. x: the land with their beds and banks cut in; y: metres from the water's edge
+fn carve(h: f32, p: vec2f) -> vec2f {
+  var y = h; var off = 99.; var isle = -99.;
+  if (h < .2) { return vec2f(y, off); }
+  var k = (u.c.x + u.c.y + u.c.z) * 2u;
+  for (var i = 0u; i < u.c.w; i++) {
+    let a = P[k]; let b = P[k + 1u]; k += 2u;
+    let ba = b.xy - a.xy; let t = clamp(dot(p - a.xy, ba) / max(dot(ba, ba), 1e-4), 0., 1.);
+    let d = length(p - a.xy - ba * t); let L = mix(a.z, b.z, t); let r = mix(a.w, b.w, t); let o = d - r;
+    if (r < 0.) { isle = max(isle, L + 2.4 * (1. - d * d / (r * r))); continue; } // an island
+    if (o >= ${BANK}.) { continue; }
+    off = min(off, o);
+    y = min(y, select(max(L - clamp(.28 * r + .1, .55, 4.2) * (1. - d * d / (r * r)), .2), L + .6 * o + .3 * o * o, o > 0.));
+  }
+  return vec2f(min(h, max(y, isle)), off);
+}
 fn dens(p: vec3f) -> f32 {
-  let lh = landH(p.xz);
+  let cut = carve(landH(p.xz), p.xz);
+  let lh = cut.x;
   let deepSea = ss(-6., -22., lh);
   // Underwater rocky seabed features (mesas, arches, plateaus, strata) fade out near coastlines & on land
   var d = lh - p.y;
@@ -143,7 +189,7 @@ fn dens(p: vec3f) -> f32 {
     d = mix(d, ds, deepSea);
   }
   // Subtle 3D cliff crags & rock strata on tall highlands (keeps beaches & meadows smooth)
-  let crag = ss(12., 24., lh) * ss(6., 14., p.y);
+  let crag = ss(12., 24., lh) * ss(6., 14., p.y) * ss(1., 7., cut.y);
   if (crag > .01) {
     let cn = (fbm(p * .12, 3) - .5) * 2.4 + (.5 - wor(p * .18)) * 1.6;
     d += crag * cn;
@@ -494,6 +540,13 @@ fn fogA(c: vec3f, wp: vec3f, z: f32) -> vec3f {
   }
   return mix(g.skyH.rgb, col, exp(-dHaze * g.cM.w));
 }
+// landmarks and lighthouses (places.js) are made out for kilometres. up: height over their foot, which is lost in the mist
+fn fogFar(c: vec3f, wp: vec3f, up: f32) -> vec3f {
+  let v = wp - g.cam.xyz; let d = length(v); let rd = v / d; let dh = length(v.xz);
+  let bg = skyA(vec3f(rd.x, max(rd.y, .004), rd.z));
+  let hazed = mix(g.skyH.rgb, c, exp(-d * g.cM.w * mix(1., .25, ss(120., 400., dh))));
+  return mix(bg, hazed, mix(1., ss(2., 15., up), ss(112., 188., dh)) * ss(3150., 2300., dh));
+}
 fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 `;
 
@@ -555,6 +608,10 @@ fn treeSway(p: vec3f, aux: f32, sc: f32, mat: f32, sd: f32) -> vec3f {
     max(aux, 0.) * sin(t * 2.6 + ph + p.x * 1.3 + p.z * 1.1) * select(.14, .055, mat > 10.) * sc * (.35 + 1.1 * str),
     (cos(t * .55 + ph * .7) * .5 + sin(t * 1.7 + ph) * .2) * a * sw + push.y * sw);
 }
+// the shape of one fallen frond or branch: bowed to one side, narrower or wider, the tip more or less raised
+fn lieBend(p: vec3f, sd: f32) -> vec3f {
+  return vec3f(p.x, p.y + .10 * fract(sd * 17.9) * max(p.x, 0.) * max(p.x, 0.), p.z * (.78 + .27 * fract(sd * 29.7)) + (fract(sd * 41.3) - .5) * .36 * p.x * p.x);
+}
 struct VI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f };
 struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) op: vec3f, @location(3) on: vec3f,
   @location(4) @interpolate(flat) m: vec4f, @location(5) @interpolate(flat) q: vec4f, @location(6) ao: f32, @location(7) @interpolate(flat) bo: f32 };
@@ -578,6 +635,7 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
     let billow = sin(clamp(drop / hgt, 0., 1.) * 3.14159) * sail * select(1., 1.8, tall);
     lp_.z -= billow * (.18 + .07 * sin(g.cam.w * 4.2 + lp_.x * 2.5));
   }
+  if ((abs(i.c.x - 6.) < .5 || abs(i.c.x - 12.) < .5 || abs(i.c.x - 14.) < .5) && abs(i.c.w + 1.) < .1) { lp_ = lieBend(lp_, i.c.y); }
   var nn = i.n.xyz;
   if (abs(i.c.x - 28.) < .5) { let cp = creaturePose(lp_, nn, i.n.w, i.c.y, i.c.w); lp_ = cp.p; nn = cp.n; }
   else if (abs(i.c.x - 21.) < .5) { // gloom moth: c.w = -2 in flight, -3 reared up with wings spread before a dive, -4 diving (game/moth.js)
@@ -659,7 +717,7 @@ fn region(xz: vec2f) -> Rg {
   var r: Rg;
   r.dist = length(xz);
   let ring = ss(560., 860., r.dist); let d = xz / max(r.dist, 1.);
-  r.deep = ss(1450., 2800., r.dist);
+  r.deep = ss(${RING_R[1] - 50}., ${Math.round(RING_R[1] + (RING_R[2] - RING_R[1]) * 0.85)}., r.dist);
   r.wN = pow(max(0., -d.y), 2.2) * ring; r.wS = pow(max(0., d.y), 2.2) * ring;
   r.wE = pow(max(0., d.x), 2.2) * ring; r.wW = pow(max(0., -d.x), 2.2) * ring;
   r.diag = ss(.58, .88, clamp(min(abs(d.x), abs(d.y)) * 1.4142, 0., 1.)) * ring;
@@ -782,7 +840,7 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       let eGlow = wE * cDeep * grassMask * ss(.74, .88, C.c * .5 + B.h * .6);
       emi += vec3f(.08, .62, .45) * eGlow * .28;
       // Ring 3 Capital atmospheric ground veins (green fission N, white-gold photonic S)
-      let cCap = ss(2900., 3400., cDist);
+      let cCap = ss(${RING_R[2] - 100}., ${RING_R[2] + 1500}., cDist);
       let capV = grassMask * ss(.74, .88, C.c * .6 + B.h * .5) * cCap;
       emi += vec3f(.16, .82, .22) * wN * capV * .36 + vec3f(.95, .86, .52) * wS * capV * .32;
 
@@ -798,6 +856,13 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       alb = mix(alb, vec3f(.86, .91, .96) * (.88 + .18 * B.h), snowMask);
       bump = mix(bump, .28, snowMask);
       gloss = mix(gloss, .32, snowMask);
+      // beds of lakes and streams: gravel and pebbles, silt where it is deep, and a damp margin (gm.r on land: how near fresh water is)
+      let near = gm.r * ss(0., .3, y) * ss(.0, .3, ih);
+      let peb = mix(vec3f(.17, .155, .13), vec3f(.52, .48, .41), ss(.35, .68, C.c * .5 + F.h * .55)) * (.55 + .75 * C.h);
+      alb = mix(alb, alb * vec3f(.50, .46, .42), ss(.04, .42, near) * (1. - snowMask));
+      let bed = ss(.36, .54, near + (B.h - .5) * .16);
+      alb = mix(alb, mix(peb, vec3f(.10, .10, .07), ss(.75, 1., near) * .45), bed);
+      bump = mix(bump, .9, bed); gloss = mix(gloss, .35, ss(.1, .42, near) * .8);
     }
   } else if (mat == 2) {
     // whale fluke: smooth pale stone with dark streaks running along its length
@@ -1301,7 +1366,8 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   var N = normalize(qrot(i.q, normalize(on + (A.n * .85 + B.n * .65 + C.n * .45 * ss(60., 12., dist) + F.n * .5 * fk) * bump + gn + vec3f(.8, sgro, .35) * vec3f(rip, 1., rip))));
   if (mat == 26 && i.ao > -.85) { N = normalize(N * .6 + vec3f(0., .55, 0.) + g.sun.xyz * .35); } // petals and leaves let the light through
   let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
-  let v1 = vol(i.wp + n0 * 1.5); let v2 = vol(i.wp + n0 * 4.5);
+  let afar = abs(i.m.z - 1.25) < .01; let out_ = afar && dist > 130.; // beyond the window that the volume holds
+  let v1 = select(vol(i.wp + n0 * 1.5), vec4f(1.), out_); let v2 = select(vol(i.wp + n0 * 4.5), vec4f(1.), out_);
   let ao = (sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45) * vao * mix(ss(.12, .6, hgt), 1., max(max(sand, lay), f32(mat == 6 || mat >= 8)));
   let z = zone(i.wp);
   let E = sunE(i.wp.y, z) * shadow9(i.wp + n0 * .35);
@@ -1318,16 +1384,21 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     var R = reflect(-V, pn); R.y = abs(R.y);
     c = mix(c, skyA(R), pud * (.03 + .97 * pow(1. - sat(dot(pn, V)), 5.)) * (.3 + .7 * v1.g)) + E * pow(sat(dot(R, L)), 400.) * 8. * pud;
   }
+  if (afar && air()) {
+    if (mat == 18 && i.ao > .75 && i.ao < .92) { c += vec3f(5., 2.7, .9) * g.sunC.w * (.35 + 1.3 * pow(.5 + .5 * sin(g.cam.w * 1.1 + i.wp.x * .01), 6.)); } // lamps turn at night
+    return fin(fogFar(c, i.wp, i.op.y - sd * 37.));
+  }
   return fin(fog(c, i.wp, z));
 }
 
-// ---- leaf cards (mat 14 oak, 12 pine, 6 palms, ferns and other tropical plants), cut out of the leaf atlas. r coverage, g leaf tone, b vein, a stem
+// ---- leaf cards (mat 14 oak, 12 pine, 6 palms, ferns and other tropical plants), cut out of the leaf atlas. r coverage, g leaf tone, b vein (above .5) or blemish (below), a stem
 @group(1) @binding(0) var tLf: texture_2d<f32>;
 struct FI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f, @location(5) uv: vec2f };
 struct FO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) uv: vec2f, @location(3) ao: f32, @location(4) @interpolate(flat) m: vec3f, @location(5) bn: f32 };
 @vertex fn vsFol(i: FI) -> FO {
   var o: FO;
-  let w = i.a.xyz + qrot(i.b, i.p * i.a.w) + treeSway(i.p, i.n.w, i.a.w, i.c.x, i.c.y) * step(-.5, i.c.w); // w = -1: lying on the ground, no wind
+  let lies = i.c.x < 14.5 && abs(i.c.w + 1.) < .1;
+  let w = i.a.xyz + qrot(i.b, select(i.p, lieBend(i.p, i.c.y), lies) * i.a.w) + treeSway(i.p, i.n.w, i.a.w, i.c.x, i.c.y) * step(-.5, i.c.w); // w = -1: lying on the ground, no wind
   o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = qrot(i.b, i.n.xyz); o.uv = i.uv; o.ao = i.n.w; o.m = i.c.xyw;
   o.bn = .5 + .25 * sin(i.p.x * 2.1 + i.c.y * 50.) + .25 * sin(i.p.z * 1.9 + i.p.y * 1.4); // which leaves burn first
   return o;
@@ -1391,10 +1462,17 @@ fn leafLeft(i: FO, t: vec4f) -> f32 {
       emi = litL * ss(.62, .98, i.ao) * .25;
     }
   }
-  let tone = .42 + .95 * t.g + .2 * t.b;
+  if (i.m.z < -.5 && mat != 6) { // on a fallen branch the leaves are dying, some further gone than others
+    let dead = .2 + .75 * fract(sd * 53.7); darkL = mix(darkL, vec3f(.10, .065, .025), dead); litL = mix(litL, vec3f(.34, .22, .09), dead); emi *= 1. - dead;
+  }
+  let tone = .42 + .95 * t.g + .2 * sat(2. * t.b - 1.);
+  // blemishes: how many of the painted ones show differs from leaf to leaf and plant to plant; most on fallen fronds
+  let mth = mix(.12, 1.05, i.bn) * select(1., .5, i.m.z < -.5); let mark = ss(mth, mth + .18, 1. - 2. * t.b);
+  emi *= 1. - mark;
   let stem = t.a;
   let snow = snowAt(i.wp.y, i.n.y * .6 + .35 * lit + .1, select(hue, .3, mat == 25 || mat == 27)) * .8;
-  var alb = mix(mix(mix(darkL, litL, ss(.1, .9, lit)) * tone, vec3f(.17, .13, .09), stem) * (1. - .2 * g.rc.w), vec3f(.80, .86, .93), snow);
+  let leafC = mix(mix(darkL, litL, ss(.1, .9, lit)) * tone, mix(vec3f(.30, .25, .06), vec3f(.13, .075, .03), ss(.3, .9, mark)), mark);
+  var alb = mix(mix(leafC, vec3f(.17, .13, .09), stem) * (1. - .2 * g.rc.w), vec3f(.80, .86, .93), snow);
   let brn = burnOf(i.m.z); let dry = select(0., ss(.42, .12, left - .5 * stem * f32(mat == 6)), brn.x > .004);
   alb = mix(alb, mix(vec3f(.10, .055, .02), vec3f(.022, .02, .019), max(ss(.5, .95, dry), stem)), dry); // it browns, blackens and goes
   let gloss = (select(.22, .36, mat == 6) + .5 * g.rc.w) * (1. - .7 * dry);
@@ -1412,7 +1490,7 @@ fn leafLeft(i: FO, t: vec4f) -> f32 {
   var c = alb * (dl + am) + emi * (1. - stem) + alb * .45 * dot(dl + am, vec3f(.1, .5, .5));
   // light through the leaf: part of the shadowed sun term, so shaded crowns do not glow
   let thru = select(.22 * sat(-dot(N, L)), .3 * sat(dot(N, L)), under) + .55 * pow(sat(-dot(V, L)), 4.);
-  c += E * litL * tone * thru * (.35 + .65 * lit) * (1. - stem) * (1. - snow);
+  c += E * litL * tone * (1. - .75 * mark) * thru * (.35 + .65 * lit) * (1. - stem) * (1. - snow);
   c += E * pow(sat(dot(N, normalize(V + L))), 24.) * gloss * .35;
   c += lamps(i.wp, N, V, alb, gloss) + vec3f(2.8, .62, .07) * brn.y * ss(.09, .0, left - .4 * stem * f32(mat == 6)) * dry;
   return vec4f(fin(fog(c, i.wp, z)).rgb, cov);
@@ -2065,13 +2143,14 @@ fn landShade(i: VS, alb: vec3f, gloss: f32) -> vec4f {
   let cyc = t * .22 + sd * 13.;
   let fl = floor(cyc); let fr = fract(cyc);
   let runT = fl * .70 + min(fr, .70);
-  let moving = ss(.72, .66, fr) * ss(.0, .04, fr);
+  var moving = ss(.72, .66, fr) * ss(.0, .04, fr);
   let ta = runT * spd * 4.5 + ph;
-  let px = i.a.x + R * cos(ta); let pz = i.a.z + R * .75 * sin(ta);
-  let T = normalize(vec3f(-R * sin(ta), 0., R * .75 * cos(ta))) * sign(spd);
+  var px = i.a.x + R * cos(ta); var pz = i.a.z + R * .75 * sin(ta);
+  var T = normalize(vec3f(-R * sin(ta), 0., R * .75 * cos(ta))) * sign(spd);
+  let own = R < 0.; if (own) { let k = sin(3.14159 * ss(.4, 1., -R - 1.)) * .3; T = vec3f(cos(ph), 0., sin(ph)); px = i.a.x + T.x * k; pz = i.a.z + T.z * k; moving = min(spd * 3., 1.); } // startled: posePrey in game/prey.js
   let S = vec3f(-T.z, 0., T.x);
   let gy = landY(vec2f(px, pz));
-  let hopPh = runT * 26. + sd * 20.;
+  let hopPh = select(runT * 26. + sd * 20., i.a.y * 6.2831853, own);
   let hop = max(sin(hopPh), 0.) * moving;
   let hopCos = cos(hopPh) * moving;
   var l = i.p; var n = i.n.xyz;
@@ -2370,10 +2449,11 @@ fn crawlLand(i: VI, K: i32, x: vec2f, T0: vec2f, sz: f32, w: Crawl) -> VS {
   var o: VS;
   let t = g.cam.w; let R = i.a.w; let sz = i.b.z; let sd = i.b.w; let dir = sign(i.b.y);
   let wk = softWalk(t * .16 + sd * 17., .65); let ta = wk.x * i.b.y * 3.8 + i.b.x; // as faunaPos in main.js
-  let P = i.a.xz + R * vec2f(cos(ta), .75 * sin(ta)); let gy = landY(P);
-  let d = normalize(vec2f(-sin(ta), .75 * cos(ta))) * dir; let T = vec3f(d.x, 0., d.y); let S = normalize(cross(T, vec3f(0., 1., 0.)));
-  let ST = .56; let step_ = arcLen(ta, .75) * R * dir / (ST * sz) + sd * 7.;
-  var l = i.p; var n = i.n.xyz; let c = round(i.n.w * 127.); let go = wk.y; let rest = 1. - go;
+  let own = R < 0.; let yaw = vec2f(cos(i.b.x), sin(i.b.x)); // startled: posePrey in game/prey.js
+  let P = select(i.a.xz + R * vec2f(cos(ta), .75 * sin(ta)), i.a.xz + yaw * sin(3.14159 * ss(.4, 1., -R - 1.)) * .35, own); let gy = landY(P);
+  let d = select(normalize(vec2f(-sin(ta), .75 * cos(ta))) * dir, yaw, own); let T = vec3f(d.x, 0., d.y); let S = normalize(cross(T, vec3f(0., 1., 0.)));
+  let ST = .56; let step_ = select(arcLen(ta, .75) * R * dir / (ST * sz), i.a.y, own) + sd * 7.;
+  var l = i.p; var n = i.n.xyz; let c = round(i.n.w * 127.); let go = select(wk.y, min(i.b.y * 4., 1.), own); let rest = select(1. - go, .5 * ss(0., .3, -R - 1.), own);
   if (c > .5 && c < 57.) {
     let right = c > 28.5; let q = (c - select(1., 29., right)) / 27.; // hip 0 -> toes 1
     let f = fract(step_ + select(0., .5, right)); let k = sat((f - .6) / .4); let e = k * k * (3. - 2. * k);
@@ -2527,11 +2607,16 @@ fn crawlLand(i: VI, K: i32, x: vec2f, T0: vec2f, sz: f32, w: Crawl) -> VS {
   let cyc = t * .075 + sd * 9.;
   let fl = floor(cyc); let fr = fract(cyc);
   let walkT = fl * .72 + min(fr, .72);
-  let walking = ss(.75, .67, fr) * ss(.0, .06, fr);
-  let grazing = (1. - walking) * ss(.74, .82, fr) * ss(.99, .91, fr);
+  var walking = ss(.75, .67, fr) * ss(.0, .06, fr);
+  var grazing = (1. - walking) * ss(.74, .82, fr) * ss(.99, .91, fr);
   let ta = walkT * spd * 13. + ph;
-  let px = i.a.x + R * cos(ta); let pz = i.a.z + R * .72 * sin(ta);
-  let T0 = normalize(vec3f(-R * sin(ta), 0., R * .72 * cos(ta))) * sign(spd);
+  var px = i.a.x + R * cos(ta); var pz = i.a.z + R * .72 * sin(ta);
+  var T0 = normalize(vec3f(-R * sin(ta), 0., R * .72 * cos(ta))) * sign(spd);
+  var gait = walkT * 52.; var run = 0.;
+  if (R < 0.) { // startled: posePrey in game/prey.js
+    let hit = -R - 1.; let k = sin(3.14159 * ss(.4, 1., hit)) * .55; T0 = vec3f(cos(ph), 0., sin(ph)); px = i.a.x + T0.x * k; pz = i.a.z + T0.z * k;
+    walking = min(spd * 4., 1.); run = ss(.4, .9, spd); gait = i.a.y * 6.2831853; grazing = .85 * ss(0., .35, hit);
+  }
   let ft = footing(vec2f(px, pz), T0.xz, .55 * sz); let gy = ft.x;
   let slope = clamp(ft.y, -.45, .45);
   let T = normalize(vec3f(T0.x, slope, T0.z));
@@ -2542,12 +2627,12 @@ fn crawlLand(i: VI, K: i32, x: vec2f, T0: vec2f, sz: f32, w: Crawl) -> VS {
   // 4-beat diagonal walking gait on legs (aux >= 0.45)
   if (aux >= .45) {
     let wLeg = ss(.45, .98, aux);
-    let diag = select(0., 3.14159, (l.x > 0.) != (l.z > 0.));
-    let gp = walkT * 52. + diag + sd * 17.;
+    let diag = mix(select(0., 3.14159, (l.x > 0.) != (l.z > 0.)), select(2.6, 0., l.x > 0.) + select(0., .5, l.z > 0.), run); // a trot, or at a gallop the forelegs together and then the hind
+    let gp = gait + diag + sd * 17.;
     let sw = sin(gp) * walking;
     let lift = max(cos(gp), 0.) * walking;
-    l.x += sw * .26 * wLeg;
-    l.y += lift * .10 * wLeg;
+    l.x += sw * mix(.26, .40, run) * wLeg;
+    l.y += lift * mix(.10, .20, run) * wLeg;
   } else if (aux > .02 && aux < .35) {
     // dip neck & head smoothly when grazing
     let wHead = ss(.02, .18, aux);
@@ -2555,7 +2640,7 @@ fn crawlLand(i: VI, K: i32, x: vec2f, T0: vec2f, sz: f32, w: Crawl) -> VS {
     l.x += grazing * .18 * wHead;
   }
   // gentle body stride bob
-  let bob = abs(sin(walkT * 52. + sd * 17.)) * .025 * walking;
+  let bob = abs(sin((gait + sd * 17.) * mix(1., .5, run))) * mix(.025, .16, run) * walking; l.y += run * .07 * l.x * sin(gait + sd * 17. + 1.);
   let P = vec3f(px, gy + bob * sz, pz);
   let w = P + (T * l.x + Up * l.y + S * l.z) * sz;
   o.cp = g.vp * vec4f(w, 1.); o.wp = w; o.n = T * n.x + Up * n.y + S * n.z; o.op = i.p; o.sd = sd; o.tip = aux;
@@ -2855,6 +2940,44 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) r
   }
   let p = g.cam.xyz + rd * 240.;
   return fin(fog(vec3f(0.), p, zone(p)));
+}
+`;
+
+// ---------------------------------------------------------------- lakes, pools and streams (water.js), blended over their beds, premultiplied
+export const W_FRESH = S_B + /*wgsl*/`
+struct FO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) f: vec3f };
+@vertex fn vs(@location(0) p: vec3f, @location(1) f: vec3f) -> FO { var o: FO; o.wp = p; o.f = f; o.cp = g.vp * vec4f(p, 1.); return o; }
+fn ripple(p: vec2f) -> vec2f { return textureSample(tW, sR, p / 5.3).ba + textureSample(tW, sR, p.yx / 2.1 + .3).ba * .6; }
+@fragment fn fs(i: FO) -> @location(0) vec4f {
+  let v = i.wp - g.cam.xyz; let d = length(v); let V = v / d; let p = i.wp.xz; let t = g.cam.w;
+  let fl = ss(150., 30., d); let sp = length(i.f.yz);
+  // ripples are carried by the current: two sets half a cycle apart, each faded out before it stretches
+  let k0 = fract(t * .45); let k1 = fract(t * .45 + .5); let w = abs(k0 * 2. - 1.);
+  let run = mix(ripple(p - i.f.yz * (k0 - .5) * 2.2), ripple(p - i.f.yz * (k1 - .5) * 2.2 + 7.7), w);
+  let drops = select(vec2f(0.), rings(p, g.rn.w) * ss(22., 8., d) * .45, g.rn.w > .02 && d < 22.);
+  let s = run * fl * (.10 + .16 * length(g.wnd.xy) + min(sp, 2.5) * .22) + drops;
+  let n = normalize(vec3f(s.x, 1., s.y)); let ci = sat(dot(-V, n)); let fr = .02 + .98 * pow(1. - ci, 5.);
+  var R = reflect(V, n); R.y = abs(R.y);
+  let mu = sat(dot(R, g.sun.xyz)); let sh = cloudSh(i.wp) * shadow4(i.wp + vec3f(0., .1, 0.));
+  let lit = g.sunC.rgb * sh * sat(g.sun.y + .15) * .55 + vec3f(.16, .21, .28) * (.12 + .88 * g.skyH.w);
+  // how much water you look through: shallows show the bed, deep water its own blue-green
+  let thick = max(i.f.x, 0.) / max(ci, .4); let body = .93 * (1. - exp(-thick * .75));
+  let deep = mix(vec3f(.060, .150, .115), vec3f(.018, .075, .085), ss(.3, 3., i.f.x));
+  var c = deep * lit * body * (1. - fr) + skyA(R) * fr + g.sunC.rgb * sh * (pow(mu, 700.) * 32. + pow(mu, 80.) * .5) * fl;
+  var a = body * (1. - fr) + fr;
+  for (var k = 0; k < i32(g.gp.y); k++) {
+    let lv = g.li[k * 2].xyz - i.wp; let ld = length(lv); let m = sat(dot(R, lv / ld));
+    c += g.li[k * 2 + 1].rgb * (pow(m, 260.) * 2.2 + pow(m, 30.) * .10) * ss(90., 10., ld) * (.15 + fr);
+  }
+  // white water where it runs down steeply, and a line of it along the banks of a quick stream
+  let pat = mix(textureSample(tW, sR, (p - i.f.yz * (k0 - .5) * 2.2) / 2.6).r, textureSample(tW, sR, (p - i.f.yz * (k1 - .5) * 2.2) / 2.6 + .37).r, w);
+  // drawn out along the current, so it reads as streaks of broken water
+  let al = i.f.yz / max(sp, .01); let q0 = p - i.f.yz * (k0 - .5) * 2.2; let q1 = p - i.f.yz * (k1 - .5) * 2.2;
+  let st = mix(textureSample(tW, sR, vec2f(dot(q0, al) / 3.4, dot(q0, vec2f(-al.y, al.x)) / 1.1)).r, textureSample(tW, sR, vec2f(dot(q1, al) / 3.4, dot(q1, vec2f(-al.y, al.x)) / 1.1) + .37).r, w);
+  let fo = ss(.84, 1.16, pat * .35 + st * .62 + ss(1.1, 3., sp) * .20 + ss(.22, .02, i.f.x) * ss(.4, 1.2, sp) * .18) * ss(.7, 1.9, sp) * ss(130., 60., d) * .72;
+  c = mix(c, lit * 1.05, fo); a = mix(a, 1., fo);
+  let edge = ss(-.03, .10, i.f.x); let T = exp(-d * g.cM.w);
+  return vec4f(min(mix(g.skyH.rgb * a, c, T), vec3f(40.)), a) * edge;
 }
 `;
 

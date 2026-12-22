@@ -5,11 +5,14 @@ import { clamp } from '../engine/math.js';
 import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS } from './items.js';
 import { SANCTUM_RECIPES } from './sanctums.js';
 import { FED, MEALS, bestFood, cleanHunger, tickHunger } from './hunger.js';
+import { JUICE, WET, cleanThirst, juiciest, tickThirst } from './thirst.js';
+import { CARRY, KIT, booster, cleanCarry, emptyCarry, fits, remedy, room } from './carriers.js';
 import { LORE_MAP } from './lore.js';
 import { AUGMENTS, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS, augmentFitsSlot, computeAugmentBonuses } from './augments.js';
 import { SKILL_DEFS, SKILL_MAP, MAX_SKILL_LVL, xpForLevel, createSkillsState, computeSkillBonuses } from './skills.js';
 import { BUILD_MATERIALS } from './buildings.js';
 import { getDungeonSites } from '../world/dungeons.js';
+import { placeById } from '../world/places.js';
 
 export const HOTBAR_PAGES = 8;
 export const SLOTS_PER_BAR = 10;
@@ -20,7 +23,7 @@ export const DEFAULT_BUILD_HOTBARS = [
   'bed', 'workbench', 'campfire', 'hearth', 'culinary_forge', 'lantern', 'generator', 'pole', 'miner',
   'smelter', 'assembler', 'storage', 'conveyor', 'splitter', 'hub', 'faraday_wall', 'raft', 'fission',
   'turret', 'tank', 'booster', 'solar', 'drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate',
-  'sanctuary', 'planar_altar', 'torch_post', 'outrigger', 'longship', null, null, null, null,
+  'sanctuary', 'planar_altar', 'torch_post', 'outrigger', 'longship', 'clipper', 'foilship', null, null,
   ...new Array(3 * 9).fill(null),
 ];
 
@@ -59,10 +62,16 @@ export function createPlayer() {
     discoveredAugs: { piercing: false, tattoo: false, implant: false, relic: false },
     discoveredEndgame: { starship: false, planar: false },
     discoveredForges: [],
+    places: [], // harbours and landmarks come upon (ids: world/places.js)
     unlockedBuildMats: ['wood'],
     seenItems: ['hands'],
     bagTier: 0, // 0 = 2 slots, 1 = 10 slots (1 bar), 2 = 2 bars, 3 = 4 bars, 4 = 8 bars
-    foodBuffs: { meal: null, drink: null },
+    foodBuffs: { meal: null, drink: null, med: null },
+    carry: emptyCarry(), // what is worn in the slots for food, water and medicine: { id, items, water }
+    kitCd: 0,
+    drip: 0, // seconds towards the next sip a flask gathers by itself
+    wet: WET.start, // seconds until you are out of water
+    parch: 0,
     fed: FED.start, // seconds until the last meal has worn off
     starve: 0, // seconds gone without since
     savedFood: [], // foods not to be eaten by itself
@@ -271,6 +280,7 @@ export function createPlayer() {
     if (id === 'spirit_dew' || id === 'root_heart' || id === 'mech_frame') discoverAugSlot('implant');
     if (id === 'void_salt' || id === 'static_quartz' || id === 'relay_pin') discoverAugSlot('relic');
     unlockBuildMatForItem(id, false);
+    if (def.carrier && !state.carry[def.carrier]) wear(id);
     // Incremental Bag Tier achievement unlocks (2 slots -> 10 slots -> 2 bars -> 4 bars -> 8 bars)
     if (def.bagTier && def.bagTier > state.bagTier) {
       state.bagTier = def.bagTier;
@@ -282,7 +292,7 @@ export function createPlayer() {
       showLoot(msg, 3.4);
     }
     // Auto-pin newly acquired usable gear/consumables onto an empty slot on the active hotbar if not pinned anywhere
-    if (prev === 0 && (def.kind === 'tool' || def.kind === 'mana' || def.kind === 'build' || def.kind === 'food')) {
+    if (prev === 0 && (def.kind === 'tool' || def.kind === 'mana' || def.kind === 'build' || def.kind === 'food' || def.kind === 'boat')) {
       if (!state.hotbars.includes(id)) {
         const base = state.hotbarPage * SLOTS_PER_BAR;
         const cap = getHotbarSlots();
@@ -304,11 +314,11 @@ export function createPlayer() {
     for (const [id, qty] of Object.entries(state.bag)) {
       if (!qty || qty <= 0) continue;
       const def = ITEMS[id];
-      if (!def || def.kind !== 'ammo' || def.ammoType !== ammoType) continue;
+      if (!def || (def.kind !== 'ammo' && def.kind !== 'mat') || def.ammoType !== ammoType) continue;
       if (!best || (def.ammoDmg || 0) > (best.ammoDmg || 0)) best = def;
     }
     if (!best && (state.creative || state.god)) {
-      const fallback = ammoType === 'arrow' ? 'flint_arrow' : ammoType === 'bolt' ? 'copper_bolt' : ammoType === 'slug' ? 'iron_slug' : 'energy_cell';
+      const fallback = ammoType === 'stone' ? 'stone' : ammoType === 'arrow' ? 'flint_arrow' : ammoType === 'bolt' ? 'copper_bolt' : ammoType === 'slug' ? 'iron_slug' : 'energy_cell';
       return ITEMS[fallback] || null;
     }
     return best;
@@ -319,7 +329,7 @@ export function createPlayer() {
     for (const [id, qty] of Object.entries(state.bag)) {
       if (!qty || qty <= 0) continue;
       const def = ITEMS[id];
-      if (def && def.kind === 'ammo' && def.ammoType === ammoType) total += qty;
+      if (def && (def.kind === 'ammo' || def.kind === 'mat') && def.ammoType === ammoType) total += qty;
     }
     return total;
   }
@@ -457,10 +467,56 @@ export function createPlayer() {
     }
   }
 
-  function eat(def) {
-    const id = def.id, next = (state.bag[id] || 0) - 1;
-    if (next <= 0) delete state.bag[id];
-    else state.bag[id] = next;
+  // ---- what is worn in the slots for food, water and medicine (carriers.js)
+  const takeOne = (from, id) => { if (!(from[id] > 1)) delete from[id]; else from[id]--; };
+  // put on a carrier from the pack. What the old one held moves over, or back into the pack where it does not fit
+  function wear(id) {
+    const def = ITEMS[id], k = def?.carrier; if (!k || !(state.bag[id] > 0)) return false;
+    const old = state.carry[k]; takeOne(state.bag, id);
+    state.carry[k] = { id, items: {}, ...(def.sips ? { water: Math.min(def.sips, old?.water || 0) } : {}) };
+    if (old) { state.bag[old.id] = (state.bag[old.id] || 0) + 1; for (const it in old.items) { state.bag[it] = (state.bag[it] || 0) + old.items[it]; stow(it, old.items[it]); } }
+    setStatus(`${def.icon} ${def.name} worn. Fill it under Gear`, 2.4);
+    return true;
+  }
+  function takeOff(k) {
+    const w = state.carry[k]; if (!w) return false;
+    for (const it in w.items) state.bag[it] = (state.bag[it] || 0) + w.items[it];
+    state.bag[w.id] = (state.bag[w.id] || 0) + 1; state.carry[k] = null;
+    return true;
+  }
+  // from the pack into the carrier it belongs in, as many as fit; returns how many
+  function stow(id, most = Infinity) {
+    const def = ITEMS[id], k = Object.keys(state.carry).find((c) => state.carry[c] && fits(def, ITEMS[state.carry[c].id])); if (!k) return 0;
+    const w = state.carry[k], n = Math.min(most, state.bag[id] || 0, room(w, id)); if (!(n > 0)) return 0;
+    w.items[id] = (w.items[id] || 0) + n; state.bag[id] -= n; if (!(state.bag[id] > 0)) delete state.bag[id];
+    return n;
+  }
+  function unstow(k, id) {
+    const w = state.carry[k]; if (!w?.items[id]) return false;
+    state.bag[id] = (state.bag[id] || 0) + w.items[id]; delete w.items[id];
+    return true;
+  }
+  // top up what a carrier has in it already, then the kinds there is still room for, best first
+  function fillCarrier(k) {
+    const w = state.carry[k]; if (!w) return 0;
+    const worth = (id) => (w.items[id] ? 1e6 : 0) + (ITEMS[id].buffDur || 0) * 10 + (MEALS[id] || 0) + (ITEMS[id].healHp || 0) + (ITEMS[id].healMp || 0);
+    let n = 0;
+    for (const id of Object.keys(state.bag).filter((i) => fits(ITEMS[i], ITEMS[w.id]) && !state.savedFood.includes(i)).sort((a, b) => worth(b) - worth(a))) n += stow(id);
+    return n;
+  }
+  // at the water's edge: drink, and fill the flask
+  function drinkFresh() {
+    const w = state.carry.drink, cap = w ? ITEMS[w.id].sips : 0, had = state.wet, fill = w && w.water < cap;
+    if (had > WET.full - 5 && !fill) { setStatus('💧 You are not thirsty', 1.2); return false; }
+    state.wet = Math.min(WET.full, had + WET.gulp); state.parch = 0; state.exhausted = false;
+    if (fill) w.water = cap;
+    setStatus(fill ? `💧 Fresh water. ${ITEMS[w.id].name} filled` : '💧 Fresh water', 1.6);
+    return true;
+  }
+
+  function eat(def, from = state.bag) {
+    const id = def.id;
+    takeOne(from, id);
     if (def.buffSlot && def.buff) {
       const now = state.foodBuffs[def.buffSlot], rank = (m) => MEALS[m] || 0;
       if (!now || rank(now.id) <= rank(id)) { // a snack does not undo a feast
@@ -472,19 +528,56 @@ export function createPlayer() {
     if (def.healSta) state.stamina = clamp(state.stamina + def.healSta, 0, state.maxStamina);
     if (def.healMp) state.mana = clamp(state.mana + def.healMp, 0, state.maxMana);
     if (MEALS[id]) state.fed = Math.min(FED.most, state.fed + MEALS[id]);
+    if (JUICE[id]) { state.wet = Math.min(WET.full, state.wet + JUICE[id]); state.parch = 0; }
     state.exhausted = false;
-    setStatus(def.buffSlot ? `${def.icon} Ate ${def.name} (${Math.round((def.buffDur || 180) / 60)}m buff!)` : MEALS[id] ? `${def.icon} Ate ${def.name}` : `Used ${def.name}`, 1.8);
+    setStatus(def.buffSlot ? `${def.icon} ${def.buffSlot === 'meal' ? 'Ate' : def.buffSlot === 'drink' ? 'Drank' : 'Used'} ${def.name} (${Math.round((def.buffDur || 180) / 60)}m buff!)` : MEALS[id] ? `${def.icon} Ate ${def.name}` : `Used ${def.name}`, 1.8);
   }
 
   function hunger(dt, working) {
-    const turn = tickHunger(state, dt, working);
+    const turn = tickHunger(state, dt, working), w = state.carry.food;
+    if (w && ITEMS[w.id].boost && !state.foodBuffs.meal) { // a good bag keeps a meal's bonus going, as soon as there is room for another
+      const id = booster(w, 'meal', state.savedFood); if (id && state.fed + MEALS[id] <= FED.most) { eat(ITEMS[id], w.items); return; }
+    }
     if (state.fed > FED.low) return;
+    const own = w && bestFood(w.items, state.savedFood, ITEMS);
+    if (own) { eat(ITEMS[own], w.items); if (!Object.keys(w.items).length) showLoot(`${ITEMS[w.id].icon} That was the last in your ${ITEMS[w.id].name}`, 3); return; }
     const id = bestFood(state.bag, state.savedFood, ITEMS);
     if (id) eat(ITEMS[id]);
     else if (turn) {
       const put = Object.keys(MEALS).some((m) => state.bag[m] > 0) ? ' Only food you have put by is left.' : '';
       showLoot(turn === 'hungry' ? `🍽 You are getting hungry, and have nothing to eat.${put}` : `🍽 You are starving! Wounds no longer heal.${put}`, 4);
     }
+  }
+
+  function thirst(dt, working, heat) {
+    const w = state.carry.drink, bag = w && ITEMS[w.id];
+    if (bag?.drip && w.water < bag.sips && (state.drip += dt) > bag.drip) { state.drip = 0; w.water++; }
+    const turn = tickThirst(state, dt, working, heat);
+    if (bag?.boost && !state.foodBuffs.drink) { const id = booster(w, 'drink'); if (id) { eat(ITEMS[id], w.items); return; } }
+    if (state.wet > WET.low) return;
+    if (w?.water > 0) {
+      w.water--; state.wet += WET.sip; state.parch = 0;
+      setStatus(`${bag.icon} Drank from your ${bag.name} (${w.water} left)`, 1.8);
+      if (!w.water) showLoot(`${bag.icon} Your ${bag.name} is empty. Fill it at a stream, pool or lake`, 3.5);
+      return;
+    }
+    const own = w && Object.keys(w.items)[0], id = own ? null : juiciest(state.bag, state.savedFood, MEALS);
+    if (own) eat(ITEMS[own], w.items);
+    else if (id) eat(ITEMS[id]);
+    else if (turn) showLoot(turn === 'thirsty' ? '💧 You are getting thirsty. Look for fresh water, or a coconut' : '💧 You are parched! Wounds no longer heal. The sea is too salty to drink', 4);
+  }
+
+  // the medicine kit: what is needed, when it is needed
+  function tend(dt) {
+    state.kitCd = max0(state.kitCd - dt);
+    const w = state.carry.kit; if (!w || state.kitCd > 0 || state.health <= 0) return;
+    const bag = ITEMS[w.id], hurt = state.maxHealth - state.health;
+    let id = bag.boost && state.damagePulse > 0 && state.health < state.maxHealth * KIT.boost && !state.foodBuffs.med ? booster(w, 'med') : null;
+    if (!id && state.health < state.maxHealth * KIT.health) id = remedy(w, 'healHp', hurt);
+    if (!id && bag.boost && state.mana < state.maxMana * KIT.mana) id = remedy(w, 'healMp', state.maxMana - state.mana);
+    if (!id) return;
+    eat(ITEMS[id], w.items); state.kitCd = KIT.every;
+    if (!Object.keys(w.items).length) showLoot(`${bag.icon} Your ${bag.name} is empty`, 3);
   }
 
   function toggleSaved(id) {
@@ -494,7 +587,7 @@ export function createPlayer() {
     setStatus(i < 0 ? `🔒 ${ITEMS[id].name} put by: you will not eat it by yourself` : `${ITEMS[id].icon} ${ITEMS[id].name} can be eaten when you get hungry`, 2.2);
   }
 
-  function tick(dt, { sprinting, swimmingFast, moving, inWater }) {
+  function tick(dt, { sprinting, swimmingFast, moving, inWater, heat = 0 }) {
     if (state.actionCooldown > 0) state.actionCooldown = max0(state.actionCooldown - dt);
     if (state.hitPulse > 0) state.hitPulse = max0(state.hitPulse - dt * 5.5);
     if (state.damagePulse > 0) state.damagePulse = max0(state.damagePulse - dt * 2.4);
@@ -508,7 +601,7 @@ export function createPlayer() {
       if (state.lootTimer === 0) state.lootToast = '';
     }
     let buffExpired = false;
-    for (const k of ['meal', 'drink']) {
+    for (const k of ['meal', 'drink', 'med']) {
       const fb = state.foodBuffs[k];
       if (fb) {
         fb.rem = max0(fb.rem - dt);
@@ -530,8 +623,9 @@ export function createPlayer() {
     }
 
     const draining = (sprinting || swimmingFast) && moving;
-    if (!state.creative) hunger(dt, draining);
-    const starving = state.fed <= 0 && !state.creative;
+    if (!state.creative) { hunger(dt, draining); thirst(dt, draining, heat); }
+    tend(dt);
+    const starving = (state.fed <= 0 || state.wet <= 0) && !state.creative; // or parched
     if (draining && canSprint()) {
       const sMult = (state.skillBonuses.staDrainMult || 1) * (1 - foodFx('staSave'));
       state.stamina = max0(state.stamina - (inWater ? 14 : 18) * sMult * dt);
@@ -592,7 +686,7 @@ export function createPlayer() {
     setStatus(`Spell: ${sp.icon} ${sp.name}`, 1.4);
   }
 
-  const foodFx = (k) => (state.foodBuffs.meal?.buff?.[k] || 0) + (state.foodBuffs.drink?.buff?.[k] || 0); // what the meal and the drink add together
+  const foodFx = (k) => (state.foodBuffs.meal?.buff?.[k] || 0) + (state.foodBuffs.drink?.buff?.[k] || 0) + (state.foodBuffs.med?.buff?.[k] || 0); // what the meal, the drink and the medicine add together
 
   function applyUpgrades(announceSynergy = false) {
     const prevSyn = new Set(state.augBonuses?.synergies || []);
@@ -787,6 +881,13 @@ export function createPlayer() {
     return true;
   }
 
+  function discoverPlace(p) {
+    if (state.places.includes(p.id)) return false;
+    state.places.push(p.id);
+    showLoot(p.type === 'harbor' ? `⚓ ${p.name}: ring its bell to sail between the harbours you know` : p.type === 'isles' ? `🏝 ${p.name}, on your map` : `🗿 ${p.name}, on your map`, 3.6);
+    return true;
+  }
+
   function craftWorkbench(recipeId) {
     const rec = WORKBENCH_RECIPES.find((r) => r.id === recipeId);
     if (!rec) return false;
@@ -859,6 +960,7 @@ export function createPlayer() {
       if (def.axis === 'tech') techLoad += def.load * w;
       else if (def.axis === 'magic') magicLoad += def.load * w;
     }
+    for (const k in CARRY) { const c = state.carry[k] && ITEMS[state.carry[k].id]; if (c?.axis === 'tech') techLoad += c.load; else if (c?.axis === 'magic') magicLoad += c.load; }
     if (state.upgrades.amulet) magicLoad += 2.0;
     if (state.upgrades.glider) magicLoad += 1.0;
     techLoad += state.augBonuses.techLoad || 0;
@@ -965,6 +1067,7 @@ export function createPlayer() {
       discoveredAugs: { ...state.discoveredAugs },
       discoveredEndgame: { ...state.discoveredEndgame },
       discoveredForges: state.discoveredForges.map((f) => ({ ...f })),
+      places: [...state.places],
       spawnPos: state.spawnPos ? [...state.spawnPos] : null,
       ownedAugs: [...state.ownedAugs],
       skills: Object.fromEntries(SKILL_DEFS.map((d) => [d.id, { lvl: state.skills[d.id].lvl, xp: Math.round(state.skills[d.id].xp * 10) / 10 }])),
@@ -981,7 +1084,11 @@ export function createPlayer() {
       foodBuffs: {
         meal: state.foodBuffs.meal ? { ...state.foodBuffs.meal } : null,
         drink: state.foodBuffs.drink ? { ...state.foodBuffs.drink } : null,
+        med: state.foodBuffs.med ? { ...state.foodBuffs.med } : null,
       },
+      wet: Math.round(state.wet * 10) / 10,
+      parch: Math.round(state.parch),
+      carry: Object.fromEntries(Object.entries(state.carry).map(([k, w]) => [k, w && { ...w, items: { ...w.items } }])),
     };
   }
 
@@ -1014,6 +1121,7 @@ export function createPlayer() {
       state.discoveredEndgame.starship = !!data.discoveredEndgame.starship;
       state.discoveredEndgame.planar = !!data.discoveredEndgame.planar;
     }
+    if (Array.isArray(data.places)) state.places = [...new Set(data.places.filter((id) => typeof id === 'string' && placeById(id)))];
     if (Array.isArray(data.discoveredForges)) {
       const at = new Map(getDungeonSites().map((s) => [s.siteId, s])); // some have been moved since, off the sea bed
       state.discoveredForges = data.discoveredForges.filter((f) => f && f.siteId).map((f) => { const s = at.get(f.siteId); return s ? { ...f, x: s.x, z: s.z } : f; });
@@ -1053,8 +1161,10 @@ export function createPlayer() {
       state.skillBonuses = computeSkillBonuses(state.skills);
     }
     cleanHunger(state, data);
+    cleanThirst(state, data);
+    state.carry = cleanCarry(data.carry);
     if (data.foodBuffs && typeof data.foodBuffs === 'object') {
-      for (const k of ['meal', 'drink']) {
+      for (const k of ['meal', 'drink', 'med']) {
         const fb = data.foodBuffs[k];
         if (fb && ITEMS[fb.id]?.buff && fb.rem > 0) {
           state.foodBuffs[k] = { id: fb.id, rem: Number(fb.rem) || 0, dur: Number(fb.dur) || 180, buff: { ...ITEMS[fb.id].buff } };
@@ -1163,7 +1273,7 @@ export function createPlayer() {
     setStations: (fn) => { stationsHere = fn; },
     craftWorkbench,
     craftAtSanctum,
-    discoverForge,
+    discoverForge, discoverPlace,
     craftAugment,
     equipAugment,
     isAugSlotDiscovered,
@@ -1185,6 +1295,7 @@ export function createPlayer() {
     cycleSpell,
     selectSpell,
     swapSlots,
+    wear, takeOff, stow, unstow, fillCarrier, drinkFresh,
     useSelected: () => useSlot(activeSlotIndex()),
     useSlot,
     setStatus,

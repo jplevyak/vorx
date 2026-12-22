@@ -3,7 +3,7 @@ import { sin, cos, min, max, abs, floor, ceil, PI, pow, hypot, round, TAU, rr, r
 // ---------------------------------------------------------------- leaf-card foliage
 // Alpha-tested leaf cards: one generated atlas for every plant, and mesh builders that carry UVs.
 
-export const LEAF_ATLAS = 1024, LEAF_HIGH = 1536; // px
+export const LEAF_ATLAS = 1024, LEAF_HIGH = 2048; // px
 const LEAF_MIPS = 7; // stop at 16 px (4 px per 256 px cell) so neighbouring cells never blend into each other
 // Atlas cells [x, y, w, h] in px. v runs from a leaf's base (y) to its tip (y + h).
 export const CELLS = {
@@ -16,6 +16,7 @@ export const CELLS = {
   oval: [[0, 1024, 256, 256], [256, 1024, 256, 256], [256, 1280, 256, 256]], // fruit trees
   long: [[512, 1024, 256, 256], [768, 1024, 256, 256], [512, 1280, 256, 256]],
   papaya: [[0, 1280, 256, 256]],
+  torn: [[0, 1536, 256, 512], [256, 1536, 256, 512]], // fallen palm fronds
 };
 
 // Blade outlines: half-width at u (0 = stalk, 1 = tip) as a fraction of blade length
@@ -28,14 +29,30 @@ function oakHalfWidth(u) {
   return 0.25 * pow(sin(PI * pow(t, 1.25)), 0.75) * (0.76 + 0.24 * cos(t * 4 * TAU + PI)) + 0.012 * (1 - t);
 }
 
-// Drawing tools for one cell. Channels: 0 coverage, 1 per-leaf tone, 2 vein, 3 woody stem (floats, composited back to front)
-function cellPainter(px, [cellX, cellY, W, H]) {
+// Blemishes: brown spots and a scorched tip on some of the blades. Heights differ from spot to spot, so the shader can show
+// more or fewer of them from plant to plant by moving a threshold. Own random numbers, to leave the leaf shapes alone.
+let markSeed = 1;
+const mr = (a, b) => { markSeed = (Math.imul(markSeed, 1664525) + 1013904223) >>> 0; return a + (b - a) * markSeed / 4294967296; };
+function leafMarks(halfWidth, chance, most) {
+  if (mr(0, 1) > chance) return null;
+  const spots = Array.from({ length: ceil(mr(0.3, 1) * most) }, () => { const u = mr(0.15, 0.9); return [u, mr(-0.9, 0.9) * halfWidth(u), mr(0.025, 0.075), mr(0.45, 1)]; });
+  const tip = mr(0, 1) < 0.45 ? mr(0.55, 0.85) : 1, tipH = mr(0.6, 1);
+  return (u, v) => {
+    let b = u > tip ? tipH * min(1, (u - tip) / (1 - tip) * 1.8) : 0;
+    for (const [su, sv, r, h] of spots) b = max(b, h * (1 - ((u - su) ** 2 + (v - sv) ** 2) / (r * r)));
+    return b;
+  };
+}
+
+// Drawing tools for one cell. Channels: 0 coverage, 1 per-leaf tone, 2 vein (above 0.5) or blemish (below), 3 woody stem
+// (floats, composited back to front). blight: the share of blades with blemishes, and the most spots on one
+function cellPainter(px, [cellX, cellY, W, H], blight = [0.35, 4]) {
   const put = (x, y, c, tone, vein, wood) => {
     if (c <= 0) return;
     const o = ((cellY + y) * LEAF_ATLAS + cellX + x) * 4;
     px[o] += (1 - px[o]) * c;
     px[o + 1] = mix(px[o + 1], tone, c);
-    px[o + 2] = mix(px[o + 2], vein, c);
+    px[o + 2] = mix(px[o + 2], 0.5 + 0.5 * vein, c);
     px[o + 3] = mix(px[o + 3], wood, c);
   };
   // Visits texels around segment a-b, keeping a 3 px clear margin so cells stay separate
@@ -52,7 +69,7 @@ function cellPainter(px, [cellX, cellY, W, H]) {
     });
   };
   const blade = (bx, by, ang, len, halfWidth, { tone = rr(0.15, 0.85), ribs = 7, pad = 0.34 } = {}) => {
-    const dx = cos(ang), dy = sin(ang);
+    const dx = cos(ang), dy = sin(ang), marks = leafMarks(halfWidth, ...blight);
     around(bx, by, bx + dx * len, by + dy * len, len * pad, (x, y) => {
       const u = ((x - bx) * dx + (y - by) * dy) / len, v = ((y - by) * dx - (x - bx) * dy) / len;
       if (u <= 0 || u >= 1 || abs(v) > pad) return;
@@ -62,8 +79,9 @@ function cellPainter(px, [cellX, cellY, W, H]) {
       // Darken the rim so overlapping leaves stay readable as separate leaves
       const rim = clamp(1 - (hw - abs(v)) * len / 3.5, 0, 1) * 0.3;
       const vein = max(clamp(1.6 - abs(v) * len / 1.1, 0, 1), side);
+      const mark = marks ? marks(u, v) : 0;
       // The two halves of a leaf fold along the midrib and catch the light differently
-      put(x, y, clamp((hw - abs(v)) * len + 0.5, 0, 1), clamp(tone + (v > 0 ? 0.13 : -0.13) - rim, 0, 1), vein, 0);
+      put(x, y, clamp((hw - abs(v)) * len + 0.5, 0, 1), clamp(tone + (v > 0 ? 0.13 : -0.13) - rim, 0, 1), vein * max(0, 1 - mark * 5) - mark, 0); // no veins across a blemish
     });
   };
   return { W, H, line, blade };
@@ -104,13 +122,21 @@ function paintPineSpray({ W, line }) {
 }
 
 // Feather-shaped frond: leaflet pairs along a central stem (palm and fern)
-function paintFrond({ W, H, line, blade }, { pairs, from, to, angle, width, reach }) {
+function paintFrond({ W, H, line, blade }, { pairs, from, to, angle, width, reach, torn = 0 }) {
   // `to` leaves room above the last pair, whose leaflets point forward and form the tip
+  // torn: the share of leaflets lost or snapped short, besides a bare stretch on each side
+  const bare = torn ? [-1, 1].map((s) => [s, rr(0.2, 0.7), rr(0.06, 0.14)]) : [];
   for (let k = 0; k < pairs; k++) {
     const t = mix(from, to, k / (pairs - 1));
-    const len = W * 0.5 * reach(t);
+    const whole = W * 0.5 * reach(t);
     for (const s of [-1, 1]) {
-      const ang = PI / 2 + s * mix(angle, angle * 0.55, t) * rr(0.94, 1.06);
+      let len = whole;
+      if (torn) {
+        const u = rnd();
+        if (u < torn * 0.4 || bare.some(([side, at, w]) => side === s && abs(t - at) < w / 2)) continue;
+        len *= u < torn ? rr(0.3, 0.7) : rr(0.8, 1.04);
+      }
+      const ang = PI / 2 + s * mix(angle, angle * 0.55, t) * (torn ? rr(0.72, 1.22) : rr(0.94, 1.06));
       const l = len * rr(0.9, 1.05) / max(0.5, sin(abs(ang - PI / 2)));
       blade(W * 0.5, H * (t - 0.03) + rr(-2, 2), ang, l, lance(width / l), { ribs: 0, tone: rr(0.3, 0.75), pad: 0.12 });
     }
@@ -157,18 +183,19 @@ function paintPapaya({ W, blade }) { // deep lobes around the stalk, each with l
 // Returns [{ size, high, data }] rgba8 mips. Each cell's alpha is rescaled per mip so the fraction of texels passing
 // alpha > 0.5 matches mip 0; otherwise distant plants thin out as alpha averages away.
 export function makeLeafAtlas() {
-  rseed(907);
+  rseed(907); markSeed = 907;
   let size = LEAF_ATLAS, high = LEAF_HIGH, cur = new Float32Array(size * high * 4);
-  for (let i = 0; i < cur.length; i += 4) cur[i + 1] = 0.5;
+  for (let i = 0; i < cur.length; i += 4) cur[i + 1] = cur[i + 2] = 0.5;
   for (const c of CELLS.oak) paintOakSprig(cellPainter(cur, c));
   for (const c of CELLS.pine) paintPineSpray(cellPainter(cur, c));
   for (const c of CELLS.palm) paintFrond(cellPainter(cur, c), { pairs: 25, from: 0.12, to: 0.86, angle: 1.0, width: 5.6, reach: (t) => 0.94 * pow(sin(PI * clamp(t * 0.95 + 0.12, 0, 1)), 0.6) });
   for (const c of CELLS.fern) paintFrond(cellPainter(cur, c), { pairs: 22, from: 0.07, to: 0.95, angle: 1.3, width: 8.5, reach: (t) => 0.9 * pow(1 - t, 0.6) * min(1, 0.5 + t * 3) + 0.06 });
-  for (const c of CELLS.fan) paintFan(cellPainter(cur, c));
-  for (const c of CELLS.ear) paintEar(cellPainter(cur, c));
+  for (const c of CELLS.fan) paintFan(cellPainter(cur, c, [0.5, 5]));
+  for (const c of CELLS.ear) paintEar(cellPainter(cur, c, [1, 26]));
   for (const c of CELLS.oval) paintSprig(cellPainter(cur, c), { n: 15, w: 0.25, from: 0.20, to: 0.27, spread: 1.25, top: 0.78 });
   for (const c of CELLS.long) paintSprig(cellPainter(cur, c), { n: 19, w: 0.13, from: 0.28, to: 0.36, spread: 1.15, top: 0.74 });
   for (const c of CELLS.papaya) paintPapaya(cellPainter(cur, c));
+  for (const c of CELLS.torn) paintFrond(cellPainter(cur, c, [0.6, 4]), { pairs: 25, from: 0.12, to: 0.86, angle: 1.0, width: 5.6, torn: 0.36, reach: (t) => 0.92 * pow(sin(PI * clamp(t * 0.95 + 0.12, 0, 1)), 0.6) });
 
   const cells = Object.values(CELLS).flat();
   const cellAlpha = ([x0, y0, w, h], m) => {

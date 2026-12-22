@@ -9,15 +9,20 @@ import { stepMoth } from '../src/game/moth.js';
 import { createFires } from '../src/world/fire.js';
 import { createBurning, packBurn } from '../src/world/burning.js';
 import { FUEL, burnAux, cleanFire, createBlaze, fuelOf, refundPart } from '../src/world/blaze.js';
-import { BUILD_PIECES, BUILD_MATERIALS, MACHINE_PORTS, PIECE_MAP, POWER_MAST_Y, buildingPieceD, computePowerLinks, mastOf } from '../src/game/buildings.js';
+import { BUILD_PIECES, BUILD_MATERIALS, MACHINE_PORTS, PIECE_MAP, POWER_MAST_Y, buildingPieceD, computePowerLinks, costNow, costsOf, mastOf } from '../src/game/buildings.js';
+import { SANCTUM_RECIPES } from '../src/game/sanctums.js';
+import { PREY, alarm, hurtPrey, newPrey, posePrey, preyDamage, stepPrey } from '../src/game/prey.js';
 import { BOATS, boatQ, driveBoat, onBoat, stepBoat } from '../src/game/boats.js';
 import {
   POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, tickFactory, windYield,
 } from '../src/game/factory.js';
-import { validateSaveData } from '../src/engine/save.js';
+import { setHarvestedList, validateSaveData } from '../src/engine/save.js';
 import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.js';
 import { GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, sea, seaGain, swellY } from '../src/engine/math.js';
-import { cardinalAt, landH } from '../src/world/terrain.js';
+import { chainIsles, chainName, isleAt, regionName, cardinalAt, findSpawn, inlandOf, landH, rawH, ringCentre } from '../src/world/terrain.js';
+import { DAY_LEN, DAYS_PER_RING, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells } from '../src/world/rings.js';
+import { bank, current, deepest, greatOf, isWet, footing, stillOf, streamOf, waterAt, waterSurface } from '../src/world/water.js';
+import { W_DENS } from '../src/shaders/wgsl.js';
 import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
 import { meshCrawler } from '../src/world/crawlers.js';
 import { meshSwimmer } from '../src/world/fish.js';
@@ -26,18 +31,23 @@ import { MAX_BIRDS, WALKERS, createFlocks, walkersAt } from '../src/world/flocks
 import { CHANCES, GOOD, JUNK, MAX_FLOTSAM, TIDE, createFlotsam, mapPiece, meshCrate, unpack, wayTo } from '../src/world/flotsam.js';
 import { isMachine, meshMachine, meshRuin, meshSanctumForge } from '../src/world/machines.js';
 import { caveCuts, caveD, cavesNear, inCave } from '../src/world/caves.js';
-import { getDungeonSites } from '../src/world/dungeons.js';
+import { getDungeonSites, isInsideDungeon } from '../src/world/dungeons.js';
+import { allPlaces, ashore, berth, fromPlace, mastOf as isleMast, onPlace, placeById, placeD, placesNear } from '../src/world/places.js';
+import { PLACE_MESHES } from '../src/world/placemesh.js';
 import { isMasonry, meshDungeon } from '../src/world/masonry.js';
 import { isCarpentry, meshCarpentry } from '../src/world/carpentry.js';
 import { fromHull, hullBeam, hullDepth, hullSheer, toHull, wreckD, wrecksNear } from '../src/world/wrecks.js';
 import { meshHand } from '../src/world/hand.js';
 import { HERBS, meshHerb } from '../src/world/herbs.js';
 import { FLOWERS, FLOWER_MESHES, bloomsAt, clearFlowers, createShow, meshFlower, pickBloom } from '../src/world/flowers.js';
-import { PLANT_SHAPE, ROCK_R, buildTerrain, makeChunk } from '../src/world/world.js';
+import { PLANT_SHAPE, ROCK_R, buildTerrain, chunkPrims, makeChunk } from '../src/world/world.js';
+import { BRANCHES, meshBranch } from '../src/world/branches.js';
 import { CLOUD_SPEED, PRESETS, createWeather, snowLine, waveHeight, windMs } from '../src/world/weather.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectHome, insectMood } from '../src/world/insects.js';
 import { createPlayer } from '../src/game/player.js';
 import { FED, MEALS } from '../src/game/hunger.js';
+import { JUICE, WET } from '../src/game/thirst.js';
+import { CARRY, cleanCarry } from '../src/game/carriers.js';
 import { fishOnLine, fishPos } from '../src/world/shoal.js';
 import { FRUITS, REGROW, TREE_SHAPES, canPick, createOrchard, fruitsAt } from '../src/world/fruits.js';
 import { meshFruit, meshFruitTree } from '../src/world/fruitMeshes.js';
@@ -95,7 +105,7 @@ describe('Item, recipe, building, and drop reference integrity', () => {
 
   it('all build pieces and material tiers reference valid ITEMS', () => {
     for (const p of BUILD_PIECES) {
-      for (const id of Object.keys(p.cost || {})) {
+      for (const c of costsOf(p)) for (const id of Object.keys(c || {})) {
         assertItemExists(id, `BUILD_PIECES.${p.id}.cost`);
       }
     }
@@ -148,7 +158,7 @@ describe('Power grid and factory simulation', () => {
 
 describe('hunger', () => {
   const fresh = (bag = {}) => { const p = createPlayer(); for (const id in bag) p.addItem(id, bag[id]); p.state.staminaDelay = 0; return p; };
-  const live = (p, secs, o = {}) => { for (let t = 0; t < secs; t += 0.25) p.tick(0.25, { ...o }); return p.state; };
+  const live = (p, secs, o = {}) => { for (let t = 0; t < secs; t += 0.25) { p.state.wet = WET.full; p.tick(0.25, { ...o }); } return p.state; }; // with all the water one could want
 
   it('every meal fills, better ones for longer, and its bonus lasts as long as it does', () => {
     for (const id in MEALS) {
@@ -185,6 +195,145 @@ describe('hunger', () => {
     assert.ok(Math.hypot(p[0] - 50, p[2] - 50) < 9 && Math.abs(p[1] + 6) < 5);
     assert.equal(fishOnLine([c], 12, o, [1, 0, 0], 6, 0.4)?.at, 0); assert.equal(fishOnLine([c], 12, o, [-1, 0, 0], 6, 0.4), null); assert.equal(fishOnLine([c], 12, o, [1, 0, 0], 2, 0.4), null);
     D[6] = 0; assert.equal(fishOnLine([c], 12, o, [1, 0, 0], 6, 0.4), null, 'caught already');
+  });
+});
+
+describe('thirst and what is carried', () => {
+  const fresh = (bag = {}) => { const p = createPlayer(); for (const id in bag) p.addItem(id, bag[id]); return p; };
+  const live = (p, secs, o = {}) => { for (let t = 0; t < secs; t += 0.25) { p.state.fed = Math.max(p.state.fed, 400); p.tick(0.25, { ...o }); } return p.state; };
+
+  it('hurts after a while without water, but never kills, and a coconut helps', () => {
+    for (const id in JUICE) assert.equal(ITEMS[id].kind, 'food', id);
+    const p = fresh(); live(p, WET.start - 5); assert.equal(p.state.health, 100);
+    live(p, 1000); assert.equal(p.state.health, 20); assert.equal(p.state.wet, 0);
+    p.addItem('coconut', 1); live(p, 1); assert.equal(p.countItem('coconut'), 0); assert.ok(p.state.wet > 100 && p.state.parch === 0);
+    const q = fresh(); live(q, 100, { heat: 1 }); assert.ok(q.state.wet < WET.start - 155, 'heat makes thirsty');
+    const s = fresh({ meal_stew: 2, coconut: 1 }); s.toggleSaved('coconut'); s.state.wet = 10; live(s, 2); assert.equal(s.countItem('meal_stew'), 2); assert.equal(s.countItem('coconut'), 1);
+    const old = createPlayer(), d = s.exportState(); delete d.wet; delete d.carry; old.loadState(d); assert.equal(old.state.wet, WET.full, 'older saves start full'); assert.equal(old.state.carry.food, null);
+  });
+
+  it('drinks from the flask when thirsty, and fills it at the water', () => {
+    const p = fresh({ flask_skin: 1 }); assert.equal(p.state.carry.drink.id, 'flask_skin', 'the first one is put on'); assert.equal(p.countItem('flask_skin'), 0);
+    p.state.wet = 50; assert.ok(p.drinkFresh()); assert.equal(p.state.carry.drink.water, 5); assert.equal(p.state.wet, 50 + WET.gulp);
+    p.state.wet = WET.low - 1; live(p, 0.5); assert.equal(p.state.carry.drink.water, 4); assert.ok(p.state.wet > WET.low);
+    p.addItem('flask_condenser'); p.wear('flask_condenser'); assert.equal(p.state.carry.drink.water, 4, 'poured over'); assert.equal(p.countItem('flask_skin'), 1);
+    p.state.wet = WET.full; live(p, ITEMS.flask_condenser.drip + 1); assert.equal(p.state.carry.drink.water, 5, 'gathers its own');
+    p.addItem('drink_tea', 3); p.fillCarrier('drink'); assert.equal(p.countItem('drink_tea'), 0); live(p, 1); assert.equal(p.state.foodBuffs.drink.id, 'drink_tea'); assert.equal(p.state.carry.drink.items.drink_tea, 2);
+  });
+
+  it('eats out of the food bag first, and a good one keeps a bonus going', () => {
+    const p = fresh({ bag_forage: 1, berries: 8, meal_stew: 1, raw_meat: 2, poultice: 1 });
+    assert.equal(p.stow('berries'), 5, 'no more than a stack'); assert.equal(p.stow('poultice'), 0); assert.equal(p.stow('raw_meat'), 2); assert.equal(p.stow('meal_stew'), 0, 'full');
+    p.state.fed = 50; p.tick(0.25, {}); assert.equal(p.countItem('meal_stew'), 1); assert.equal(p.countItem('berries'), 3); assert.equal(p.state.carry.food.items.berries, 4);
+    p.addItem('bag_provision'); p.wear('bag_provision'); assert.equal(p.state.carry.food.items.berries, 4); p.stow('meal_stew'); p.state.fed = 300; p.tick(0.25, {});
+    assert.equal(p.state.foodBuffs.meal.id, 'meal_stew');
+    const q = createPlayer(); q.loadState(JSON.parse(JSON.stringify(p.exportState()))); assert.deepEqual(q.state.carry, p.state.carry);
+    p.takeOff('food'); assert.equal(p.countItem('berries'), 7); assert.equal(p.countItem('raw_meat'), 2); assert.equal(p.state.carry.food, null);
+    assert.deepEqual(cleanCarry({ food: { id: 'bag_forage', items: { berries: 99, stim: 3, nonsense: 1 } }, kit: { id: 'bag_forage', items: {} } }), { food: { id: 'bag_forage', items: { berries: 5 } }, drink: null, kit: null });
+  });
+
+  it('tends wounds from the kit, each path with its own medicine', () => {
+    const p = fresh({ kit_salve: 1, salve: 3, dressing: 3, poultice: 1 });
+    assert.equal(p.stow('dressing'), 0, 'no tech in a magic pouch'); p.stow('salve'); p.stow('poultice');
+    p.state.health = 60; live(p, 1); assert.equal(p.state.carry.kit.items.salve, 3, 'only when badly hurt');
+    p.state.health = 40; live(p, 1); assert.ok(p.state.health > 90); live(p, 9); p.state.health = 40; live(p, 1); assert.ok(p.state.health > 90, 'and again a little later');
+    const q = fresh({ kit_medkit: 1, stim: 2, salve: 1 }); assert.equal(q.stow('salve'), 0); q.stow('stim'); q.takeDamage(30); q.tick(0.05, {}); assert.equal(q.state.foodBuffs.med.id, 'stim'); assert.equal(q.state.maxStamina, 130);
+    assert.ok(q.computeResonance().techLoad > 0);
+    for (const k in CARRY) { const all = Object.values(ITEMS).filter((d) => d.carrier === k); assert.ok(all.length >= 4); for (const d of all) assert.ok([...RECIPES, ...WORKBENCH_RECIPES].some((r) => r.out === d.id), d.id); }
+  });
+});
+
+describe('the rings of the world', () => {
+  const D = [[0, -1], [Math.SQRT1_2, -Math.SQRT1_2], [1, 0], [Math.SQRT1_2, Math.SQRT1_2], [0, 1], [-Math.SQRT1_2, Math.SQRT1_2], [-1, 0], [-Math.SQRT1_2, -Math.SQRT1_2]];
+  it('are as wide as the days it takes to sail them, each wider than the last', () => {
+    RING_PACE.forEach((v, k) => { const w = RING_R[k + 1] - RING_R[k]; assert.ok(Math.abs(w / v / DAY_LEN - DAYS_PER_RING) < 0.01); assert.equal(ringOf(RING_R[k] + w / 2), k + 1); if (k) assert.ok(w > RING_R[k] - RING_R[k - 1]); });
+  });
+  it('have dry land to arrive on at the middle of each, all eight ways', () => {
+    for (const d of D) for (let r = 1; r < 4; r++) {
+      const [x, z] = ringCentre(...d, r); assert.ok(landH(x, z) >= 2.7, `${d} ${r}`); assert.equal(cardinalAt(x, z).ring, r);
+      assert.ok(Math.hypot(x - d[0] * ringMid(r), z - d[1] * ringMid(r)) < 500, `${d} ${r}`);
+    }
+  });
+  it('can be sailed from the start to the outer edge between every pair of continents', () => {
+    const C = 100;
+    for (let k = 0; k < 8; k++) { // spread over water in the wedge about each lane, outward from the islands' edge
+      const a = (k + 0.5) * Math.PI / 4, ux = Math.cos(a), uz = Math.sin(a), seen = new Set(), todo = [];
+      const go = (i, j) => { const key = i * 1000 + j, x = i * C, z = j * C, along = x * ux + z * uz; if (seen.has(key) || along < 640 || Math.abs(x * uz - z * ux) > along * 0.4142 || rawH(x, z) > -1.5) return; seen.add(key); todo.push([i, j]); };
+      for (let i = -9; i <= 9; i++) for (let j = -9; j <= 9; j++) if (Math.hypot(i, j) * C < 900) go(i, j);
+      let far = 0; while (todo.length && far < RING_R[3]) { const [i, j] = todo.pop(); far = Math.max(far, Math.hypot(i, j) * C); const n = [[i, j + 1], [i, j - 1], [i + 1, j], [i - 1, j]].sort((p, q) => Math.hypot(...p) - Math.hypot(...q)); for (const p of n) go(...p); }
+      assert.ok(far >= RING_R[3], `lane ${k} ends at ${far}`);
+    }
+    assert.ok(inlandOf(0, ringMid(2), ringMid(2)) > 0);
+  });
+  it('have island chains in the lanes to stop at, clear of the middle', () => {
+    const names = new Set(); let fresh = 0;
+    for (let lane = 0; lane < 8; lane++) for (let g = 1; g < 11; g++) {
+      const I = chainIsles(lane, g); assert.equal(I.length, 5); names.add(chainName(lane, g)); let wet = false;
+      for (const [x, z, r] of I) {
+        assert.ok(isleAt(x, z) > 0.5 && rawH(x, z) > 2, `${lane}-${g}`); assert.ok(r > 30 && r < 126);
+        for (let j = Math.floor((z - r) / 170); j <= Math.floor((z + r) / 170); j++) for (let i = Math.floor((x - r) / 170); i <= Math.floor((x + r) / 170); i++) { const b = stillOf(i, j); if (b && Math.hypot(b.x - x, b.z - z) < r * 1.3) wet = true; }
+      }
+      if (wet) fresh++;
+      const p = isleMast(lane, g); assert.ok(p, `mast ${lane}-${g}`); assert.equal(placeById(p.id), p); assert.ok(isleAt(p.x, p.z) > 0.3); assert.ok(Math.abs(landH(p.x, p.z) - p.y) < 0.05 && Math.abs(landH(p.box.x, p.box.z) - p.box.y) < 0.05, p.id);
+      assert.ok(regionName(p.x, p.z).startsWith(p.name)); assert.ok(onPlace(p.x + 1, p.z));
+    }
+    assert.equal(names.size, 80); assert.ok(fresh > 55, `${fresh} with fresh water`); assert.equal(placeById('isles:8-1'), null); assert.equal(placeById('isles:0-0'), null);
+  });
+  it('are wide enough apart that a save of the travelled map stays small, and reads back the same', () => {
+    const cells = new Set(['5,-3', '-7,2']); for (let z = -5; z < 6; z++) for (let x = -40; x < 60; x++) cells.add(`${x},${z}`);
+    const p = packCells(cells); assert.ok(p.length < 15); assert.deepEqual([...unpackCells(p)].sort(), [...cells].sort());
+    assert.deepEqual([...unpackCells(['0,0', '-3,4'])], ['0,0', '-3,4'], 'old saves');
+  });
+});
+
+describe('fresh water', () => {
+  const all = []; for (let j = -10; j < 10; j++) for (let i = -10; i < 10; i++) { const b = stillOf(i, j); if (b) all.push({ i, j, b, s: streamOf(i, j) }); }
+  it('has lakes, pools and streams, with a pool near the start', () => {
+    assert.ok(all.filter((w) => w.b.r > 12).length > 15); assert.ok(all.filter((w) => w.b.r < 9).length > 20); assert.ok(all.filter((w) => w.s).length > 40);
+    const [x, z] = findSpawn(), d = all.map((w) => Math.hypot(w.b.x - x, w.b.z - z)).sort((a, b) => a - b); assert.ok(d[0] > 12 && d[0] < 120, `${d[0]}`); assert.equal(waterAt(x, z), null);
+  });
+  it('lies in its bed, below its banks, and never runs uphill', () => {
+    let edge = 0, over = 0;
+    for (const { b, s } of all) {
+      assert.ok(b.isle || landH(b.x, b.z) < b.level - 0.5 || b.level < 1.5, 'deep in the middle'); assert.ok(landH(b.x, b.z) >= 0.19, 'and not taken for the sea');
+      for (const q of s || []) assert.ok(q[6] <= q[2] + 1e-6);
+      for (const q of [...b.segs, ...(s || [])]) for (let k = q[3] < 0 ? 99 : 0; k < 12; k++) {
+        const x = q[0] + Math.cos(k * Math.PI / 6) * (q[3] + 1), z = q[1] + Math.sin(k * Math.PI / 6) * (q[3] + 1), w = waterAt(x, z, 1.2); if (!w || waterAt(x, z) || w.level < 0.8) continue;
+        edge++; if (landH(x, z) < w.level - 0.15) over++;
+      }
+      assert.ok(!isInsideDungeon(b.x, b.z, b.r)); assert.equal(cavesNear(b.x, b.z, b.r).length, 0);
+    }
+    assert.ok(edge > 5000 && over / edge < 0.002, `${over} of ${edge}`);
+  });
+  it('has great lakes to boat on, some with an island', () => {
+    const G = []; for (let J = -3; J < 3; J++) for (let I = -3; I < 3; I++) { const b = greatOf(I, J); if (b) G.push(b); }
+    assert.ok(G.length > 8, `${G.length}`); assert.ok(G.some((b) => b.isle));
+    for (const b of G) {
+      assert.ok(b.r >= 36); assert.ok(Math.hypot(b.x, b.z) > 620);
+      assert.equal(stillOf(Math.floor(b.x / 170), Math.floor(b.z / 170)), b, 'and each is a lake like any other');
+      if (b.isle) { assert.ok(landH(b.isle[0], b.isle[1]) > b.level + 0.8); assert.equal(waterAt(b.isle[0], b.isle[1]), null); assert.equal(isWet(b.isle[0], b.isle[1], 0.35), false); }
+      let afloat = 0, n = 0; for (let k = 0; k < 200; k++) { const a = k * 2.4, d = b.r * 0.9 * Math.sqrt(k / 200), x = b.x + Math.cos(a) * d, z = b.z + Math.sin(a) * d; n++; if (waterAt(x, z) && landH(x, z) < waterAt(x, z).level - BOATS.raft.draft) afloat++; }
+      assert.ok(afloat / n > 0.8, `room for a raft: ${afloat / n}`);
+    }
+  });
+  it('carries a canoe down its streams, keeping it off the banks', () => {
+    let runs = 0;
+    for (const { s } of all) {
+      if (!s || s.length < 12 || runs > 25) continue; runs++;
+      let [x, z] = s[1]; const end = s[s.length - 2]; let t = 0;
+      for (; t < 240 && Math.hypot(x - end[4], z - end[5]) > 6; t += 1 / 30) { const c = current(x, z); if (!c) break; x += (c.vx * 1.5 + c.inX * 1.6) / 30; z += (c.vz * 1.5 + c.inZ * 1.6) / 30; const deep = (waterAt(x, z)?.level ?? 0) - landH(x, z); assert.ok(deep > 0.03, `aground in stream ${runs}: ${deep} deep, ${waterAt(x, z)?.o} off the edge, bed ${landH(x, z)}`); }
+      assert.ok(Math.hypot(x - end[4], z - end[5]) < 12, `stream ${runs} stops ${Math.hypot(x - end[4], z - end[5])} m short after ${t} s`);
+    }
+    assert.ok(runs > 15);
+    const b = { type: 'canoe', x: 0, y: 5, z: 0, rot: 0 }; for (let i = 0; i < 300; i++) stepBoat(b, 1 / 60, i / 60, () => 3, 0, () => 5); assert.ok(Math.abs(b.y - 5.05) < 0.01, 'floats at the height of the lake');
+  });
+  it('is flat and smooth to look at, and goes to the GPU as it is on the CPU', () => {
+    const { b } = all.find((w) => w.b.r > 12), ci = Math.floor(b.x / 96), cj = Math.floor(b.z / 96), m = waterSurface(ci, cj, landH);
+    assert.ok(m.ib.length > 300); assert.ok(Math.max(...m.ib) < m.data.length / 6); assert.ok(m.data.every(Number.isFinite));
+    const pr = chunkPrims(ci, cj); assert.ok(pr.n[3] > 0); assert.equal(pr.data.length, (pr.n[0] + pr.n[1] + pr.n[2] + pr.n[3]) * 8);
+    assert.ok(footing(b.x, b.z) > landH(b.x, b.z) + 0.5, 'animals swim');
+    assert.equal(rawH(b.x + 60, b.z) >= landH(b.x + 60, b.z), true);
+    assert.ok(/select\(max\(L - clamp\(\.28 \* r \+ \.1, \.55, 4\.2\)/.test(W_DENS), 'the same bed in both'); assert.ok(Math.abs(deepest(10) - 2.9) < 1e-9); assert.ok(Math.abs(bank(2) - 2.4) < 1e-9);
   });
 });
 
@@ -324,14 +473,14 @@ describe('Undergrowth', () => {
         if (!shape) continue;
         plants++;
         if (n.bufKind === 'fronds') {
-          const f = w.fronds.subarray(n.instIdx * 12, n.instIdx * 12 + 8);
+          const f = w.fronds[n.variant].subarray(n.instIdx * 12, n.instIdx * 12 + 8);
           for (const u of [-0.9, 0.9]) {
             const [px, py, pz] = qRot(f.subarray(4), u * f[3], 0.09 * f[3], 0);
             const X = f[0] + px, Z = f[2] + pz, gap = f[1] + py - landH(X, Z);
             assert.ok(gap > -0.05 && gap < 0.6, `${n.id}: frond end is ${gap.toFixed(2)} m above the ground`);
           }
         }
-        const [x, y, z, sc] = w[n.bufKind].subarray(n.instIdx * 12, n.instIdx * 12 + 4);
+        const [x, y, z, sc] = (n.bufKind === 'fronds' ? w.fronds[n.variant] : w[n.bufKind]).subarray(n.instIdx * 12, n.instIdx * 12 + 4);
         assert.ok(sc > 0 && Math.abs(x - n.x) < 1e-3 && Math.abs(z - n.z) < 1e-3, `${n.id}: node and instance agree`);
         for (const [rx, ry, rz, rs] of rocks) {
           const R = ROCK_R * rs, v = Math.max(0, y + shape[1] * sc - ry);
@@ -343,13 +492,50 @@ describe('Undergrowth', () => {
   });
 });
 
+describe('fallen branches', () => {
+  const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
+  it('lie on the ground near a tree, clear of rocks, and stay picked up without moving the rest', () => {
+    const [ci, cj] = [5, -34], D = new Float32Array(GN * NY * GN);
+    for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS);
+    const T = drain(buildTerrain(D, ci, cj)), w = drain(makeChunk(D, T, ci, cj)), got = w.nodes.filter((n) => n.type === 'branch');
+    assert.ok(got.length >= 5 && got.length < 150, `${got.length} branches`);
+    assert.equal(new Set(got.map((n) => n.id)).size, got.length);
+    const trees = w.nodes.filter((n) => n.type === 'tree'), rocks = w.nodes.filter((n) => n.bufKind === 'solid').map((n) => [...w.solids.data.subarray(n.finalIdx * 12, n.finalIdx * 12 + 4)]);
+    for (const n of got) {
+      const f = w.branches[n.variant].subarray(n.instIdx * 12, n.instIdx * 12 + 12);
+      assert.ok(Math.abs(f[0] - n.x) < 1e-3 && Math.abs(f[2] - n.z) < 1e-3 && f[11] === -1, 'node and instance agree');
+      assert.equal(f[8], BRANCHES[n.variant].of === 'oak' ? 14 : 12);
+      assert.ok(n.drops.wood >= 1);
+      assert.ok(trees.some((t) => n.id.startsWith(`br:${t.id}:`) && Math.hypot(t.x - n.x, t.z - n.z) < 11), `${n.id} is under its tree`);
+      for (const u of [-0.9, 0.9]) {
+        const [px, py, pz] = qRot(f.subarray(4), u * f[3], 0.06 * f[3], 0), gap = f[1] + py - landH(f[0] + px, f[2] + pz);
+        assert.ok(gap > -0.05 && gap < 0.6, `${n.id}: its end is ${gap.toFixed(2)} m above the ground`);
+      }
+      for (const [rx, ry, rz, rs] of rocks) if (ry + ROCK_R * rs > n.y) assert.ok(Math.hypot(n.x - rx, n.z - rz) > ROCK_R * rs + f[3], `${n.id} lies in a rock`);
+    }
+    const key = (c) => c.nodes.map((n) => `${n.id} ${n.x} ${n.z}`), gone = got[0].id;
+    setHarvestedList([gone]);
+    try { assert.deepEqual(key(drain(makeChunk(D, T, ci, cj))), key(w).filter((s) => !s.startsWith(`${gone} `))); } finally { setHarvestedList([]); }
+  });
+  it('differ in shape, and only those with leaves carry any', () => {
+    const shapes = BRANCHES.map((B, k) => {
+      const m = meshBranch(k);
+      assert.ok(m.p.every(Number.isFinite) && m.aux.every((a) => a < 0));
+      assert.equal(Boolean(m.leaves), B.leafy > 0);
+      for (let i = 0; i < m.p.length; i += 3) assert.ok(Math.abs(m.p[i]) < 1.5 && m.p[i + 1] > -0.08 && m.p[i + 1] < 0.6);
+      return m.p.map((x) => x.toFixed(3)).join();
+    });
+    assert.equal(new Set(shapes).size, BRANCHES.length);
+  });
+});
+
 describe('regional food', () => {
   it('grows in its own region, clear of rocks, and is cooked at a campfire into something with a bonus of its own', () => {
     const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
     const found = {}, extra = new Set();
     for (const [k, h] of HERBS.entries()) {
       {
-        const [ci, cj] = { north: [12, -23], south: [6, 13], west: [-24, 9], east: [22, 11] }[h.home], D = new Float32Array(GN * NY * GN);
+        const [ci, cj] = { north: [5, -34], south: [-4, 52], west: [-43, -6], east: [20, -1] }[h.home], D = new Float32Array(GN * NY * GN);
         for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) D[i] = landH(ci * CHK + (x - MG) * VS, cj * CHK + (z - MG) * VS) - (OY + y * VS);
         const w = drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj));
         for (const n of w.nodes.filter((n) => n.type === 'herb')) {
@@ -567,6 +753,17 @@ describe('Weather', () => {
     assert.ok(driveBoat({ type: 'raft', rot: 0, sail: 3 }, [1, 0], 1, 0, 0, 0).heel > 0, 'wind to the right leans it right');
   });
 
+  it('has a boat for each ring that makes the pace its width is set by, payable in the goods of any of its peoples', () => {
+    ['longship', 'clipper', 'foilship'].forEach((type, i) => {
+      let m = 0; for (let k = 0; k < 72; k++) { const a = k / 36 * Math.PI, w = [Math.sin(a), -Math.cos(a)]; m += Math.max(...[1, 2, 3].map((sail) => driveBoat({ type, rot: 0, sail }, w, 0.61, 0, 0, 0.6).speed), driveBoat({ type, rot: 0, sail: 0 }, w, 0.61, 1, 0, 0.6).speed) / 72; }
+      assert.ok(Math.abs(m / RING_PACE[i] - 1) < 0.03, `${type} ${m}`);
+      if (i) assert.equal(costsOf(PIECE_MAP[type]).length, 4);
+    });
+    const bag = { ...PIECE_MAP.clipper.alt[1] }, who = { countItem: (id) => bag[id] || 0, hasIngredients: (c) => Object.entries(c).every(([id, n]) => (bag[id] || 0) >= n) };
+    assert.equal(costNow(PIECE_MAP.clipper, who), PIECE_MAP.clipper.alt[1]); bag.blood_quartz = 1; assert.equal(costNow(PIECE_MAP.clipper, who), PIECE_MAP.clipper.alt[1], 'the nearest to being met');
+    const b = { type: 'foilship', x: 0, y: 0, z: 0, rot: 0, lift: 1 }; for (let i = 0; i < 400; i++) stepBoat(b, 1 / 60, i / 60, () => -30, 0, () => 0); assert.ok(b.y > 0.7, 'lifted');
+  });
+
   it('tilts with the beach it rests on, and is solid where it is drawn', () => {
     const b = { type: 'longship', x: 0, y: 0, z: 0, rot: 0.6 }, c = BOATS.longship, beach = (x) => 2 + 0.1 * x;
     for (let i = 0; i < 300; i++) stepBoat(b, 1 / 60, i / 60, beach);
@@ -778,7 +975,7 @@ describe('flowers', () => {
 
   it('plants them on the ground in their own regions, and on trees that are there', () => {
     const seen = {}, fruitHomes = new Set();
-    for (const at of Object.values({ isles: [[0, 0], [1, 0], [0, -1], [-1, 0]], north: [[12, -23], [0, -12]], south: [[6, 13], [0, 14]], west: [[-24, 9], [-24, 1]], east: [[22, 11], [14, 0]] })) for (const [ci, cj] of at) {
+    for (const at of Object.values({ isles: [[0, 0], [1, 0], [0, -1], [-1, 0]], north: [[5, -34], [4, -43]], south: [[-4, 52], [5, 38]], west: [[-43, -6], [-42, 0]], east: [[52, 1], [20, -1]] })) for (const [ci, cj] of at) {
       const w = chunk(ci, cj);
       for (const n of w.nodes) if (n.bufKind === 'fruitTrees') {
         const f = FRUITS[n.variant], d = w.fruitTrees[n.variant], o = n.instIdx * 12, card = cardinalAt(n.x, n.z);
@@ -958,6 +1155,50 @@ describe('fruit trees', () => {
   });
 });
 
+describe('creatures that are prey', () => {
+  const beast = (kind, variant = 0) => ({ kind, variant, ax: 0, az: 0, R: 4, sz: 1, sd: 0.3, hp: 70, maxHp: 70 });
+  const env = (o) => ({ dt: 1 / 60, px: 0, pz: 0, pv: 4.4, threat: true, bold: true, ground: () => 5, home: [0, 0], rnd: () => 0.99, ...o });
+  // someone runs (or walks) straight at it; seconds until they are within 2.6 m, or Infinity
+  const chase = (kind, v, sd) => { const f = { ...beast(kind), sd }, a = newPrey(f, 0, 5, 0, sd * 6); let px = 9, pz = 0; for (let t = 0; t < 40; t += 1 / 60) { const d = Math.hypot(a.x - px, a.z - pz); if (d < 2.6) return t; px += (a.x - px) / d * v / 60; pz += (a.z - pz) / d * v / 60; stepPrey(f, a, env({ px, pz, pv: v })); } return Infinity; };
+  it('outrun a walk but not a sprint', () => {
+    for (const k of Object.keys(PREY)) { assert.ok(PREY[k].run > 4.4 * 1.2 && PREY[k].run < 9.2 * 0.85 && PREY[k].rest < 4.4, k); for (let i = 0; i < 12; i++) { const t = chase(k, 9.2, i / 12); assert.ok(t > 0.5 && t < 14, `${k} caught after ${t}`); } }
+    const early = Object.keys(PREY).flatMap((k) => Array.from({ length: 12 }, (_, i) => chase(k, 4.4, i / 12))).filter((t) => t < 2.5).length; assert.ok(early < 6, `${early} walked down at once`);
+  });
+  it('let someone creep closer than someone who runs, and all shy away in time', () => {
+    for (const k of Object.keys(PREY)) {
+      const flees = (pv, d) => { const f = beast(k), a = newPrey(f, 0, 5, 0, 0); return stepPrey(f, a, env({ px: d, pv })) === 'fled'; };
+      const at = PREY[k].near * 0.6; assert.ok(!flees(0.5, at) && flees(4.4, at) && flees(9.2, at), k); assert.ok(flees(9.2, PREY[k].near * 1.1) && !flees(4.4, PREY[k].near * 1.1), k);
+      const f = beast(k), a = newPrey(f, 0, 5, 0, 0); for (let t = 0; t < 3; t += 1 / 60) stepPrey(f, a, env({ px: PREY[k].near * 1.2 })); assert.ok(a.x < -0.2, `${k} edges away`);
+    }
+  });
+  it('run when struck, take the herd along, sometimes hit back a little, and settle again', () => {
+    for (const k of Object.keys(PREY)) for (const variant of [0, 1]) {
+      const f = beast(k, variant), a = newPrey(f, 0, 5, 0, 0), b = newPrey(f, 3, 5, 0, 0); hurtPrey(f, a, false, () => 0); assert.equal(a.state, 'run'); alarm(f, b); assert.equal(b.state, 'run');
+      const c = newPrey(f, 0, 5, 0, 0); hurtPrey(f, c, true, () => 0); assert.equal(c.state, 'turn'); let hits = 0; for (let t = 0; t < 1.2; t += 1 / 60) if (stepPrey(f, c, env({ px: 1.4 })) === 'hit') hits++; assert.equal(hits, 1); assert.equal(c.state, 'run'); assert.ok(preyDamage(f) >= 2 && preyDamage(f) <= 7);
+      const g = newPrey(f, 0, 5, 0, 0); hurtPrey(f, g, true, () => 0); for (let t = 0; t < 1.2; t += 1 / 60) assert.notEqual(stepPrey(f, g, env({ px: 1.4, bold: false })), 'hit', 'nor one who cannot be hurt');
+      let out = null, t = 0; for (; t < 90 && out !== 'home'; t += 1 / 60) out = stepPrey(f, a, env({ px: 200, pz: 200 })); assert.equal(out, 'home', `${k} still ${a.state} after ${t.toFixed(0)} s`);
+      const p = posePrey(f, a, new Float32Array(8)); assert.ok(p.every(Number.isFinite) && p[3] <= -1);
+    }
+  });
+  it('stay on dry ground near home however they are chased', () => {
+    for (const k of Object.keys(PREY)) for (let i = 0; i < 6; i++) {
+      const f = { ...beast(k), sd: i / 6 }, a = newPrey(f, 0, 5, 0, i), ground = (x, z) => (x > 12 || Math.hypot(x + 8, z) < 2 ? null : 5); let px = -9, pz = i, far = 0;
+      for (let t = 0; t < 60; t += 1 / 60) { const d = Math.hypot(a.x - px, a.z - pz) || 1; px += (a.x - px) / d * 6 / 60; pz += (a.z - pz) / d * 6 / 60; stepPrey(f, a, env({ px, pz, pv: 6, ground })); assert.ok(ground(a.x, a.z) !== null && Number.isFinite(a.yaw)); far = Math.max(far, Math.hypot(a.x, a.z)); }
+      assert.ok(far < 75, `${k} went ${far.toFixed(0)} m`);
+    }
+  });
+  it('leave bare hands a poor way to hunt, with a sling to be had for what they can gather', () => {
+    assert.ok(ITEMS.hands.huntDmg * 5 < 24 && ITEMS.hands.reach < 3); const r = RECIPES.find((q) => q.out === 'sling'); assert.deepEqual(Object.keys(r.cost), ['fiber']); assert.ok(!r.at);
+    const arms = Object.values(ITEMS).filter((d) => ['axe', 'pick', 'hammer', 'mace', 'sword1h', 'sword2h', 'torch'].includes(d.wclass)), spears = Object.values(ITEMS).filter((d) => d.wclass === 'spear'); assert.ok(arms.length > 20);
+    for (const d of arms) assert.ok(d.reach > ITEMS.hands.reach && d.reach < 4.5 && !d.range, `${d.id}: no spear`);
+    for (const d of spears) assert.ok(d.range > 6 && d.range < 11, d.id);
+    const first = RECIPES.find((q) => q.out === 'wooden_spear'); assert.ok(!first.at && Object.keys(first.cost).every((k) => ['wood', 'stone', 'fiber'].includes(k)));
+    for (const id of spears.filter((d) => !d.unique).map((d) => d.id)) assert.ok([...RECIPES, ...WORKBENCH_RECIPES, ...SANCTUM_RECIPES].some((q) => q.out === id), `${id} can be made`);
+    assert.equal(ITEMS.stone.ammoType, ITEMS.sling.ammoType); assert.ok(ITEMS.sling.huntDmg + ITEMS.stone.ammoDmg < ITEMS.crude_bow.huntDmg + ITEMS.flint_arrow.ammoDmg);
+    const p = createPlayer(); p.addItem('sling', 1); assert.equal(p.findBestAmmo('stone'), null); p.addItem('stone', 3); assert.equal(p.findBestAmmo('stone').id, 'stone'); assert.equal(p.countAmmoType('stone'), 3); assert.equal(p.findBestAmmo('arrow'), null);
+  });
+});
+
 describe('birds that land', () => {
   it('stand on feet level with the ground, and every one has a pose', () => {
     for (const w of WALKERS) for (const far of [false, true]) {
@@ -1037,6 +1278,23 @@ describe('crates washed up on the beach', () => {
 });
 
 describe('carpentry and wrecks', () => {
+  it('keeps the stays of every boat out of its sails, furled or full', () => {
+    for (const type of ['raft', 'outrigger', 'longship', 'clipper', 'foilship']) {
+      const m = meshBuilding(type), V = (i) => m.p.slice(i * 3, i * 3 + 3), cloth = (i) => m.aux[i] < -0.2 && m.aux[i] > -0.5, sails = [];
+      for (let i = 0; i < m.aux.length; i++) if (cloth(i)) { const v = Array.from({ length: 81 }, (_, k) => V(i + k)), xs = v.map((p) => p[0]); sails.push([Math.min(...xs), Math.max(...xs), v[0][2], m.aux[i] < -0.4]); i += 80; }
+      assert.ok(sails.length, type);
+      for (let t = 0; t < m.i.length; t++) {
+        const a = V(m.i[t]), b = V(m.i[t % 3 === 2 ? t - 2 : t + 1]); if (cloth(m.i[t]) || Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1) continue; // long parts: knots may touch
+        for (const [x0, x1, z0, tall] of sails) for (const open of [0.08, 0.33, 0.67, 1]) for (const gust of [0.11, 0.25]) {
+          const top = tall ? 6.5 : 3.9, h = tall ? 3.4 : 1.75; let was = 0; // the sail as the shader draws it (vsSolid in wgsl.js)
+          for (let k = 0; k <= 60; k++) {
+            const [x, y, z] = a.map((v, q) => v + (b[q] - v) * k / 60), d = (top - y) / open; if (x < x0 || x > x1 || d < 0 || d > h) { was = 0; continue; }
+            const side = Math.sign(z - z0 + Math.sin(d / h * Math.PI) * open * (tall ? 1.8 : 1) * gust); assert.ok(!was || side === was, `${type}: through the sail at ${[x, y, z].map((v) => v.toFixed(2))}`); was = side;
+          }
+        }
+      }
+    }
+  });
   const span = (m, a) => { const v = m.p.filter((_, i) => i % 3 === a); return [Math.min(...v), Math.max(...v)]; };
   it('builds every wooden piece facing outward, within the room it is given, of known parts', () => {
     for (const t of ['log_wall', 'log_doorway', 'log_door', 'log_floor', 'log_foundation', 'log_pillar', 'log_ramp', 'log_roof', 'raft', 'crude_bed', 'bed', 'workbench']) {
@@ -1083,8 +1341,26 @@ describe('masonry and machines', () => {
 
 describe('sea caves and dry dungeons', () => {
   it('sets every dungeon on dry land, well apart from its neighbours', () => {
-    const S = getDungeonSites(); assert.equal(S.length, 24);
+    const S = getDungeonSites(); assert.equal(S.length, 72); assert.equal(new Set(S.map((q) => q.siteId)).size, 72); for (const c of ['west', 'east', 'north', 'south']) for (let r = 1; r < 4; r++) assert.equal(S.filter((q) => q.civ === c && q.ring === r).length, 2 + r * 2);
     for (const s of S) { assert.ok(landH(s.x, s.z) > 3.4, `${s.siteId} at ${landH(s.x, s.z)}`); for (const o of S) assert.ok(o === s || Math.hypot(o.x - s.x, o.z - s.z) > 60); }
+  });
+  it('gives each coast a harbour a boat can reach, and each people landmarks', () => {
+    const all = allPlaces(), H = all.filter((p) => p.type === 'harbor'), M = all.filter((p) => p.type === 'landmark');
+    for (let r = 1; r < 4; r++) for (let k = 0; k < 5; k++) for (const L of [H, M]) assert.ok(L.some((p) => p.ring === r && p.kind === k), `ring ${r} kind ${k}`);
+    assert.equal(new Set(H.map((p) => p.name)).size, H.length); assert.equal(new Set(all.map((p) => p.id)).size, all.length);
+    for (const p of H) {
+      assert.equal(placeById(p.id), p); assert.equal(ringOf(Math.hypot(p.x, p.z)), p.ring, p.id);
+      const [ax, ay, az] = ashore(p); assert.ok(placeD(p, ax, ay - 0.2, az) > 0 && placeD(p, ax, ay + 0.3, az) < 0 && placeD(p, ax, ay + 1.7, az) < -0.3, `${p.id} deck`);
+      for (const b of Object.values(BOATS)) { const [x, z, rot] = berth(p, b.len, b.wid); for (const e of [-1, -0.5, 0, 0.5, 1]) { const u = x + Math.sin(rot) * e * b.len, v = z + Math.cos(rot) * e * b.len; assert.ok(landH(u, v) < -1, `${p.id} berth ${landH(u, v)}`); assert.ok(placeD(p, u, 0.3, v, true) < 0, `${p.id} in the pier`); } }
+      let prev = ay; for (let z = -9; z < 7; z += 0.25) { const [x, w] = fromPlace(p, 0, z); let y = prev + 0.6; while (y > -1 && placeD(p, x, y, w) < 0 && landH(x, w) < y) y -= 0.02; assert.ok(Math.abs(y - prev) < 0.6, `${p.id} step at ${z}`); prev = y; }
+      assert.ok(Math.abs(prev - landH(...fromPlace(p, 0, 7))) < 1.2, `${p.id} joins the land`);
+    }
+    for (const p of M) { assert.ok(p.y > 4 && Math.abs(landH(p.x, p.z) - p.y) < 1, p.id); assert.ok(onPlace(p.x + 3, p.z) && !onPlace(p.x + 60, p.z)); }
+    for (const p of all) assert.ok(placesNear(p.x + 1500, p.z - 900, 1800).includes(p), `${p.id} seen from the sea`);
+    for (const k of ['harbor:N9a', 'x', 'landmark:QQ1a']) assert.equal(placeById(k), null);
+  });
+  it('builds sound meshes for harbours and landmarks', () => {
+    PLACE_MESHES.forEach((f, i) => { const m = f(); assert.ok(m.i.length > 90 && m.i.length < 60000, `mesh ${i}`); assert.ok(m.p.every(Number.isFinite) && m.aux.every(Number.isFinite), `mesh ${i}`); });
   });
   it('cuts caves that open on the sea, keep a roof over them, and lead to a strongbox on a dry ledge', () => {
     const all = cavesNear(0, 0, 2500); assert.ok(all.length > 8); assert.ok(all.some((c) => c.dive) && all.some((c) => !c.dive));

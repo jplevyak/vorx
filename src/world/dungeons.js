@@ -1,8 +1,10 @@
 // ============================================================================
 // Procedural Civilization-Tier Dungeons, Building Complexes & Mazes
 // ============================================================================
-import { abs, cos, floor, hypot, max, PI, qAxis, round, sin } from '../engine/math.js';
-import { landH, WORLD_SEED } from './terrain.js';
+import { abs, cos, floor, hypot, max, mix, PI, qAxis, round, sin } from '../engine/math.js';
+import { rawH as landH, WORLD_SEED } from './terrain.js';
+import { RING_R } from './rings.js';
+import { onPlace } from './places.js';
 import { getSanctumForge } from '../game/sanctums.js';
 
 // Deterministic lightweight PRNG for dungeon layout generation
@@ -24,12 +26,10 @@ const CIV_ANGLES = {
   east: 0,          // +X
   west: PI,         // -X
 };
-const RING_RADII = {
-  1: [960, 1420],
-  2: [1880, 2560],
-  3: [3020, 3680],
-};
+// well inside each ring, clear of the seas at its edges
+const RING_RADII = Object.fromEntries([1, 2, 3].map((k) => [k, [mix(RING_R[k - 1], RING_R[k], 0.25), mix(RING_R[k - 1], RING_R[k], 0.75)]]));
 
+const SITES_IN = { 1: 4, 2: 6, 3: 8 }; // how many each people has in each ring
 let cachedSites = null;
 
 export function getDungeonSites() {
@@ -42,13 +42,14 @@ export function getDungeonSites() {
     for (let ring = 1; ring <= 3; ring++) {
       const [rMin, rMax] = RING_RADII[ring];
       const forge = getSanctumForge(civ, ring);
-      for (let idx = 0; idx < 2; idx++) {
+      const many = SITES_IN[ring];
+      for (let idx = 0; idx < many; idx++) {
         let bestX = 0, bestZ = 0, bestY = 8, bestScore = -1e9;
         // Sample 32 candidates in this civ/ring sub-wedge to find dry, relatively flat ground
-        const angOff = idx === 0 ? -0.22 : 0.22;
+        const angOff = (((idx * 0.618 + 0.2) % 1) - 0.5) * 0.52, rLo = mix(rMin, rMax, idx / many), rHi = mix(rMin, rMax, (idx + 1) / many); // each has a strip of the ring to itself
         for (let t = 0; t < 32; t++) {
-          const r = rMin + (rMax - rMin) * (0.15 + rng() * 0.75);
-          const a = baseAng + angOff + (rng() - 0.5) * 0.28;
+          const r = rLo + (rHi - rLo) * rng();
+          const a = baseAng + angOff + (rng() - 0.5) * 0.12;
           const x = round(cos(a) * r);
           const z = round(sin(a) * r);
           const h = landH(x, z);
@@ -121,7 +122,7 @@ export function isInsideDungeon(x, z, pad = 3.0) {
     const half = s.gridN * s.cellSize * 0.5 + pad;
     if (abs(x - s.x) < half && abs(z - s.z) < half) return true;
   }
-  return false;
+  return onPlace(x, z, pad); // nor where a harbour or a landmark stands
 }
 
 // Generate a deterministic maze + central sanctum chamber for any dungeon site overlapping this chunk

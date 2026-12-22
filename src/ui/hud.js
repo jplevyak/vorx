@@ -9,15 +9,17 @@ import { CIV_META, LORE_ENTRIES } from '../game/lore.js';
 import { AUGMENTS, AUG_LIST, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS } from '../game/augments.js';
 import { SKILL_DEFS, MAX_SKILL_LVL, xpForLevel } from '../game/skills.js';
 import { SLOT_COUNT, SLOTS_PER_BAR, HOTBAR_PAGES, BUILD_HOTBAR_PAGES } from '../game/player.js';
-import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial } from '../game/buildings.js';
+import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, costsOf } from '../game/buildings.js';
 import { MACHINE_RECIPES, ensureMachineState, getRecipe } from '../game/factory.js';
 import { FED, MEALS } from '../game/hunger.js';
+import { JUICE, WET } from '../game/thirst.js';
+import { CARRY, fits, room } from '../game/carriers.js';
 import { BOATS } from '../game/boats.js';
 
 export const BUILD_PAGES = [
   { name: 'Structure', ids: ['foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar', 'bed'] },
   { name: 'Factory', ids: ['workbench', 'lantern', 'generator', 'pole', 'miner', 'smelter', 'assembler', 'storage', 'conveyor'] },
-  { name: 'Tech & Craft', ids: ['splitter', 'hub', 'faraday_wall', 'raft', 'outrigger', 'longship', 'fission', 'turret', 'tank', 'booster', 'solar'] },
+  { name: 'Tech & Craft', ids: ['splitter', 'hub', 'faraday_wall', 'raft', 'outrigger', 'longship', 'clipper', 'foilship', 'canoe', 'fission', 'turret', 'tank', 'booster', 'solar'] },
   { name: 'Magic', ids: ['drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate', 'sanctuary', 'planar_altar'] },
 ].map((pg) => ({ ...pg, idxs: pg.ids.map((id) => PIECE_MAP[id].idx) }));
 
@@ -26,7 +28,7 @@ export function findBuildPage(pieceIdx) {
   return p >= 0 ? p : 0;
 }
 
-export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiece, onSelectBuildMat, onMachineClose, onMachineChanged, onQuickStack, onGateTeleport, getBuildings, onNewWorld } = {}) {
+export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiece, onSelectBuildMat, onMachineClose, onMachineChanged, onQuickStack, onGateTeleport, onVoyage, voyages, getBuildings, onNewWorld } = {}) {
   const hpFill = document.getElementById('hp-fill');
   const hpVal = document.getElementById('hp-val');
   const staFill = document.getElementById('sta-fill');
@@ -36,6 +38,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   const foodBar = document.getElementById('food-bar');
   const foodFill = document.getElementById('food-fill');
   const foodVal = document.getElementById('food-val');
+  const wetBar = document.getElementById('wet-bar');
+  const wetFill = document.getElementById('wet-fill');
+  const wetVal = document.getElementById('wet-val');
   const o2Bar = document.getElementById('o2-bar');
   const o2Fill = document.getElementById('o2-fill');
   const o2Val = document.getElementById('o2-val');
@@ -256,13 +261,14 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       if (def.treeDmg > 20) stats.push(`Tree ${def.treeDmg}`);
       if (def.rockDmg > 20) stats.push(`Rock ${def.rockDmg}`);
       if (def.crystalDmg > 20) stats.push(`Crystal ${def.crystalDmg}`);
-      if (def.range) stats.push(`Range ${def.range}m`);
+      if (def.range) stats.push(`Range ${def.range}m`); else if (def.reach) stats.push(`Reach ${def.reach}m`);
       if (def.lightR) stats.push(`Light ${def.lightR}m`);
     } else if (def.kind === 'food') {
       if (def.healHp) stats.push(`+${def.healHp} HP`);
       if (def.healSta) stats.push(`+${def.healSta} STA`);
       if (def.healMp) stats.push(`+${def.healMp} MP`);
       if (MEALS[id]) stats.push(`Keeps you going ${MEALS[id] / 60} min`);
+      if (JUICE[id]) stats.push(`💧 ${JUICE[id] < 60 ? `${JUICE[id]} s` : `${Math.round(JUICE[id] / 6) / 10} min`} of water`);
       if (seedKind(id) >= 0) stats.push('🌱 Can be planted [E]');
     }
     const learned = [];
@@ -272,7 +278,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     if (RECIPES.some((r) => r.at === 'bench' && r.cost[id]) || WORKBENCH_RECIPES.some((r) => r.cost[id])) uses.push('Workbench');
     if (Object.values(MACHINE_RECIPES).some((arr) => arr.some((r) => r.in[id]))) uses.push('Machines');
     if (RESEARCH_TIERS.some((r) => r.cost[id])) uses.push('Research Hub');
-    if (BUILD_PIECES.some((p) => p.cost[id])) uses.push('Building');
+    if (BUILD_PIECES.some((p) => costsOf(p).some((c) => c[id]))) uses.push('Building');
     const augUses = AUG_LIST.filter((a) => a.cost[id]).map((a) => a.name);
     if (augUses.length) learned.push(`Augment Combo: ${augUses.join(' · ')}`);
     if (uses.length) learned.push(`Used in: ${uses.join(' · ')}`);
@@ -297,12 +303,13 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     if (!p) return '';
     const isMat = isMaterialPiece(p.id);
     const matObj = isMat ? (BUILD_MAT_MAP[activeBuildMatId] || BUILD_MATERIALS[0]) : null;
-    const costObj = isMat ? costForMaterial(p, matObj.id) : p.cost;
+    const costObj = isMat ? costForMaterial(p, matObj.id) : costNow(p, player);
     const costParts = formatCostNames(costObj);
     const learned = [];
     if (matObj) learned.push(`${matObj.icon} ${matObj.name}: ${matObj.hp} HP · ${Math.round(matObj.resist * 100)}% Dmg Resist${matObj.regen ? ` · +${matObj.regen} HP/s` : ''} ([T] switch)`);
     if (p.id === 'generator' && player.state.research.t2) learned.push('⚡ Wind Mastery unlocked: +60 W rated output');
     if (p.id === 'conveyor' && player.state.research.t1) learned.push('⚡ Belt Overclock unlocked: +45% belt speed');
+    if (p.alt) for (const c of costsOf(p)) if (c !== costObj) learned.push(`Or: ${Object.entries(c).map(([id, n]) => `${ITEMS[id].icon} ${n} ${ITEMS[id].name}`).join(', ')}`);
     if (BOATS[p.id] && player.state.research.t4) learned.push('👑 Master Surveyor unlocked: +20% sailing speed');
     if (p.id === 'workbench') {
       const eq = Object.values(player.state.upgrades).filter(Boolean).length;
@@ -481,7 +488,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       if (slotIdx < 0 || slotIdx >= maxSlots) return false;
       const pid = player.state.buildHotbars[buildPage * 9 + slotIdx];
       const piece = pid ? PIECE_MAP[pid] : null;
-      if (!piece || !player.hasSeenAll(piece.cost)) return false;
+      if (!piece || !costsOf(piece).some(player.hasSeenAll)) return false;
       onSelectBuildPiece?.(piece.idx);
       return true;
     }
@@ -746,12 +753,12 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       else delete el.root.dataset.bpIdx;
       el.ico.textContent = piece ? piece.icon : '';
     }
-    const unlockedPieces = BUILD_PIECES.filter((p) => player.hasSeenAll(p.cost));
+    const unlockedPieces = BUILD_PIECES.filter((p) => costsOf(p).some(player.hasSeenAll));
     const filtered = unlockedPieces.filter(matchesBuildFilter);
     if (buildCountLbl) buildCountLbl.textContent = `${filtered.length} discovered`;
     buildBagGrid.innerHTML = filtered.map((p) => {
       const ax = (p.cat === 'north' || p.cat === 'south') ? 'ax-tech' : p.cat === 'magic' ? 'ax-magic' : '';
-      const can = player.state.creative || player.hasIngredients(isMaterialPiece(p.id) ? costForMaterial(p, activeBuildMatId) : p.cost);
+      const can = player.state.creative || player.hasIngredients(isMaterialPiece(p.id) ? costForMaterial(p, activeBuildMatId) : costNow(p, player));
       const badge = player.state.creative ? '' : `<span class="hb-cnt" style="color:${can ? '#4ade80' : '#f87171'}">${can ? '✓' : '·'}</span>`;
       return `<button type="button" class="bag-item ${ax}" draggable="true" data-piece-id="${p.id}" data-bp-idx="${p.idx}">${badge}<span class="hb-ico">${p.icon}</span><span class="bag-name">${p.name}</span></button>`;
     }).join('') || '<p class="inv-tip">No matching build pieces.</p>';
@@ -957,6 +964,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     const btn = e.target.closest('.bag-item');
     if (!btn || !btn.dataset.itemId) return;
     const id = btn.dataset.itemId;
+    if (ITEMS[id]?.carrier) { player.wear(id); sync(); syncInventory(); onMachineChanged?.(); return; }
     if (e.target.closest('.bag-eat')) {
       player.toggleSaved(id);
       sync();
@@ -991,8 +999,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         syncInventory();
         onMachineChanged?.();
       }
-    } else if (ITEMS[id]?.kind === 'food') {
-      player.useItem(id);
+    } else if (ITEMS[id]?.kind === 'food' || ITEMS[id]?.carrier) {
+      if (ITEMS[id].carrier) player.wear(id); else player.useItem(id);
       sync();
       syncInventory();
       onMachineChanged?.();
@@ -1061,7 +1069,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     if (flt === 'tech' || flt === 'magic') {
       if ((def.axis || 'neutral') !== flt) return false;
     } else if (flt === 'tool') {
-      if (def.kind !== 'tool' && def.kind !== 'mana' && def.kind !== 'build') return false;
+      if (def.kind !== 'tool' && def.kind !== 'mana' && def.kind !== 'build' && def.kind !== 'boat') return false;
     } else if (flt === 'food' || flt === 'mat') {
       if (def.kind !== flt) return false;
     }
@@ -1119,6 +1127,26 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         })
         .join('');
     }
+  }
+
+  // the slots for food, water and medicine: what is worn there, what is in it, and what in the pack could be
+  function carryHtml(k) {
+    const s = player.state, C = CARRY[k], w = s.carry[k], bag = w && ITEMS[w.id], chip = (cls, data, txt, tip) => `<button type="button" class="carry-it ${cls}" ${data} title="${tip}">${txt}</button>`;
+    const spare = Object.keys(s.bag).filter((id) => ITEMS[id]?.carrier === k).map((id) => chip('add', `data-wear="${id}"`, `Wear ${ITEMS[id].icon} ${ITEMS[id].name}`, ITEMS[id].desc)).join('');
+    if (!w) return `<div class="carry"><div class="carry-head"><span>${C.icon}</span><div><div style="font-size:10px;opacity:.72">${C.name}</div>Empty</div></div><div class="carry-row">${spare || `<span class="col-sub">${C.empty}</span>`}</div></div>`;
+    const held = Object.entries(w.items), can = Object.keys(s.bag).filter((id) => fits(ITEMS[id], bag) && room(w, id) > 0);
+    const inside = held.map(([id, n]) => chip('', `data-unstow="${id}" data-carry="${k}"`, `${ITEMS[id].icon} ${ITEMS[id].name} ${n}/${bag.stack}`, 'Click to put it back in the pack')).join('') + `<span class="carry-it free">empty</span>`.repeat(Math.max(0, bag.slots - held.length));
+    return `<div class="carry on"><div class="carry-head"><span>${bag.icon}</span><div><div style="font-size:10px;opacity:.72">${C.name}</div>${bag.name}</div>${can.length ? `<button class="m-btn primary" data-carry-fill="${k}">Fill</button>` : ''}<button class="m-btn" data-carry-off="${k}">Take off</button></div>
+      ${bag.sips ? `<div class="col-sub">💧 ${w.water} of ${bag.sips} mouthfuls. Fill it with [E] at a stream, pool or lake</div>` : ''}
+      ${bag.slots ? `<div class="carry-row">${inside}</div>` : ''}
+      ${can.length || spare ? `<div class="carry-row">${can.map((id) => chip('add', `data-stow="${id}"`, `+ ${ITEMS[id].icon} ${ITEMS[id].name}`, 'Click to put it in')).join('')}${spare}</div>` : ''}</div>`;
+  }
+  function carryClick(e) {
+    const b = e.target.closest('[data-wear],[data-stow],[data-unstow],[data-carry-fill],[data-carry-off]'); if (!b) return false;
+    const d = b.dataset;
+    if (d.wear) player.wear(d.wear); else if (d.stow) player.stow(d.stow); else if (d.unstow) player.unstow(d.carry, d.unstow); else if (d.carryFill) player.fillCarrier(d.carryFill); else player.takeOff(d.carryOff);
+    sync(); syncAugmentView(); onMachineChanged?.();
+    return true;
   }
 
   function syncAugmentView() {
@@ -1225,6 +1253,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       <div class="gear-bonuses">${bonusHtml}</div>
       <div class="aug-cols">
         <div class="aug-card" style="overflow-y:auto">
+          <h3>Carried</h3>
+          ${Object.keys(CARRY).map(carryHtml).join('')}
           <h3>Equipped</h3>
           <div class="aug-grid">${slotsHtml.join('')}</div>
           ${synSection}
@@ -1321,6 +1351,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
 
   invViewAug?.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
+    if (carryClick(e)) return;
     const flt = e.target.closest('[data-aug-flt]');
     if (flt) {
       augFilter = flt.dataset.augFlt || 'all';
@@ -1396,7 +1427,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   }
 
   let lastSel = -1, lastStatus = '', lastLoot = '', lastBuffKey = '', lastCrossSc = '1.00', lastDmgOp = '0';
-  let lastFed = '', lastFedW = -1;
+  let lastFed = '', lastFedW = -1, lastWet = '', lastWetW = -1;
   let lastHp = -1, lastMaxHp = -1, lastSta = -1, lastMaxSta = -1, lastMp = -1, lastMaxMp = -1, lastExh = false;
   let lastTargetId = '', lastTargetHp = -1;
 
@@ -1424,6 +1455,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'flotsam' ? (node.flotsam.whole ? '[E] Open' : '[E] Search') :
         node.type === 'fish' ? (player.getSelectedDef()?.id === 'hands' ? '[LMB] Grab (slippery)' : '[LMB] Catch') :
         node.type === 'frond' ? '[LMB] Pick Up Palm Frond' :
+        node.type === 'branch' ? '[LMB] Pick Up Branch' :
         node.type === 'plant' ? '[LMB] Gather Plant' :
         node.type === 'skeleton' ? (node.scanned ? '[E] Read Castaway Journal' : '[E] Search Skeleton & Journal') :
         node.type === 'crystal' ? '[LMB] Harvest' :
@@ -1439,7 +1471,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'hearth' ? '[E] Cook (Tier 2 Iron Hearth)' :
         node.type === 'culinary_forge' ? '[E] Cook (Tier 3 Culinary Forge)' :
         node.type === 'hub' ? '[E] Open Research Hub' :
-        node.type === 'boat' ? `[E] Board ${node.name}` :
+        node.type === 'boat' ? `[E] Board ${node.name}${node.building?.type === 'canoe' ? ' · [R] Pick Up' : ''}` :
         node.type === 'tank' ? '[E] Drive Armored Tank' :
         node.type === 'door' ? (node.building?.open ? '[E] Close Door' : '[E] Open Door') :
         node.type === 'bed' ? '[E] Set Spawn / Sleep at Night' :
@@ -1449,6 +1481,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'plan_gate' ? '[E] Open Planetary Gate' :
         node.type === 'sanctuary' ? '[E] Commune with Spirits' :
         node.type === 'planar_altar' ? '[E] Planar Communion Altar' :
+        node.type === 'harbor' ? '[E] Ring the Harbour Bell' :
+        node.type === 'landmark' ? (node.scanned ? 'Surveyed' : '[E] Survey the Land') :
         node.type === 'ruin' ? (node.scanned ? '[E] Read Archive (Scanned)' : '[E] Scan Ancient Archive') :
         node.type === 'machine' ? '[E] Configure / Collect' :
         (node.type === 'rock' && player.getSelectedDef()?.id === 'hands') ? '[Need Axe/Pick] Break Boulder' :
@@ -1490,6 +1524,15 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       foodVal.textContent = fed;
       foodBar.classList.toggle('low', s.fed <= FED.low);
       foodBar.classList.toggle('none', s.fed <= 0);
+    }
+    const flask = s.carry.drink, wet = (s.wet <= 0 ? 'parched' : s.wet < 60 ? `${Math.ceil(s.wet)} s` : `${Math.round(s.wet / 60)} min`) + (flask ? ` · ${ITEMS[flask.id].icon}${flask.water}` : '');
+    const wetW = Math.round(Math.min(1, s.wet / WET.full) * 200);
+    if (wet !== lastWet || wetW !== lastWetW) {
+      lastWet = wet; lastWetW = wetW;
+      wetFill.style.transform = `scaleX(${wetW / 200})`;
+      wetVal.textContent = wet;
+      wetBar.classList.toggle('low', s.wet <= WET.low);
+      wetBar.classList.toggle('none', s.wet <= 0);
     }
 
     const cap = player.getHotbarSlots();
@@ -1550,9 +1593,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
 
     if (buffBar) {
       const meal = s.foodBuffs?.meal;
-      const drink = s.foodBuffs?.drink;
+      const drink = s.foodBuffs?.drink, med = s.foodBuffs?.med;
       const fmtT = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
-      const bk = `${meal ? `${meal.id}:${Math.floor(meal.rem)}` : ''}|${drink ? `${drink.id}:${Math.floor(drink.rem)}` : ''}`;
+      const bk = `${meal ? `${meal.id}:${Math.floor(meal.rem)}` : ''}|${drink ? `${drink.id}:${Math.floor(drink.rem)}` : ''}|${med ? `${med.id}:${Math.floor(med.rem)}` : ''}`;
       if (bk !== lastBuffKey) {
         lastBuffKey = bk;
         const pills = [];
@@ -1573,6 +1616,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         };
         if (meal && ITEMS[meal.id]) pills.push(`<span class="fb-pill">${ITEMS[meal.id].icon} ${ITEMS[meal.id].name} (${fmtFx(meal)}) · ${fmtT(meal.rem)}</span>`);
         if (drink && ITEMS[drink.id]) pills.push(`<span class="fb-pill drink">${ITEMS[drink.id].icon} ${ITEMS[drink.id].name} (${fmtFx(drink)}) · ${fmtT(drink.rem)}</span>`);
+        if (med && ITEMS[med.id]) pills.push(`<span class="fb-pill">${ITEMS[med.id].icon} ${ITEMS[med.id].name} (${fmtFx(med)}) · ${fmtT(med.rem)}</span>`);
         buffBar.hidden = pills.length === 0;
         if (pills.length) buffBar.innerHTML = pills.join('');
       }
@@ -1613,7 +1657,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     const p = BUILD_PIECES[pieceIdx];
     const isMat = isMaterialPiece(p.id);
     const matObj = isMat ? (BUILD_MAT_MAP[activeBuildMatId] || BUILD_MATERIALS[0]) : null;
-    const costObj = (beltInfo && beltInfo.cost) || (isMat ? costForMaterial(p, matObj.id) : p.cost);
+    const costObj = (beltInfo && beltInfo.cost) || (isMat ? costForMaterial(p, matObj.id) : costNow(p, player));
     const costStr = player.state.creative
       ? '<span class="ok">✦ CREATIVE (FREE)</span>'
       : Object.entries(costObj)
@@ -1785,6 +1829,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       }
       return;
     }
+    if (btn.dataset.voyage) { onMachineClose?.(); onVoyage?.(btn.dataset.voyage); return; }
     if (btn.dataset.gateTp) {
       player.state.capstones.west = true;
       const [tx, ty, tz] = btn.dataset.gateTp.split(',').map(Number);
@@ -2016,6 +2061,15 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         lastMachHtml = html;
         machBody.innerHTML = html;
       }
+      return;
+    }
+    if (b.type === 'harbor') {
+      machTitle.textContent = `⚓ ${b.name}`;
+      machSub.textContent = 'Harbour · E / Esc to close';
+      const { boat, to } = voyages(b.id);
+      const html = `<div style="font-size:12px;color:#bde9f5;margin-bottom:8px;line-height:1.45">Take passage to any harbour you have been to. Time goes by on the way. ${boat ? `Your <b>${boat}</b>, moored here, comes along.` : 'Moor a boat at the pier and it comes along.'}</div><div style="display:flex;flex-direction:column;gap:7px;max-height:54vh;overflow-y:auto">${
+        to.map((d) => `<button class="m-btn primary" data-voyage="${d.id}" style="text-align:left">${d.id === 'home' ? '🏝' : '⚓'} ${d.name} · ${(d.dist / 1000).toFixed(1)} km ${d.way} · ${d.hours < 1 ? 'under an hour' : `${Math.round(d.hours)} h`}</button>`).join('')}</div>`;
+      if (html !== lastMachHtml) { lastMachHtml = html; machBody.innerHTML = html; }
       return;
     }
     if (b.type === 'sanctum_forge') {

@@ -5,6 +5,8 @@
 // ============================================================================
 import { keep } from '../engine/quality.js';
 import { clamp, floor, hypot, max, min, mix, pow, sstep } from '../engine/math.js';
+import { carveLand } from './water.js';
+import { ARCHIPELAGO_R, RING_R, ringMid, ringOf } from './rings.js';
 
 let seed = (typeof self !== 'undefined' && self.__VORX_SEED) ? (self.__VORX_SEED >>> 0) : 20261207;
 if (!(typeof self !== 'undefined' && self.__VORX_SEED)) {
@@ -51,10 +53,62 @@ export function fbm2(x, z, oct = 4, s = 0) {
 //  2) Archipelago / island noise (~240 m wavelength) -> scattered islands in the ocean
 //  3) Rolling hills + ridged highland mountains on inland continents
 //  4) A gentle coastal starter landmass near (0, 0) so spawn is always scenic dry shore facing ocean + nearby islands
-export const ARCHIPELAGO_R = 620;
 export const isStarterZone = (x, z) => hypot(x, z) < ARCHIPELAGO_R;
 
-export function landH(x, z) {
+// Where the continents lie: the metres in from the sea lanes that part them (below 0: in a lane; thousands below: the middle of one, always open water). One continent to each of the eight
+// compass points in every ring; a winding lane runs outward between each pair, and a belt of sea lies along each ring's edge
+const LANE_S = 0.382683, LANE_C = 0.92388; // of 22.5 degrees
+const LF = [0, 0, 0]; // set by inlandOf: how far along the nearest lane, how far to its side, and which lane it is (0..7)
+const warpX = (x, z, k) => (fbm2(x * 0.00022, z * 0.00022, 2, 1201) - 0.5) * 2 * k, warpZ = (x, z, k) => (fbm2(x * 0.00022 + 9.1, z * 0.00022 + 4.7, 2, 1229) - 0.5) * 2 * k;
+export function inlandOf(x, z, r) {
+  const k = min(r * 0.16, 1500), mx = x + warpX(x, z, k), mz = z + warpZ(x, z, k);
+  const ax = Math.abs(mx), az = Math.abs(mz), m = hypot(mx, mz);
+  LF[0] = max(ax, az) * LANE_C + min(ax, az) * LANE_S; LF[1] = max(ax, az) * LANE_S - min(ax, az) * LANE_C; LF[2] = (mx > 0 ? 1 : 0) + (mz > 0 ? 2 : 0) + (ax > az ? 4 : 0);
+  const mid = Math.abs(LF[1]), lane = mid - clamp(r * 0.1, 160, 750) - max(0, 150 - mid) * 40;
+  return min(lane, min(Math.abs(m - RING_R[1]) - 500, min(Math.abs(m - RING_R[2]) - 700, RING_R[3] - 500 - m)));
+}
+
+// Island chains in the sea lanes: five islands and then a gap, first to one side of a lane and then the other, never in the middle of it
+export const ISLE_STEP = 360, CHAIN = 7; // metres from island to island; steps from the start of a chain to the start of the next
+const ISLE_LO = 7, ISLE_HI = 74, ISLE = [0, 0, 0];
+// island s of a lane: how far along it, how far to its side, its radius; or null in a gap
+function isleOf(lane, s) {
+  const g = floor(s / CHAIN), j = s - g * CHAIN; if (j > 4 || s < ISLE_LO || s > ISLE_HI) return null;
+  const along = (s + 0.5 + (hash2u(lane, s, 98000) - 0.5) * 0.3) * ISLE_STEP, room = clamp(along * 0.1, 160, 750) - 150;
+  const r = min(mix(50, 90, hash2u(lane, s, 98001)) + (j === 2 ? 35 : 0), room * 0.34);
+  const wave = Math.sin(j * 0.9 + hash2u(lane, g, 98101) * 6.2831853) * 0.7 + (hash2u(lane, s, 98002) - 0.5) * 0.6;
+  ISLE[0] = along; ISLE[1] = (150 + room * 0.5 + wave * (room * 0.5 - 1.2 * r)) * (hash2u(lane, g, 98100) < 0.5 ? -1 : 1); ISLE[2] = r;
+  return ISLE;
+}
+// how much of an island chain is at x, z (0..1). inlandOf() must just have been asked about the same place
+function isleHere(x, z) {
+  const s = floor(LF[0] / ISLE_STEP); let f = 0, bend = -1;
+  if (s < ISLE_LO - 1 || s > ISLE_HI + 1) return 0;
+  for (let i = s - 1; i <= s + 1; i++) {
+    const q = isleOf(LF[2], i); if (!q) continue;
+    const d = hypot(LF[0] - q[0], LF[1] - q[1]) / q[2]; if (d > 1.8) continue;
+    if (bend < 0) bend = fbm2(x * 0.014, z * 0.014, 2, 1301);
+    f = max(f, sstep(1.3, 0.6, d + (bend - 0.5) * 0.9));
+  }
+  return f;
+}
+export function isleAt(x, z) { inlandOf(x, z, hypot(x, z)); return isleHere(x, z); }
+// the islands of chain g of a lane, in the world: x, z, radius
+export function chainIsles(lane, g) {
+  const out = [];
+  for (let s = g * CHAIN; s < g * CHAIN + 5; s++) {
+    const q = isleOf(lane, s); if (!q) continue;
+    const big = q[0] * LANE_C + q[1] * LANE_S, small = q[0] * LANE_S - q[1] * LANE_C, mx = (lane & 4 ? big : small) * (lane & 1 ? 1 : -1), mz = (lane & 4 ? small : big) * (lane & 2 ? 1 : -1), r = q[2];
+    let x = mx, z = mz; for (let i = 0; i < 80; i++) { const k = min(hypot(x, z) * 0.16, 1500), nx = mx - warpX(x, z, k), nz = mz - warpZ(x, z, k); x = (x + nx) / 2; z = (z + nz) / 2; } // the winding of the lanes undone
+    out.push([x, z, r]);
+  }
+  return out;
+}
+const ISLES_A = ['Lantern', 'Gull', 'Drowned', 'Copper', 'Whistling', 'Seven Bell', 'Heron', 'Saltwife', 'Candle', 'Broken', 'Windward'], ISLES_B = ['Isles', 'Steps', 'Keys', 'Stones', 'Skerries', 'Beads', 'Sisters', 'Crumbs', 'Rests', 'Teeth'];
+export const chainName = (lane, g) => { const n = lane * 10 + g - 1; return `The ${ISLES_A[n % 11]} ${ISLES_B[n % 10]}`; };
+
+// The land before fresh water has cut its beds into it. What decides where things of the land itself lie (caves, dungeons, the spawn) goes by this
+export function rawH(x, z) {
   // Subtle domain warp for organic coastlines
   const wx = (fbm2(x * 0.0022, z * 0.0022, 3, 11) - 0.5) * 140;
   const wz = (fbm2(x * 0.0022 + 5.2, z * 0.0022 + 1.3, 3, 29) - 0.5) * 140;
@@ -62,20 +116,22 @@ export function landH(x, z) {
 
   // Continentalness (0..1): > 0.50 becomes large landmass
   let cont = fbm2(qx * 0.00115, qz * 0.00115, 4, 101);
-  // Castaway Archipelago (r < 620 m): open sea ringed with tropical islands around a central starter island
   const d0 = hypot(x, z);
+  let open = 0, isle = 0;
+  if (d0 > 560) { const w = inlandOf(x, z, d0); open = sstep(-1200, -3000, w); cont = min(cont + mix(-0.32, 0.11, sstep(-130, 450, w)), mix(1, 0.4, open)); if (w < 0) isle = isleHere(x, z); }
+  // Castaway Archipelago (r < 620 m): open sea ringed with tropical islands around a central starter island
   const archFade = sstep(700, 560, d0);
   cont = mix(cont, 0.28, archFade);
   cont = max(cont, 0.62 * sstep(115, 45, d0));
 
   // Outer ocean island chains + denser inner archipelago islands (~120-580 m)
   const islN = fbm2(qx * 0.0044, qz * 0.0044, 3, 211);
-  const islMask = sstep(0.64, 0.78, islN) * sstep(0.56, 0.44, cont);
+  const islMask = sstep(0.64, 0.78, islN) * sstep(0.56, 0.44, cont) * (1 - open);
   const archN = fbm2(qx * 0.0068, qz * 0.0068, 3, 211);
   const archIsl = sstep(0.54, 0.68, archN) * sstep(590, 480, d0) * sstep(95, 155, d0);
 
   // Combined land factor (0 = deep ocean, 0.5 = coastline, 1 = deep inland)
-  const land = clamp(mix(cont, max(cont, 0.65), max(islMask, archIsl)), 0, 1);
+  const land = clamp(mix(cont, max(cont, 0.65), max(islMask, archIsl, isle)), 0, 1);
 
   // Ocean bathymetry vs coastal shelf vs inland relief
   if (land < 0.49) {
@@ -95,20 +151,35 @@ export function landH(x, z) {
   const h = beach * 2.4 + inland * (8.5 + hills * 15.0 + ridges * 18.0 * sstep(0.18, 0.65, inland)) + detail * beach;
   return clamp(h, -46, 39);
 }
+// the land as it is, with the beds of lakes and streams (water.js)
+export const landH = (x, z) => carveLand(rawH(x, z), x, z);
+
+// The place to arrive at in the middle of a ring, dir a unit vector: the dry, fairly level ground nearest to it
+export function ringCentre(dx, dz, ring) {
+  const d = ringMid(ring), cx = dx * d, cz = dz * d; if (!ring) return findSpawn();
+  for (let r = 0; r < 3000; r += 20) for (let k = 0, n = max(1, Math.ceil(r / 8)); k < n; k++) {
+    const a = k / n * Math.PI * 2, x = Math.round(cx + Math.cos(a) * r), z = Math.round(cz + Math.sin(a) * r), h = rawH(x, z);
+    if (h < 3 || h > 24 || landH(x, z) < h - 0.2) continue;
+    if (Math.abs(rawH(x + 5, z) - rawH(x - 5, z)) < 3 && Math.abs(rawH(x, z + 5) - rawH(x, z - 5)) < 3) return [x, z];
+  }
+  return [Math.round(cx), Math.round(cz)];
+}
 
 // Find a natural, scenic coastal beach/meadow spawn point for any WORLD_SEED
-export function findSpawn() {
+let spawn = null;
+export const findSpawn = () => (spawn ||= seekSpawn());
+function seekSpawn() {
   let best = null, bestScore = -1e9;
   for (let r = 0; r <= 240; r += 8) {
     const steps = r === 0 ? 1 : max(8, floor((r * 6.283) / 10));
     for (let i = 0; i < steps; i++) {
       const a = (i / steps) * 6.2831853;
       const x = Math.round(Math.cos(a) * r), z = Math.round(Math.sin(a) * r);
-      const b = biomeAt(x, z);
+      const b = biomeAt(x, z, rawH(x, z));
       if (b.h < 2.2 || b.h > 6.0) continue;
       // check gentle slope
-      const sx = Math.abs(landH(x + 4, z) - landH(x - 4, z));
-      const sz = Math.abs(landH(x, z + 4) - landH(x, z - 4));
+      const sx = Math.abs(rawH(x + 4, z) - rawH(x - 4, z));
+      const sz = Math.abs(rawH(x, z + 4) - rawH(x, z - 4));
       if (sx > 2.4 || sz > 2.4) continue;
       // prefer scenic shore near both ocean and forested hills
       const score = -r * 0.15 - b.mystic * 4 + b.moist * 3;
@@ -124,7 +195,7 @@ export function findSpawn() {
 // Diagonals (NE/NW/SE/SW) beyond 450 m: War-Zone Margins (overlapping culture & sparse large ruins)
 export function cardinalAt(x, z) {
   const dist = hypot(x, z);
-  const ring = dist < ARCHIPELAGO_R ? 0 : dist < 1500 ? 1 : dist < 3000 ? 2 : 3;
+  const ring = ringOf(dist);
   const ringF = sstep(560, 820, dist);
   if (dist < 1e-3 || ringF <= 0.001) {
     return { dist, ring: 0, wN: 0, wS: 0, wE: 0, wW: 0, warZone: 0, dominant: 'neutral', civName: 'Castaway Archipelago', marginName: '' };
@@ -165,8 +236,7 @@ export function cardinalAt(x, z) {
 // moist: 0..1 (higher = lush meadows/forests, lower = drier sand/steppe)
 // mystic: 0..1 (>0.55 = Mystic Crystal Grove / glowing purple seabed)
 // temp: 0..1 (higher = warmer tropical palms, lower = temperate pines/alpine)
-export function biomeAt(x, z) {
-  const h = landH(x, z);
+export function biomeAt(x, z, h = landH(x, z)) {
   const card = cardinalAt(x, z);
   if (card.dist < ARCHIPELAGO_R) {
     return { h, moist: 0.72, temp: 0.92, mystic: 0, card };
@@ -239,5 +309,6 @@ export function biomeSpec(x, z) {
 export function regionName(x, z) {
   const sp = biomeSpec(x, z);
   if (sp.card.dist < ARCHIPELAGO_R) return `Castaway Archipelago · ${sp.subName}`;
+  if (sp.card.dist > 2000 && isleAt(x, z) > 0) return `${chainName(LF[2], floor(LF[0] / ISLE_STEP / CHAIN))} · ${sp.subName}`;
   return sp.card.ring > 0 ? `${sp.card.civName} · ${sp.subName}` : sp.subName;
 }
