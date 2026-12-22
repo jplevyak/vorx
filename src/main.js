@@ -64,6 +64,7 @@ import { HUNTERS, anger, notice, patrol, poseHunter, stepHunter } from './game/s
 import { DMG_TYPE_META, FAUNA, weakText, dmgMult, hitText, profileText, resolveHit } from './game/damage.js';
 import { batter, between, hpOf, matOf, regrow, repairCost, soundness, stopAt } from './game/siege.js';
 import { SWIM } from './game/skills.js';
+import { useBed, wakeIn, wakeText } from './game/beds.js';
 import { createRelics } from './game/relics.js';
 import { cure, paceOf, strike, tickStatus } from './game/status.js';
 import { ITEMS, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
@@ -747,6 +748,14 @@ async function boot() {
     if (n.day || n.night || n.wing) Q.writeBuffer(bugBuf, 0, bugs.data);
   }
   let fireT = 0;
+  // on to the next dawn, asleep or after dying: the sky moves on, trees grow, and you get hungry
+  const DAWN = 0.27; // 06:30
+  function passNight() {
+    const secs = ((DAWN - dayTime + 1) % 1) * DAY_LEN, st = player.state;
+    for (let left = secs; left > 0; left--) { weather.step(min(left, 1), F[CX], F[CZ]); tickFires(1, true); }
+    growTrees(secs); clouds.redraw(); dayTime = DAWN;
+    st.fed = max(0, st.fed - secs * 0.4); st.wet = max(0, st.wet - secs * 0.35);
+  }
   function tickFires(dt, asleep = false) {
     if ((fireT += dt) < 1) return;
     const step = fireT; fireT = 0;
@@ -3797,19 +3806,12 @@ async function boot() {
           if (!invOpen && aimTarget?.node?.type === 'bed') {
             const bb = aimTarget.node.building;
             if (blaze.near(bb.x, bb.z, 60)) { player.setStatus('🔥 You cannot sleep with a fire near by', 2); break; }
-            player.state.spawnPos = [bb.x, bb.y + 0.6, bb.z];
+            player.state.beds = useBed(player.state.beds, bb);
             const isNight = dayTime < 0.25 || dayTime > 0.72;
             if (isNight) {
-              // the sky moves on while you sleep
-              for (let left = ((0.27 - dayTime + 1) % 1) * DAY_LEN; left > 0; left--) { weather.step(min(left, 1), F[CX], F[CZ]); tickFires(1, true); }
-              growTrees(((0.27 - dayTime + 1) % 1) * DAY_LEN);
-              clouds.redraw();
-              const slept = dayTime;
-              dayTime = 0.27; // 06:30 dawn
+              passNight();
               const ate = player.state.fed > 0 && player.state.wet > 0;
               if (ate) player.state.health = player.state.maxHealth; // nobody heals on an empty stomach
-              player.state.fed = max(0, player.state.fed - ((0.27 - slept + 1) % 1) * DAY_LEN * 0.4);
-              player.state.wet = max(0, player.state.wet - ((0.27 - slept + 1) % 1) * DAY_LEN * 0.35);
               player.state.stamina = player.state.maxStamina;
               player.state.mana = player.state.maxMana;
               playSfx('mana');
@@ -4800,28 +4802,29 @@ async function boot() {
         if (player.state.health <= 0) {
           sailingRaft = null; drivingTank = null; raftSpeed = 0; tankSpeed = 0;
           calmTimer = 3.5; // brief respawn grace while chunks settle
+          passNight();
           player.state.fed = max(player.state.fed, FED.respawn); player.state.starve = 0;
           player.state.wet = max(player.state.wet, WET.respawn); player.state.parch = 0;
           player.state.health = player.state.maxHealth; player.state.fx = {};
           player.state.stamina = player.state.maxStamina;
           player.state.mana = player.state.maxMana;
           player.state.oxygen = player.state.maxOxygen;
-          const sp = player.state.spawnPos;
-          if (sp) {
-            const gy = landOver(sp[0], sp[1] + 1, sp[2]);
-            const baseY = max(sp[1], gy, 1.5);
-            F[CX] = sp[0]; F[CY] = baseY + EYE + 0.35; F[CZ] = sp[2];
+          const woke = wakeIn(player.state.beds, buildings, (b) => blaze.near(b.x, b.z, 25)), { bed } = woke;
+          player.state.beds = woke.beds;
+          if (bed) {
+            const baseY = max(bed.y + 0.6, landOver(bed.x, bed.y + 1.6, bed.z), 1.5);
+            F[CX] = bed.x; F[CY] = baseY + EYE + 0.35; F[CZ] = bed.z;
             F[WALK] = 1; F[GND] = baseY;
             F[VX] = F[VY] = F[VZ] = 0;
-            player.showLoot('🛏️ Respawned at Your Bed', 2.6);
           } else {
             F[CX] = SPAWN_XZ[0]; F[CZ] = SPAWN_XZ[1];
             const gy = landH(SPAWN_XZ[0], SPAWN_XZ[1]);
             const baseY = max(gy, 1.5);
             F[CY] = baseY + EYE + 0.35; F[WALK] = 1; F[GND] = baseY;
             F[VX] = F[VY] = F[VZ] = 0;
-            player.showLoot('💫 Respawned at Safe Shore', 2.6);
           }
+          x = F[CX]; y = F[CY]; z = F[CZ]; vx = vy = vz = 0; // or the step taken before dying would carry you straight back
+          player.showLoot(`${wakeText(woke)} at Dawn`, 3); scheduleSave();
         }
       }
 

@@ -1,6 +1,7 @@
 // ============================================================================
 // player state: vitals (health, stamina, mana), 27-slot inventory & crafting
 // ============================================================================
+import { readBeds } from './beds.js';
 import { clamp } from '../engine/math.js';
 import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS } from './items.js';
 import { SANCTUM_RECIPES } from './sanctums.js';
@@ -80,7 +81,7 @@ export function createPlayer() {
     fed: FED.start, // seconds until the last meal has worn off
     starve: 0, // seconds gone without since
     savedFood: [], // foods not to be eaten by itself
-    spawnPos: null,
+    beds: [], // the last few slept in (beds.js)
     ownedAugs: [],
     augBonuses: computeAugmentBonuses({}),
     skills: createSkillsState(),
@@ -1083,7 +1084,7 @@ export function createPlayer() {
       discoveredEndgame: { ...state.discoveredEndgame },
       discoveredForges: state.discoveredForges.map((f) => ({ ...f })),
       places: [...state.places],
-      spawnPos: state.spawnPos ? [...state.spawnPos] : null,
+      beds: state.beds.map((p) => [...p]),
       ownedAugs: [...state.ownedAugs],
       skills: Object.fromEntries(SKILL_DEFS.map((d) => [d.id, { lvl: state.skills[d.id].lvl, xp: Math.round(state.skills[d.id].xp * 10) / 10 }])),
       presets: { tech: state.presets.tech ? [...state.presets.tech] : null, magic: state.presets.magic ? [...state.presets.magic] : null },
@@ -1141,9 +1142,7 @@ export function createPlayer() {
       const at = new Map(getDungeonSites().map((s) => [s.siteId, s])); // some have been moved since, off the sea bed
       state.discoveredForges = data.discoveredForges.filter((f) => f && f.siteId).map((f) => { const s = at.get(f.siteId); return s ? { ...f, x: s.x, z: s.z } : f; });
     }
-    if (Array.isArray(data.spawnPos) && data.spawnPos.length === 3) {
-      state.spawnPos = [Number(data.spawnPos[0]) || 0, Number(data.spawnPos[1]) || 0, Number(data.spawnPos[2]) || 0];
-    }
+    state.beds = readBeds(data);
     if (data.augments) {
       for (const k of ['head', 'body', 'legs', 'feet', 'socket', 'offhand', 'implant', 'relic']) {
         const id = data.augments[k];

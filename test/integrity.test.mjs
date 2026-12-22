@@ -60,6 +60,7 @@ import { FED, MEALS } from '../src/game/hunger.js';
 import { JUICE, WET } from '../src/game/thirst.js';
 import { CARRY, cleanCarry } from '../src/game/carriers.js';
 import { CRAB_GAIT, SHELL_ITEMS, crawlPos, fishOnLine, fishPos, shellOnLine } from '../src/world/shoal.js';
+import { MAX_BEDS, readBeds, useBed, wakeIn, wakeText } from '../src/game/beds.js';
 import { SWIM, computeSkillBonuses } from '../src/game/skills.js';
 import { HUNTERS, anger, notice, patrol, poseHunter, rouse, stepHunter } from '../src/game/sharks.js';
 import { FRUITS, REGROW, TREE_SHAPES, canPick, createOrchard, fruitsAt } from '../src/world/fruits.js';
@@ -1843,5 +1844,27 @@ describe('hunting and gathering in the sea', () => {
     assert.ok(Math.abs(SWIM.speed * at(25).swimSpeedMult - 6.5) < 0.1);
     for (const [l, secs] of [[0, 24], [10, 29], [25, 38], [50, 67]]) assert.ok(Math.abs(breath(l) - secs) < 1, `breath at ${l}: ${breath(l)}`);
     assert.ok(sprint(0) > HUNTERS.reefShark.speed && sprint(0) < HUNTERS.barracuda.speed && sprint(15) > HUNTERS.greatWhite.speed);
+  });
+});
+
+describe('waking up after dying', () => {
+  const bed = (x, type = 'bed') => ({ id: `b${x}`, type, x, y: 3, z: 0, rot: 0 }), A = bed(0), B = bed(40, 'crude_bed'), C = bed(90), D = bed(300);
+  it('remembers the last three beds, each once, the newest first', () => {
+    let l = []; for (const b of [A, B, A, C]) l = useBed(l, b); assert.deepEqual(l.map((p) => p[0]), [90, 0, 40]);
+    l = useBed(l, D); assert.equal(l.length, MAX_BEDS); assert.deepEqual(l.map((p) => p[0]), [300, 90, 0]);
+  });
+  it('tries them in turn, forgets the lost, passes over fire, and falls back on the shore', () => {
+    const l = [C, B, A].map((b) => [b.x, b.y, b.z]), all = [A, B, C];
+    let w = wakeIn(l, all); assert.equal(w.bed, C); assert.equal(w.beds.length, 3); assert.match(wakeText(w), /at Your Bed/);
+    w = wakeIn(l, [A, B, { ...C, type: 'crate' }]); assert.equal(w.bed, B); assert.deepEqual(w.beds.map((p) => p[0]), [40, 0]); assert.match(wakeText(w), /gone.*Earlier/);
+    w = wakeIn(l, all, (b) => b === C); assert.equal(w.bed, B); assert.equal(w.beds.length, 3, 'kept for next time'); assert.match(wakeText(w), /Fire.*Earlier/);
+    w = wakeIn(l, [B, C]); assert.equal(w.bed, C); assert.equal(w.beds.length, 2); assert.match(wakeText(w), /at Your Bed/, 'an older one lost is no news');
+    w = wakeIn(l, []); assert.equal(w.bed, null); assert.deepEqual(w.beds, []); assert.match(wakeText(w), /gone.*Shore/);
+    assert.match(wakeText(wakeIn([], all)), /^💫 Respawned at Safe Shore/); assert.match(wakeText(wakeIn(l, all, () => true)), /Fire.*Shore/);
+  });
+  it('is saved, and understands older saves', () => {
+    const p = createPlayer(); p.state.beds = useBed(useBed([], A), B); const q = createPlayer(); q.loadState(JSON.parse(JSON.stringify(p.exportState()))); assert.deepEqual(q.state.beds, p.state.beds);
+    const old = { ...p.exportState(), spawnPos: [90, 3.6, 0] }; delete old.beds; q.loadState(old); assert.equal(wakeIn(q.state.beds, [A, C]).bed, C);
+    assert.deepEqual(readBeds({ spawnPos: null }), []); assert.deepEqual(readBeds({ beds: [[1, 2], 'x', [1, null, 3], [1, 2, 3]] }), [[1, 2, 3]]);
   });
 });
