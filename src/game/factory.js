@@ -236,6 +236,13 @@ function portPos(b, localZ) {
   return [b.x + localZ * s, b.y, b.z + localZ * c];
 }
 
+// Which machines have power through the night, whatever the hour now: the sun gives none. output: what each source gives (from tickFactory)
+export const ENOUGH = 0.2; // of its power, for a turret or a drone to work
+export function nightPower(buildings, output = POWER_GEN) {
+  const { nodeGrid } = computePowerLinks(buildings, { ...output, solar: 0 }, POWER_USE);
+  return (b) => (nodeGrid.get(b.id)?.eff || 0) >= ENOUGH;
+}
+
 export function tickFactory(buildings, dt, opts = {}) {
   let machineCount = 0;
 

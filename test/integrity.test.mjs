@@ -21,7 +21,7 @@ import { SANCTUM_RECIPES } from '../src/game/sanctums.js';
 import { PREY, alarm, hurtPrey, newPrey, posePrey, preyDamage, stepPrey } from '../src/game/prey.js';
 import { BOATS, boatQ, driveBoat, onBoat, stepBoat } from '../src/game/boats.js';
 import {
-  TOOLS, setRecipe, unwired, atWater, partOf, POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, tickFactory, windYield,
+  TOOLS, nightPower, setRecipe, unwired, atWater, partOf, POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, tickFactory, windYield,
 } from '../src/game/factory.js';
 import { setHarvestedList, validateSaveData } from '../src/engine/save.js';
 import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.js';
@@ -1901,6 +1901,8 @@ describe('raids by night', () => {
     assert.equal(wood.lost[0].type, 'wall', 'what bars the way goes first');
     const one = fight('wood', [gun(0)]), two = fight('wood', [gun(0), gun(1)]), off = fight('wood', [gun(0), gun(1)], {}, false);
     assert.ok(one.stopped > 0 && two.stopped === 4 && !two.lost.length && off.stopped === 0); assert.match(report(two, 'here'), /stopped them all$/);
+    const src = (type) => ({ id: type, type, x: 0, y: 2, z: 6 }), on = (type, out) => { const b = [gun(0), src(type)]; return nightPower(b, out)(b[0]); };
+    assert.ok(on('generator') && on('fission') && !on('solar') && !on('solar', { solar: 85 }), 'the sun gives nothing at night, whatever it gave by day'); assert.ok(!on('generator', { generator: 2 }), 'nor does a dead calm');
     const fly = { id: 'd', type: 'drone_hub', x: 0, y: 2, z: 3 }, air = fight('wood', [fly]), both = fight('wood', [gun(0), fly]); assert.equal(air.stopped, one.stopped); assert.equal(both.stopped, two.stopped); assert.ok(fight('wood', [fly], {}, false).stopped === 0);
     assert.deepEqual([one.by, air.by, both.by], ['turrets', 'drones', 'turrets and drones']);
     const fires = Array.from({ length: 3 }, (_, i) => ({ id: `f${i}`, type: 'campfire', x: i, y: 2, z: 0 })), bugs = Array.from({ length: 40 }, () => ({ id: 'acid_beetle', stars: 0 }));

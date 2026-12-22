@@ -79,7 +79,7 @@ import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectMood } from './world/insects.js';
 import { BOATS, SAILS, boatQ, driveBoat, hullPoints, onBoat, stepBoat } from './game/boats.js';
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, mastOf, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
-import { TOOLS, POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, skyYield, tickFactory, windYield } from './game/factory.js';
+import { ENOUGH, nightPower, TOOLS, POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, skyYield, tickFactory, windYield } from './game/factory.js';
 import { createHud } from './ui/hud.js';
 import { createDevConsole } from './ui/devconsole.js';
 import { COMPASS, fmtClock, createMapHud } from './ui/minimap.js';
@@ -618,7 +618,7 @@ async function boot() {
   function reckonRaid() { // without the player: what is left of them against the defences
     const p = raids.plan; if (!p) return;
     const force = raiders ? raiders.filter((m) => !m.dead).map((m) => ({ id: m.mobId, stars: m.stars, hp: m.hp })) : p.force;
-    const guards = pets.guards(p.x, p.z, p.r), r = reckon(p, force, buildings, (b) => (lastGrid.nodeGrid?.get(b.id)?.eff || 0) >= 0.2, Math.random, pets.strength(guards), footing, natural);
+    const guards = pets.guards(p.x, p.z, p.r), r = reckon(p, force, buildings, nightPower(buildings, lastGrid.output), Math.random, pets.strength(guards), footing, natural);
     if (r.came) for (const g of guards) g.hp = max(1, round(g.hp * 0.6));
     if (r.lost.length) { for (const b of r.lost) buildings.splice(buildings.indexOf(b), 1); rebuildBuildingBuffers(); }
     endRaid(force.length ? () => report(r, baseWay(p)) : null);
@@ -4621,7 +4621,7 @@ async function boot() {
         for (let bi = 0; bi < buildings.length && droneCount < MAX_DRONES; bi++) {
           const dh = buildings[bi];
           if (dh.type !== 'drone_hub') continue;
-          const powered = (lastGrid.nodeGrid?.get(dh.id)?.eff || 0) > 0.2;
+          const powered = (lastGrid.nodeGrid?.get(dh.id)?.eff || 0) >= ENOUGH;
           const a = tNow * (powered ? 0.95 : 0.0) + bi * 1.7;
           const rad = powered ? 6.5 : 0.0;
           const dx = dh.x + cos(a) * rad;
@@ -4650,7 +4650,7 @@ async function boot() {
           const tbSt = ensureMachineState(tb);
           if (tbSt.cd > 0) tbSt.cd = max(0, tbSt.cd - dt);
           if (tbSt.cd > 0) continue;
-          if ((lastGrid.nodeGrid?.get(tb.id)?.eff || 0) < 0.2) continue;
+          if ((lastGrid.nodeGrid?.get(tb.id)?.eff || 0) < ENOUGH) continue;
           if (fireAt(tb.x, tb.y + 1.65, tb.z, 28, 1.6, 48, { life: 1.0, dmg: 45, dmgType: 'ballistic', mat: 18 })) { playSfx('cannon'); tbSt.cd = 1.1; }
         }
 
