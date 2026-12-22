@@ -1,10 +1,11 @@
 // ============================================================================
 // deterministic world seed, macro-terrain (oceans, islands, continents) & biomes
-// Uses 32-bit integer hashing that matches WGSL u32 math bit-for-bit so CPU
-// (props, collision, maps) and GPU (W_DENS) agree everywhere in the world.
+// The only place the height of the land is worked out. The GPU, which makes the rock (W_DENS),
+// is given it for each column of a chunk by groundMap() in water.js.
 // ============================================================================
 import { keep } from '../engine/quality.js';
 import { clamp, floor, hypot, max, min, mix, pow, sstep } from '../engine/math.js';
+import { relief } from './relief.js';
 import { carveLand } from './water.js';
 import { ARCHIPELAGO_R, INNER_R, RING_R, ringMid, ringOf } from './rings.js';
 
@@ -19,7 +20,7 @@ if (!(typeof self !== 'undefined' && self.__VORX_SEED)) {
 
 export const WORLD_SEED = seed >>> 0;
 
-// Bit-identical 2D hash in JS and WGSL (returns 0..1)
+// 2D hash (returns 0..1)
 export function hash2u(ix, iz, s = 0) {
   let h = (Math.imul(ix | 0, 374761393) + Math.imul(iz | 0, 668265263) + Math.imul((WORLD_SEED + s) | 0, 1442695041)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -58,12 +59,13 @@ export const isStarterZone = (x, z) => hypot(x, z) < ARCHIPELAGO_R;
 // Where the continents lie: the metres in from the sea lanes that part them (below 0: in a lane; thousands below: the middle of one, always open water). One continent to each of the eight
 // compass points in every ring; a winding lane runs outward between each pair, and a belt of sea lies along each ring's edge
 const LANE_S = 0.382683, LANE_C = 0.92388; // of 22.5 degrees
-const LF = [0, 0, 0]; // set by inlandOf: how far along the nearest lane, how far to its side, and which lane it is (0..7)
+const LF = [0, 0, 0, 0, 0]; // set by inlandOf: how far along the nearest lane, how far to its side, which lane it is (0..7); then which of the eight ways the continent lies, and its ring
 const warpX = (x, z, k) => (fbm2(x * 0.00022, z * 0.00022, 2, 1201) - 0.5) * 2 * k, warpZ = (x, z, k) => (fbm2(x * 0.00022 + 9.1, z * 0.00022 + 4.7, 2, 1229) - 0.5) * 2 * k;
 export function inlandOf(x, z, r) {
   const k = min(r * 0.16, 1500), mx = x + warpX(x, z, k), mz = z + warpZ(x, z, k);
   const ax = Math.abs(mx), az = Math.abs(mz), m = hypot(mx, mz);
   LF[0] = max(ax, az) * LANE_C + min(ax, az) * LANE_S; LF[1] = max(ax, az) * LANE_S - min(ax, az) * LANE_C; LF[2] = (mx > 0 ? 1 : 0) + (mz > 0 ? 2 : 0) + (ax > az ? 4 : 0);
+  LF[3] = (Math.round(Math.atan2(mz, mx) / (Math.PI / 4)) + 8) % 8; LF[4] = max(1, ringOf(m));
   const mid = Math.abs(LF[1]), lane = mid - clamp(r * 0.1, 160, 750) - max(0, 150 - mid) * 40;
   return min(lane, min(m - ARCHIPELAGO_R - 150, min(Math.abs(m - RING_R[1]) - 500, min(Math.abs(m - RING_R[2]) - 700, RING_R[3] - 500 - m))));
 }
@@ -118,8 +120,8 @@ export function rawH(x, z) {
   // Continentalness (0..1): > 0.50 becomes large landmass
   let cont = fbm2(qx * 0.00115, qz * 0.00115, 4, 101);
   const d0 = hypot(x, z);
-  let open = 0, isle = 0;
-  if (d0 > ARCHIPELAGO_R - 60) { const w = inlandOf(x, z, d0); open = sstep(-1200, -3000, w); cont = min(cont + mix(-0.32, 0.11, sstep(-130, 450, w)), mix(1, 0.4, open)); if (w < 0) isle = isleHere(x, z); }
+  let open = 0, isle = 0, own = 0; // own: how much the land has the shape of its people's country (relief.js)
+  if (d0 > ARCHIPELAGO_R - 60) { const w = inlandOf(x, z, d0); own = sstep(0, 260, w); open = sstep(-1200, -3000, w); cont = min(cont + mix(-0.32, 0.11, sstep(-130, 450, w)), mix(1, 0.4, open)); if (w < 0) isle = isleHere(x, z); }
   // Castaway Archipelago (r < ARCHIPELAGO_R): open sea ringed with tropical islands around a central starter island
   const archFade = sstep(ARCHIPELAGO_R + 80, ARCHIPELAGO_R - 60, d0);
   cont = mix(cont, 0.28, archFade);
@@ -144,12 +146,14 @@ export function rawH(x, z) {
 
   const inland = sstep(0.49, 0.80, land);
   const beach = sstep(0.49, 0.55, land);
-  const hills = fbm2(x * 0.0075, z * 0.0075, 4, 401);
   const ridgeRaw = 1 - Math.abs(fbm2(qx * 0.0052, qz * 0.0052, 3, 503) * 2 - 1);
   const ridges = pow(max(ridgeRaw, 0), 2.1);
   const detail = (fbm2(x * 0.032, z * 0.032, 2, 607) - 0.5) * 2.2;
 
-  const h = beach * 2.4 + inland * (8.5 + hills * 15.0 + ridges * 18.0 * sstep(0.18, 0.65, inland)) + detail * beach;
+  const high = ridges * sstep(0.18, 0.65, inland), way = LF[3], ring = LF[4];
+  let up = own < 1 ? inland * (8.5 + fbm2(x * 0.0075, z * 0.0075, 4, 401) * 15.0 + high * 18.0) : 0;
+  if (own > 0) up = mix(up, relief(way, ring, x, z, qx, qz, inland, high), own);
+  const h = beach * 2.4 + up + detail * beach * (1 - 0.4 * own);
   return clamp(h, -46, 39);
 }
 // the land as it is, with the beds of lakes and streams (water.js)

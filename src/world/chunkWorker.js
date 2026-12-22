@@ -1,8 +1,9 @@
 // ============================================================================
 // Web Worker for off-thread procedural chunk meshing, props, fauna & collision
 // ============================================================================
-import { GN, NY } from '../engine/math.js';
+import { CHK, GN, MG, NY, VS } from '../engine/math.js';
 import { setHarvestedList } from '../engine/save.js';
+import { groundMap } from './water.js';
 import { buildCollide, buildTerrain, makeChunk } from './world.js';
 
 function drain(gen) {
@@ -44,6 +45,11 @@ function collectBuffers(val, out) {
 self.onmessage = (e) => {
   const { id, ci, cj, D, harvested } = e.data;
   try {
+    if (!D) { // before the rock is made: the ground it is made to
+      const H = groundMap(GN, GN, ci * CHK - MG * VS, cj * CHK - MG * VS, VS);
+      self.postMessage({ id, H }, [H.buffer]);
+      return;
+    }
     if (harvested) setHarvestedList(harvested);
     cleanDensity(D);
     const col = drain(buildCollide(D));

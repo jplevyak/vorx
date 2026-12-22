@@ -11,8 +11,8 @@ import {
 } from '../engine/math.js';
 import { wrecksNear } from './wrecks.js';
 import { caveCuts, cavesNear } from './caves.js';
-import { landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone, isleWay } from './terrain.js';
-import { isWet, waterAt, waterCuts } from './water.js';
+import { fbm2, hash2u, landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone, isleWay } from './terrain.js';
+import { isWet, waterAt } from './water.js';
 import { isHarvested } from '../engine/save.js';
 import { pickLoreForLocation, CASTAWAY_JOURNALS } from '../game/lore.js';
 import { SPAWNER_DEFS, pickSpawnerKind, pickSolitaryMob } from '../game/encounters.js';
@@ -72,11 +72,10 @@ export function chunkPrims(ci, cj) {
   for (const m of mesas) a.push(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]);
   for (const m of arches) a.push(m[0], m[1], m[2], m[3], m[4], m[5], m[6], 0);
   const cuts = caveCuts(ci, cj, mg); a.push(...cuts);
-  const wet = waterCuts(x0 - mg, z0 - mg, x1 + mg, z1 + mg); a.push(...wet);
 
   return {
     data: new Float32Array(a.length ? a : [0, 0, 0, 0]),
-    n: [mesas.length, arches.length, cuts.length / 8, wet.length / 8, 0],
+    n: [mesas.length, arches.length, cuts.length / 8],
   };
 }
 
@@ -535,6 +534,7 @@ export function* makeChunk(D, T, ci, cj) {
     const maxPalmH = starter ? 18.0 : 5.8;
     const b = biomeAt(x, z), lh = b.h;
     if (lh < 1.3 || lh > maxPalmH || b.mystic > 0.65 || nearSpawn(x, z, 7) || isInsideDungeon(x, z)) return false;
+    if (!starter && b.card.dominant === 'south' && lh > 4 && !isWet(x, z, 16) && hash2u(floor(x * 4), floor(z * 4), 1523) > 0.1) return false; // in the desert they stand by the shore and round water
     const clearR = max(0.85, 1.15 * pSc);
     if (!treeFits(x, z, clearR)) return false;
     const lo = topSurf(x, z);
@@ -791,7 +791,8 @@ export function* makeChunk(D, T, ci, cj) {
       const b = biomeAt(x, z), lh = b.h;
       if (isStarterZone(x, z) || lh < 3.2 || lh > 24.5 || nearSpawn(x, z, 10)) continue;
       // Multi-scale grove density (wide clearings, loose parkland, medium stands, dense thickets)
-      const wDens = groveDensity(x, z, 19) * (0.42 + 0.58 * b.moist);
+      const glade = b.card.dominant === 'east' ? sstep(0.4, 0.5, fbm2(x * 0.008, z * 0.008, 2, 1511)) : 1; // the east has wide clearings, with thick wood between them
+      const wDens = groveDensity(x, z, 19) * (0.42 + 0.58 * b.moist) * glade;
       // Coherent species stand field: distinct Pine stands vs. Oak groves, biased by altitude & cardinal biome
       const spNoise = fbm(x * 0.019, 61, z * 0.019, 3);
       const cardBias = b.card.dominant === 'east' ? 0.16 : b.card.dominant === 'north' ? -0.16 : 0;
@@ -809,7 +810,7 @@ export function* makeChunk(D, T, ci, cj) {
         ? (b.card.dominant === 'east' ? 1.32 : 1.0)
         : ((b.card.dominant === 'north' ? 1.25 : b.card.dominant === 'warzone' ? 0.55 : 1.0) * (1 - b.mystic * 0.55));
       // Low baseline (0.03) gives genuine open clearings with occasional solitary landmark trees; high wDens builds lush groves
-      const spawnP = (0.03 + 0.64 * wDens) * altFade * regBoost;
+      const spawnP = (0.03 * (0.2 + 0.8 * glade) + 0.64 * wDens) * altFade * regBoost;
       if (u > spawnP) continue;
 
       const tRing = rollTreeRing(b.card.dist, x, z);

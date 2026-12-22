@@ -32,6 +32,12 @@ const RING_RADII = Object.fromEntries([1, 2, 3].map((k) => [k, [mix(RING_R[k - 1
 const SITES_IN = { 1: 4, 2: 6, 3: 8 }; // how many each people has in each ring
 let cachedSites = null;
 
+// how far the ground rises and falls over a site R metres about x, z
+export function unevenness(x, z, R) {
+  let lo = landH(x, z), hi = lo;
+  for (let k = 0; k < 16; k++) { const a = k * PI / 8, r = k & 1 ? R : R * 0.55, y = landH(x + cos(a) * r, z + sin(a) * r); if (y < lo) lo = y; if (y > hi) hi = y; }
+  return hi - lo;
+}
 export function getDungeonSites() {
   if (cachedSites) return cachedSites;
   const sites = [];
@@ -60,7 +66,8 @@ export function getDungeonSites() {
             abs(landH(x + 12, z) - landH(x - 12, z)),
             abs(landH(x, z + 12) - landH(x, z - 12)),
           );
-          const score = 20 - sl * 2.5 - abs(h - 10.5) * 0.4;
+          let score = 20 - sl * 2.5 - abs(h - 10.5) * 0.4;
+          if (score > bestScore) score -= max(0, unevenness(x, z, (ring * 2 + 3) * 2.8) - 2) * 6; // no cliff through its walls
           if (score > bestScore) { bestScore = score; bestX = x; bestZ = z; bestY = h; }
         }
         // No dry ground there: look over the rest of that people's land in this ring, with draws of its own so the other sites stay put

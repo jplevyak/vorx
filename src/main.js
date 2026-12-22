@@ -22,7 +22,8 @@ import { FAR as SIGHT, GIANT, MAST, allMasts, ashore, berth, chestsNear, partNea
 import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
 import { DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
 import { biomeAt, biomeSpec, cardinalAt, isleAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
-import { current, footing, isWet, waterAt, waterSurface } from './world/water.js';
+import { upCliff } from './world/relief.js';
+import { current, footing, groundMap, isWet, waterAt, waterSurface } from './world/water.js';
 import {
   W_DENS, W_DETAIL, W_BLIT, W_WATER, W_SOLID, W_LEAF, W_ANIM, W_BIRD,
   W_SURF, W_FRESH, W_SPR, W_RAYS, W_RBLUR, W_POST, W_GHOST, RAIN,
@@ -782,13 +783,14 @@ async function boot() {
   const bdD = device.createBuffer({ size: GN * NY * GN * 4, usage: BU.STORAGE | BU.COPY_SRC });
   const brD = device.createBuffer({ size: GN * NY * GN * 4, usage: BU.MAP_READ | BU.COPY_DST });
 
-  async function density(nx, ny, nz, ox, oy, oz, pr, slab) {
-    const size = nx * ny * nz * 4, bp = buf(pr.data, BU.STORAGE);
+  // H: the ground under it, from groundMap()
+  async function density(nx, ny, nz, ox, oy, oz, pr, slab, H = groundMap(nx, nz, ox, oz, VS)) {
+    const size = nx * ny * nz * 4, bp = buf(pr.data, BU.STORAGE), bh = buf(H, BU.STORAGE);
     for (let z = 0; z < nz; z += slab) {
-      const u = new ArrayBuffer(64), uu = new Uint32Array(u), uf = new Float32Array(u);
+      const u = new ArrayBuffer(48), uu = new Uint32Array(u), uf = new Float32Array(u);
       uu[0] = nx; uu[1] = ny; uu[2] = nz; uu[3] = z;
       uf[4] = ox; uf[5] = oy; uf[6] = oz; uf[7] = VS;
-      uu[8] = pr.n[0]; uu[9] = pr.n[1]; uu[10] = pr.n[2]; uu[11] = pr.n[3]; uu[12] = pr.n[4];
+      uu[8] = pr.n[0]; uu[9] = pr.n[1]; uu[10] = pr.n[2];
       const bu = buf(new Uint8Array(u), BU.UNIFORM);
       const bg = device.createBindGroup({
         layout: pDens.getBindGroupLayout(0),
@@ -796,6 +798,7 @@ async function boot() {
           { binding: 0, resource: { buffer: bu } },
           { binding: 1, resource: { buffer: bdD } },
           { binding: 2, resource: { buffer: bp } },
+          { binding: 3, resource: { buffer: bh } },
         ],
       });
       const e = device.createCommandEncoder(), c = e.beginComputePass();
@@ -811,7 +814,7 @@ async function boot() {
     await brD.mapAsync(GPUMapMode.READ, 0, size);
     const D = new Float32Array(brD.getMappedRange(0, size).slice(0));
     brD.unmap();
-    bp.destroy();
+    bp.destroy(); bh.destroy();
     return D;
   }
 
@@ -1625,12 +1628,12 @@ async function boot() {
       chunkWorker = new Worker(wUrl);
       URL.revokeObjectURL(wUrl);
       chunkWorker.onmessage = (ev) => {
-        const { id, col, T, Wd, error } = ev.data;
+        const { id, col, T, Wd, H, error } = ev.data;
         const job = workerJobs.get(id);
         if (!job) return;
         workerJobs.delete(id);
         if (error) job.reject(new Error(error));
-        else job.resolve({ col, T, Wd });
+        else job.resolve(H || { col, T, Wd });
       };
       chunkWorker.onerror = (err) => {
         console.warn('[vorx] chunkWorker fallback:', err?.message || err);
@@ -1644,21 +1647,25 @@ async function boot() {
     chunkWorker = null;
   }
 
+  const askWorker = (msg, xfer = []) => new Promise((resolve, reject) => {
+    const id = ++workerSeq;
+    workerJobs.set(id, { resolve, reject });
+    chunkWorker.postMessage({ id, ...msg }, xfer);
+  });
   async function buildChunk(ci, cj) {
-    let D = await density(GN, NY, GN, ci * CHK - MG * VS, OY, cj * CHK - MG * VS, chunkPrims(ci, cj), 36);
+    const rock = (H) => density(GN, NY, GN, ci * CHK - MG * VS, OY, cj * CHK - MG * VS, chunkPrims(ci, cj), 36, H);
+    let D = null;
     if (chunkWorker) {
       try {
-        const { col, T, Wd } = await new Promise((resolve, reject) => {
-          const id = ++workerSeq;
-          workerJobs.set(id, { resolve, reject });
-          chunkWorker.postMessage({ id, ci, cj, D, harvested: getHarvestedList() }, [D.buffer]);
-        });
+        D = await rock(await askWorker({ ci, cj }));
+        const { col, T, Wd } = await askWorker({ ci, cj, D, harvested: getHarvestedList() }, [D.buffer]);
         return uploadChunk(ci, cj, col, T, Wd);
       } catch (err) {
         console.warn('[vorx] worker build failed, retrying on main thread:', err);
-        D = await density(GN, NY, GN, ci * CHK - MG * VS, OY, cj * CHK - MG * VS, chunkPrims(ci, cj), 36);
+        D = null;
       }
     }
+    D ||= await rock();
     await drive(clean(D));
     const col = await drive(buildCollide(D));
     const T = await drive(buildTerrain(D, ci, cj));
@@ -4115,6 +4122,10 @@ async function boot() {
         x = F[CX] + vx * dt; y = F[CY]; z = F[CZ] + vz * dt;
         if (wade > 0.4) { x += pond.vx * wade * 0.45 * dt; z += pond.vz * wade * 0.45 * dt; } // the current
         if (chunkAt(F[CX], F[CZ]) && !chunkAt(x, z)) { x = F[CX]; z = F[CZ]; }
+        { // cliffs are not to be walked up, nor hopped up; what is built against one still is
+          const feet = y - EYE, [sx, sz] = upCliff(F[CX], F[CZ], x, z), top = landH(x, z);
+          if ((sx !== x || sz !== z) && top > feet - 1.6 && !inCave(x, y, z) && !(top < feet + 0.65 && F[GND] > landH(F[CX], F[CZ]) + 0.25 && buildings.some((b) => hypot(b.x - F[CX], b.z - F[CZ]) < 5))) { x = sx; z = sz; }
+        }
         // Allow stepping up ~0.65 m ledges (foundations, stairs, low rocks) and jumping onto taller ledges
         const floorAt = (gx, gz) => { const g = ground(gx, y + 0.2, gz, 14), w = waterAt(gx, gz); return w && g > -1e8 && g < w.level - AFLOAT && y > w.level - 3 ? w.level - AFLOAT : g; }; // you float, head up, where it is deep
         let g = floorAt(x, z);

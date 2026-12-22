@@ -22,7 +22,7 @@ import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.j
 import { GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, sea, seaGain, swellY } from '../src/engine/math.js';
 import { isleWay, chainIsles, chainName, isleAt, regionName, cardinalAt, findSpawn, inlandOf, landH, rawH, ringCentre } from '../src/world/terrain.js';
 import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells } from '../src/world/rings.js';
-import { bank, current, deepest, greatOf, isWet, footing, stillOf, streamOf, waterAt, waterSurface } from '../src/world/water.js';
+import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, streamOf, waterAt, waterSurface } from '../src/world/water.js';
 import { W_DENS } from '../src/shaders/wgsl.js';
 import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
 import { meshCrawler } from '../src/world/crawlers.js';
@@ -32,9 +32,10 @@ import { MAX_BIRDS, WALKERS, createFlocks, walkersAt } from '../src/world/flocks
 import { CHANCES, GOOD, JUNK, MAX_FLOTSAM, TIDE, createFlotsam, mapPiece, meshCrate, unpack, wayTo } from '../src/world/flotsam.js';
 import { isMachine, meshMachine, meshRuin, meshSanctumForge } from '../src/world/machines.js';
 import { caveCuts, caveD, cavesNear, inCave } from '../src/world/caves.js';
-import { allDungeonChests, buildDungeonInChunk, partHolders, getDungeonSites, isInsideDungeon } from '../src/world/dungeons.js';
+import { STEEP, upCliff } from '../src/world/relief.js';
+import { allDungeonChests, unevenness, buildDungeonInChunk, partHolders, getDungeonSites, isInsideDungeon } from '../src/world/dungeons.js';
 import { BUILD_PAGES } from '../src/ui/hud.js';
-import { allPlaces, ashore, berth, chestsNear, fromPlace, partNearest, mastOf as isleMast, onPlace, placeById, placeD, placesNear } from '../src/world/places.js';
+import { GIANT, LANDMARKS, allPlaces, ashore, berth, chestsNear, fromPlace, partNearest, mastOf as isleMast, onPlace, placeById, placeD, placesNear } from '../src/world/places.js';
 import { PLACE_MESHES } from '../src/world/placemesh.js';
 import { isMasonry, meshDungeon } from '../src/world/masonry.js';
 import { isCarpentry, meshCarpentry } from '../src/world/carpentry.js';
@@ -300,6 +301,45 @@ describe('the rings of the world', () => {
   });
 });
 
+describe('the shape of the land', () => {
+  const at = (dx, dz, r) => { const l = Math.hypot(dx, dz); return [dx / l * ringMid(r), dz / l * ringMid(r)]; };
+  const grid = (dx, dz, r, C, N) => { const [cx, cz] = at(dx, dz, r), H = new Float32Array(N * N); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) H[i + j * N] = rawH(cx + (i - N / 2) * C, cz + (j - N / 2) * C); return H; };
+  it('is its own in each people\'s country: cliffs in the north, soft hills in the east, dunes in the south', () => {
+    const cliffs = {}, C = 2, N = 300;
+    for (const [n, dx, dz] of [['north', 0, -1], ['south', 0, 1], ['west', -1, 0], ['east', 1, 0], ['war', 1, 1]]) {
+      const H = grid(dx, dz, 3, C, N); let steep = 0, land = 0;
+      for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { const k = i + j * N; if (H[k] < 4) continue; land++; if (Math.hypot(H[k + 1] - H[k - 1], H[k + N] - H[k - N]) / (2 * C) > 1.2) steep++; }
+      assert.ok(land > 9000, n); cliffs[n] = steep / land;
+    }
+    assert.ok(cliffs.north > 0.01 && cliffs.west > 0.02 && cliffs.south > 0.004, JSON.stringify(cliffs)); assert.ok(cliffs.east < 0.001 && cliffs.north > cliffs.east * 10, JSON.stringify(cliffs));
+  });
+  it('leaves no high ground without a way up on foot', () => {
+    const C = 1, N = 420;
+    for (const [n, dx, dz] of [['north', 0, -1], ['south', 0, 1], ['west', -1, 0]]) {
+      const H = grid(dx, dz, 3, C, N), ok = new Uint8Array(N * N), q = []; let high = 0, got = 0;
+      for (let k = 0; k < N * N; k++) if (H[k] > 0 && H[k] < 6 || (H[k] > 0 && (k % N < 2 || k % N > N - 3 || k < 2 * N || k > N * (N - 2)))) { ok[k] = 1; q.push(k); } // from low ground, or in from the side
+      while (q.length) { const k = q.pop(), i = k % N, j = Math.floor(k / N); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = i + a, y = j + b, m = x + y * N; if (x < 0 || y < 0 || x >= N || y >= N || ok[m] || H[m] <= 0 || H[m] - H[k] > STEEP * 0.9 * C) continue; ok[m] = 1; q.push(m); } }
+      for (let k = 0; k < N * N; k++) if (H[k] > 9) { high++; got += ok[k]; }
+      assert.ok(high > 2000, n); assert.ok(got / high > 0.97, `${n}: ${(got / high * 100).toFixed(1)}% of the high ground`);
+    }
+  });
+  it('has cliffs that stop a walker, whichever way they come at them, and slopes that do not', () => {
+    let stopped = 0, climbed = 0; const [cx, cz] = at(0, -1, 1);
+    for (let i = 0; i < 40000 && stopped < 60; i++) {
+      const x = cx + (i % 200) * 4 - 400, z = cz + Math.floor(i / 200) * 4 - 400, e = 0.5, gx = (landH(x + e, z) - landH(x - e, z)), gz = (landH(x, z + e) - landH(x, z - e)), g = Math.hypot(gx, gz); if (g < 2.2 || landH(x, z) < 5) continue;
+      let px = x - gx / g * 5, pz = z - gz / g * 5; const y0 = landH(px, pz), top = landH(x + gx / g * 4, z + gz / g * 4); if (top - y0 < 5) continue;
+      for (let t = 0; t < 150; t++) { const [nx, nz] = upCliff(px, pz, px + gx / g * 0.075, pz + gz / g * 0.075); px = nx; pz = nz; }
+      stopped++; if (landH(px, pz) > top - 1) climbed++;
+    }
+    assert.ok(stopped > 25, `${stopped}`); assert.ok(climbed / stopped < 0.25, `${climbed} of ${stopped} climbed`); // some find the way round
+    const [ex, ez] = at(1, 0, 2); let gone = 0; for (let k = 0; k < 50; k++) { const x = ex + k * 7, [nx] = upCliff(x, ez, x + 0.1, ez); gone += nx - x; } assert.ok(gone > 4.9, 'nothing in the way in the east');
+  });
+  it('gives dungeons and landmarks ground without a cliff through it', () => {
+    for (const s of getDungeonSites()) assert.ok(unevenness(s.x, s.z, s.gridN * 2) < 7, `${s.siteId} ${unevenness(s.x, s.z, s.gridN * 2)}`);
+    for (const p of allPlaces()) if (p.type === 'landmark') { assert.ok(unevenness(p.x, p.z, LANDMARKS[p.kind].r * GIANT) < 10, `${p.id}`); assert.ok(p.ring > 1 || p.kind > 3 || p.box, p.id); }
+  });
+});
+
 describe('fresh water', () => {
   const all = []; for (let j = -16; j < 16; j++) for (let i = -16; i < 16; i++) { const b = stillOf(i, j); if (b) all.push({ i, j, b, s: streamOf(i, j) }); }
   it('has lakes, pools and streams, with a pool near the start', () => {
@@ -344,10 +384,11 @@ describe('fresh water', () => {
   it('is flat and smooth to look at, and goes to the GPU as it is on the CPU', () => {
     const { b } = all.find((w) => w.b.r > 12), ci = Math.floor(b.x / 96), cj = Math.floor(b.z / 96), m = waterSurface(ci, cj, landH);
     assert.ok(m.ib.length > 300); assert.ok(Math.max(...m.ib) < m.data.length / 6); assert.ok(m.data.every(Number.isFinite));
-    const pr = chunkPrims(ci, cj); assert.ok(pr.n[3] > 0); assert.equal(pr.data.length, (pr.n[0] + pr.n[1] + pr.n[2] + pr.n[3]) * 8);
+    const pr = chunkPrims(ci, cj); assert.equal(pr.data.length || 4, (pr.n[0] + pr.n[1] + pr.n[2]) * 8 || 4);
+    const g = groundMap(40, 30, b.x - 20, b.z - 15, 1); assert.equal(g.length, 2400); for (const [i, j] of [[0, 0], [20, 15], [39, 2], [7, 29]]) assert.ok(Math.abs(g[(i + 40 * j) * 2] - landH(b.x - 20 + i, b.z - 15 + j)) < 1e-4); assert.ok(g[(20 + 40 * 15) * 2 + 1] < -5, 'under water');
     assert.ok(footing(b.x, b.z) > landH(b.x, b.z) + 0.5, 'animals swim');
     assert.equal(rawH(b.x + 60, b.z) >= landH(b.x + 60, b.z), true);
-    assert.ok(/select\(max\(L - clamp\(\.28 \* r \+ \.1, \.55, 4\.2\)/.test(W_DENS), 'the same bed in both'); assert.ok(Math.abs(deepest(10) - 2.9) < 1e-9); assert.ok(Math.abs(bank(2) - 2.4) < 1e-9);
+    assert.ok(!/fbm2|landH/.test(W_DENS), 'the height of the land is worked out in one place only'); assert.ok(Math.abs(deepest(10) - 2.9) < 1e-9); assert.ok(Math.abs(bank(2) - 2.4) < 1e-9);
   });
 });
 

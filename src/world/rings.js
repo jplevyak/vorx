@@ -13,7 +13,7 @@ export const RING_R = [ARCHIPELAGO_R];
 for (const v of RING_PACE) RING_R.push(Math.round((RING_R[RING_R.length - 1] + v * DAY_LEN * DAYS_PER_RING) / 10) * 10);
 export const ringOf = (dist) => (dist < RING_R[0] ? 0 : dist < RING_R[1] ? 1 : dist < RING_R[2] ? 2 : 3);
 export const ringMid = (ring) => (ring ? (RING_R[ring - 1] + RING_R[ring]) / 2 : 0);
-export const LAND = `rings-${RING_R.join('-')}`; // which lie of the land a save was made on
+export const LAND = `rings-${RING_R.join('-')}-relief`; // which lie of the land a save was made on
 
 // the explored cells of the map ("x,z") as runs along x, "x,z*n", to keep a well-travelled save small; and back. Single cells are as they always were
 export function packCells(cells) {

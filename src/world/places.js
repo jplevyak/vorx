@@ -4,7 +4,7 @@
 // Where they stand is drawn from the seed and the lie of the land alone, so the chunk worker and the game agree on it
 import { abs, atan2, cos, floor, hypot, max, min, mix, PI, sin } from '../engine/math.js';
 import { chainIsles, chainName, hash2u, inlandOf, isleAt, rawH } from './terrain.js';
-import { allDungeonChests, getDungeonSites, partHolders } from './dungeons.js';
+import { allDungeonChests, getDungeonSites, partHolders, unevenness } from './dungeons.js';
 import { wrecksNear } from './wrecks.js';
 import { RING_R, ringOf } from './rings.js';
 
@@ -59,13 +59,14 @@ function findHarbor(way, side, ring, h) {
   return null;
 }
 function findLandmark(way, side, ring, h) {
+  const R = LANDMARKS[KIND[way]].r * GIANT;
   const r0 = RING_R[ring - 1], w = RING_R[ring] - r0; let best = null, top = -1e9;
   for (let t = 0; t < 12; t++) {
     const s = landfall(way, side, r0 + w * mix(0.6, 0.88, (h(2) + t * 0.618) % 1)); if (!s) continue;
     for (let k = 0; k < 24; k++) { // the highest ground near that shore which is level enough
       const d = 60 + 340 * h(100 + t * 50 + k), o = (h(130 + t * 50 + k) - 0.5) * 300, x = floor(s.x + s.dx * d + s.dz * o), z = floor(s.z + s.dz * d - s.dx * o), y = rawH(x, z);
       if (y < 5 || y > 34) continue;
-      const [gx, gz] = slopeAt(x, z, 16), v = y - hypot(gx, gz) * 40 - d * 0.02;
+      const [gx, gz] = slopeAt(x, z, 16), v = y - hypot(gx, gz) * 40 - d * 0.02 - max(0, unevenness(x, z, R) - 4) * 6; // and no cliff under it
       if (v < top || hypot(gx, gz) > 0.35 || getDungeonSites().some((q) => hypot(q.x - x, q.z - z) < 95)) continue;
       top = v; best = { x, z, y, rot: atan2(s.dx, s.dz) };
     }

@@ -1,13 +1,10 @@
 import { SQUASH } from '../world/caves.js';
-import { BANK } from '../world/water.js';
 import { GRASS } from "../world/grass.js";
 import { FLOWERS } from "../world/flowers.js";
 import { FRUITS } from "../world/fruits.js";
 import { LV, SHADOW, AA, WATER, RAYN } from "../engine/quality.js";
 import { YTOP, SWELL_Q, SWELL, KS, CHK, NY, VS, OY, SURF_R, SURF_S } from "../engine/math.js";
-import { WORLD_SEED } from "../world/terrain.js";
-import { ARCHIPELAGO_R, INNER_R, RING_R } from "../world/rings.js";
-import { THIN } from "../world/terrain.js";
+import { ARCHIPELAGO_R, RING_R } from "../world/rings.js";
 import { clawFrame } from "../world/crawlers.js";
 import { KINDS, GAIT, creatureBones } from '../world/creatures.js';
 import { BIRDS, hipOf } from "../world/birds.js";
@@ -47,109 +44,15 @@ fn wor(p: vec3f) -> f32 {
 
 // ---------------------------------------------------------------- terrain density (compute)
 export const W_DENS = W_NOISE + /*wgsl*/`
-struct U { n: vec4u, o: vec4f, c: vec4u, e: vec4u }; // n.w: first z layer of this dispatch
+struct U { n: vec4u, o: vec4f, c: vec4u }; // n.w: first z layer of this dispatch
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read_write> D: array<f32>;
 @group(0) @binding(2) var<storage, read> P: array<vec4f>;
-const WSEED: u32 = ${WORLD_SEED}u;
-fn hash2u(ix: i32, iz: i32, s: u32) -> f32 {
-  var h: u32 = bitcast<u32>(ix) * 374761393u + bitcast<u32>(iz) * 668265263u + (WSEED + s) * 1442695041u;
-  h = (h ^ (h >> 13u)) * 1274126177u;
-  return f32(h ^ (h >> 16u)) / 4294967296.;
-}
-fn vn2(p: vec2f, s: u32) -> f32 {
-  let i = vec2i(floor(p)); let f = fract(p); let u = f * f * (3. - 2. * f);
-  return mix(
-    mix(hash2u(i.x, i.y, s), hash2u(i.x + 1, i.y, s), u.x),
-    mix(hash2u(i.x, i.y + 1, s), hash2u(i.x + 1, i.y + 1, s), u.x),
-    u.y
-  );
-}
-fn fbm2(p: vec2f, n: i32, s: u32) -> f32 {
-  var a = .5; var sum = 0.; var q = p;
-  for (var i = 0; i < n; i++) {
-    sum += a * vn2(q, s + u32(i) * 19u);
-    q = q * 2.03 + vec2f(17.1, 31.7);
-    a *= .5;
-  }
-  return sum / (1. - 2. * a);
-}
-// the twin of inlandOf() in terrain.js
-var<private> LF: vec3f; // how far along the nearest lane, how far to its side, and which it is
-fn inlandOf(p: vec2f, r: f32) -> f32 {
-  let k = min(r * .16, 1500.);
-  let m = p + (vec2f(fbm2(p * .00022, 2, 1201u), fbm2(p * .00022 + vec2f(9.1, 4.7), 2, 1229u)) - .5) * 2. * k;
-  let a = abs(m); let l = length(m);
-  LF = vec3f(max(a.x, a.y) * .92388 + min(a.x, a.y) * .382683, max(a.x, a.y) * .382683 - min(a.x, a.y) * .92388, select(0., 1., m.x > 0.) + select(0., 2., m.y > 0.) + select(0., 4., a.x > a.y));
-  let mid = abs(LF.y); let lane = mid - clamp(r * .1, 160., 750.) - max(0., 150. - mid) * 40.;
-  return min(lane, min(l - ${ARCHIPELAGO_R + 150}., min(abs(l - ${RING_R[1]}.) - 500., min(abs(l - ${RING_R[2]}.) - 700., ${RING_R[3]}. - 500. - l))));
-}
-// the twin of isleOf() and isleHere() in terrain.js
-fn isleHere(p: vec2f) -> f32 {
-  let s = i32(floor(LF.x / 360.)); let lane = i32(LF.z); var f = 0.; var bend = -1.;
-  for (var i = max(s - 1, 7); i <= min(s + 1, 74); i++) {
-    let g = i / 7; let j = i - g * 7; if (j > 4) { continue; }
-    let along = (f32(i) + .5 + (hash2u(lane, i, 98000u) - .5) * .3) * 360.; let room = clamp(along * .1, 160., 750.) - 150.;
-    let r = min(mix(50., 90., hash2u(lane, i, 98001u)) + select(0., 35., j == 2), room * .34);
-    let wave = sin(f32(j) * .9 + hash2u(lane, g, 98101u) * 6.2831853) * .7 + (hash2u(lane, i, 98002u) - .5) * .6;
-    let side = (150. + room * .5 + wave * (room * .5 - 1.2 * r)) * select(1., -1., hash2u(lane, g, 98100u) < .5);
-    let d = length(LF.xy - vec2f(along, side)) / r; if (d > 1.8) { continue; }
-    if (bend < 0.) { bend = fbm2(p * .014, 2, 1301u); }
-    f = max(f, ss(1.3, .6, d + (bend - .5) * .9));
-  }
-  return f;
-}
-fn landH(p: vec2f) -> f32 {
-  let wx = (fbm2(p * .0022, 3, 11u) - .5) * 140.;
-  let wz = (fbm2(p * .0022 + vec2f(5.2, 1.3), 3, 29u) - .5) * 140.;
-  let q = p + vec2f(wx, wz);
-  var cont = fbm2(q * .00115, 4, 101u);
-  let d0 = length(p);
-  var open = 0.; var isle = 0.;
-  if (d0 > ${ARCHIPELAGO_R - 60}.) { let w = inlandOf(p, d0); open = ss(-1200., -3000., w); cont = min(cont + mix(-.32, .11, ss(-130., 450., w)), mix(1., .4, open)); if (w < 0.) { isle = isleHere(p); } }
-  let archFade = ss(${ARCHIPELAGO_R + 80}., ${ARCHIPELAGO_R - 60}., d0);
-  cont = mix(cont, .28, archFade);
-  cont = max(cont, .62 * ss(115., 45., d0));
-  let islN = fbm2(q * .0044, 3, 211u);
-  let islMask = ss(.64, .78, islN) * ss(.56, .44, cont) * (1. - open);
-  let archN = fbm2(q * .0068, 3, 211u) - ${THIN} * ss(${INNER_R}., ${INNER_R + 280}., d0);
-  let archIsl = ss(.54, .68, archN) * ss(${ARCHIPELAGO_R - 30}., ${ARCHIPELAGO_R - 140}., d0) * ss(95., 155., d0);
-  let land = clamp(mix(cont, max(cont, .65), max(max(islMask, archIsl), isle)), 0., 1.);
-  if (land < .49) {
-    let t = ss(.49, .26, land);
-    let floorN = (fbm2(p * .012, 3, 307u) - .5) * 7.5;
-    return -.6 - t * 40. + floorN * (.25 + .75 * t);
-  }
-  let inland = ss(.49, .80, land);
-  let beach = ss(.49, .55, land);
-  let hills = fbm2(p * .0075, 4, 401u);
-  let ridgeRaw = 1. - abs(fbm2(q * .0052, 3, 503u) * 2. - 1.);
-  let ridges = pow(max(ridgeRaw, 0.), 2.1);
-  let detail = (fbm2(p * .032, 2, 607u) - .5) * 2.2;
-  let h = beach * 2.4 + inland * (8.5 + hills * 15. + ridges * 18. * ss(.18, .65, inland)) + detail * beach;
-  return clamp(h, -46., 39.);
-}
+@group(0) @binding(3) var<storage, read> H: array<vec2f>; // for each column, from groundMap() in water.js: the height of the land, and the metres to fresh water
 fn smax(a: f32, b: f32, k: f32) -> f32 { let h = max(k - abs(a - b), 0.) / k; return max(a, b) + h * h * k * .25; }
 fn smin(a: f32, b: f32, k: f32) -> f32 { return -smax(-a, -b, k); }
 fn seg2(p: vec2f, a: vec2f, b: vec2f) -> f32 { let pa = p - a; let ba = b - a; let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0., 1.); return length(pa - ba * h); }
-// lakes and streams: the twin of carveLand() in water.js. x: the land with their beds and banks cut in; y: metres from the water's edge
-fn carve(h: f32, p: vec2f) -> vec2f {
-  var y = h; var off = 99.; var isle = -99.;
-  if (h < .2) { return vec2f(y, off); }
-  var k = (u.c.x + u.c.y + u.c.z) * 2u;
-  for (var i = 0u; i < u.c.w; i++) {
-    let a = P[k]; let b = P[k + 1u]; k += 2u;
-    let ba = b.xy - a.xy; let t = clamp(dot(p - a.xy, ba) / max(dot(ba, ba), 1e-4), 0., 1.);
-    let d = length(p - a.xy - ba * t); let L = mix(a.z, b.z, t); let r = mix(a.w, b.w, t); let o = d - r;
-    if (r < 0.) { isle = max(isle, L + 2.4 * (1. - d * d / (r * r))); continue; } // an island
-    if (o >= ${BANK}.) { continue; }
-    off = min(off, o);
-    y = min(y, select(max(L - clamp(.28 * r + .1, .55, 4.2) * (1. - d * d / (r * r)), .2), L + .6 * o + .3 * o * o, o > 0.));
-  }
-  return vec2f(min(h, max(y, isle)), off);
-}
-fn dens(p: vec3f) -> f32 {
-  let cut = carve(landH(p.xz), p.xz);
+fn dens(p: vec3f, cut: vec2f) -> f32 {
   let lh = cut.x;
   let deepSea = ss(-6., -22., lh);
   // Underwater rocky seabed features (mesas, arches, plateaus, strata) fade out near coastlines & on land
@@ -210,7 +113,7 @@ fn dens(p: vec3f) -> f32 {
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id: vec3u) {
   let c = vec3u(id.x, id.y, id.z + u.n.w);
   if (any(c >= u.n.xyz)) { return; }
-  var d = dens(u.o.xyz + vec3f(c) * u.o.w);
+  var d = dens(u.o.xyz + vec3f(c) * u.o.w, H[c.x + u.n.x * c.z]);
   if (c.y == u.n.y - 1u) { d = -1.; }
   D[c.x + u.n.x * (c.y + u.n.y * c.z)] = d;
 }
