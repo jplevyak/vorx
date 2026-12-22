@@ -5,7 +5,7 @@ import { canPick } from '../world/fruits.js';
 import { seedKind } from '../world/planting.js';
 import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS } from '../game/items.js';
 import { STATUS, afflicted, statusIcon, statusText } from '../game/status.js';
-import { DMG_TYPE_META, profileText, resistText } from '../game/damage.js';
+import { DMG_TYPE_META, profileText, resistText, weakText } from '../game/damage.js';
 import { SANCTUM_FORGES, recipesForSanctum } from '../game/sanctums.js';
 import { CIV_META, LORE_ENTRIES } from '../game/lore.js';
 import { AUGMENTS, AUG_LIST, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS } from '../game/augments.js';
@@ -314,7 +314,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     const costObj = isMat ? costForMaterial(p, matObj.id) : costNow(p, player);
     const costParts = formatCostNames(costObj);
     const learned = [];
-    if (matObj) learned.push(`${matObj.icon} ${matObj.name}: ${matObj.hp} HP · ${Math.round(matObj.resist * 100)}% Dmg Resist${matObj.regen ? ` · +${matObj.regen} HP/s` : ''} ([T] switch)`);
+    if (matObj) learned.push(`${matObj.icon} ${matObj.name}: ${matObj.hp} HP · ${Math.round(matObj.resist * 100)}% Dmg Resist · Weak: ${weakText(matObj)}${matObj.regen ? ` · +${matObj.regen} HP/s` : ''} ([T] switch)`);
     if (p.id === 'generator' && player.state.research.t2) learned.push('⚡ Wind Mastery unlocked: +60 W rated output');
     if (p.id === 'conveyor' && player.state.research.t1) learned.push('⚡ Belt Overclock unlocked: +45% belt speed');
     if (p.alt) for (const c of costsOf(p)) if (c !== costObj) learned.push(`Or: ${Object.entries(c).map(([id, n]) => `${ITEMS[id].icon} ${n} ${ITEMS[id].name}`).join(', ')}`);

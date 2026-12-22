@@ -60,7 +60,8 @@ import { createPlayer } from './game/player.js';
 import { FED } from './game/hunger.js';
 import { WET } from './game/thirst.js';
 import { fishOnLine } from './world/shoal.js';
-import { DMG_TYPE_META, FAUNA, dmgMult, hitText, profileText, resolveHit } from './game/damage.js';
+import { DMG_TYPE_META, FAUNA, weakText, dmgMult, hitText, profileText, resolveHit } from './game/damage.js';
+import { batter, between, hpOf, matOf, regrow, repairCost, soundness, stopAt } from './game/siege.js';
 import { createRelics } from './game/relics.js';
 import { cure, paceOf, strike, tickStatus } from './game/status.js';
 import { ITEMS, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
@@ -576,6 +577,33 @@ async function boot() {
   });
   const puffs = [];
   const steam = (x, y, z, life = 2.5) => { if (puffs.length > 11) puffs.shift(); puffs.push({ x, y, z, life, t: life }); };
+  // enemies break what stands between them and you, if they are let
+  let siegeHarm = localStorage.vorxSiege !== '0';
+  function batterBuilding(b, amount, type, who) {
+    if (!siegeHarm || !buildings.includes(b) || !batter(b, amount, type)) return;
+    const name = `${matOf(b).name} ${PIECE_MAP[b.type].name}`;
+    steam(b.x, b.y + 1, b.z, 0.8);
+    if (b.hp > 0) { player.setStatus(`🔨 ${who} is breaking your ${name} (${ceil(b.hp)}/${matOf(b).hp})`, 1.2); return; }
+    buildings.splice(buildings.indexOf(b), 1);
+    if (machOpen === b) toggleMach(null);
+    rebuildBuildingBuffers(); scheduleSave(); steam(b.x, b.y + 0.8, b.z, 3); playSfx('break');
+    player.showLoot(`💥 ${who} broke down your ${name}`, 3);
+  }
+  // the piece of building you are looking at
+  function aimedPiece() {
+    for (let t = 1.0; t <= 10.0; t += 0.2) for (let i = buildings.length - 1; i >= 0; i--) {
+      if (buildings[i] !== sailingRaft && buildingPieceD(buildings[i], F[CX] + F[FX] * t, F[CY] + F[FY] * t, F[CZ] + F[FZ] * t) > -0.15) return buildings[i];
+    }
+    return null;
+  }
+  const priceOf = (cost) => Object.entries(cost).map(([id, n]) => `${n} ${ITEMS[id].name}`).join(', ');
+  function repairAimed() { // true if there was something to mend
+    const b = aimedPiece(), cost = b && repairCost(b); if (!cost) return false;
+    if (!player.consumeIngredients(cost)) { player.setStatus(`Repairs need ${priceOf(cost)}`, 1.6); return true; }
+    b.hp = matOf(b).hp; triggerVmSwing(player.getSelectedDef(), true); playSfx('chop');
+    player.gainSkillXp('construction', 4); player.setStatus(`🔨 ${matOf(b).name} ${PIECE_MAP[b.type].name} repaired`, 1.6); scheduleSave();
+    return true;
+  }
   // the bucket: filled at the water's edge, four throws to a fill
   // the water you are looking at within reach: 'fresh', 'salt' or null
   function aimWater() {
@@ -615,7 +643,7 @@ async function boot() {
     return true;
   }
   // fire hurts: you in any flame, animals and raiders in one that is out of control
-  let burnT = 0;
+  let burnT = 0, mendT = 0;
   function tickBurns(dt) {
     if ((burnT += dt) < 0.5) return;
     const step = burnT; burnT = 0;
@@ -898,6 +926,7 @@ async function boot() {
   const combatAI = createCombatAI({
     device, queue: Q, BU, player, playSfx,
     onDamageFlash: (v) => { player.state.damagePulse = max(player.state.damagePulse || 0, v); },
+    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who),
   });
   const { dynMobs, enemyBolts, dynMobBufs, spawnDynMob, spawnDevSpawner } = combatAI;
   const beltSegBuf = { n: 0, buf: null };
@@ -3020,33 +3049,24 @@ async function boot() {
 
   function dismantleAimedBuilding() {
     if (!buildings.length) return;
-    const ox = F[CX], oy = F[CY], oz = F[CZ];
-    const dx = F[FX], dy = F[FY], dz = F[FZ];
-    for (let t = 1.0; t <= 10.0; t += 0.2) {
-      const px = ox + dx * t, py = oy + dy * t, pz = oz + dz * t;
-      for (let i = buildings.length - 1; i >= 0; i--) {
-        if (buildings[i] !== sailingRaft && buildingPieceD(buildings[i], px, py, pz) > -0.15) {
-          const removed = buildings.splice(i, 1)[0];
-          if (machOpen && machOpen.id === removed.id) toggleMach(null);
-          const def = PIECE_MAP[removed.type];
-          if (def) {
-            const left = refundPart(removed), refund = Object.fromEntries(Object.entries(removed.cost || def.cost).map(([k, n]) => [k, left < 1 ? floor(n * left) : n]));
-            const parts = [];
-            for (const [id, qty] of Object.entries(refund)) {
-              if (qty <= 0) continue;
-              player.addItem(id, qty);
-              if (ITEMS[id]) parts.push(`+${qty} ${ITEMS[id].icon}`);
-            }
-            player.showLoot(`Dismantled ${def.name} (${parts.join(' ')})`);
-          }
-          rebuildBuildingBuffers();
-          playSfx('break');
-          scheduleSave();
-          hudUI.sync();
-          return;
-        }
+    const removed = aimedPiece(); if (!removed) return;
+    buildings.splice(buildings.indexOf(removed), 1);
+    if (machOpen && machOpen.id === removed.id) toggleMach(null);
+    const def = PIECE_MAP[removed.type];
+    if (def) {
+      const left = refundPart(removed) * soundness(removed), refund = Object.fromEntries(Object.entries(removed.cost || def.cost).map(([k, n]) => [k, left < 1 ? floor(n * left) : n]));
+      const parts = [];
+      for (const [id, qty] of Object.entries(refund)) {
+        if (qty <= 0) continue;
+        player.addItem(id, qty);
+        if (ITEMS[id]) parts.push(`+${qty} ${ITEMS[id].icon}`);
       }
+      player.showLoot(`Dismantled ${def.name} (${parts.join(' ')})`);
     }
+    rebuildBuildingBuffers();
+    playSfx('break');
+    scheduleSave();
+    hudUI.sync();
   }
 
   function board(b) {
@@ -3107,8 +3127,17 @@ async function boot() {
 
   // a stone or a log in the hand is no tool: it does what the bare hand would
   const inHand = (def) => (def && !def.wclass && !['food', 'boat', 'build'].includes(def.kind) ? ITEMS.hands : def);
-  // what to load: the most damaging to the creature in the sights, if there is one
+  // a turret fires at what is `d` from its gun, unless something solid is in the way. The shot starts clear of its own body
+  const MUZZLE = 1.6;
+  function turretShot(tb, x, y, z, d) {
+    const y0 = tb.y + 1.65, ux = (x - tb.x) / (d || 1), uy = (y - y0) / (d || 1), uz = (z - tb.z) / (d || 1);
+    for (let q = MUZZLE; q < d - 0.5; q += 0.4) if (rockD(tb.x + ux * q, y0 + uy * q, tb.z + uz * q) > 0) return false;
+    const q = min(MUZZLE, d);
+    bolts.push({ x: tb.x + ux * q, y: y0 + uy * q, z: tb.z + uz * q, vx: ux * 48, vy: uy * 48, vz: uz * 48, life: 1.0, dmg: 45, dmgType: 'ballistic', mat: 18 });
+    return true;
+  }
   const hurting = new Map(); // wild animals with something the matter with them (status.js), and the chunk each is in
+  // what to load: the most damaging to the creature in the sights, if there is one
   const LIVING = { fauna: 1, dynMob: 1, spawner: 1 };
   const ammoFor = (def, type) => {
     const nd = aimTarget?.node, kind = nd && LIVING[nd.type] ? nd.kind : '', per = (def.pellets || 1) > 1 ? 2.5 : 1;
@@ -3600,6 +3629,9 @@ async function boot() {
   const fireBtns = $('fb').querySelectorAll('button'), showFire = () => fireBtns.forEach((b, i) => { b.className = fireHarm === !!i ? 'on' : ''; });
   fireBtns.forEach((b, i) => { b.onclick = () => { fireHarm = !!i; keep('vorxFire', i); showFire(); }; });
   showFire();
+  const siegeBtns = $('sb').querySelectorAll('button'), showSiege = () => siegeBtns.forEach((b, i) => { b.className = siegeHarm === !!i ? 'on' : ''; });
+  siegeBtns.forEach((b, i) => { b.onclick = () => { siegeHarm = !!i; keep('vorxSiege', i); showSiege(); }; });
+  showSiege();
   document.addEventListener('pointerlockchange', () => {
     if (!document.pointerLockElement && !invOpen && !machOpen && !devOpen && performance.now() > suppressMenuUntil) ui(true);
     else if (document.pointerLockElement) ui(false);
@@ -3675,6 +3707,7 @@ async function boot() {
       case 'KeyD': kr = v; break;
       case 'KeyE':
         if (v && !e.repeat) {
+          if (!sailingRaft && !drivingTank && !invOpen && !machOpen && player.getSelectedDef()?.kind === 'build' && repairAimed()) { hudUI.sync(); break; }
           if (sailingRaft) {
             sailingRaft.sail = 0;
             sailingRaft.sailVis = 0;
@@ -3869,7 +3902,7 @@ async function boot() {
               if (player.isBuildMatUnlocked(BUILD_MATERIALS[cand].id)) { buildMatIdx = cand; break; }
             }
             const m = activeBuildMat();
-            player.setStatus(`Material: ${m.icon} ${m.name} (${m.hp} HP · ${round(m.resist * 100)}% resist)`, 1.5);
+            player.setStatus(`Material: ${m.icon} ${m.name} (${m.hp} HP · ${round(m.resist * 100)}% resist · weak to ${weakText(m)})`, 1.5);
             hudUI.sync();
           }
           else if (e.code === 'KeyR' && !invOpen && (sailingRaft?.type === 'canoe' || (!sailingRaft && aimTarget?.node?.building?.type === 'canoe'))) takeCanoe(sailingRaft || aimTarget.node.building);
@@ -4199,7 +4232,7 @@ async function boot() {
           windFactor: windYield(windStr),
         });
         lastGrid.daylight = sunFactor; lastGrid.windMph = round(5 + windStr * 17);
-        tickFires(dt); tickBurns(dt);
+        tickFires(dt); tickBurns(dt); if ((mendT += dt) > 1) { regrow(buildings, mendT); mendT = 0; }
         uploadBeltItems(lastGrid.beltItems);
         hudUI.syncPower(lastGrid);
         if (machOpen) hudUI.syncMachine(lastGrid);
@@ -4461,6 +4494,11 @@ async function boot() {
           if ((lastGrid.nodeGrid?.get(tb.id)?.eff || 0) < 0.2) continue;
           const ci = floor(tb.x / CHK), cj = floor(tb.z / CHK);
           let fired = false;
+          for (const m of dynMobs) { // enemies first
+            const my = m.y + m.h * 0.5, d = hypot(m.x - tb.x, my - (tb.y + 1.65), m.z - tb.z); if (m.dead || !m.aggro || d > 28) continue;
+            if (!turretShot(tb, m.x, my, m.z, d)) continue;
+            playSfx('cannon'); tbSt.cd = 1.1; fired = true; break;
+          }
           for (let dj = -1; dj <= 1 && !fired; dj++) for (let di = -1; di <= 1 && !fired; di++) {
             const ch = chunks.get(ckey(ci + di, cj + dj));
             if (!ch || !ch.fauna) continue;
@@ -4468,13 +4506,7 @@ async function boot() {
               if (f.dead || (f.kind !== 'wolf' && f.kind !== 'leopard')) continue;
               const p = faunaPos(f, tNow);
               const d = hypot(p[0] - tb.x, p[1] - (tb.y + 1.6), p[2] - tb.z);
-              if (d < 28) {
-                const inv = 1 / (d || 1);
-                bolts.push({
-                  x: tb.x, y: tb.y + 1.65, z: tb.z,
-                  vx: (p[0] - tb.x) * inv * 48, vy: (p[1] - (tb.y + 1.6)) * inv * 48, vz: (p[2] - tb.z) * inv * 48,
-                  life: 1.0, dmg: 45, dmgType: 'ballistic', mat: 18,
-                });
+              if (d < 28 && turretShot(tb, p[0], p[1], p[2], hypot(p[0] - tb.x, p[1] - (tb.y + 1.65), p[2] - tb.z))) {
                 playSfx('cannon');
                 tbSt.cd = 1.1;
                 fired = true;
@@ -4601,7 +4633,7 @@ async function boot() {
             const nx = ai.x + cos(ai.yaw) * sp * dt;
             const nz = ai.z + sin(ai.yaw) * sp * dt;
             const nh = footing(nx, nz);
-            if (nh > -0.35) { ai.x = nx; ai.y = nh; ai.z = nz; }
+            if (nh > -0.35) { [ai.x, ai.z] = stopAt(buildings, ai.x, ai.y, ai.z, nx, nz, 0.45); ai.y = nh; }
           };
 
           const wasX = ai.x, wasZ = ai.z;
@@ -4634,8 +4666,8 @@ async function boot() {
             ai.gait = 2.4;
             const nx = ai.x + cos(ai.yaw) * 8.6 * dt;
             const nz = ai.z + sin(ai.yaw) * 8.6 * dt;
-            if (landH(nx, nz) > -0.35) { ai.x = nx; ai.z = nz; }
-            if (!ai.didHit && ai.lungeT >= 0.35 && canAggro && hypot(F[CX] - ai.x, F[CZ] - ai.z) < 2.8) {
+            if (landH(nx, nz) > -0.35) [ai.x, ai.z] = stopAt(buildings, ai.x, ai.y, ai.z, nx, nz, 0.45);
+            if (!ai.didHit && ai.lungeT >= 0.35 && canAggro && hypot(F[CX] - ai.x, F[CZ] - ai.z) < 2.8 && !between(buildings, ai.x, ai.y + 0.8, ai.z, F[CX], F[CY] - 0.3, F[CZ])) {
               ai.didHit = true;
               const dmg = f.kind === 'leopard' ? 18 : 12;
               player.takeDamage(dmg, (n) => `${f.name} lunged! (-${n} HP)`, FAUNA[f.kind].atk);
@@ -4769,7 +4801,7 @@ async function boot() {
         });
         raycastNodes();
         updateBuildPreview();
-        const selDef = player.getSelectedDef();
+        const selDef = player.getSelectedDef(); let mending;
         if (drivingTank) {
           hudUI.syncActionHint(`🚜 ARMORED TANK · ${abs(tankSpeed).toFixed(1)} m/s · [W/S] Drive · [A/D] Steer · [LMB] Cannon (160 dmg) · [E] Exit`);
         } else if (sailingRaft) {
@@ -4786,6 +4818,8 @@ async function boot() {
           const cntA = player.countAmmoType(selDef.ammoType);
           const aLbl = bestA ? `${bestA.icon} ${bestA.name} · ${DMG_TYPE_META[bestA.dmgType || selDef.dmgType || 'pierce'].label} (${dev.god || dev.creative ? '∞' : `×${cntA}`})` : '⚠ No Ammo';
           hudUI.syncActionHint(`${selDef.icon} ${selDef.name} · ${aLbl} · [LMB] Shoot`);
+        } else if (selDef?.kind === 'build' && (mending = aimedPiece()) && soundness(mending) < 1) {
+          hudUI.syncActionHint(`🔨 ${matOf(mending).name} ${PIECE_MAP[mending.type].name} ${ceil(hpOf(mending))}/${matOf(mending).hp} HP · [E] Repair (${priceOf(repairCost(mending))})`);
         } else if (selDef?.kind === 'wand') {
           const c = Math.round((selDef.mpCost || 7) * (player.state.research.t3 ? 0.75 : 1));
           hudUI.syncActionHint(`${selDef.icon} ${selDef.name} (${c} MP${selDef.siphonHp ? ` · +${selDef.siphonHp} HP/hit` : ''}) · [LMB] Cast`);

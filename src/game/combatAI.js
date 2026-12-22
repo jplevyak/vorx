@@ -9,6 +9,7 @@ import { roundRocks } from '../world/outcrops.js';
 import { upCliff } from '../world/relief.js';
 import { stepMoth } from './moth.js';
 import { ITEMS } from './items.js';
+import { SIEGE, between, stopAt } from './siege.js';
 import { DMG_TYPE_META } from './damage.js';
 import { has, paceOf } from './status.js';
 import { SPAWNER_DEFS, MOB_DEFS, rollStars, starStats } from './encounters.js';
@@ -24,7 +25,7 @@ export function walkTo(m, x, z) {
   const [cx, cz] = upCliff(m.x, m.z, x, z); [m.x, m.z] = roundRocks(m.x, m.z, cx, cz, m);
 }
 
-export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash }) {
+export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {} }) {
   const dynMobs = [];
   const enemyBolts = [];
   let dynMobSeq = 1;
@@ -33,6 +34,14 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     k,
     { n: 0, buf: device.createBuffer({ size: MAX_DYN_MOBS * 48, usage: BU.VERTEX | BU.COPY_DST }), data: new Float32Array(MAX_DYN_MOBS * 12) },
   ]));
+
+  // a step that walls and doors stand in the way of: m.stopped is what stopped it
+  function go(m, x, z) {
+    const ox = m.x, oz = m.z; walkTo(m, x, z); m.stopped = null;
+    const list = buildings(); if (list.length) [m.x, m.z, m.stopped] = stopAt(list, ox, m.y, oz, m.x, m.z, min(0.8, m.r * 0.7));
+  }
+  const bash = (m, b) => { onBatter(b, m.dmg * (m.role === 'brute' || m.special ? SIEGE : 1), m.atk, m.name); playSfx('chop'); m.atkT = m.cd; m.swingT = m.swingDur = 0.42; };
+  const shelter = (m, px, py, pz) => { const list = buildings(); return list.length ? between(list, m.x, m.y + 1.2, m.z, px, py - 0.3, pz) : null; };
 
   function spawnDynMob(mobId, x, z, ring = 1, spawnerId = null, forceStars = -1) {
     const def = MOB_DEFS[mobId];
@@ -171,7 +180,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       if (m.role === 'swoop') {
         const did = stepMoth(m, { dt, px, py, pz, dark, lit, canAggro, landH, lures, sfx: playSfx });
         if (did === 'gone') { m.nest.spawned = false; dynMobs.splice(i, 1); continue; }
-        if (did === 'hit') {
+        if (did === 'hit' && !shelter(m, px, py, pz)) {
           hit(m.dmg, m.atk, `${m.name} swept down on you!`);
           onDamageFlash(1.0); playSfx('bite');
         }
@@ -211,7 +220,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             }
           }
           const radMove = dP > 15 ? 0.85 : dP < 8 ? -0.65 : 0.0;
-          walkTo(m, m.x + (nx * radMove + tx * 0.65) * m.speed * dt, m.z + (nz * radMove + tz * 0.65) * m.speed * dt);
+          go(m, m.x + (nx * radMove + tx * 0.65) * m.speed * dt, m.z + (nz * radMove + tz * 0.65) * m.speed * dt);
           if (hurt && m.atkT <= 0) {
             hurt.hp = min(hurt.maxHp, hurt.hp + round(hurt.maxHp * 0.22));
             m.atkT = m.cd;
@@ -223,7 +232,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           const radMove = dP > m.atkRange * 0.85 ? 0.9 : dP < 7.5 ? -0.75 : 0.0;
           const nxP = m.x + (nx * radMove + tx * 0.72) * m.speed * dt;
           const nzP = m.z + (nz * radMove + tz * 0.72) * m.speed * dt;
-          walkTo(m, nxP, nzP);
+          go(m, nxP, nzP);
           if (dP <= m.atkRange && m.atkT <= 0) {
             if (m.special === 'tribeam5') {
               for (const ang of [-0.22, -0.11, 0, 0.11, 0.22]) fireBolt(28, 0.72, ang);
@@ -262,12 +271,14 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             const mLen = max(0.01, hypot(mx, mz));
             const nxP = m.x + (mx / mLen) * m.speed * spdMul * dt;
             const nzP = m.z + (mz / mLen) * m.speed * spdMul * dt;
-            walkTo(m, nxP, nzP);
+            go(m, nxP, nzP);
+            if (m.stopped && m.atkT <= 0) bash(m, m.stopped);
           } else if (m.atkT <= 0) {
-            if (m.special === 'slam') hit(round(m.dmg * 1.25), m.atk, `💥 ${m.name} ground-slam!`);
+            const wall = shelter(m, px, py, pz);
+            if (wall) bash(m, wall);
+            else if (m.special === 'slam') hit(round(m.dmg * 1.25), m.atk, `💥 ${m.name} ground-slam!`);
             else hit(m.dmg, m.atk, `${m.name} struck you!`);
-            onDamageFlash(1.0);
-            playSfx('hit');
+            if (!wall) { onDamageFlash(1.0); playSfx('hit'); }
             m.atkT = m.cd;
             m.swingT = m.swingDur = 0.42;
           }
@@ -295,7 +306,10 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     // 3) Advance visible enemy projectiles
     for (let i = enemyBolts.length - 1; i >= 0; i--) {
       const eb = enemyBolts[i];
+      const x0 = eb.x, y0 = eb.y, z0 = eb.z, list = buildings();
       eb.x += eb.vx * time; eb.y += eb.vy * time; eb.z += eb.vz * time; eb.life -= time;
+      const wall = list.length ? between(list, x0, y0, z0, eb.x, eb.y, eb.z) : null;
+      if (wall) { onBatter(wall, eb.dmg, eb.dmgType, eb.src); enemyBolts.splice(i, 1); continue; }
       if (hypot(eb.x - px, eb.z - pz) < 1.15 && abs(eb.y - py) < 1.35) {
         if (canAggro) {
           hit(eb.dmg, eb.dmgType, `Hit by ${eb.src || 'enemy bolt'}!`);

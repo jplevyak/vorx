@@ -7,6 +7,7 @@ import {
 import { MOB_DEFS, SPAWNER_DEFS, pickSolitaryMob } from '../src/game/encounters.js';
 import { DMG_TYPES, DMG_TYPE_META, FAMILIES, FAUNA, MAX_RESIST, WEAK_TO, addResist, damageTaken, dmgMult, hitText, profileOf, profileText, resolveHit } from '../src/game/damage.js';
 import { STATUS, STATUS_IDS, afflicted, cure, has, inflict, paceOf, strike, tickStatus, vulnOf } from '../src/game/status.js';
+import { batter, between, blowTo, hpOf, matOf, regrow, repairCost, soundness, stopAt } from '../src/game/siege.js';
 import { createRelics } from '../src/game/relics.js';
 import { AUG_LIST, computeAugmentBonuses } from '../src/game/augments.js';
 import { createCombatAI } from '../src/game/combatAI.js';
@@ -1735,5 +1736,51 @@ describe('unique relics', () => {
     const hit = createRelics(), s = me();
     hit(ITEMS.uniq_ashreaver, { kind: 'junk_totem', type: 'spawner' }, 100, s, none); hit(ITEMS.heartwood_maul, { ...foes.enemy }, 0, s, none); assert.equal(s.health, 50);
     assert.deepEqual(hit(ITEMS.steel_sword, { ...foes.enemy }, 78, s, none), { dmg: 78, note: '' });
+  });
+});
+
+describe('buildings under attack', () => {
+  const piece = (type, matTier, x = 0, z = 0, rot = 0) => ({ id: `${type}${x}:${z}`, type, x, y: 0, z, rot, matTier, hp: BUILD_MATERIALS.find((m) => m.id === matTier)?.hp ?? 100 });
+  it('gives every material something it stands up to and something it fears', () => {
+    for (const m of BUILD_MATERIALS) { for (const t in m.res) assert.ok(DMG_TYPE_META[t], t); assert.ok(Object.values(m.res).some((v) => v >= 1.2), m.id); assert.ok(Object.values(m.res).some((v) => v < 0.8), m.id); }
+    const m = (id) => BUILD_MATERIALS.find((x) => x.id === id);
+    assert.equal(blowTo(m('steel'), 100, 'pierce'), 40); assert.equal(blowTo(m('steel'), 100, 'acid'), 80); assert.equal(blowTo(m('wood'), 100, 'fire'), 150);
+  });
+  it('breaks structures only, and copes with old saves', () => {
+    const w = piece('wall', 'wood'); assert.equal(batter(w, 40, 'blunt'), 40); assert.equal(w.hp, 60); batter(w, 500, 'blunt'); assert.equal(w.hp, 0);
+    const c = { type: 'crate', x: 0, y: 0, z: 0, rot: 0, hp: 100 }; assert.equal(batter(c, 500, 'blunt'), 0); assert.equal(c.hp, 100); assert.equal(soundness(c), 1); assert.equal(repairCost(c), null);
+    assert.equal(hpOf({ type: 'wall' }), 100); assert.equal(hpOf({ type: 'foundation', hp: NaN }), 260); assert.equal(matOf({ type: 'miner' }), null);
+  });
+  it('mends for part of the price, and heartwood by itself after a rest', () => {
+    const w = piece('wall', 'wood'); assert.equal(repairCost(w), null); w.hp = 1; assert.deepEqual(repairCost(w), { wood: 1 });
+    for (const mt of BUILD_MATERIALS) { const b = piece('foundation', mt.id); b.hp = 1; for (const id in repairCost(b)) assert.ok(ITEMS[id]); }
+    const h = piece('wall', 'heartwood'), o = piece('wall', 'stone'); batter(h, 200, 'blunt'); batter(o, 200, 'blunt'); const was = h.hp, stone = o.hp;
+    for (let i = 0; i < 5; i++) regrow([h, o], 1); assert.equal(h.hp, was); for (let i = 0; i < 300; i++) regrow([h, o], 1); assert.equal(h.hp, 480); assert.equal(o.hp, stone);
+  });
+  it('stops what walks into a wall, lets it slide along, and lets the small through a doorway', () => {
+    const wall = [piece('wall', 'wood')];
+    let [x, z, b] = stopAt(wall, 0, 0, 0.7, 0, 0.3, 0.45); assert.equal(b, wall[0]); assert.ok(z > 0.5);
+    [x, z, b] = stopAt(wall, 0, 0, 0.62, 0.2, 0.5, 0.45); assert.ok(b && x > 0.15 && z > 0.55, 'slides');
+    assert.equal(stopAt(wall, 0, 0, 0.05, 0, 0.3, 0.45)[2], null, 'and one inside gets out'); assert.equal(stopAt(wall, 5, 0, 5, 5, 4.8, 0.45)[2], null);
+    const walk = (list, body) => { let q = 3; for (let i = 0; i < 100; i++) q = stopAt(list, 0, 0, q, 0, q - 0.06, body)[1]; return q; };
+    assert.ok(walk([piece('doorway', 'wood')], 0.45) < -2); assert.ok(walk([piece('doorway', 'wood')], 0.8) > 0.5); assert.ok(walk(wall, 0.45) > 0.5);
+    const door = { ...piece('door', 'wood'), x: -0.61 }; assert.ok(walk([door], 0.45) > 0.3); assert.ok(walk([{ ...door, open: true }], 0.45) < -2);
+  });
+  it('has enemies break through to the player, but not hit through walls, and their shots stopped', () => {
+    let x = 0; while ([[-6, 0], [6, 0], [0, 6], [0, -6]].some(([a, c]) => landH(x + a, c) < 2 || Math.abs(landH(x + a, c) - landH(x, 0)) > 1)) { x += 20; assert.ok(x < 20000); }
+    const y = landH(x, 0) - 0.5, box = (m) => [[0, 1.5, 0], [0, -1.5, 0], [1.5, 0, Math.PI / 2], [-1.5, 0, Math.PI / 2]].map(([a, c, r]) => ({ ...piece('wall', m, x + a, c, r), y }));
+    const go = (mob, list, harm, secs) => {
+      const hits = [], player = createPlayer(); player.takeDamage = (n) => { hits.push(n); };
+      let blows = 0; const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player, playSfx() {}, onDamageFlash() {}, buildings: () => list,
+        onBatter: (b, n, t) => { blows++; if (harm && batter(b, n, t) && !b.hp) list.splice(list.indexOf(b), 1); } });
+      ai.spawnDynMob(mob, x + 5, 0.4, 1, null, 0); let first = 0;
+      for (let i = 0; i < secs * 30; i++) { ai.tick({ dt: 1 / 30, tNow: i / 30, px: x, py: landH(x, 0) + 1.6, pz: 0, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` }); if (hits.length && !first) first = i / 30 || 0.01; if (first) break; }
+      return { first, blows, left: list.length };
+    };
+    const w = go('goblin_brute', box('wood'), true, 60); assert.ok(w.first > 2, 'a wooden wall gives a little time'); assert.equal(w.left, 3);
+    const s = go('goblin_brute', box('steel'), true, 60); assert.equal(s.first, 0); assert.equal(s.left, 4); assert.ok(s.blows > 5);
+    const off = go('goblin_brute', box('wood'), false, 30); assert.equal(off.first, 0, 'walls that cannot be harmed keep them out');
+    const shot = go('goblin_slinger', box('steel'), true, 20); assert.equal(shot.first, 0); assert.ok(shot.blows > 2);
+    assert.equal(between(box('wood'), x + 4, y + 1.5, 0, x, y + 1.5, 0).matTier, 'wood'); assert.equal(between(box('wood'), x + 4, y + 9, 0, x, y + 9, 0), null);
   });
 });

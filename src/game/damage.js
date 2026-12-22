@@ -108,4 +108,5 @@ export function addResist(into, resist) {
 }
 export const resistText = (resist) => Object.entries(resist || {}).filter(([, v]) => v > 0).map(([t, v]) => `${DMG_TYPE_META[t].icon} ${Math.round(v * 100)}% ${DMG_TYPE_META[t].label}`).join(' · ');
 // `bonuses` is augBonuses: its flat reduction covers everything, and its resistance to the type comes off what is left
+export const weakText = (d) => Object.entries(d.res).filter(([, m]) => m >= WEAK_AT).sort((a, b) => b[1] - a[1]).map(([t]) => DMG_TYPE_META[t].label).join(' / '); // of a building material
 export const damageTaken = (amount, type, bonuses) => amount * (1 - (bonuses?.dmgReduce || 0)) * (1 - (bonuses?.resist?.[type] || 0));

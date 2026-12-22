@@ -9,13 +9,14 @@ export const BGRID = 3.0; // 3 m modular grid
 export const STRUCT_MAT_IDS = new Set(['foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar']);
 export const isMaterialPiece = (id) => STRUCT_MAT_IDS.has(id);
 
+// resist: taken off every blow; res: how much of each type gets through what is left (siege.js), 1 if not listed
 export const BUILD_MATERIALS = [
-  { id: 'wood',      name: 'Logs',            icon: '🪵', axis: 'neutral', mat: 15, seed: 0.42, hp: 100, resist: 0.00, unlockItem: null,          desc: 'Hewn palm/timber logs (Thatch for roofs · 100 HP).' },
-  { id: 'stone',     name: 'Stone Masonry',   icon: '🧱', axis: 'neutral', mat: 16, seed: 0.42, hp: 260, resist: 0.25, unlockItem: 'stone',       desc: 'Fortified dressed stone blocks (260 HP · 25% dmg resist).' },
-  { id: 'steel',     name: 'Iron Steel',      icon: '🔩', axis: 'tech',    mat: 18, seed: 0.42, hp: 550, resist: 0.50, unlockItem: 'steel_plate', desc: 'North Iron Dominion heavy armor plate (550 HP · 50% resist).' },
-  { id: 'solaris',   name: 'Solaris Alloy',   icon: '💠', axis: 'tech',    mat: 18, seed: 0.88, hp: 700, resist: 0.62, unlockItem: 'silicon',     desc: 'South Solaris white photonic composite (700 HP · 62% resist).' },
-  { id: 'obsidian',  name: 'Obsidian Rune',   icon: '🟣', axis: 'magic',   mat: 17, seed: 0.42, hp: 520, resist: 0.48, unlockItem: 'void_salt',   desc: 'West Obsidian Conclave warded basalt (520 HP · 48% resist).' },
-  { id: 'heartwood', name: 'Heartwood',       icon: '🌿', axis: 'magic',   mat: 17, seed: 0.88, hp: 480, resist: 0.42, unlockItem: 'spirit_dew',  regen: 6, desc: 'East Verdant self-repairing spirit timber (480 HP · +6 HP/s).' },
+  { id: 'wood',      name: 'Logs',            icon: '🪵', axis: 'neutral', mat: 15, seed: 0.42, hp: 100, resist: 0.00, res: { slash: 1.3, fire: 1.5, acid: 1.2, poison: 0.2, bleed: 0.3 }, unlockItem: null,          desc: 'Hewn palm/timber logs (Thatch for roofs · 100 HP).' },
+  { id: 'stone',     name: 'Stone Masonry',   icon: '🧱', axis: 'neutral', mat: 16, seed: 0.42, hp: 260, resist: 0.25, res: { slash: 0.6, pierce: 0.7, blunt: 1.4, fire: 0.6, electric: 0.5, acid: 1.4, poison: 0.2, bleed: 0.3 }, unlockItem: 'stone',       desc: 'Fortified dressed stone blocks (260 HP · 25% dmg resist).' },
+  { id: 'steel',     name: 'Iron Steel',      icon: '🔩', axis: 'tech',    mat: 18, seed: 0.42, hp: 550, resist: 0.50, res: { slash: 0.7, pierce: 0.8, fire: 0.8, electric: 1.4, acid: 1.6, poison: 0.2, bleed: 0.3 }, unlockItem: 'steel_plate', desc: 'North Iron Dominion heavy armor plate (550 HP · 50% resist).' },
+  { id: 'solaris',   name: 'Solaris Alloy',   icon: '💠', axis: 'tech',    mat: 18, seed: 0.88, hp: 700, resist: 0.62, res: { blunt: 1.3, fire: 0.5, acid: 1.2, holy: 0.5, poison: 0.2, bleed: 0.3 }, unlockItem: 'silicon',     desc: 'South Solaris white photonic composite (700 HP · 62% resist).' },
+  { id: 'obsidian',  name: 'Obsidian Rune',   icon: '🟣', axis: 'magic',   mat: 17, seed: 0.42, hp: 520, resist: 0.48, res: { blunt: 1.3, fire: 0.5, arcane: 0.4, holy: 1.5, dark: 0.4, poison: 0.2, bleed: 0.3 }, unlockItem: 'void_salt',   desc: 'West Obsidian Conclave warded basalt (520 HP · 48% resist).' },
+  { id: 'heartwood', name: 'Heartwood',       icon: '🌿', axis: 'magic',   mat: 17, seed: 0.88, hp: 480, resist: 0.42, res: { blunt: 0.8, slash: 1.2, holy: 0.5, dark: 1.4, poison: 0.2, bleed: 0.3 }, unlockItem: 'spirit_dew',  regen: 6, desc: 'East Verdant self-repairing spirit timber (480 HP · +6 HP/s).' },
 ];
 export const BUILD_MAT_MAP = Object.fromEntries(BUILD_MATERIALS.map((m) => [m.id, m]));
 
