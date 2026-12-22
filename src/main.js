@@ -3314,14 +3314,19 @@ async function boot() {
 
   // a stone or a log in the hand is no tool: it does what the bare hand would
   const inHand = (def) => (def && !def.wclass && !['food', 'oil', 'boat', 'build'].includes(def.kind) ? ITEMS.hands : def);
-  // a turret fires at what is `d` from its gun, unless something solid is in the way. The shot starts clear of its own body
-  const MUZZLE = 1.6;
-  function turretShot(tb, x, y, z, d) {
-    const y0 = tb.y + 1.65, ux = (x - tb.x) / (d || 1), uy = (y - y0) / (d || 1), uz = (z - tb.z) / (d || 1);
-    for (let q = MUZZLE; q < d - 0.5; q += 0.4) if (rockD(tb.x + ux * q, y0 + uy * q, tb.z + uz * q) > 0) return false;
-    const q = min(MUZZLE, d);
-    bolts.push({ x: tb.x + ux * q, y: y0 + uy * q, z: tb.z + uz * q, vx: ux * 48, vy: uy * 48, vz: uz * 48, life: 1.0, dmg: 45, dmgType: 'ballistic', mat: 18 });
-    return true;
+  // One shot from a turret, a drone or an imp at x, y, z: at an enemy that is attacking or raiding, else at a predator on the hunt, within `far` m and with
+  // nothing solid between. It starts `clear` m out, past whatever fires it; b: the rest of the bolt. Returns whether there was anything to fire at
+  function fireAt(x, y, z, far, clear, speed, b) {
+    const shot = (tx, ty, tz) => {
+      const d = hypot(tx - x, ty - y, tz - z) || 1; if (d > far) return false;
+      const ux = (tx - x) / d, uy = (ty - y) / d, uz = (tz - z) / d, q = min(clear, d);
+      for (let k = clear; k < d - 0.5; k += 0.4) if (rockD(x + ux * k, y + uy * k, z + uz * k) > 0) return false;
+      bolts.push({ x: x + ux * q, y: y + uy * q, z: z + uz * q, vx: ux * speed, vy: uy * speed, vz: uz * speed, ...b });
+      return true;
+    };
+    for (const m of dynMobs) if (!m.dead && (m.aggro || m.raid) && shot(m.x, m.y + m.h * 0.5, m.z)) return true;
+    for (const [, f] of nearPreds) if (fairGame(f)) { const p = faunaPos(f, F[TIME]); if (shot(p[0], p[1], p[2])) return true; }
+    return false;
   }
   const hurting = new Map(); // wild animals with something the matter with them (status.js), and the chunk each is in
   // what to load: the most damaging to the creature in the sights, if there is one
@@ -4608,7 +4613,7 @@ async function boot() {
           Q.writeBuffer(orbBuf, 0, orbData.subarray(0, orbCount * 12));
         }
 
-        // Orbiting Autonomous Solaris Drones (for each powered drone_hub: patrol, zap predators, gather silicon/ore)
+        // Orbiting Autonomous Solaris Drones (for each powered drone_hub: patrol, zap enemies and predators on the hunt, gather silicon/ore)
         droneCount = 0;
         droneGatherT += dt;
         const doGather = droneGatherT >= 7.5;
@@ -4634,15 +4639,7 @@ async function boot() {
             const gotId = (bi & 1) ? 'ore_copper' : 'silicon';
             dhSt.outBuf[gotId] = min(99, (dhSt.outBuf[gotId] || 0) + 1);
           }
-          if (powered && !(dhSt.cd > 0)) {
-            for (const [, f] of nearPreds) {
-              if (!fairGame(f)) continue;
-              const p = faunaPos(f, tNow), dist = hypot(p[0] - dx, p[1] - dy, p[2] - dz), inv = 80 / (dist || 1);
-              if (dist >= 34) continue;
-              bolts.push({ x: dx, y: dy, z: dz, vx: (p[0] - dx) * inv, vy: (p[1] - dy) * inv, vz: (p[2] - dz) * inv, life: 0.7, dmg: 55, dmgType: 'electric', mat: 17 });
-              playSfx('laser'); dhSt.cd = 0.9; break;
-            }
-          }
+          if (powered && !(dhSt.cd > 0) && fireAt(dx, dy, dz, 34, 0, 80, { life: 0.7, dmg: 55, dmgType: 'electric', mat: 17 })) { playSfx('laser'); dhSt.cd = 0.9; }
         }
         if (droneCount > 0) Q.writeBuffer(droneBuf, 0, droneData.subarray(0, droneCount * 12));
 
@@ -4654,21 +4651,10 @@ async function boot() {
           if (tbSt.cd > 0) tbSt.cd = max(0, tbSt.cd - dt);
           if (tbSt.cd > 0) continue;
           if ((lastGrid.nodeGrid?.get(tb.id)?.eff || 0) < 0.2) continue;
-          let fired = false;
-          for (const m of dynMobs) { // enemies first
-            const my = m.y + m.h * 0.5, d = hypot(m.x - tb.x, my - (tb.y + 1.65), m.z - tb.z); if (m.dead || !(m.aggro || m.raid) || d > 28) continue;
-            if (!turretShot(tb, m.x, my, m.z, d)) continue;
-            playSfx('cannon'); tbSt.cd = 1.1; fired = true; break;
-          }
-          for (const [, f] of nearPreds) { // then what hunts you or yours; the rest are left in peace
-            if (fired) break;
-            if (!fairGame(f)) continue;
-            const p = faunaPos(f, tNow), d = hypot(p[0] - tb.x, p[1] - (tb.y + 1.65), p[2] - tb.z);
-            if (d < 28 && turretShot(tb, p[0], p[1], p[2], d)) { playSfx('cannon'); tbSt.cd = 1.1; fired = true; }
-          }
+          if (fireAt(tb.x, tb.y + 1.65, tb.z, 28, 1.6, 48, { life: 1.0, dmg: 45, dmgType: 'ballistic', mat: 18 })) { playSfx('cannon'); tbSt.cd = 1.1; }
         }
 
-        // Bound Western Ash-Imps orbiting the player & hurling firebolts at predators on the hunt
+        // Bound Western Ash-Imps orbiting the player & hurling firebolts at enemies, and predators on the hunt
         if (calmTimer > 0) calmTimer = max(0, calmTimer - dt);
         impCount = 0;
         for (let i = imps.length - 1; i >= 0; i--) {
@@ -4686,15 +4672,7 @@ async function boot() {
           impData[o + 4] = q[0]; impData[o + 5] = q[1]; impData[o + 6] = q[2]; impData[o + 7] = q[3];
           impData[o + 8] = 18; impData[o + 9] = 0.5; impData[o + 10] = 1; impData[o + 11] = 0;
           impCount++;
-          if (im.cd <= 0) {
-            for (const [, f] of nearPreds) {
-              if (!fairGame(f)) continue;
-              const p = faunaPos(f, tNow), d = hypot(p[0] - ix, p[1] - iy, p[2] - iz), inv = 38 / (d || 1);
-              if (d >= 26) continue;
-              bolts.push({ x: ix, y: iy, z: iz, vx: (p[0] - ix) * inv, vy: (p[1] - iy) * inv, vz: (p[2] - iz) * inv, life: 1.0, dmg: 38, dmgType: 'fire', mat: 18 });
-              playSfx('bolt'); im.cd = 1.1; break;
-            }
-          }
+          if (im.cd <= 0 && fireAt(ix, iy, iz, 26, 0, 38, { life: 1.0, dmg: 38, dmgType: 'fire', mat: 18 })) { playSfx('bolt'); im.cd = 1.1; }
         }
         if (impCount > 0) Q.writeBuffer(impBuf, 0, impData.subarray(0, impCount * 12));
 

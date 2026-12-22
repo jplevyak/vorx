@@ -1901,6 +1901,8 @@ describe('raids by night', () => {
     assert.equal(wood.lost[0].type, 'wall', 'what bars the way goes first');
     const one = fight('wood', [gun(0)]), two = fight('wood', [gun(0), gun(1)]), off = fight('wood', [gun(0), gun(1)], {}, false);
     assert.ok(one.stopped > 0 && two.stopped === 4 && !two.lost.length && off.stopped === 0); assert.match(report(two, 'here'), /stopped them all$/);
+    const fly = { id: 'd', type: 'drone_hub', x: 0, y: 2, z: 3 }, air = fight('wood', [fly]), both = fight('wood', [gun(0), fly]); assert.equal(air.stopped, one.stopped); assert.equal(both.stopped, two.stopped); assert.ok(fight('wood', [fly], {}, false).stopped === 0);
+    assert.deepEqual([one.by, air.by, both.by], ['turrets', 'drones', 'turrets and drones']);
     const fires = Array.from({ length: 3 }, (_, i) => ({ id: `f${i}`, type: 'campfire', x: i, y: 2, z: 0 })), bugs = Array.from({ length: 40 }, () => ({ id: 'acid_beetle', stars: 0 }));
     assert.ok(undaunted(bugs, plan(), fires, seeded(4)).length < 14); assert.equal(undaunted(bugs, plan(), fires.map((f) => ({ ...f, out: true })), seeded(4)).length, 40); assert.equal(undaunted(plan().force, plan(), fires, seeded(4)).length, 4, 'goblins do not mind');
   });

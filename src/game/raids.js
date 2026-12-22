@@ -11,7 +11,7 @@ import { SIEGE, batter, matOf } from './siege.js';
 
 export const DUSK = 0.70, FIGHT_IN = 90, LEAVE_AT = 112; // time of day they are seen; how near the player has to be to fight, and how far off to leave it to the defences
 const LINK = 7, LEAST = 8, REST = 3; // m between pieces of one base; pieces that make a base worth it; quiet nights after a raid
-const TURRET = 200, SPELL = 25;      // damage one powered turret does as they come; seconds each raider that gets through has at the walls
+const GUN = 200, SPELL = 25;         // damage one powered turret or drone does as they come; seconds each raider that gets through has at the walls
 const SHY = new Set(['beast', 'insect', 'plant']); // half of these turn back at each lit campfire
 const FOLK = { north: [3, 3, 4], south: [4, 4, 5], west: [1], east: [2, 2, 5] };
 const BARRIER = new Set(['wall', 'doorway', 'door', 'pillar']);
@@ -52,13 +52,13 @@ export function target(buildings, base, x, z) {
   return best;
 }
 
-// fought without the player. powered(b): whether a turret has power. Marks what is hurt; `lost` is for the caller to take away
+// fought without the player. powered(b): whether a turret or drone hub has power. Marks what is hurt; `lost` is for the caller to take away
 // guards: the damage trained animals do (pets.js); ground(x, z): the lie of the land; barred(x, z): cliffs and rocks (enclosure.js).
 // Walls that shut them out leave them only the outside to beat at. Where they can walk in, or once they have broken in, they do twice the harm
 export function reckon(plan, force, buildings, powered, rnd, guards = 0, ground = undefined, barred = undefined) {
   const came = undaunted(force, plan, buildings, rnd), out = { came: came.length, fled: force.length - came.length, stopped: 0, lost: [], hurt: 0 };
-  const guns = buildings.filter((b) => b.type === 'turret' && within(plan, b, 12) && powered(b)).length;
-  let fire = TURRET * guns + guards; out.by = guns && guards ? 'turrets and animals' : guards ? 'animals' : 'turrets';
+  const [guns, drones] = ['turret', 'drone_hub'].map((t) => buildings.filter((b) => b.type === t && within(plan, b, 12) && powered(b)).length);
+  let fire = GUN * (guns + drones) + guards; out.by = [guns && 'turrets', drones && 'drones', guards && 'animals'].filter(Boolean).join(', ').replace(/, (?=\w+$)/, ' and ');
   const through = came.filter((f) => { const hp = f.hp ?? starStats(MOB_DEFS[f.id], f.stars, plan.ring).maxHp; if (fire < hp) return true; fire -= hp; out.stopped++; return false; });
   const hurt = new Set(), standing = buildings.filter(isPiece), ring = through.length ? enclosure(plan, buildings, ground, barred) : { shut: 1, how: null };
   let shut = ring.shut; out.how = ring.how;
