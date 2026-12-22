@@ -119,6 +119,12 @@ export const ITEMS = {
   part_froe: { id: 'part_froe', name: 'Dew-Tempered Froe Blade', icon: '🪓', kind: 'oddity', axis: 'magic', load: 0, maxStack: 9, desc: 'An eastern blade that finds the grain by itself. The heart of a Shaving Horse.' },
   part_cam: { id: 'part_cam', name: 'Dominion Camshaft', icon: '⚙️', kind: 'oddity', axis: 'tech', load: 0, maxStack: 9, desc: 'A northern shaft with four worn steel lobes. The heart of a Trip Hammer.' },
   part_lens: { id: 'part_lens', name: 'Solaris Burner Lens', icon: '🔆', kind: 'oddity', axis: 'tech', load: 0, maxStack: 9, desc: 'A southern lens that gathers heat as well as light. The heart of a Sand Kiln.' },
+  // Drawn off in the Alembic: a spirit to carry them, and the virtue of each region's food plant
+  spirits: { id: 'spirits', name: 'Clear Spirit', icon: '🍶', kind: 'mat', axis: 'magic', load: 0, maxStack: 99, desc: 'Fermented berries, distilled in an Alembic until nothing is left but the strength. Carries an essence into a draught.' },
+  ess_frost: { id: 'ess_frost', name: 'Frostroot Essence', icon: '🧊', kind: 'mat', axis: 'magic', load: 0, maxStack: 99, desc: 'The cold of the north in a drop. Distilled from Frostroot in an Alembic; brewed there with Clear Spirit against fire.' },
+  ess_ember: { id: 'ess_ember', name: 'Ember Essence', icon: '🟠', kind: 'mat', axis: 'magic', load: 0, maxStack: 99, desc: 'The heat of the west in a drop. Distilled from Ember Pepper in an Alembic; brewed there with Clear Spirit against cold.' },
+  ess_venom: { id: 'ess_venom', name: 'Glowcap Venom', icon: '🟩', kind: 'mat', axis: 'magic', load: 0, maxStack: 99, desc: 'What makes the mushrooms of the east shine, too strong to drink as it is. Distilled in an Alembic; a little of it, in Clear Spirit, hardens you to poison.' },
+  ess_balm: { id: 'ess_balm', name: 'Cactus Balm', icon: '🌸', kind: 'mat', axis: 'magic', load: 0, maxStack: 99, desc: 'The healing sap of the south. Distilled from Prickly Pear in an Alembic; brewed there with Clear Spirit to close wounds.' },
   part_coil: { id: 'part_coil', name: 'Basalt Condenser Coil', icon: '🌀', kind: 'oddity', axis: 'magic', load: 0, maxStack: 9, desc: 'A western coil of black glass, cold to the touch. The heart of an Ash Retort.' },
   plank: { id: 'plank', name: 'Heartwood Plank', icon: '🟧', kind: 'mat', axis: 'neutral', load: 0, maxStack: 99, desc: 'Sawn true from Ironwood, and stiffer than any board. An eastern Sash Saw gets two from a log; a northern band saw, one.' },
   steel_sheet: { id: 'steel_sheet', name: 'Rolled Steel Sheet', icon: '🔲', kind: 'mat', axis: 'tech', load: 0, maxStack: 99, desc: 'Steel plate rolled thin and even in a northern mill. For hulls, armour and machines.' },
@@ -239,6 +245,10 @@ export const ITEMS = {
   mana_elixir: { id: 'mana_elixir', name: 'Mana Elixir', icon: '🧪', kind: 'food', med: true, axis: 'magic', load: 1, maxStack: 20, healHp: 15, healSta: 10, healMp: 50, desc: 'Distilled tonic restoring Mana & minor HP.' },
   pot_fury: { id: 'pot_fury', name: 'Demon-Blood Draught', icon: '🔴', kind: 'food', med: true, axis: 'magic', load: 1, maxStack: 20, healHp: 45, healSta: 70, healMp: 30, desc: 'Western alchemical brew: surges HP, Stamina & Mana.' },
   pot_aether: { id: 'pot_aether', name: 'Distilled Aether Flask', icon: '🟣', kind: 'food', med: true, axis: 'magic', load: 1, maxStack: 20, healHp: 25, healSta: 25, healMp: 120, desc: 'High-potency Western alembic flask restoring +120 Mana.' },
+  pot_fireward: { id: 'pot_fireward', name: 'Frostroot Draught', icon: '🧊', kind: 'food', cures: ['burn'], med: true, axis: 'magic', load: 1, maxStack: 20, healHp: 20, healSta: 0, healMp: 0, buffSlot: 'med', buffDur: 300, buff: { resist: { fire: 0.5 } }, desc: 'Cold all the way down: half the harm from fire (5m), and puts out what burns you.' },
+  pot_coldward: { id: 'pot_coldward', name: 'Ember Draught', icon: '🌶️', kind: 'food', cures: ['chill'], med: true, axis: 'magic', load: 1, maxStack: 20, healHp: 20, healSta: 0, healMp: 0, buffSlot: 'med', buffDur: 300, buff: { resist: { ice: 0.5 } }, desc: 'A fire in the belly: half the harm from ice (5m), and warms you when chilled.' },
+  pot_antivenom: { id: 'pot_antivenom', name: 'Antivenom', icon: '🟩', kind: 'food', cures: ['poison'], med: true, axis: 'magic', load: 1, maxStack: 20, healHp: 20, healSta: 0, healMp: 0, buffSlot: 'med', buffDur: 300, buff: { resist: { poison: 0.5 } }, desc: 'A little of the poison, to be ready for the rest: half the harm from poison (5m), and cures it.' },
+  pot_cordial: { id: 'pot_cordial', name: 'Cactus Cordial', icon: '🌸', kind: 'food', cures: ['bleed'], med: true, axis: 'magic', load: 1, maxStack: 20, healHp: 130, healSta: 20, healMp: 0, buffSlot: 'med', buffDur: 120, buff: { hpRegen: 2 }, desc: 'Closes wounds: stops bleeding, and goes on healing for a while (+2 HP/s, 2m).' },
   pot_ironbark: { id: 'pot_ironbark', name: 'Verdant Bark Tonic', icon: '🟢', kind: 'food', cures: ['poison', 'corrode'], med: true, axis: 'magic', load: 1, maxStack: 20, healHp: 115, healSta: 50, healMp: 25, desc: 'Eastern living-sap draught restoring massive Health.' },
 
   // Tiered Cooked Meals (Max-Stat Buff Slot) & Infusions (Regen-Speed Buff Slot)
@@ -409,6 +419,10 @@ export const ALCHEMY_RECIPES = [
   { id: 'al_aether', out: 'pot_aether', count: 2, cost: { mana_shard: 3, berries: 2 }, desc: '+120 MP, +25 HP/STA' },
   { id: 'al_bark', out: 'pot_ironbark', count: 2, cost: { wood: 2, spirit_dew: 1, berries: 2 }, desc: '+115 HP, +50 STA' },
   { id: 'al_ward', out: 'ward_potion', count: 2, cost: { spirit_dew: 1, mana_shard: 2, berries: 2 }, desc: '+40 HP/MP · 12% less damage, +50% MP Regen (3m)' },
+  { id: 'al_fireward', out: 'pot_fireward', count: 2, cost: { spirits: 1, ess_frost: 1 }, desc: '50% fire resistance (5m) · stops burning' },
+  { id: 'al_coldward', out: 'pot_coldward', count: 2, cost: { spirits: 1, ess_ember: 1 }, desc: '50% ice resistance (5m) · cures chill' },
+  { id: 'al_antivenom', out: 'pot_antivenom', count: 2, cost: { spirits: 1, ess_venom: 1 }, desc: '50% poison resistance (5m) · cures poison' },
+  { id: 'al_cordial', out: 'pot_cordial', count: 2, cost: { spirits: 1, ess_balm: 1 }, desc: '+130 HP, +2 HP/s (2m) · stops bleeding' },
   { id: 'al_core', out: 'mana_core', count: 1, cost: { mana_shard: 3, void_salt: 1 }, desc: 'Alchemical Mana Core transmutation' },
 ];
 

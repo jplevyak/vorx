@@ -44,6 +44,13 @@ export const MACHINE_RECIPES = {
     { id: 'r_tar', name: 'Draw Off Tar', in: { wood: 3 }, out: { tar: 1, charcoal: 1 }, time: 5.0 },
     { id: 'r_acid', name: 'Distil Acid', in: { brimstone_crystal: 1, charcoal: 1 }, out: { acid: 2 }, time: 6.0 },
   ],
+  alembic: [ // over a small fire of its own: the wood is for that
+    { id: 'd_spirit', name: 'Distil Clear Spirit', in: { berries: 4, wood: 1 }, out: { spirits: 2 }, time: 6.0 },
+    { id: 'd_frost', name: 'Distil Frostroot', in: { frostroot: 3, wood: 1 }, out: { ess_frost: 1 }, time: 8.0 },
+    { id: 'd_ember', name: 'Distil Ember Pepper', in: { ember_pepper: 3, wood: 1 }, out: { ess_ember: 1 }, time: 8.0 },
+    { id: 'd_venom', name: 'Distil Glowcap', in: { glowcap: 3, wood: 1 }, out: { ess_venom: 1 }, time: 8.0 },
+    { id: 'd_balm', name: 'Distil Prickly Pear', in: { prickly_pear: 3, wood: 1 }, out: { ess_balm: 1 }, time: 8.0 },
+  ],
   sash_saw: [
     { id: 'w_plank', name: 'Saw Heartwood Planks', in: { ironwood_log: 1 }, out: { plank: 2 }, time: 4.0 },
     { id: 'w_board', name: 'Saw Boards', in: { wood: 1 }, out: { board: 4 }, time: 2.5 },
@@ -102,6 +109,8 @@ export const TOOLS = {
   laser_cutter: { civ: 'south', ring: 3, part: 'part_emitter', power: true },
   void_crucible: { civ: 'west', ring: 3, part: 'part_ember' },
 };
+// whether a machine works without electricity
+export const unwired = (type) => type === 'alembic' || (type in TOOLS && !TOOLS[type].power);
 // is there a stream, pool or lake close enough to turn its wheel? Looked for once, where it stands
 export const WHEEL_REACH = 8;
 const wheels = new WeakMap();
@@ -152,6 +161,13 @@ export function getRecipe(b) {
   if (!list) return null;
   const st = ensureMachineState(b);
   return list.find((r) => r.id === st.recipe) || list[0];
+}
+
+// set to make something else: what was put in and is no use for that comes out again
+export function setRecipe(b, id) {
+  const st = ensureMachineState(b), rec = MACHINE_RECIPES[b.type]?.find((r) => r.id === id); if (!rec) return;
+  for (const k in st.inBuf) if (!rec.in[k]) { st.outBuf[k] = (st.outBuf[k] || 0) + st.inBuf[k]; delete st.inBuf[k]; }
+  st.recipe = id; st.progress = 0;
 }
 
 export const STORAGE_CAP = 500;
@@ -261,7 +277,7 @@ export function tickFactory(buildings, dt, opts = {}) {
       if (hypot(b.x - sp.x, b.y - sp.y, b.z - sp.z) <= 16.0) { overclock = true; break; }
     }
     st.overclocked = overclock;
-    const tool = TOOLS[b.type], localEff = tool && !tool.power ? +(!tool.water || atWater(b)) : nodeGrid.get(b.id)?.eff || 0;
+    const localEff = unwired(b.type) ? +(!TOOLS[b.type]?.water || atWater(b)) : nodeGrid.get(b.id)?.eff || 0;
     const outFull = bufTotal(st.outBuf) >= 99;
     if (localEff > 0 && !outFull && hasInputs(st.inBuf, rec.in)) {
       st.progress += (dt * localEff * (overclock ? 1.35 : 1.0)) / rec.time;

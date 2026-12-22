@@ -20,7 +20,7 @@ import { SANCTUM_RECIPES } from '../src/game/sanctums.js';
 import { PREY, alarm, hurtPrey, newPrey, posePrey, preyDamage, stepPrey } from '../src/game/prey.js';
 import { BOATS, boatQ, driveBoat, onBoat, stepBoat } from '../src/game/boats.js';
 import {
-  TOOLS, atWater, partOf, POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, tickFactory, windYield,
+  TOOLS, setRecipe, unwired, atWater, partOf, POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, tickFactory, windYield,
 } from '../src/game/factory.js';
 import { setHarvestedList, validateSaveData } from '../src/engine/save.js';
 import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.js';
@@ -2017,5 +2017,30 @@ describe('loot left in a glowing chest', () => {
     const l = createLoot(undefined, { landH: () => -8 }), lights = []; l.drop(0, -8, 0, two); l.drop(40, -20, 0, two, true); l.drop(500, -8, 0, two);
     assert.equal(l.pack([0, 2, 0], 1, () => 0.3, (...a) => lights.push(a)), 2); assert.equal(lights.length, 2); assert.ok(Math.abs(l.list[0].at - 0.15) < 1e-9); assert.equal(l.list[1].at, -20); assert.ok(l.data[11] < -3 && l.data.subarray(0, 24).every(Number.isFinite));
     l.tick(100); const q = createLoot(JSON.parse(JSON.stringify(l.export())), on); assert.deepEqual(q.export(), l.export()); assert.equal(createLoot([null, { x: 1 }, { x: 0, y: 0, z: 0, left: 50, items: { nonsense: 2 } }], on).list.length, 0);
+  });
+});
+
+describe('distilling', () => {
+  const still = (recipe, inBuf) => { const b = { id: 'al', type: 'alembic', x: 0, y: 5, z: 0, rot: 0 }; Object.assign(ensureMachineState(b), { recipe, inBuf }); return b; };
+  const run = (b, secs) => { for (let i = 0; i < secs * 10; i++) tickFactory([b], 0.1); };
+  it('takes time and wood, and no electricity', () => {
+    assert.ok(unwired('alembic') && unwired('ash_retort') && !unwired('smelter') && !unwired('trip_hammer'));
+    const b = still('d_frost', { frostroot: 7, wood: 2 }); run(b, 7); assert.ok(!b.state.outBuf.ess_frost && b.state.progress > 0.5); run(b, 12); assert.deepEqual([b.state.outBuf, b.state.inBuf], [{ ess_frost: 2 }, { frostroot: 1 }]);
+    const cold = still('d_frost', { frostroot: 9 }); run(cold, 20); assert.deepEqual(cold.state.outBuf, {}, 'no fire without wood');
+    const old = { id: 'o', type: 'alembic', x: 0, y: 5, z: 0, rot: 0, state: { recipe: null, progress: 0, inBuf: {}, outBuf: {}, items: [] } }; run(old, 1); assert.deepEqual(old.state.outBuf, {}, 'one from an older save');
+  });
+  it('gives back what the next thing has no use for', () => {
+    const b = still('d_frost', { frostroot: 5, wood: 2 }); setRecipe(b, 'd_ember'); assert.deepEqual([b.state.recipe, b.state.inBuf, b.state.outBuf], ['d_ember', { wood: 2 }, { frostroot: 5 }]); setRecipe(b, 'nonsense'); assert.equal(b.state.recipe, 'd_ember');
+  });
+  it('gives every region a plant to distil, and every essence a draught', () => {
+    for (const h of HERBS) assert.ok(MACHINE_RECIPES.alembic.some((r) => r.in[h.item] && r.in.wood), h.item);
+    for (const r of MACHINE_RECIPES.alembic) for (const id of Object.keys(r.out)) assert.ok(ALCHEMY_RECIPES.some((a) => a.cost[id]), id);
+  });
+  it('makes draughts that halve one kind of harm and cure it', () => {
+    for (const [id, type, fx] of [['pot_fireward', 'fire', 'burn'], ['pot_coldward', 'ice', 'chill'], ['pot_antivenom', 'poison', 'poison']]) {
+      const lost = (drink) => { const p = createPlayer(); p.addItem(id, 1); if (drink) { p.state.fx = { [fx]: { rem: 3, pool: 5, rest: 0 } }; p.state.actionCooldown = 0; assert.ok(p.useItem(id)); assert.ok(!p.state.fx[fx], id); assert.equal(p.countItem(id), 0); } p.state.health = 100; p.takeDamage(40, '', type); return 100 - p.state.health; };
+      assert.ok(Math.abs(lost(true) - lost(false) / 2) < 0.6, id);
+    }
+    const p = createPlayer(); p.addItem('pot_cordial', 1); p.useItem('pot_cordial'); assert.equal(p.state.foodBuffs.med.buff.hpRegen, 2);
   });
 });

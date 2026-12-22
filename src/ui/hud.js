@@ -13,7 +13,7 @@ import { AUGMENTS, AUG_LIST, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS } from '../ga
 import { SKILL_DEFS, MAX_SKILL_LVL, xpForLevel } from '../game/skills.js';
 import { SLOT_COUNT, SLOTS_PER_BAR, HOTBAR_PAGES, BUILD_HOTBAR_PAGES } from '../game/player.js';
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, costsOf } from '../game/buildings.js';
-import { MACHINE_RECIPES, TOOLS, WHEEL_REACH, atWater, ensureMachineState, getRecipe } from '../game/factory.js';
+import { MACHINE_RECIPES, TOOLS, WHEEL_REACH, atWater, ensureMachineState, getRecipe, setRecipe, unwired } from '../game/factory.js';
 import { FED, MEALS } from '../game/hunger.js';
 import { JUICE, WET } from '../game/thirst.js';
 import { CARRY, fits, room } from '../game/carriers.js';
@@ -1489,7 +1489,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'bed' ? '[E] Set Spawn / Sleep at Night' :
         node.type === 'booster' ? '[E] Orbital Launch Control' :
         node.type === 'stardrive' ? '[E] Star-Drive Telemetry' :
-        node.type === 'alembic' ? '[E] Brew Alchemical Potions' :
+        node.type === 'alembic' ? '[E] Distil & Brew' :
         node.type === 'plan_gate' ? '[E] Open Planetary Gate' :
         node.type === 'sanctuary' ? '[E] Commune with Spirits' :
         node.type === 'planar_altar' ? '[E] Planar Communion Altar' :
@@ -1930,8 +1930,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     }
     const st = ensureMachineState(b);
     if (btn.dataset.rec) {
-      st.recipe = btn.dataset.rec;
-      st.progress = 0;
+      setRecipe(b, btn.dataset.rec);
       lastMachHtml = '';
       syncMachine(lastMachGrid);
       onMachineChanged?.();
@@ -2155,11 +2154,23 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     }
     const st = ensureMachineState(b);
     const rec = getRecipe(b);
-    const localGrid = TOOLS[b.type] && !TOOLS[b.type].power ? null : grid?.nodeGrid?.get(b.id) || grid; // null: it needs no electricity
+    const localGrid = unwired(b.type) ? null : grid?.nodeGrid?.get(b.id) || grid; // null: it needs no electricity
     const pct = localGrid ? Math.round(localGrid.eff * 100) : 0;
-    machSub.textContent = localGrid ? `Network ⚡ ${localGrid.demand}/${localGrid.gen} W (${pct}%) · E / Esc to close` : 'E / Esc to close';
+    machSub.textContent = localGrid ? `Network ⚡ ${localGrid.demand}/${localGrid.gen} W (${pct}%) · E / Esc to close` : `${b.type === 'alembic' ? 'Distil here, brew further down · ' : ''}E / Esc to close`;
 
-    let html = '';
+    let html = '', brew = '';
+    if (b.type === 'alembic') { // under what it distils
+      const rows = ALCHEMY_RECIPES.map((r) => {
+        const def = ITEMS[r.out];
+        const can = player.hasIngredients(r.cost);
+        const costs = Object.entries(r.cost).map(([id, need]) => {
+          const have = player.countItem(id);
+          return `<span class="${have >= need ? 'ok' : 'no'}">${ITEMS[id].icon}${have}/${need}</span>`;
+        }).join('');
+        return `<div class="craft-row" data-al-id="${r.id}"><div class="cr-ico">${def.icon}</div><div><div class="cr-name">${def.name} ×${r.count}</div><div class="cr-desc">${r.desc}</div><div class="cr-cost">${costs}</div></div><button class="m-btn primary" data-al-brew="${r.id}" ${can ? '' : 'disabled'}>Brew</button></div>`;
+      }).join('');
+      brew = `<div class="m-sec"><h4>Brew</h4><div style="display:flex;flex-direction:column;gap:6px">${rows}</div></div>`;
+    }
     if (b.type === 'generator') {
       const sz = localGrid?.size || 1;
       const rated = player.state.research.t2 ? 60 : 40, outW = grid?.output?.generator ?? rated;
@@ -2186,17 +2197,6 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
           <div class="m-row">${outHtml || '<span class="m-chip">Empty</span>'}</div>
           <div class="m-row"><button class="m-btn primary" data-collect-all="1" ${outs.length ? '' : 'disabled'}>Collect All</button></div>
         </div>`;
-    } else if (b.type === 'alembic') {
-      const rows = ALCHEMY_RECIPES.map((r) => {
-        const def = ITEMS[r.out];
-        const can = player.hasIngredients(r.cost);
-        const costs = Object.entries(r.cost).map(([id, need]) => {
-          const have = player.countItem(id);
-          return `<span class="${have >= need ? 'ok' : 'no'}">${ITEMS[id].icon}${have}/${need}</span>`;
-        }).join('');
-        return `<div class="craft-row" data-al-id="${r.id}"><div class="cr-ico">${def.icon}</div><div><div class="cr-name">${def.name} ×${r.count}</div><div class="cr-desc">${r.desc}</div><div class="cr-cost">${costs}</div></div><button class="m-btn primary" data-al-brew="${r.id}" ${can ? '' : 'disabled'}>Brew</button></div>`;
-      }).join('');
-      html = `<div class="m-sec"><h4>Obsidian Conclave Alchemy</h4><div style="display:flex;flex-direction:column;gap:6px">${rows}</div></div>`;
     } else if (b.type === 'plan_gate') {
       const done = player.state.capstones.west;
       const magicReady = player.state.capstones.west && player.state.capstones.east;
@@ -2332,6 +2332,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       `;
     }
 
+    html += brew;
     if (html !== lastMachHtml) {
       lastMachHtml = html;
       machBody.innerHTML = html;
