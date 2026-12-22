@@ -10,6 +10,7 @@ import { JUICE, WET, cleanThirst, juiciest, tickThirst } from './thirst.js';
 import { CARRY, KIT, booster, cleanCarry, emptyCarry, fits, remedy, room } from './carriers.js';
 import { LORE_MAP } from './lore.js';
 import { addResist, damageTaken } from './damage.js';
+import { STATUS, afflicted, cure, has, inflict, statusIcon, tickStatus, vulnOf } from './status.js';
 import { AUGMENTS, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS, augmentFitsSlot, computeAugmentBonuses } from './augments.js';
 import { SKILL_DEFS, SKILL_MAP, MAX_SKILL_LVL, xpForLevel, createSkillsState, computeSkillBonuses } from './skills.js';
 import { BUILD_MATERIALS } from './buildings.js';
@@ -70,6 +71,7 @@ export function createPlayer() {
     seenItems: ['hands'],
     bagTier: 0, // 0 = 2 slots, 1 = 10 slots (1 bar), 2 = 2 bars, 3 = 4 bars, 4 = 8 bars
     foodBuffs: { meal: null, drink: null, med: null },
+    fx: {}, // burning, poisoned and so on (status.js); not saved
     carry: emptyCarry(), // what is worn in the slots for food, water and medicine: { id, items, water }
     kitCd: 0,
     drip: 0, // seconds towards the next sip a flask gathers by itself
@@ -534,6 +536,7 @@ export function createPlayer() {
     if (MEALS[id]) state.fed = Math.min(FED.most, state.fed + MEALS[id]);
     if (JUICE[id]) { state.wet = Math.min(WET.full, state.wet + JUICE[id]); state.parch = 0; }
     state.exhausted = false;
+    const cured = cure(state, def.cures); if (cured.length) { setStatus(`${def.icon} ${def.name}: no longer ${cured.map((c) => STATUS[c].label.toLowerCase()).join(' or ')}`, 1.8); return; }
     setStatus(def.buffSlot ? `${def.icon} ${def.buffSlot === 'meal' ? 'Ate' : def.buffSlot === 'drink' ? 'Drank' : 'Used'} ${def.name} (${Math.round((def.buffDur || 180) / 60)}m buff!)` : MEALS[id] ? `${def.icon} Ate ${def.name}` : `Used ${def.name}`, 1.8);
   }
 
@@ -579,6 +582,7 @@ export function createPlayer() {
     let id = bag.boost && state.damagePulse > 0 && state.health < state.maxHealth * KIT.boost && !state.foodBuffs.med ? booster(w, 'med') : null;
     if (!id && state.health < state.maxHealth * KIT.health) id = remedy(w, 'healHp', hurt);
     if (!id && bag.boost && state.mana < state.maxMana * KIT.mana) id = remedy(w, 'healMp', state.maxMana - state.mana);
+    if (!id && afflicted(state).some((s) => state.fx[s].pool > KIT.wound)) id = Object.keys(w.items).find((i) => ITEMS[i].cures?.some((s) => has(state, s) && state.fx[s].pool > KIT.wound));
     if (!id) return;
     eat(ITEMS[id], w.items); state.kitCd = KIT.every;
     if (!Object.keys(w.items).length) showLoot(`${bag.icon} Your ${bag.name} is empty`, 3);
@@ -623,8 +627,11 @@ export function createPlayer() {
       state.mana = state.maxMana;
       state.oxygen = state.maxOxygen;
       state.exhausted = false;
+      state.fx = {};
       return;
     }
+    const sore = tickStatus(state, dt);
+    if (sore > 0) { state.health = max0(state.health - sore); state.damagePulse = Math.max(state.damagePulse, 0.3); }
 
     const draining = (sprinting || swimmingFast) && moving;
     if (!state.creative) { hunger(dt, draining); thirst(dt, draining, heat); }
@@ -662,7 +669,7 @@ export function createPlayer() {
     }
 
     const hpRate = (state.stamina > 50 && state.oxygen > 10 && !starving ? 1.2 : 0) + (state.augBonuses.hpRegen || 0) + fHpRegen;
-    if (state.health < state.maxHealth && hpRate > 0) {
+    if (state.health > 0 && state.health < state.maxHealth && hpRate > 0 && !has(state, 'poison')) { // no wound heals by itself while you are poisoned
       state.health = clamp(state.health + hpRate * dt, 0, state.maxHealth);
     }
   }
@@ -670,10 +677,12 @@ export function createPlayer() {
   // type: one of DMG_TYPES, or none for what no resistance helps with; reason: what to say, or a function of the health lost
   function takeDamage(amount, reason = '', type = '') {
     if (state.god || amount <= 0) return false;
-    const effAmt = damageTaken(amount, type, state.augBonuses);
+    const effAmt = damageTaken(amount, type, state.augBonuses) * vulnOf(state);
+    const began = inflict(state, type, effAmt);
+    if (began === 'shock') { state.stamina = max0(state.stamina - 12); state.staminaDelay = 0.75; }
     state.health = max0(state.health - effAmt);
     state.damagePulse = 1.0;
-    if (reason) setStatus(typeof reason === 'function' ? reason(Math.max(1, Math.round(effAmt))) : reason, 1.4);
+    if (reason) setStatus((typeof reason === 'function' ? reason(Math.max(1, Math.round(effAmt))) : reason) + (began ? ` · ${statusIcon(began)} ${STATUS[began].label}!` : ''), 1.4);
     return state.health <= 0;
   }
 

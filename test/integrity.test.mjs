@@ -6,6 +6,7 @@ import {
 } from '../src/game/items.js';
 import { MOB_DEFS, SPAWNER_DEFS, pickSolitaryMob } from '../src/game/encounters.js';
 import { DMG_TYPES, DMG_TYPE_META, FAMILIES, FAUNA, MAX_RESIST, WEAK_TO, addResist, damageTaken, dmgMult, hitText, profileOf, profileText, resolveHit } from '../src/game/damage.js';
+import { STATUS, STATUS_IDS, afflicted, cure, has, inflict, paceOf, strike, tickStatus, vulnOf } from '../src/game/status.js';
 import { AUG_LIST, computeAugmentBonuses } from '../src/game/augments.js';
 import { createCombatAI } from '../src/game/combatAI.js';
 import { stepMoth } from '../src/game/moth.js';
@@ -1606,7 +1607,7 @@ describe('damage types', () => {
       assert.ok(kinds.some((k) => profileOf(k).weak.includes(t)), `none weak: ${t}`);
       assert.ok(kinds.some((k) => [...profileOf(k).resist, ...profileOf(k).immune].includes(t)), `none resists: ${t}`);
       assert.ok(gear.has(t), `no protection: ${t}`);
-      if (t !== 'ice' && t !== 'bleed') assert.ok(foes.has(t), `no foe deals it: ${t}`);
+      assert.ok(foes.has(t), `no foe deals it: ${t}`);
     }
   });
   it('leaves no creature proof against everything, or against all that is physical', () => {
@@ -1654,5 +1655,62 @@ describe('damage types', () => {
     };
     assert.equal(run('acid_beetle')[1], 'acid'); assert.equal(run('acid_beetle')[0], MOB_DEFS.acid_beetle.dmg);
     assert.equal(run('scout_skimmer')[1], 'electric'); assert.match(run('rivet_hound')[2], /Rivet-Hound struck you! \(-16 HP/);
+  });
+});
+
+describe('status effects', () => {
+  const foe = (kind) => ({ kind, type: 'dynMob', hp: 1000, maxHp: 1000 });
+  const run = (who, secs, dt = 0.05) => { let n = 0; for (let t = 0; t < secs; t += dt) n += tickStatus(who, dt); return n; };
+  it('come one from each elemental and affliction type, and each can be cured', () => {
+    assert.deepEqual(STATUS_IDS.map((id) => STATUS[id].type).sort(), DMG_TYPES.filter((t) => ['elemental', 'affliction'].includes(DMG_TYPE_META[t].group)).sort());
+    for (const it of Object.values(ITEMS)) for (const c of it.cures || []) assert.ok(STATUS[c], `${it.id}: ${c}`);
+    for (const id of STATUS_IDS) assert.ok(Object.values(ITEMS).some((i) => i.cures?.includes(id)), id);
+  });
+  it('do their share of the damage over their time, however long the frames, and then end', () => {
+    for (const [id, s] of Object.entries(STATUS)) for (const dt of [0.016, 0.3]) {
+      const w = {}; assert.equal(inflict(w, s.type, 100), id); assert.equal(inflict(w, s.type, 0), '');
+      const did = run(w, s.dur + (s.rest || 0) + 0.7, dt); assert.ok(Math.abs(did - 100 * (s.dot || 0)) < 1e-6, `${id}: ${did}`); assert.deepEqual(w.fx, {}, id);
+    }
+    const w = {}; inflict(w, 'poison', 100); let d = run(w, 4); assert.equal(inflict(w, 'poison', 100), '', 'already poisoned'); d += run(w, 9);
+    assert.ok(Math.abs(d - 100) < 1e-6, 'a further dose adds to what is left');
+  });
+  it('slow, stun for a moment but not again at once, and lay open', () => {
+    const w = {}; inflict(w, 'ice', 5); assert.equal(paceOf(w), STATUS.chill.pace); inflict(w, 'electric', 5); assert.equal(paceOf(w), STATUS.shock.pace);
+    run(w, 1); assert.equal(paceOf(w), STATUS.chill.pace); assert.equal(inflict(w, 'electric', 5), ''); run(w, 6); assert.equal(paceOf(w), 1); assert.equal(inflict(w, 'electric', 5), 'shock');
+    const m = foe('scrap_jack'); assert.equal(strike(m, 100, 'acid').dmg, 140); assert.equal(strike(m, 100, 'acid').dmg, 168); assert.equal(vulnOf({}), 1);
+  });
+  it('spare the immune, and nests', () => {
+    const m = foe('scrap_jack'); assert.equal(strike(m, 100, 'poison').note, ''); assert.deepEqual(afflicted(m), []);
+    const n = { kind: 'brood_hive', type: 'spawner' }; assert.ok(strike(n, 100, 'fire').dmg > 0); assert.deepEqual(afflicted(n), []);
+    assert.match(strike(foe('wolf'), 100, 'fire').note, /Burning/);
+  });
+  it('have fire thaw, and cold put out a fire', () => {
+    const w = {}; inflict(w, 'fire', 50); inflict(w, 'ice', 5); assert.deepEqual(afflicted(w), ['chill']); inflict(w, 'fire', 50); assert.deepEqual(afflicted(w), ['burn']);
+  });
+  it('take hold of the player, less through resistance, until cured', () => {
+    const p = createPlayer(), s = p.state, go = (t) => { for (let i = 0; i < t * 20; i++) p.tick(0.05, {}); };
+    s.stamina = 100; p.takeDamage(20, '', 'poison'); assert.ok(has(s, 'poison')); go(9);
+    assert.ok(Math.abs(s.health - 70) < 1.5, `20 at once and 10 after, with no healing: ${s.health}`); assert.deepEqual(s.fx, {});
+    s.augBonuses.resist.poison = 0.5; s.health = 100; p.takeDamage(20, '', 'poison'); assert.ok(Math.abs(s.fx.poison.pool - 5) < 1e-9);
+    p.takeDamage(10, '', 'bleed'); p.addItem('dressing', 1); s.actionCooldown = 0; assert.ok(p.useItem('dressing')); assert.deepEqual(afflicted(s), ['poison']); assert.match(s.statusMsg, /no longer bleeding/);
+    assert.deepEqual(cure(s, ['poison', 'burn']), ['poison']);
+    p.takeDamage(10, '', 'acid'); s.health = 100; p.takeDamage(10); assert.equal(Math.round(s.health), 88);
+    p.takeDamage(10, '', 'fire'); s.god = true; p.tick(0.05, {}); assert.deepEqual(s.fx, {});
+    assert.equal('fx' in p.exportState(), false);
+  });
+  it('have a medicine kit see to a bad wound by itself', () => {
+    const p = createPlayer(); p.addItem('kit_medkit', 1); p.addItem('dressing', 1); const worn = p.state.carry.kit;
+    assert.ok(worn, 'worn'); if (!worn.items.dressing) p.stow('dressing'); assert.equal(worn.items.dressing, 1);
+    p.takeDamage(30, '', 'bleed'); p.tick(0.05, {}); assert.deepEqual(afflicted(p.state), []); assert.equal(worn.items.dressing || 0, 0);
+  });
+  it('slow an enemy in its tracks', () => {
+    const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player: createPlayer(), playSfx() {}, onDamageFlash() {} });
+    let x = 0; while (landH(x, 0) < 2 || landH(x + 20, 0) < 2) x += 40;
+    const walk = (type) => {
+      ai.dynMobs.length = 0; const m = ai.spawnDynMob('scout_skimmer', x + 32, 0, 1, null, 0), at = m.x; m.strafeT = 99; m.strafeDir = 1; if (type) inflict(m, type, 5);
+      for (let i = 0; i < 10; i++) ai.tick({ dt: 0.05, tNow: i * 0.05, px: x, py: m.y, pz: 0, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` });
+      return at - m.x;
+    };
+    const well = walk(''); assert.ok(well > 1); assert.ok(Math.abs(walk('ice') / well - STATUS.chill.pace) < 0.08); assert.ok(walk('electric') < well * 0.1);
   });
 });

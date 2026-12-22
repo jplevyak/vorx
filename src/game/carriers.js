@@ -13,7 +13,7 @@ export const CARRY = {
   kit: { name: 'Medicine', icon: '⚕️', holds: 'medicine', empty: 'Make a Salve Pouch (magic) or a First-Aid Tin (tech) at a workbench' },
 };
 // when a kit is used by itself: share of health or mana it has to fall below, and seconds between uses
-export const KIT = { health: 0.45, mana: 0.2, boost: 0.8, every: 8 };
+export const KIT = { health: 0.45, mana: 0.2, boost: 0.8, every: 8, wound: 8 }; // wound: damage still to come from poison and the like that is worth a remedy
 
 // does this kind of thing go in that carrier?
 export function fits(def, bag) {

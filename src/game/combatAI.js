@@ -10,6 +10,7 @@ import { upCliff } from '../world/relief.js';
 import { stepMoth } from './moth.js';
 import { ITEMS } from './items.js';
 import { DMG_TYPE_META } from './damage.js';
+import { has, paceOf } from './status.js';
 import { SPAWNER_DEFS, MOB_DEFS, rollStars, starStats } from './encounters.js';
 
 export const DYN_MOB_KEYS = ['moth', ...CREATURES];
@@ -99,7 +100,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     for (const dm of dynMobs) if (!dm.dead && dm.spawnerId === spawnerId) dm.aggro = true;
   }
 
-  function tick({ dt, tNow, px, py, pz, vx, vz, canAggro, ciP, cjP, chunks, ckey, dark = true, lit = false, lures = [] }) {
+  function tick({ dt: time, tNow, px, py, pz, vx, vz, canAggro, ciP, cjP, chunks, ckey, dark = true, lit = false, lures = [] }) {
     // 1) Spawner wave ticks & Solitary Roamer activation in nearby chunks
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       const ch = chunks.get(ckey(ciP + di, cjP + dj));
@@ -120,7 +121,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         if (nd.dead || nd.type !== 'spawner') continue;
         const dSp = hypot(nd.x - px, nd.z - pz);
         if (dSp > 48) continue;
-        nd.spawnTimer = (nd.spawnTimer ?? 4) - dt;
+        nd.spawnTimer = (nd.spawnTimer ?? 4) - time;
         if (nd.spawnTimer <= 0) {
           const sdef = SPAWNER_DEFS[nd.spawnerKind] || SPAWNER_DEFS[0];
           let aliveCnt = 0;
@@ -144,6 +145,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     for (let i = dynMobs.length - 1; i >= 0; i--) {
       const m = dynMobs[i];
       if (m.dead) { dynMobs.splice(i, 1); continue; }
+      const dt = time * paceOf(m); // for one chilled or shocked, time goes slowly
       const dxP = px - m.x, dzP = pz - m.z;
       const dP = hypot(dxP, dzP);
       if (dP > 125) { if (m.nest) m.nest.spawned = false; dynMobs.splice(i, 1); continue; }
@@ -197,7 +199,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           });
           m.swingT = m.swingDur = 0.32;
         };
-        if ((m.special === 'regen' || m.special === 'regen5') && m.hp < m.maxHp) {
+        if ((m.special === 'regen' || m.special === 'regen5') && m.hp < m.maxHp && !has(m, 'poison')) {
           m.hp = min(m.maxHp, m.hp + (m.special === 'regen5' ? 18 : 10) * dt);
         }
         if (m.role === 'healer') {
@@ -293,7 +295,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     // 3) Advance visible enemy projectiles
     for (let i = enemyBolts.length - 1; i >= 0; i--) {
       const eb = enemyBolts[i];
-      eb.x += eb.vx * dt; eb.y += eb.vy * dt; eb.z += eb.vz * dt; eb.life -= dt;
+      eb.x += eb.vx * time; eb.y += eb.vy * time; eb.z += eb.vz * time; eb.life -= time;
       if (hypot(eb.x - px, eb.z - pz) < 1.15 && abs(eb.y - py) < 1.35) {
         if (canAggro) {
           hit(eb.dmg, eb.dmgType, `Hit by ${eb.src || 'enemy bolt'}!`);

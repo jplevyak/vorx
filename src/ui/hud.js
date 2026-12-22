@@ -4,6 +4,7 @@
 import { canPick } from '../world/fruits.js';
 import { seedKind } from '../world/planting.js';
 import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS } from '../game/items.js';
+import { STATUS, afflicted, statusIcon, statusText } from '../game/status.js';
 import { DMG_TYPE_META, profileText, resistText } from '../game/damage.js';
 import { SANCTUM_FORGES, recipesForSanctum } from '../game/sanctums.js';
 import { CIV_META, LORE_ENTRIES } from '../game/lore.js';
@@ -270,6 +271,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       stats.push(`+${def.ammoDmg} ${DMG_TYPE_META[def.dmgType].icon} ${DMG_TYPE_META[def.dmgType].label}`);
     } else if (def.kind === 'food') {
       if (def.buff?.resist) stats.push(`Resist ${resistText(def.buff.resist)}`);
+      if (def.cures) stats.push(`Cures ${def.cures.map((c) => `${statusIcon(c)} ${STATUS[c].label}`).join(' · ')}`);
       if (def.healHp) stats.push(`+${def.healHp} HP`);
       if (def.healSta) stats.push(`+${def.healSta} STA`);
       if (def.healMp) stats.push(`+${def.healMp} MP`);
@@ -1437,7 +1439,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   let lastSel = -1, lastStatus = '', lastLoot = '', lastBuffKey = '', lastCrossSc = '1.00', lastDmgOp = '0';
   let lastFed = '', lastFedW = -1, lastWet = '', lastWetW = -1;
   let lastHp = -1, lastMaxHp = -1, lastSta = -1, lastMaxSta = -1, lastMp = -1, lastMaxMp = -1, lastExh = false;
-  let lastTargetId = '', lastTargetHp = -1;
+  let lastTargetId = '', lastTargetHp = -1, lastTargetFx = '';
 
   function setTarget(node) {
     if (!node || invOpen) {
@@ -1447,9 +1449,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       }
       return;
     }
-    if (node.id !== lastTargetId || node.hp !== lastTargetHp || node.name !== targetName.textContent) {
+    if (node.id !== lastTargetId || node.hp !== lastTargetHp || statusText(node) !== lastTargetFx || node.name !== targetName.textContent) {
       lastTargetId = node.id;
-      lastTargetHp = node.hp;
+      lastTargetHp = node.hp; lastTargetFx = statusText(node);
       targetBox.hidden = false;
       targetName.textContent = node.name;
       targetHint.textContent =
@@ -1467,8 +1469,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'plant' ? '[LMB] Gather Plant' :
         node.type === 'skeleton' ? (node.scanned ? '[E] Read Castaway Journal' : '[E] Search Skeleton & Journal') :
         node.type === 'crystal' ? '[LMB] Harvest' :
-        node.type === 'fauna' ? ['[LMB] Hunt', profileText(node.kind)].filter(Boolean).join(' · ') :
-        node.type === 'dynMob' || node.type === 'spawner' ? `[LMB] Attack · ${profileText(node.kind)}` :
+        node.type === 'fauna' ? ['[LMB] Hunt', statusText(node), profileText(node.kind)].filter(Boolean).join(' · ') :
+        node.type === 'dynMob' || node.type === 'spawner' ? ['[LMB] Attack', statusText(node), profileText(node.kind)].filter(Boolean).join(' · ') :
         node.type === 'sanctum_forge' ? `[E] Open ${node.name}` :
         node.type === 'workbench' ? '[E] Open Workbench' :
         node.type === 'campfire' ? '[E] Cook (Tier 1 Campfire)' :
@@ -1600,7 +1602,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const meal = s.foodBuffs?.meal;
       const drink = s.foodBuffs?.drink, med = s.foodBuffs?.med;
       const fmtT = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
-      const bk = `${meal ? `${meal.id}:${Math.floor(meal.rem)}` : ''}|${drink ? `${drink.id}:${Math.floor(drink.rem)}` : ''}|${med ? `${med.id}:${Math.floor(med.rem)}` : ''}`;
+      const bk = `${meal ? `${meal.id}:${Math.floor(meal.rem)}` : ''}|${drink ? `${drink.id}:${Math.floor(drink.rem)}` : ''}|${med ? `${med.id}:${Math.floor(med.rem)}` : ''}|${afflicted(s).map((id) => id + Math.ceil(s.fx[id].rem)).join()}`;
       if (bk !== lastBuffKey) {
         lastBuffKey = bk;
         const pills = [];
@@ -1623,6 +1625,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         if (meal && ITEMS[meal.id]) pills.push(`<span class="fb-pill">${ITEMS[meal.id].icon} ${ITEMS[meal.id].name} (${fmtFx(meal)}) · ${fmtT(meal.rem)}</span>`);
         if (drink && ITEMS[drink.id]) pills.push(`<span class="fb-pill drink">${ITEMS[drink.id].icon} ${ITEMS[drink.id].name} (${fmtFx(drink)}) · ${fmtT(drink.rem)}</span>`);
         if (med && ITEMS[med.id]) pills.push(`<span class="fb-pill">${ITEMS[med.id].icon} ${ITEMS[med.id].name} (${fmtFx(med)}) · ${fmtT(med.rem)}</span>`);
+        for (const id of afflicted(s)) pills.push(`<span class="fb-pill bad">${statusIcon(id)} ${STATUS[id].label} · ${Math.ceil(s.fx[id].rem)}s</span>`);
         buffBar.hidden = pills.length === 0;
         if (pills.length) buffBar.innerHTML = pills.join('');
       }

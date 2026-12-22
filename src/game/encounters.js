@@ -73,7 +73,7 @@ export const MOB_DEFS = {
   mirror_strider:   { name: 'Mirror-Strider',      role: 'ranged',   mesh: 'strider', mat: 18, seed: 0.88, scale: 1.12, hp: 140, dmg: 17, speed: 6.2, atkRange: 22,  aggroR: 34, cd: 2.0, weakTo: 'blunt', fam: 'drone', atk: 'electric',  drops: { silicon: 3, copper_wire: 2, sinew: 2 } },
   ash_hound:        { name: 'Ash-Hound Alpha',     role: 'solitary', mesh: 'hound',   mat: 17, seed: 0.42, scale: 1.05, hp: 145, dmg: 18, speed: 7.2, atkRange: 2.8, aggroR: 32, cd: 1.4, weakTo: 'pierce', fam: 'ember', atk: 'fire', drops: { void_salt: 2, hide: 2, raw_meat: 2 } },
   moss_stag:        { name: 'Moss-Stag Guardian',  role: 'solitary', mesh: 'stag',   mat: 17, seed: 0.88, scale: 1.20, hp: 175, dmg: 20, speed: 6.0, atkRange: 3.2, aggroR: 28, cd: 1.7, weakTo: 'slash', fam: 'beast', atk: 'pierce', res: { holy: 0.7, dark: 1.2 },  drops: { spirit_dew: 2, antler: 2, hide: 2, raw_meat: 2 } },
-  alpha_wolf:       { name: 'Alpha Timber Wolf',   role: 'solitary', mesh: 'wolf',   mat: 15, seed: 0.20, scale: 1.08, hp: 150, dmg: 18, speed: 7.4, atkRange: 2.8, aggroR: 32, cd: 1.3, weakTo: 'slash', fam: 'beast', atk: 'pierce', res: { ice: 0.7 },  drops: { hide: 3, sinew: 2, bone: 2, raw_meat: 2 } },
+  alpha_wolf:       { name: 'Alpha Timber Wolf',   role: 'solitary', mesh: 'wolf',   mat: 15, seed: 0.20, scale: 1.08, hp: 150, dmg: 18, speed: 7.4, atkRange: 2.8, aggroR: 32, cd: 1.3, weakTo: 'slash', fam: 'beast', atk: 'bleed', res: { ice: 0.7 },  drops: { hide: 3, sinew: 2, bone: 2, raw_meat: 2 } },
 
   // Solitary Giants (Ring 2–3 Roamers & Rare Elites with signature abilities)
   siege_walker:       { name: 'Siege-Walker',       role: 'solitary', special: 'barrage',  mesh: 'siege',  mat: 18, seed: 0.42, scale: 1.45, hp: 380,  dmg: 34, speed: 4.3, atkRange: 3.8, aggroR: 36, cd: 2.3, weakTo: 'blunt', fam: 'construct', atk: 'blunt', bolt: 'ballistic',  drops: { steel_plate: 4, mech_frame: 1, uranium_rod: 1 } },
@@ -101,7 +101,7 @@ export const MOB_DEFS = {
   elder_dragon:       { name: '👑 Elder Dragon',       role: 'solitary', special: 'barrage5', mesh: 'dragon',  mat: 17, seed: 0.42, scale: 2.35, hp: 1150, dmg: 52, speed: 6.8, atkRange: 5.2, aggroR: 50, cd: 2.0, weakTo: 'pierce', fam: 'dragon', atk: 'slash', bolt: 'fire', hoverY: 4.4, drops: { mana_core: 4, void_salt: 8, steel_plate: 6, spirit_dew: 6 } },
 
   // Mythical Beasts (Griffins & War-Zone Chimeras)
-  crag_griffin:       { name: 'Crag Griffin',         role: 'solitary', special: 'barrage',  mesh: 'griffin',  mat: 15, seed: 0.42, scale: 1.28, hp: 245,  dmg: 25, speed: 7.4, atkRange: 3.2, aggroR: 36, cd: 1.6, weakTo: 'pierce', fam: 'beast', atk: 'slash', res: { electric: 1.2 }, hoverY: 1.8, drops: { hide: 4, bone: 4, sinew: 4, raw_meat: 3 } },
+  crag_griffin:       { name: 'Crag Griffin',         role: 'solitary', special: 'barrage',  mesh: 'griffin',  mat: 15, seed: 0.42, scale: 1.28, hp: 245,  dmg: 25, speed: 7.4, atkRange: 3.2, aggroR: 36, cd: 1.6, weakTo: 'pierce', fam: 'beast', atk: 'slash', bolt: 'ice', res: { electric: 1.2 }, hoverY: 1.8, drops: { hide: 4, bone: 4, sinew: 4, raw_meat: 3 } },
   war_chimera:        { name: 'War-Zone Chimera',     role: 'solitary', special: 'barrage',  mesh: 'chimera',  mat: 17, seed: 0.42, scale: 1.58, hp: 480,  dmg: 36, speed: 6.6, atkRange: 3.8, aggroR: 38, cd: 1.8, weakTo: 'slash', fam: 'beast', atk: 'slash', bolt: 'fire', res: { fire: 0.6 },  drops: { void_salt: 4, steel_plate: 4, mana_core: 1, hide: 5 } },
 
   // Ring 3 Capital Guardians (Rare Boss-Class Endgame Encounters)

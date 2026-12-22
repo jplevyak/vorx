@@ -51,7 +51,7 @@ export const FAUNA = {
   coconutCrab: { fam: 'shell',   atk: 'blunt',  res: { slash: 0.6, pierce: 0.7, arcane: 1.1 } },
   lizard:      { fam: 'serpent', atk: 'pierce', res: { slash: 1.1, pierce: 1.4, ballistic: 1.3, poison: 0.8 } },
   wolf:        { fam: 'beast',   atk: 'pierce', res: { blunt: 0.75, slash: 1.4, pierce: 1.25, ballistic: 1.25, arcane: 1.1, ice: 0.7 } },
-  leopard:     { fam: 'beast',   atk: 'slash',  res: { blunt: 0.7, pierce: 1.45, ballistic: 1.3, arcane: 1.3, ice: 0.6 } },
+  leopard:     { fam: 'beast',   atk: 'bleed',  res: { blunt: 0.7, pierce: 1.45, ballistic: 1.3, arcane: 1.3, ice: 0.6 } },
   deer:        { fam: 'beast',   atk: 'blunt',  res: { blunt: 0.75, pierce: 1.5, ballistic: 1.4 } },
   rabbit:      { fam: 'beast',   atk: 'slash',  res: { pierce: 1.5, ballistic: 1.4 } },
   turkey:      { fam: 'beast',   atk: 'pierce' },
