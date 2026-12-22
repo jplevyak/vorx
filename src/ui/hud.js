@@ -5,6 +5,7 @@ import { canPick } from '../world/fruits.js';
 import { seedKind } from '../world/planting.js';
 import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS } from '../game/items.js';
 import { STATUS, afflicted, statusIcon, statusText } from '../game/status.js';
+import { offerText } from '../game/pets.js';
 import { DMG_TYPE_META, profileText, resistText, weakText } from '../game/damage.js';
 import { SANCTUM_FORGES, recipesForSanctum } from '../game/sanctums.js';
 import { CIV_META, LORE_ENTRIES } from '../game/lore.js';
@@ -1441,6 +1442,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   let lastHp = -1, lastMaxHp = -1, lastSta = -1, lastMaxSta = -1, lastMp = -1, lastMaxMp = -1, lastExh = false;
   let lastTargetId = '', lastTargetHp = -1, lastTargetFx = '';
 
+  const stateOf = (node) => `${statusText(node)}${node.hint || ''}${node.type === 'fauna' ? offerText(node) : ''}`;
   function setTarget(node) {
     if (!node || invOpen) {
       if (lastTargetId !== '') {
@@ -1449,9 +1451,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       }
       return;
     }
-    if (node.id !== lastTargetId || node.hp !== lastTargetHp || statusText(node) !== lastTargetFx || node.name !== targetName.textContent) {
+    if (node.id !== lastTargetId || node.hp !== lastTargetHp || stateOf(node) !== lastTargetFx || node.name !== targetName.textContent) {
       lastTargetId = node.id;
-      lastTargetHp = node.hp; lastTargetFx = statusText(node);
+      lastTargetHp = node.hp; lastTargetFx = stateOf(node);
       targetBox.hidden = false;
       targetName.textContent = node.name;
       targetHint.textContent =
@@ -1470,7 +1472,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'plant' ? '[LMB] Gather Plant' :
         node.type === 'skeleton' ? (node.scanned ? '[E] Read Castaway Journal' : '[E] Search Skeleton & Journal') :
         node.type === 'crystal' ? '[LMB] Harvest' :
-        node.type === 'fauna' ? ['[LMB] Hunt', statusText(node), profileText(node.kind)].filter(Boolean).join(' · ') :
+        node.type === 'pet' ? node.hint :
+        node.type === 'fauna' ? [offerText(node), '[LMB] Hunt', statusText(node), profileText(node.kind)].filter(Boolean).join(' · ') :
         node.type === 'dynMob' || node.type === 'spawner' ? ['[LMB] Attack', statusText(node), profileText(node.kind)].filter(Boolean).join(' · ') :
         node.type === 'sanctum_forge' ? `[E] Open ${node.name}` :
         node.type === 'workbench' ? '[E] Open Workbench' :

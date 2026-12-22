@@ -52,9 +52,11 @@ export function target(buildings, base, x, z) {
 }
 
 // fought without the player. powered(b): whether a turret has power. Marks what is hurt; `lost` is for the caller to take away
-export function reckon(plan, force, buildings, powered, rnd) {
+// guards: the damage trained animals do (pets.js)
+export function reckon(plan, force, buildings, powered, rnd, guards = 0) {
   const came = undaunted(force, plan, buildings, rnd), out = { came: came.length, fled: force.length - came.length, stopped: 0, lost: [], hurt: 0 };
-  let fire = TURRET * buildings.filter((b) => b.type === 'turret' && within(plan, b, 12) && powered(b)).length;
+  const guns = buildings.filter((b) => b.type === 'turret' && within(plan, b, 12) && powered(b)).length;
+  let fire = TURRET * guns + guards; out.by = guns && guards ? 'turrets and animals' : guards ? 'animals' : 'turrets';
   const through = came.filter((f) => { const hp = f.hp ?? starStats(MOB_DEFS[f.id], f.stars, plan.ring).maxHp; if (fire < hp) return true; fire -= hp; out.stopped++; return false; });
   const hurt = new Set(), standing = buildings.filter(isPiece);
   for (const f of through) {
@@ -72,7 +74,7 @@ const count = (names) => { const n = {}; for (const k of names) n[k] = (n[k] || 
 export function report(r, way) {
   const said = [];
   if (!r.came) return `🔥 Raiders came to your base ${way}, but your fires turned them back`;
-  if (r.stopped) said.push(r.stopped === r.came ? 'your turrets stopped them all' : `your turrets stopped ${r.stopped}`);
+  if (r.stopped) said.push(r.stopped === r.came ? `your ${r.by} stopped them all` : `your ${r.by} stopped ${r.stopped}`);
   if (r.lost.length) said.push(`lost: ${count(r.lost.map((b) => `${matOf(b).name} ${PIECE_MAP[b.type].name}`))}`);
   if (r.hurt) said.push(`${r.hurt} damaged`);
   if (!r.lost.length && r.stopped !== r.came) said.push('your walls held');

@@ -1,0 +1,90 @@
+// ============================================================================
+// Trained animals: a wolf or snow leopard worn down and then fed comes over to you. It follows, or guards a place, and fights what comes for you
+// ============================================================================
+import { atan2, clamp, cos, hypot, max, min, PI, sin, TAU } from '../engine/math.js';
+
+export const TAME = {
+  // need: helpings of raw meat to win one over; hp, dmg, cd, speed: as it fights for you
+  wolf:    { name: 'Wolf',         need: 3, hp: 120, dmg: 14, cd: 1.0,  speed: 8 },
+  leopard: { name: 'Snow Leopard', need: 5, hp: 150, dmg: 20, cd: 0.95, speed: 9 },
+};
+export const MAX_PETS = 3, FOOD = 'raw_meat';
+const FULL = 1080, MEAL = 540, HEAL = 40; // seconds a full belly lasts, and what one helping gives
+const WATCH = { follow: 16, guard: 24 };  // how far from you, or from its post, it takes on enemies
+const REACH = 2.2, GUARD_SECS = 10;       // m of a bite; how long one is reckoned to fight in a raid nobody sees
+const LEARN = 0.02, MOST = 2;             // stronger with each kill, up to twice what it was
+
+export const canTame = (f) => !!TAME[f.kind] && !f.dead && !!f.ai && f.hp <= f.maxHp * 0.5;
+export const offerText = (f) => (!TAME[f.kind] ? '' : canTame(f) ? `[E] Offer Raw Meat (${f.trust || 0}/${TAME[f.kind].need})` : 'Wear it down to tame it');
+export const might = (p) => min(MOST, 1 + p.kills * LEARN);
+const top = (p) => Math.round(TAME[p.kind].hp * might(p));
+
+const NAMES = ['Ash', 'Bramble', 'Flint', 'Juno', 'Moss', 'Rook', 'Sable', 'Thistle', 'Wren', 'Ember', 'Koda', 'Nettle'];
+export function createPets(saved, rnd = Math.random) {
+  const num = (v, d) => (Number.isFinite(v) ? v : d);
+  const make = (o) => {
+    const p = { id: o.id, type: 'pet', kind: o.kind, name: o.name, x: o.x, y: num(o.y, 0), z: o.z, yaw: num(o.yaw, 0), sz: num(o.sz, 1), sd: num(o.sd, 0.5), kills: max(0, num(o.kills, 0)), fed: clamp(num(o.fed, FULL), 0, FULL), mode: o.mode === 'guard' ? 'guard' : 'follow', post: Array.isArray(o.post) && o.post.every(Number.isFinite) ? [...o.post] : [o.x, o.z], down: !!o.down };
+    p.maxHp = top(p); p.hp = clamp(num(o.hp, p.maxHp), 0, p.maxHp);
+    return Object.assign(p, { cd: 0, lunge: 0, gait: 0, calm: 0, stuck: 0, foe: null });
+  };
+  const list = (Array.isArray(saved) ? saved : []).filter((o) => o && TAME[o.kind] && Number.isFinite(o.x) && Number.isFinite(o.z)).slice(0, MAX_PETS).map(make);
+  const hungry = (p) => p.fed < FULL * 0.5;
+  return {
+    list, hungry,
+    add(f, x, y, z) {
+      const used = list.map((p) => p.name), free = NAMES.filter((n) => !used.includes(n)), k = Math.floor(rnd() * free.length);
+      const p = make({ id: `pet:${f.id}`, kind: f.kind, name: free[k], x, y, z, yaw: f.ai?.yaw, sz: f.sz, sd: f.sd, fed: FULL * 0.6 }); p.hp = Math.round(p.maxHp * 0.6);
+      list.push(p); return p;
+    },
+    feed(p) { p.fed = min(FULL, p.fed + MEAL); p.hp = min(p.maxHp, p.hp + HEAL); },
+    wants: (p) => !p.down && (hungry(p) || p.hp < p.maxHp * 0.75),
+    order(p) { p.mode = p.mode === 'follow' ? 'guard' : 'follow'; p.post = [p.x, p.z]; p.foe = null; return p.mode; },
+    hint(p, meat) {
+      if (p.down) return 'Hurt · it will be up again at dawn';
+      return `${p.mode === 'guard' ? 'On guard' : 'Following'}${p.fed <= 0 ? ' · Starving, and will not fight' : hungry(p) ? ' · Hungry' : ''} · ${this.wants(p) && meat ? '[E] Feed Raw Meat' : p.mode === 'guard' ? '[E] Follow Me' : '[E] Guard Here'}`;
+    },
+    hurt(p, n) { if (p.down) return false; p.calm = 0; p.hp = max(0, p.hp - n); if (p.hp > 0) return false; p.down = true; p.foe = null; return true; }, // true when it goes down
+    won(p) { p.kills++; const was = p.maxHp; p.maxHp = top(p); p.hp += p.maxHp - was; },
+    dawn() { for (const p of list) if (p.down) { p.down = false; p.hp = Math.round(p.maxHp * 0.5); } },
+    pass(secs) { for (const p of list) { p.fed = max(0, p.fed - secs); if (p.fed > 0 && !p.down) p.hp = min(p.maxHp, p.hp + secs * 0.5); } }, // time slept through
+    // those on guard at a base, for a raid fought without you
+    guards: (x, z, r) => list.filter((p) => p.mode === 'guard' && !p.down && p.fed > 0 && hypot(p.x - x, p.z - z) < r + 12),
+    strength: (ps) => ps.reduce((s, p) => s + TAME[p.kind].dmg * might(p) / TAME[p.kind].cd * GUARD_SECS, 0),
+    export: () => list.map(({ id, kind, name, x, y, z, yaw, sz, sd, hp, kills, fed, mode, post, down }) => ({ id, kind, name, x, y, z, yaw, sz, sd, hp, kills, fed, mode, post, down })),
+
+    // e: dt; x, z: you; ashore: whether you are on land; foes: what is after you or yours [{ x, z, r, dead }]; dry(x, z): ground to stand on; ground(x, z): its height;
+    // stop(x, y, z, nx, nz): how far walls let it go, as [x, z]; bite(foe, damage, pet)
+    step(e) {
+      for (const [i, p] of list.entries()) {
+        const T = TAME[p.kind], { dt } = e; p.fed = max(0, p.fed - dt);
+        const dYou = hypot(e.x - p.x, e.z - p.z), heel = p.mode === 'follow';
+        if (heel && e.ashore && !p.down && (dYou > 45 || p.stuck > 3)) { // it finds its own way round
+          for (let k = 0; k < 8; k++) { const a = i * 2 + k * TAU / 8, x = e.x + cos(a) * 3, z = e.z + sin(a) * 3; if (e.dry(x, z)) { p.x = x; p.z = z; p.foe = null; p.stuck = 0; break; } }
+        }
+        if (dYou > 130) continue; // out of sight it only waits
+        p.cd = max(0, p.cd - dt); p.lunge = max(0, p.lunge - dt * 2.4); p.calm += dt; p.gait = 0; p.y = e.ground(p.x, p.z);
+        if (p.down) continue;
+        if (p.fed > 0 && p.calm > 8) p.hp = min(p.maxHp, p.hp + dt);
+        const [cx, cz] = heel ? [e.x, e.z] : p.post, watch = WATCH[p.mode];
+        if (p.foe && (p.foe.dead || !e.foes.includes(p.foe) || hypot(p.foe.x - cx, p.foe.z - cz) > watch * 1.4)) p.foe = null;
+        if (!p.foe && p.fed > 0) { let near = 1e9; for (const m of e.foes) { const d = hypot(m.x - p.x, m.z - p.z); if (!m.dead && d < near && hypot(m.x - cx, m.z - cz) < watch) { near = d; p.foe = m; } } }
+        let tx = cx, tz = cz, gap = 0.8, speed = 3;
+        if (p.foe) { tx = p.foe.x; tz = p.foe.z; gap = REACH * 0.7 + (p.foe.r || 0.5) * 0.5; speed = T.speed; }
+        else if (heel) { gap = 3 + i * 0.9; speed = dYou > 12 ? 11 : dYou > 6 ? 6.5 : 4; }
+        const dx = tx - p.x, dz = tz - p.z, d = hypot(dx, dz) || 1e-3;
+        if (p.foe || d > gap) { const by = ((atan2(dz, dx) - p.yaw) % TAU + TAU + PI) % TAU - PI; p.yaw += clamp(by, -9 * dt, 9 * dt); }
+        if (p.foe && d < REACH + (p.foe.r || 0.5) && p.cd <= 0) { p.cd = T.cd; p.lunge = 1; p.calm = 0; e.bite(p.foe, Math.round(T.dmg * might(p)), p); }
+        if (d <= gap) { p.stuck = 0; continue; }
+        const go = min(speed * dt, d - gap); let went = 0;
+        for (const s of [0, 0.7, -0.7, 1.4, -1.4]) {
+          const a = atan2(dz, dx) + s, nx = p.x + cos(a) * go, nz = p.z + sin(a) * go; if (!e.dry(nx, nz)) continue;
+          const [sx, sz] = e.stop(p.x, p.y, p.z, nx, nz); went = hypot(sx - p.x, sz - p.z); p.x = sx; p.z = sz; if (went > go * 0.4) break;
+        }
+        p.gait = went > go * 0.2 ? (speed > 5 ? 2.2 : 1.1) : 0; p.y = e.ground(p.x, p.z);
+        p.stuck = heel && d > 6 && went < go * 0.4 ? p.stuck + dt : max(0, p.stuck - dt);
+      }
+    },
+  };
+}
+// how the shader is told (vsPredator in wgsl.js)
+export const posePet = (p, B, o) => { B[o] = p.x; B[o + 1] = 0; B[o + 2] = p.z; B[o + 3] = -1 - (p.lunge > 0 ? 1 - p.lunge : 0); B[o + 4] = p.yaw; B[o + 5] = p.gait; B[o + 6] = p.sz; B[o + 7] = p.sd; };

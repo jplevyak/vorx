@@ -66,6 +66,7 @@ import { batter, between, hpOf, matOf, regrow, repairCost, soundness, stopAt } f
 import { SWIM } from './game/skills.js';
 import { useBed, wakeIn, wakeText } from './game/beds.js';
 import { DUSK, FIGHT_IN, LEAVE_AT, createRaids, crossed, reckon, report, undaunted } from './game/raids.js';
+import { FOOD, MAX_PETS, TAME, canTame, createPets, posePet } from './game/pets.js';
 import { createRelics } from './game/relics.js';
 import { cure, paceOf, strike, tickStatus } from './game/status.js';
 import { ITEMS, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
@@ -597,6 +598,8 @@ async function boot() {
   }
   // ---------------------------------------------------------------- night raids (game/raids.js)
   const startRaids = (saved) => createRaids(saved, { landH: footing, cardinalAt });
+  let pets = createPets(); // trained animals (game/pets.js)
+  const petHurt = (p, n) => { if (pets.hurt(p, n)) { player.showLoot(`🐾 ${p.name} is down! It will be up again at dawn`, 3.5); scheduleSave(); } };
   let raids = startRaids(), raiders = null, lastDay = null, news = null; // raiders: those in the field, when it is fought in earnest
   const baseWay = (p) => (hypot(p.x - F[CX], p.z - F[CZ]) < 60 ? 'here' : `to the ${wayTo(p.x - F[CX], p.z - F[CZ])}`);
   const tell = (text) => { news = text; }; // once what is being said has been. A function is asked then, from where you are by that time
@@ -612,11 +615,13 @@ async function boot() {
   function reckonRaid() { // without the player: what is left of them against the defences
     const p = raids.plan; if (!p) return;
     const force = raiders ? raiders.filter((m) => !m.dead).map((m) => ({ id: m.mobId, stars: m.stars, hp: m.hp })) : p.force;
-    const r = reckon(p, force, buildings, (b) => (lastGrid.nodeGrid?.get(b.id)?.eff || 0) >= 0.2, Math.random);
+    const guards = pets.guards(p.x, p.z, p.r), r = reckon(p, force, buildings, (b) => (lastGrid.nodeGrid?.get(b.id)?.eff || 0) >= 0.2, Math.random, pets.strength(guards));
+    if (r.came) for (const g of guards) g.hp = max(1, round(g.hp * 0.6));
     if (r.lost.length) { for (const b of r.lost) buildings.splice(buildings.indexOf(b), 1); rebuildBuildingBuffers(); }
     endRaid(force.length ? () => report(r, baseWay(p)) : null);
   }
   function frameRaids() {
+    if (lastDay !== null && crossed(lastDay, dayTime, DAWN)) pets.dawn();
     if (news && !(player.state.lootTimer > 0)) { player.showLoot(typeof news === 'function' ? news() : news, 7); news = null; }
     if (lastDay !== null && crossed(lastDay, dayTime, DUSK) && dayTime < 0.9) {
       const p = duskFalls(); if (p) { tell(`🥁 ${p.force.length} raiders are gathering near your base ${baseWay(p)}. They will come tonight`); playSfx('growl'); }
@@ -805,7 +810,7 @@ async function boot() {
     for (let left = secs; left > 0; left--) { weather.step(min(left, 1), F[CX], F[CZ]); tickFires(1, true); }
     growTrees(secs); clouds.redraw(); dayTime = DAWN;
     if (crossed(before, DAWN, DUSK)) duskFalls();
-    reckonRaid(); lastDay = dayTime;
+    pets.pass(secs); reckonRaid(); pets.dawn(); lastDay = dayTime;
     st.fed = max(0, st.fed - secs * 0.4); st.wet = max(0, st.wet - secs * 0.35);
   }
   function tickFires(dt, asleep = false) {
@@ -990,7 +995,7 @@ async function boot() {
   const combatAI = createCombatAI({
     device, queue: Q, BU, player, playSfx,
     onDamageFlash: (v) => { player.state.damagePulse = max(player.state.damagePulse || 0, v); },
-    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who),
+    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who), onPet: (p, n) => { petHurt(p, n); playSfx('bite'); },
   });
   const { dynMobs, enemyBolts, dynMobBufs, spawnDynMob, spawnDevSpawner } = combatAI;
   const beltSegBuf = { n: 0, buf: null };
@@ -1023,7 +1028,7 @@ async function boot() {
   let windStr = weather.state.str;
   let sailPowerPct = 0;
   const PRED_INST = new Float32Array(8);
-  const nearPreds = [];
+  const nearPreds = [], petFoes = [], petRows = new Float32Array(8 * MAX_PETS), petBuf = device.createBuffer({ size: 32 * MAX_PETS, usage: BU.VERTEX | BU.COPY_DST });
   let predAtkCd = 0;
   const dev = { creative: false, fly: false, noclip: false, god: false, speed: 1, debug: false };
   let devOpen = false;
@@ -1245,7 +1250,7 @@ async function boot() {
       buildings,
       explored: packCells(explored),
       weather: weather.export(),
-      burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(),
+      burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), pets: pets.export(),
     });
     if (toast) { player.showLoot('💾 Game Saved', 1.6); hudUI.sync(); }
   };
@@ -2301,6 +2306,10 @@ async function boot() {
       r.setPipeline(pDeer); for (let k = 0; k < 2; k++) for (const c of vis) if (c.deer[k].n) { r.setVertexBuffer(1, c.deer[k].buf); r.drawIndexed(DEER[k].ib.length, c.deer[k].n, DEER[k].i0, DEER[k].v0, 0); }
       r.setPipeline(pShoreCrab); for (const c of vis) drawCrawlers(r, c.shoreCrabs, 0);
       r.setPipeline(pWolf); for (const c of vis) if (c.wolves.n) { r.setVertexBuffer(1, c.wolves.buf); r.drawIndexed(WOLF.ib.length, c.wolves.n, WOLF.i0, WOLF.v0, 0); }
+      for (const [i, p] of pets.list.entries()) {
+        if (hypot(p.x - F[CX], p.z - F[CZ]) > 140) continue;
+        const M = p.kind === 'wolf' ? WOLF : LEOPARD; r.setPipeline(p.kind === 'wolf' ? pWolf : pLeopard); r.setVertexBuffer(1, petBuf); r.drawIndexed(M.ib.length, 1, M.i0, M.v0, i);
+      }
       if (dayTime < 0.25 || dayTime > 0.73) {
         r.setPipeline(pCoconut); for (const c of vis) drawCrawlers(r, c.coconutCrabs, 2);
       }
@@ -2483,6 +2492,7 @@ async function boot() {
   function scareHerd(ch, f) { for (const o of ch.fauna) if (o !== f && !o.dead && o.kind === f.kind) { const p = faunaPos(o, F[TIME]); if (hypot(p[0] - f.ai.x, p[2] - f.ai.z) < PREY[f.kind].herd) alarm(o, wake(o)); } }
   // an animal has been hit and lives: from a distance, or within its own reach
   function struck(ch, f) {
+    if (TAME[f.kind]) f.trust = f.calm = 0; // so much for making friends
     const p = faunaPos(f, F[TIME]), d = hypot(p[0] - F[CX], p[2] - F[CZ]);
     if (HUNTERS[f.kind]) provoke(ch, f);
     else if (PREY[f.kind]) { hurtPrey(f, wake(f), d < PREY[f.kind].reach + 0.8, Math.random); scareHerd(ch, f); }
@@ -2532,6 +2542,35 @@ async function boot() {
       if (what === 'home' || (a.state === 'home' && hypot(a.x - e.x, a.z - e.z) > 90)) { f.ai = null; PRED_INST.set([f.ax, f.ay, f.az, f.R, f.ph, f.spd, f.sz, f.sd]); } else poseHunter(f, a, PRED_INST);
       list.data.set(PRED_INST, f.instIdx * 8); Q.writeBuffer(list.buf, f.instIdx * 32, PRED_INST);
     }
+  }
+
+  // ---------------------------------------------------------------- trained animals (game/pets.js)
+  function offerMeat(ch, f) {
+    const T = TAME[f.kind];
+    if (pets.list.length >= MAX_PETS) { player.setStatus(`You can keep ${MAX_PETS} animals`, 1.8); return; }
+    if (!player.consumeIngredients({ [FOOD]: 1 })) { player.setStatus('It would take raw meat', 1.8); return; }
+    f.trust = (f.trust || 0) + 1; f.calm = 9; playSfx('chop');
+    if (f.trust < T.need) { player.setStatus(`🍖 It eats, watching you (${f.trust}/${T.need})`, 2); hudUI.sync(); return; }
+    const [x, , z] = faunaPos(f, F[TIME]), p = pets.add(f, x, landH(x, z), z);
+    removeNodeFromChunk(ch, f); hurting.delete(f); aimTarget = null; hudUI.setTarget(null);
+    player.gainSkillXp('combat', 30); player.showLoot(`🐾 ${p.name} the ${T.name} is yours! It follows you now`, 4); playSfx('growl'); hudUI.sync(); scheduleSave();
+  }
+  function petOrder(p) {
+    if (p.down) { player.setStatus(`${p.name} needs rest until dawn`, 1.6); return; }
+    if (pets.wants(p) && player.consumeIngredients({ [FOOD]: 1 })) { pets.feed(p); playSfx('chop'); player.setStatus(`🍖 ${p.name} eats`, 1.6); hudUI.sync(); }
+    else player.setStatus(pets.order(p) === 'guard' ? `🛡️ ${p.name} will guard this place` : `🐾 ${p.name} follows you`, 1.8);
+    scheduleSave();
+  }
+  const petDry = (x, z) => footing(x, z) > 0.2;
+  function framePets(dt, bite) {
+    if (!pets.list.length) return;
+    petFoes.length = 0;
+    for (const m of dynMobs) if (!m.dead && (m.aggro || m.raid) && m.role !== 'swoop') petFoes.push(m);
+    for (const [ch, f] of nearPreds) if (!f.dead && f.ai && !(f.calm > 0) && f.ai.state !== 'return') { const w = (f.asFoe ||= { r: 0.6, wild: f }); w.x = f.ai.x; w.z = f.ai.z; w.dead = f.dead; w.ch = ch; petFoes.push(w); }
+    pets.step({ dt: min(dt, 0.05), x: F[CX], z: F[CZ], ashore: !!F[WALK] && !sailingRaft && footing(F[CX], F[CZ]) > 0.2, foes: petFoes, dry: petDry, ground: footing, bite,
+      stop: (x, y, z, nx, nz) => stopAt(buildings, x, y, z, nx, nz, 0.45) });
+    for (const [i, p] of pets.list.entries()) posePet(p, petRows, i * 8);
+    Q.writeBuffer(petBuf, 0, petRows, 0, pets.list.length * 8);
   }
 
   const standClear = (x, y, z) => { const c = chunkAt(x, z); return propDChunk(c, x, y, z) < -0.2 && buildingsD(buildings, x, y, z) < -0.3; };
@@ -2792,6 +2831,11 @@ async function boot() {
     if (oy < 5) {
       const s = shellOnLine(chunksNear(ox, oz), [ox, oy, oz], [dx, dy, dz], min(bestT + 0.3, 4.5));
       if (s) { bestT = s.dist; best = { chunk: null, dist: s.dist, node: { id: `shell${s.kind}:${s.at}`, type: 'shell', name: ITEMS[s.item].name, hp: 1, maxHp: 1, shell: s } }; }
+    }
+    for (const p of pets.list) {
+      if (p.foe) continue; // not in your way in a fight
+      const bx = p.x - ox, by = p.y + 0.6 * p.sz - oy, bz = p.z - oz, along = bx * dx + by * dy + bz * dz; if (along < 0.2 || along > min(bestT, 6)) continue;
+      if (bx * bx + by * by + bz * bz - along * along < 0.6) { bestT = along; p.hint = pets.hint(p, player.hasIngredients({ [FOOD]: 1 })); best = { chunk: null, node: p, dist: along }; }
     }
     for (let i = 0; i < dynMobs.length; i++) {
       const m = dynMobs[i];
@@ -3451,12 +3495,13 @@ async function boot() {
     }
     if (aimTarget?.node.type === 'flotsam') { if (player.consumeSwing(2, 0.4)) { triggerVmSwing(def, true); searchFlotsam(aimTarget.node.flotsam); } return; }
     if (aimTarget?.node.type === 'shell') { if (player.state.actionCooldown <= 0) { triggerVmSwing(def, true); pickShell(aimTarget.node.shell); } return; }
+    if (aimTarget?.node.type === 'pet' && !def.ammoType && def.kind !== 'wand') return; // never at your own
     if (aimTarget?.node.type === 'fish') { catchFish(aimTarget.node, def); return; }
     if (aimTarget?.node.type === 'bird' && def.kind !== 'wand') {
       if (player.consumeSwing(def.staCost ?? 7, def.atkSpeed ?? 0.30)) { triggerVmSwing(def, true); shotBird(aimTarget.node.bird); aimTarget = null; hudUI.setTarget(null); }
       hudUI.sync(); return;
     }
-    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'harbor' && aimTarget.node.type !== 'landmark' && aimTarget.node.type !== 'sanctum_forge' && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'campfire' && aimTarget.node.type !== 'hearth' && aimTarget.node.type !== 'culinary_forge' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'boat' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'door' && aimTarget.node.type !== 'bed' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin' && aimTarget.node.type !== 'skeleton') {
+    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'pet' && aimTarget.node.type !== 'harbor' && aimTarget.node.type !== 'landmark' && aimTarget.node.type !== 'sanctum_forge' && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'campfire' && aimTarget.node.type !== 'hearth' && aimTarget.node.type !== 'culinary_forge' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'boat' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'door' && aimTarget.node.type !== 'bed' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin' && aimTarget.node.type !== 'skeleton') {
       const { chunk, node } = aimTarget;
       if (def.id === 'hands' && canPick(node)) { player.state.actionCooldown = 0.3; triggerVmSwing(def, true); pickFruit(chunk, node); return; }
       if (node.type === 'tree' && def.id === 'hands') {
@@ -3751,7 +3796,7 @@ async function boot() {
   $('btn-export').onclick = async () => {
     const rec = await writeSave({
       seed: WORLD_SEED, land: LAND, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
-      player: player.exportState(), buildings, explored: packCells(explored), weather: weather.export(), burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(),
+      player: player.exportState(), buildings, explored: packCells(explored), weather: weather.export(), burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), pets: pets.export(),
     });
     if (!rec) return;
     const blob = new Blob([JSON.stringify(rec, null, 2)], { type: 'application/json' });
@@ -3886,6 +3931,8 @@ async function boot() {
             board(aimTarget.node.building);
             break;
           }
+          if (!invOpen && aimTarget?.node?.type === 'pet') { petOrder(aimTarget.node); break; }
+          if (!invOpen && aimTarget?.node?.type === 'fauna' && aimTarget.dist < 6 && canTame(aimTarget.node)) { offerMeat(aimTarget.chunk, aimTarget.node); break; }
           if (!invOpen && aimTarget?.node?.type === 'shell') { pickShell(aimTarget.node.shell); break; }
           if (!invOpen && aimTarget?.node?.type === 'flotsam') { searchFlotsam(aimTarget.node.flotsam); break; }
           if (!invOpen && (aimTarget?.node?.type === 'ruin' || aimTarget?.node?.type === 'skeleton')) {
@@ -4701,9 +4748,16 @@ async function boot() {
           f.ai = { state: 'chase', x: p[0], y: p[1] - midY(f), z: p[2], yaw: ang, timer: 0, lungeT: 0, didHit: false, gait: 2.2, walked: 0, rear: 0 };
           if (predAtkCd <= 0) { playSfx('growl'); predAtkCd = 0.65; }
         };
+        framePets(dt, (foe, n, p) => {
+          const f = foe.wild, m = f || foe; m.hp = max(0, m.hp - strike(m, n, FAUNA[p.kind].atk).dmg); playSfx('bite');
+          if (f) { if (m.fx) hurting.set(f, foe.ch); if (m.hp <= 0) killFauna(foe.ch, f); } else { m.aggro ||= !m.raid; if (Math.random() < 0.6) { m.foe = p; m.foeT = 3; } if (m.hp <= 0) killDynMob(m); }
+          if (m.hp <= 0) { foe.dead = true; pets.won(p); }
+        });
         const time = dt;
         for (const [ch, f] of nearPreds) {
+          if (f.dead) continue;
           const dt = time * paceOf(f);
+          if (f.calm > 0 && f.ai) { f.calm -= dt; f.ai.state = f.calm > 0 ? 'calm' : 'chase'; f.ai.gait = 0; f.ai.lungeT = 0; } // busy with what you gave it
           let px, pz;
           if (f.ai) {
             px = f.ai.x; pz = f.ai.z;
@@ -5121,7 +5175,7 @@ async function boot() {
     if (isleAt(F[CX], F[CZ]) > 0 && F[CY] < landH(F[CX], F[CZ])) { F[GND] = landH(F[CX], F[CZ]); F[CY] = F[GND] + EYE; F[WALK] = 1; } // an island has risen where they were at sea
     if (typeof saved.dayTime === 'number') dayTime = saved.dayTime;
     if (saved.weather) { weather = createWeather(WORLD_SEED, saved.weather); weather.step(0.01, F[CX], F[CZ]); }
-    burning = startBurning(saved.burnt); orchard = startOrchard(saved.picked); planting = startPlanting(saved.planted); flotsam = startFlotsam(saved.flotsam); raids = startRaids(saved.raids);
+    burning = startBurning(saved.burnt); orchard = startOrchard(saved.picked); planting = startPlanting(saved.planted); flotsam = startFlotsam(saved.flotsam); raids = startRaids(saved.raids); pets = createPets(saved.pets);
     player.loadState(saved.player);
     if (Array.isArray(saved.buildings)) {
       buildings = saved.buildings; buildings.forEach(cleanFire);

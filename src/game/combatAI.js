@@ -26,7 +26,7 @@ export function walkTo(m, x, z) {
   const [cx, cz] = upCliff(m.x, m.z, x, z); [m.x, m.z] = roundRocks(m.x, m.z, cx, cz, m);
 }
 
-export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {} }) {
+export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {} }) {
   const dynMobs = [];
   const enemyBolts = [];
   let dynMobSeq = 1;
@@ -185,6 +185,10 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           hit(m.dmg, m.atk, `${m.name} swept down on you!`);
           onDamageFlash(1.0); playSfx('bite');
         }
+      } else if (m.foe && !m.foe.down && (m.foeT -= dt) > 0 && hypot(m.foe.x - m.x, m.foe.z - m.z) < 7) { // turned on the animal that bit it (pets.js)
+        const ex = m.foe.x - m.x, ez = m.foe.z - m.z, d = hypot(ex, ez) || 1; m.yaw = atan2(ex, ez);
+        if (d > 1.6) go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt);
+        if (m.atkT <= 0 && d < 2.8) { onPet(m.foe, m.dmg, m); m.atkT = m.cd; m.swingT = m.swingDur = 0.42; }
       } else if (m.aggro && dP > 0.1) {
         const nx = dxP / dP, nz = dzP / dP;
         const tx = -nz * (m.strafeDir || 1), tz = nx * (m.strafeDir || 1);
@@ -285,7 +289,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           }
         }
       }
-      if (m.raid && !m.aggro && m.role !== 'swoop') { // raids.js: at the nearest of the walls
+      if (m.raid && !m.aggro && !(m.foeT > 0) && m.role !== 'swoop') { // raids.js: at the nearest of the walls
         if ((m.seekT = (m.seekT || 0) - dt) <= 0 || !buildings().includes(m.prey)) { m.seekT = 2; m.prey = target(buildings(), m.raid, m.x, m.z); }
         const b = m.prey, ex = b ? b.x - m.x : 0, ez = b ? b.z - m.z : 0, d = hypot(ex, ez) || 1;
         if (b) {

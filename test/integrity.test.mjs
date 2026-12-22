@@ -60,6 +60,7 @@ import { FED, MEALS } from '../src/game/hunger.js';
 import { JUICE, WET } from '../src/game/thirst.js';
 import { CARRY, cleanCarry } from '../src/game/carriers.js';
 import { CRAB_GAIT, SHELL_ITEMS, crawlPos, fishOnLine, fishPos, shellOnLine } from '../src/world/shoal.js';
+import { MAX_PETS, TAME, canTame, createPets, might, offerText } from '../src/game/pets.js';
 import { approach, createRaids, crossed, findBases, reckon, report, undaunted } from '../src/game/raids.js';
 import { MAX_BEDS, readBeds, useBed, wakeIn, wakeText } from '../src/game/beds.js';
 import { SWIM, computeSkillBonuses } from '../src/game/skills.js';
@@ -1907,5 +1908,44 @@ describe('raids by night', () => {
     const m = ai.spawnDynMob('goblin_grunt', x + 14, 0, 1, null, 0); m.raid = { x, z: 0, r: 6 };
     const run = (px, secs) => { for (let i = 0; i < secs * 30; i++) ai.tick({ dt: 1 / 30, tNow: i / 30, px, py: landH(x, 0) + 1.6, pz: 0, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` }); };
     run(x - 70, 25); assert.equal(hits, 0); assert.ok(blows > 5 && !list.length, `${blows} blows`); run(m.x + 3, 8); assert.ok(hits > 0);
+  });
+});
+
+describe('trained animals', () => {
+  const wild = (kind = 'wolf', o = {}) => ({ id: `${kind}1`, kind, hp: 20, maxHp: 85, ai: { yaw: 0 }, sz: 1, sd: 0.4, ...o }), land = { dry: () => true, ground: () => 2, stop: (x, y, z, nx, nz) => [nx, nz], bite() {} };
+  const run = (pets, secs, o = {}) => { const e = { ...land, dt: 1 / 30, x: 0, z: 0, ashore: true, foes: [], ...o }; for (let i = 0; i < secs * 30; i++) { o.each?.(e, i / 30); pets.step(e); } };
+  it('come over only when worn down', () => {
+    assert.ok(canTame(wild())); assert.ok(!canTame(wild('wolf', { hp: 80 })) && !canTame(wild('deer')) && !canTame(wild('wolf', { dead: true })) && !canTame(wild('wolf', { ai: null })));
+    assert.match(offerText(wild('wolf', { trust: 1 })), /1\/3/); assert.match(offerText(wild('leopard', { hp: 85 })), /down/); assert.equal(offerText(wild('deer')), '');
+    for (const k in TAME) assert.ok(FAUNA[k]);
+  });
+  it('follow, keep a post, go round what they cannot cross, and catch up', () => {
+    const pets = createPets(), p = pets.add(wild(), 20, 2, 0); assert.ok(p.name && !createPets([]).list.length);
+    run(pets, 6); assert.ok(Math.hypot(p.x, p.z) < 4, `${p.x} ${p.z}`);
+    assert.equal(pets.order(p), 'guard'); const at = [p.x, p.z]; run(pets, 8, { x: 40 }); assert.ok(Math.hypot(p.x - at[0], p.z - at[1]) < 1.5);
+    pets.order(p); run(pets, 0.1, { x: 90 }); assert.ok(Math.hypot(p.x - 90, p.z) < 5, 'catches up'); run(pets, 1, { x: 0, ashore: false }); assert.ok(p.x > 50, 'but not on to a boat');
+    p.x = 20; p.z = 0; run(pets, 12, { stop: (x, y, z, nx, nz) => (nx < 10 && x >= 10 ? [x, z] : [nx, nz]) }); assert.ok(p.x < 10, 'a closed door does not keep it from you for good');
+  });
+  it('fight what comes, unless starving, and grow stronger', () => {
+    const pets = createPets(), p = pets.add(wild(), 1, 2, 0); p.hp = p.maxHp; const foe = { x: 12, z: 0, r: 0.7, hp: 100, dead: false }, far = { x: 60, z: 0, r: 0.7, dead: false };
+    const bite = (f, n, q) => { f.hp -= n; if (f.hp <= 0) { f.dead = true; pets.won(q); } };
+    p.fed = 0; run(pets, 5, { foes: [foe, far], bite }); assert.equal(foe.hp, 100); pets.feed(p); run(pets, 12, { foes: [foe, far], bite }); assert.ok(foe.dead && far.hp === undefined); assert.equal(p.kills, 1); assert.ok(p.maxHp > TAME.wolf.hp);
+    p.kills = 500; assert.equal(might(p), 2); assert.ok(pets.hurt(p, 9999) && p.down && !pets.hurt(p, 5)); const x = p.x; run(pets, 3, { x: 20 }); assert.equal(p.x, x); pets.dawn(); assert.ok(!p.down && p.hp > 0);
+  });
+  it('are fed, saved, and defend a base in a raid nobody sees', () => {
+    const pets = createPets(), p = pets.add(wild('leopard'), 3, 2, 3); assert.ok(pets.wants(p)); assert.match(pets.hint(p, true), /Feed/); pets.feed(p); pets.feed(p); pets.feed(p); assert.ok(!pets.wants(p)); assert.match(pets.hint(p, true), /Guard Here/);
+    assert.equal(pets.guards(0, 0, 9).length, 0, 'one that follows you is with you'); pets.order(p); assert.equal(pets.guards(0, 0, 9).length, 1); assert.equal(pets.guards(300, 0, 9).length, 0);
+    const q = createPets(JSON.parse(JSON.stringify(pets.export()))); assert.deepEqual(q.export(), pets.export()); assert.equal(createPets([{ kind: 'dragon', x: 0, z: 0 }, null, ...Array(9).fill({ kind: 'wolf', x: 0, z: 0 })]).list.length, MAX_PETS);
+    const plan = { x: 0, z: 0, r: 9, ring: 1, cap: 3, broken: 0, sx: 30, sz: 0, force: ['goblin_brute', 'goblin_grunt', 'goblin_grunt'].map((id) => ({ id, stars: 0 })) };
+    const walls = Array.from({ length: 9 }, (_, i) => ({ id: `w${i}`, type: 'wall', x: i - 4, y: 2, z: 0, rot: 0, matTier: 'wood', hp: 100 })), r = reckon(plan, plan.force, walls, () => false, () => 0.5, pets.strength(pets.guards(0, 0, 9)));
+    assert.ok(r.stopped > 0); assert.match(report(r, 'here'), /your animals stopped/i); pets.pass(5000); assert.equal(p.fed, 0); assert.equal(pets.guards(0, 0, 9).length, 0, 'nor does one that starves');
+  });
+  it('draw the enemy off you', () => {
+    let x = 0; while ([[-8, 0], [8, 0], [0, 8], [0, -8]].some(([a, c]) => landH(x + a, c) < 2 || Math.abs(landH(x + a, c) - landH(x, 0)) > 2)) { x += 20; assert.ok(x < 20000); }
+    const player = createPlayer(); let me = 0, pet = 0; player.takeDamage = () => { me++; };
+    const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player, playSfx() {}, onDamageFlash() {}, onPet: () => { pet++; } });
+    const m = ai.spawnDynMob('goblin_brute', x + 5, 0, 1, null, 0); m.rangedCd = 99; m.foe = { x: x + 6, z: 1, down: false }; m.foeT = 8;
+    for (let i = 0; i < 180; i++) ai.tick({ dt: 1 / 30, tNow: i / 30, px: x, py: landH(x, 0) + 1.6, pz: 0, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` });
+    assert.equal(me, 0); assert.ok(pet >= 2); m.foe.down = true; for (let i = 0; i < 180; i++) ai.tick({ dt: 1 / 30, tNow: i / 30, px: x, py: landH(x, 0) + 1.6, pz: 0, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (a, b) => `${a},${b}` }); assert.ok(me > 0);
   });
 });
