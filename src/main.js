@@ -66,7 +66,7 @@ import { batter, between, hpOf, matOf, regrow, repairCost, soundness, stopAt } f
 import { SWIM } from './game/skills.js';
 import { useBed, wakeIn, wakeText } from './game/beds.js';
 import { DUSK, FIGHT_IN, LEAVE_AT, createRaids, crossed, reckon, report, undaunted } from './game/raids.js';
-import { FOOD, MAX_PETS, TAME, canTame, createPets, posePet } from './game/pets.js';
+import { FOOD, MAX_PETS, TAME, canTame, createPets, posePet, quarry, turnOn } from './game/pets.js';
 import { createRelics } from './game/relics.js';
 import { cure, paceOf, strike, tickStatus } from './game/status.js';
 import { ITEMS, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
@@ -2561,6 +2561,12 @@ async function boot() {
     else player.setStatus(pets.order(p) === 'guard' ? `🛡️ ${p.name} will guard this place` : `🐾 ${p.name} follows you`, 1.8);
     scheduleSave();
   }
+  let letGo = null; // the one you have asked once to let go, and when
+  function petRelease(p) {
+    if (p.down) { player.setStatus(`${p.name} needs rest until dawn`, 1.6); return; }
+    if (letGo?.p !== p || performance.now() - letGo.at > 4000) { letGo = { p, at: performance.now() }; player.setStatus(`Press X again to let ${p.name} go for good`, 4); return; }
+    letGo = null; pets.release(p); aimTarget = null; hudUI.setTarget(null); player.setStatus(`🐾 ${p.name} goes back to the wild`, 2.5); scheduleSave();
+  }
   const petDry = (x, z) => footing(x, z) > 0.2;
   function framePets(dt, bite) {
     if (!pets.list.length) return;
@@ -2833,7 +2839,7 @@ async function boot() {
       if (s) { bestT = s.dist; best = { chunk: null, dist: s.dist, node: { id: `shell${s.kind}:${s.at}`, type: 'shell', name: ITEMS[s.item].name, hp: 1, maxHp: 1, shell: s } }; }
     }
     for (const p of pets.list) {
-      if (p.foe) continue; // not in your way in a fight
+      if (p.foe || p.mode === 'leave') continue; // not in your way in a fight
       const bx = p.x - ox, by = p.y + 0.6 * p.sz - oy, bz = p.z - oz, along = bx * dx + by * dy + bz * dz; if (along < 0.2 || along > min(bestT, 6)) continue;
       if (bx * bx + by * by + bz * bz - along * along < 0.6) { bestT = along; p.hint = pets.hint(p, player.hasIngredients({ [FOOD]: 1 })); best = { chunk: null, node: p, dist: along }; }
     }
@@ -4104,6 +4110,7 @@ async function boot() {
           }
           else if (e.code === 'ArrowLeft' && buildLocked) { e.preventDefault(); nudgeBuild(0, -1); }
           else if (e.code === 'ArrowRight' && buildLocked) { e.preventDefault(); nudgeBuild(0, 1); }
+          else if (e.code === 'KeyX' && !e.repeat && !invOpen && aimTarget?.node?.type === 'pet') { petRelease(aimTarget.node); }
           else if (e.code === 'KeyX' && player.getSelectedDef()?.kind === 'build') { dismantleAimedBuilding(); }
           else if (e.code === 'BracketLeft') { dayTime = (dayTime - 0.04 + 1) % 1; }
           else if (e.code === 'BracketRight') { dayTime = (dayTime + 0.04) % 1; }
@@ -4750,7 +4757,7 @@ async function boot() {
         };
         framePets(dt, (foe, n, p) => {
           const f = foe.wild, m = f || foe; m.hp = max(0, m.hp - strike(m, n, FAUNA[p.kind].atk).dmg); playSfx('bite');
-          if (f) { if (m.fx) hurting.set(f, foe.ch); if (m.hp <= 0) killFauna(foe.ch, f); } else { m.aggro ||= !m.raid; if (Math.random() < 0.6) { m.foe = p; m.foeT = 3; } if (m.hp <= 0) killDynMob(m); }
+          if (f) { turnOn(f, p, 5); if (m.fx) hurting.set(f, foe.ch); if (m.hp <= 0) killFauna(foe.ch, f); } else { m.aggro ||= !m.raid; turnOn(m, p, 3); if (m.hp <= 0) killDynMob(m); }
           if (m.hp <= 0) { foe.dead = true; pets.won(p); }
         });
         const time = dt;
@@ -4797,23 +4804,25 @@ async function boot() {
           };
 
           const wasX = ai.x, wasZ = ai.z;
+          const prey = quarry(f, ai.x, ai.z, dt, 14), qx = prey ? prey.x : F[CX], qz = prey ? prey.z : F[CZ], keen = !!prey || canAggro; // you, or the animal of yours that bit it
+          const dPrey = prey ? hypot(qx - ai.x, qz - ai.z) : dPlayer;
           if (ai.state === 'chase') {
             ai.lungeT = 0; ai.gait = 2.2;
-            if (!canAggro || dPlayer > 48 || dHome > 68) {
+            if (!keen || dPrey > 48 || dHome > 68) {
               ai.state = 'return';
-            } else if (dPlayer <= 3.8) {
+            } else if (dPrey <= 3.8) {
               ai.state = 'telegraph';
               ai.timer = 0.35;
               ai.gait = 0;
-              ai.yaw = atan2(F[CZ] - ai.z, F[CX] - ai.x);
+              ai.yaw = atan2(qz - ai.z, qx - ai.x);
             } else {
-              steerToward(F[CX], F[CZ], runSpd, 7.0);
+              steerToward(qx, qz, runSpd, 7.0);
             }
           } else if (ai.state === 'telegraph') {
             ai.gait = 0; ai.lungeT = 0;
-            ai.yaw = atan2(F[CZ] - ai.z, F[CX] - ai.x);
+            ai.yaw = atan2(qz - ai.z, qx - ai.x);
             ai.timer -= dt;
-            if (!canAggro) ai.state = 'return';
+            if (!keen) ai.state = 'return';
             else if (ai.timer <= 0) {
               ai.state = 'lunge';
               ai.timer = 0.42;
@@ -4827,11 +4836,11 @@ async function boot() {
             const nx = ai.x + cos(ai.yaw) * 8.6 * dt;
             const nz = ai.z + sin(ai.yaw) * 8.6 * dt;
             if (landH(nx, nz) > -0.35) [ai.x, ai.z] = stopAt(buildings, ai.x, ai.y, ai.z, nx, nz, 0.45);
-            if (!ai.didHit && ai.lungeT >= 0.35 && canAggro && hypot(F[CX] - ai.x, F[CZ] - ai.z) < 2.8 && !between(buildings, ai.x, ai.y + 0.8, ai.z, F[CX], F[CY] - 0.3, F[CZ])) {
+            if (!ai.didHit && ai.lungeT >= 0.35 && keen && hypot(qx - ai.x, qz - ai.z) < 2.8 && !between(buildings, ai.x, ai.y + 0.8, ai.z, qx, prey ? prey.y + 0.6 : F[CY] - 0.3, qz)) {
               ai.didHit = true;
               const dmg = f.kind === 'leopard' ? 18 : 12;
-              player.takeDamage(dmg, (n) => `${f.name} lunged! (-${n} HP)`, FAUNA[f.kind].atk);
-              playSfx('hurt');
+              if (prey) petHurt(prey, dmg); else player.takeDamage(dmg, (n) => `${f.name} lunged! (-${n} HP)`, FAUNA[f.kind].atk);
+              if (!prey) playSfx('hurt');
             }
             if (ai.timer <= 0) {
               ai.state = 'recover';
@@ -4842,9 +4851,9 @@ async function boot() {
             ai.lungeT = 0; ai.gait = 1.0;
             ai.timer -= dt;
             // Brief circling recovery before next chase/lunge
-            const sideA = atan2(F[CZ] - ai.z, F[CX] - ai.x) + (f.sd > 0.5 ? 1.15 : -1.15);
+            const sideA = atan2(qz - ai.z, qx - ai.x) + (f.sd > 0.5 ? 1.15 : -1.15);
             steerToward(ai.x + cos(sideA) * 4, ai.z + sin(sideA) * 4, 3.0, 5.0);
-            if (!canAggro) ai.state = 'return';
+            if (!keen) ai.state = 'return';
             else if (ai.timer <= 0) ai.state = 'chase';
           } else if (ai.state === 'return') {
             ai.lungeT = 0; ai.gait = 1.1;

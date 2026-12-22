@@ -60,7 +60,7 @@ import { FED, MEALS } from '../src/game/hunger.js';
 import { JUICE, WET } from '../src/game/thirst.js';
 import { CARRY, cleanCarry } from '../src/game/carriers.js';
 import { CRAB_GAIT, SHELL_ITEMS, crawlPos, fishOnLine, fishPos, shellOnLine } from '../src/world/shoal.js';
-import { MAX_PETS, TAME, canTame, createPets, might, offerText } from '../src/game/pets.js';
+import { MAX_PETS, TAME, canTame, createPets, might, offerText, quarry, turnOn } from '../src/game/pets.js';
 import { approach, createRaids, crossed, findBases, reckon, report, undaunted } from '../src/game/raids.js';
 import { MAX_BEDS, readBeds, useBed, wakeIn, wakeText } from '../src/game/beds.js';
 import { SWIM, computeSkillBonuses } from '../src/game/skills.js';
@@ -1939,6 +1939,16 @@ describe('trained animals', () => {
     const plan = { x: 0, z: 0, r: 9, ring: 1, cap: 3, broken: 0, sx: 30, sz: 0, force: ['goblin_brute', 'goblin_grunt', 'goblin_grunt'].map((id) => ({ id, stars: 0 })) };
     const walls = Array.from({ length: 9 }, (_, i) => ({ id: `w${i}`, type: 'wall', x: i - 4, y: 2, z: 0, rot: 0, matTier: 'wood', hp: 100 })), r = reckon(plan, plan.force, walls, () => false, () => 0.5, pets.strength(pets.guards(0, 0, 9)));
     assert.ok(r.stopped > 0); assert.match(report(r, 'here'), /your animals stopped/i); pets.pass(5000); assert.equal(p.fed, 0); assert.equal(pets.guards(0, 0, 9).length, 0, 'nor does one that starves');
+  });
+  it('can be let go, and walk off for good', () => {
+    const pets = createPets(), p = pets.add(wild(), 3, 2, 0), q = pets.add(wild('leopard'), 0, 2, 3); p.hp = p.maxHp; p.down = true; assert.ok(!pets.release(p)); p.down = false; assert.match(pets.hint(p, true), /\[X\] Let Go/);
+    assert.ok(pets.release(p)); assert.deepEqual(pets.export().map((o) => o.id), [q.id], 'not kept in a save'); const foe = { x: 4, z: 0, r: 0.5, hp: 50, dead: false }; let bites = 0;
+    run(pets, 3, { foes: [foe], bite: (f, n, by) => { if (by === p) bites++; } }); assert.ok(Math.hypot(p.x, p.z) > 15 && !bites); assert.equal(pets.list.length, 2);
+    run(pets, 6); assert.deepEqual(pets.list, [q]); assert.ok(p.gone); assert.ok(pets.add(wild(), 1, 2, 1) && pets.list.length === 2, 'its place is free');
+  });
+  it('are turned on by what they bite, for a while', () => {
+    const m = {}, p = { x: 3, z: 0 }; turnOn(m, p, 5, () => 0.9); assert.equal(quarry(m, 0, 0, 0.1, 14), null); turnOn(m, p, 5, () => 0.1); assert.equal(quarry(m, 0, 0, 0.1, 14), p);
+    assert.equal(quarry(m, 40, 0, 0.1, 14), null); p.down = true; assert.equal(quarry(m, 0, 0, 0.1, 14), null); p.down = false; p.gone = true; assert.equal(quarry(m, 0, 0, 0.1, 14), null); p.gone = false; assert.equal(quarry(m, 0, 0, 5, 14), null, 'then it is over');
   });
   it('draw the enemy off you', () => {
     let x = 0; while ([[-8, 0], [8, 0], [0, 8], [0, -8]].some(([a, c]) => landH(x + a, c) < 2 || Math.abs(landH(x + a, c) - landH(x, 0)) > 2)) { x += 20; assert.ok(x < 20000); }

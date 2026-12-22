@@ -11,12 +11,16 @@ export const TAME = {
 export const MAX_PETS = 3, FOOD = 'raw_meat';
 const FULL = 1080, MEAL = 540, HEAL = 40; // seconds a full belly lasts, and what one helping gives
 const WATCH = { follow: 16, guard: 24 };  // how far from you, or from its post, it takes on enemies
+const LEAVE = 7; // seconds one let go is still seen walking off
 const REACH = 2.2, GUARD_SECS = 10;       // m of a bite; how long one is reckoned to fight in a raid nobody sees
 const LEARN = 0.02, MOST = 2;             // stronger with each kill, up to twice what it was
 
 export const canTame = (f) => !!TAME[f.kind] && !f.dead && !!f.ai && f.hp <= f.maxHp * 0.5;
 export const offerText = (f) => (!TAME[f.kind] ? '' : canTame(f) ? `[E] Offer Raw Meat (${f.trust || 0}/${TAME[f.kind].need})` : 'Wear it down to tame it');
 export const might = (p) => min(MOST, 1 + p.kills * LEARN);
+// what an animal of yours has bitten often turns on it, for a while
+export const turnOn = (m, p, secs, rnd = Math.random) => { if (rnd() < 0.6) { m.foe = p; m.foeT = secs; } };
+export const quarry = (m, x, z, dt, far) => (m.foe && !m.foe.down && !m.foe.gone && (m.foeT -= dt) > 0 && hypot(m.foe.x - x, m.foe.z - z) < far ? m.foe : null);
 const top = (p) => Math.round(TAME[p.kind].hp * might(p));
 
 const NAMES = ['Ash', 'Bramble', 'Flint', 'Juno', 'Moss', 'Rook', 'Sable', 'Thistle', 'Wren', 'Ember', 'Koda', 'Nettle'];
@@ -27,10 +31,11 @@ export function createPets(saved, rnd = Math.random) {
     p.maxHp = top(p); p.hp = clamp(num(o.hp, p.maxHp), 0, p.maxHp);
     return Object.assign(p, { cd: 0, lunge: 0, gait: 0, calm: 0, stuck: 0, foe: null });
   };
-  const list = (Array.isArray(saved) ? saved : []).filter((o) => o && TAME[o.kind] && Number.isFinite(o.x) && Number.isFinite(o.z)).slice(0, MAX_PETS).map(make);
+  let list = (Array.isArray(saved) ? saved : []).filter((o) => o && TAME[o.kind] && Number.isFinite(o.x) && Number.isFinite(o.z)).slice(0, MAX_PETS).map(make);
   const hungry = (p) => p.fed < FULL * 0.5;
   return {
-    list, hungry,
+    get list() { return list; }, hungry,
+    release(p) { if (p.down) return false; p.mode = 'leave'; p.left = LEAVE; p.foe = null; return true; }, // back to the wild
     add(f, x, y, z) {
       const used = list.map((p) => p.name), free = NAMES.filter((n) => !used.includes(n)), k = Math.floor(rnd() * free.length);
       const p = make({ id: `pet:${f.id}`, kind: f.kind, name: free[k], x, y, z, yaw: f.ai?.yaw, sz: f.sz, sd: f.sd, fed: FULL * 0.6 }); p.hp = Math.round(p.maxHp * 0.6);
@@ -41,7 +46,7 @@ export function createPets(saved, rnd = Math.random) {
     order(p) { p.mode = p.mode === 'follow' ? 'guard' : 'follow'; p.post = [p.x, p.z]; p.foe = null; return p.mode; },
     hint(p, meat) {
       if (p.down) return 'Hurt · it will be up again at dawn';
-      return `${p.mode === 'guard' ? 'On guard' : 'Following'}${p.fed <= 0 ? ' · Starving, and will not fight' : hungry(p) ? ' · Hungry' : ''} · ${this.wants(p) && meat ? '[E] Feed Raw Meat' : p.mode === 'guard' ? '[E] Follow Me' : '[E] Guard Here'}`;
+      return `${p.mode === 'guard' ? 'On guard' : 'Following'}${p.fed <= 0 ? ' · Starving, and will not fight' : hungry(p) ? ' · Hungry' : ''} · ${this.wants(p) && meat ? '[E] Feed Raw Meat' : p.mode === 'guard' ? '[E] Follow Me' : '[E] Guard Here'} · [X] Let Go`;
     },
     hurt(p, n) { if (p.down) return false; p.calm = 0; p.hp = max(0, p.hp - n); if (p.hp > 0) return false; p.down = true; p.foe = null; return true; }, // true when it goes down
     won(p) { p.kills++; const was = p.maxHp; p.maxHp = top(p); p.hp += p.maxHp - was; },
@@ -50,7 +55,7 @@ export function createPets(saved, rnd = Math.random) {
     // those on guard at a base, for a raid fought without you
     guards: (x, z, r) => list.filter((p) => p.mode === 'guard' && !p.down && p.fed > 0 && hypot(p.x - x, p.z - z) < r + 12),
     strength: (ps) => ps.reduce((s, p) => s + TAME[p.kind].dmg * might(p) / TAME[p.kind].cd * GUARD_SECS, 0),
-    export: () => list.map(({ id, kind, name, x, y, z, yaw, sz, sd, hp, kills, fed, mode, post, down }) => ({ id, kind, name, x, y, z, yaw, sz, sd, hp, kills, fed, mode, post, down })),
+    export: () => list.filter((p) => p.mode !== 'leave').map(({ id, kind, name, x, y, z, yaw, sz, sd, hp, kills, fed, mode, post, down }) => ({ id, kind, name, x, y, z, yaw, sz, sd, hp, kills, fed, mode, post, down })),
 
     // e: dt; x, z: you; ashore: whether you are on land; foes: what is after you or yours [{ x, z, r, dead }]; dry(x, z): ground to stand on; ground(x, z): its height;
     // stop(x, y, z, nx, nz): how far walls let it go, as [x, z]; bite(foe, damage, pet)
@@ -61,15 +66,17 @@ export function createPets(saved, rnd = Math.random) {
         if (heel && e.ashore && !p.down && (dYou > 45 || p.stuck > 3)) { // it finds its own way round
           for (let k = 0; k < 8; k++) { const a = i * 2 + k * TAU / 8, x = e.x + cos(a) * 3, z = e.z + sin(a) * 3; if (e.dry(x, z)) { p.x = x; p.z = z; p.foe = null; p.stuck = 0; break; } }
         }
-        if (dYou > 130) continue; // out of sight it only waits
+        if (dYou > 130) { p.gone = p.mode === 'leave'; continue; } // out of sight it only waits
         p.cd = max(0, p.cd - dt); p.lunge = max(0, p.lunge - dt * 2.4); p.calm += dt; p.gait = 0; p.y = e.ground(p.x, p.z);
-        if (p.down) continue;
+        if (p.mode === 'leave') { p.left -= dt; p.gone = p.left <= 0 || p.down; }
+        if (p.down || p.gone) continue;
         if (p.fed > 0 && p.calm > 8) p.hp = min(p.maxHp, p.hp + dt);
-        const [cx, cz] = heel ? [e.x, e.z] : p.post, watch = WATCH[p.mode];
+        const away = p.mode === 'leave', [cx, cz] = away ? [p.x + (p.x - e.x) / (dYou || 1) * 20, p.z + (p.z - e.z) / (dYou || 1) * 20] : heel ? [e.x, e.z] : p.post, watch = WATCH[p.mode];
         if (p.foe && (p.foe.dead || !e.foes.includes(p.foe) || hypot(p.foe.x - cx, p.foe.z - cz) > watch * 1.4)) p.foe = null;
-        if (!p.foe && p.fed > 0) { let near = 1e9; for (const m of e.foes) { const d = hypot(m.x - p.x, m.z - p.z); if (!m.dead && d < near && hypot(m.x - cx, m.z - cz) < watch) { near = d; p.foe = m; } } }
+        if (!p.foe && p.fed > 0 && !away) { let near = 1e9; for (const m of e.foes) { const d = hypot(m.x - p.x, m.z - p.z); if (!m.dead && d < near && hypot(m.x - cx, m.z - cz) < watch) { near = d; p.foe = m; } } }
         let tx = cx, tz = cz, gap = 0.8, speed = 3;
         if (p.foe) { tx = p.foe.x; tz = p.foe.z; gap = REACH * 0.7 + (p.foe.r || 0.5) * 0.5; speed = T.speed; }
+        else if (away) speed = 6;
         else if (heel) { gap = 3 + i * 0.9; speed = dYou > 12 ? 11 : dYou > 6 ? 6.5 : 4; }
         const dx = tx - p.x, dz = tz - p.z, d = hypot(dx, dz) || 1e-3;
         if (p.foe || d > gap) { const by = ((atan2(dz, dx) - p.yaw) % TAU + TAU + PI) % TAU - PI; p.yaw += clamp(by, -9 * dt, 9 * dt); }
@@ -83,6 +90,7 @@ export function createPets(saved, rnd = Math.random) {
         p.gait = went > go * 0.2 ? (speed > 5 ? 2.2 : 1.1) : 0; p.y = e.ground(p.x, p.z);
         p.stuck = heel && d > 6 && went < go * 0.4 ? p.stuck + dt : max(0, p.stuck - dt);
       }
+      if (list.some((p) => p.gone)) list = list.filter((p) => !p.gone);
     },
   };
 }

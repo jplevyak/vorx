@@ -10,6 +10,7 @@ import { upCliff } from '../world/relief.js';
 import { stepMoth } from './moth.js';
 import { ITEMS } from './items.js';
 import { SIEGE, between, stopAt } from './siege.js';
+import { quarry } from './pets.js';
 import { target } from './raids.js';
 import { DMG_TYPE_META } from './damage.js';
 import { has, paceOf } from './status.js';
@@ -185,7 +186,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           hit(m.dmg, m.atk, `${m.name} swept down on you!`);
           onDamageFlash(1.0); playSfx('bite');
         }
-      } else if (m.foe && !m.foe.down && (m.foeT -= dt) > 0 && hypot(m.foe.x - m.x, m.foe.z - m.z) < 7) { // turned on the animal that bit it (pets.js)
+      } else if (quarry(m, m.x, m.z, dt, 7)) { // turned on the animal that bit it (pets.js)
         const ex = m.foe.x - m.x, ez = m.foe.z - m.z, d = hypot(ex, ez) || 1; m.yaw = atan2(ex, ez);
         if (d > 1.6) go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt);
         if (m.atkT <= 0 && d < 2.8) { onPet(m.foe, m.dmg, m); m.atkT = m.cd; m.swingT = m.swingDur = 0.42; }
