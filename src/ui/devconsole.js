@@ -82,7 +82,7 @@ export function createDevConsole(api) {
           const st = args[1] !== undefined ? parseInt(args[1], 10) : -1;
           const res = api.spawnMob?.(id, Number.isFinite(st) ? st : -1);
           if (res) print(res, 'ok');
-          else print(`Unknown mob/spawner "${id}". Try: goblin_grunt, goblin_slinger, goblin_brute, cinder_imp, brimstone_shaman, rootling, briar_brute, rivet_hound, scrap_jack, scout_skimmer, siege_walker, obsidian_golem, briar_warden, gloom_moth, junk_totem`, 'err');
+          else print(`Unknown mob/spawner "${id}". Try: goblin_grunt, goblin_slinger, goblin_brute, cinder_imp, brimstone_shaman, rootling, briar_brute, rivet_hound, scrap_jack, scout_skimmer, siege_walker, obsidian_golem, briar_warden, gloom_moth, arc_welder, mortar_crab, fission_husk, glass_mantis, corona_drone, hex_lantern, void_reaver, bramble_lynx, choir_bloom, junk_totem`, 'err');
           break;
         }
 

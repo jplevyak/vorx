@@ -2,6 +2,7 @@
 // Destroyable Spawner Structures, Group Mob Subtypes, Solitary Giants & Elites
 // ============================================================================
 
+// later: who joins them from the second ring on, and from the third
 export const SPAWNER_DEFS = [
   {
     kind: 0, id: 'junk_totem', name: 'Junk Totem', icon: '💀',
@@ -12,25 +13,25 @@ export const SPAWNER_DEFS = [
   {
     kind: 1, id: 'rift_brazier', name: 'Summoning Brazier', icon: '🔥',
     mat: 17, seed: 0.42, hp: 240, weakTo: 'blunt', fam: 'ember', maxActive: 3, interval: 20,
-    subtypes: ['cinder_imp', 'cinder_imp', 'ash_stalker', 'brimstone_shaman'],
+    subtypes: ['cinder_imp', 'cinder_imp', 'ash_stalker', 'brimstone_shaman'], later: { 2: ['hex_lantern'], 3: ['void_reaver'] },
     drops: { void_salt: 3, mana_shard: 5, stone_brick: 3 },
   },
   {
     kind: 2, id: 'thorn_mound', name: 'Thorn Mound', icon: '🌿',
     mat: 17, seed: 0.88, hp: 220, weakTo: 'slash', fam: 'plant', maxActive: 3, interval: 20,
-    subtypes: ['rootling', 'rootling', 'spore_spitter', 'briar_brute'],
+    subtypes: ['rootling', 'rootling', 'spore_spitter', 'briar_brute'], later: { 2: ['bramble_lynx'], 3: ['choir_bloom'] },
     drops: { spirit_dew: 3, resin: 4, wood: 6, fiber: 6 },
   },
   {
     kind: 3, id: 'auto_hatch', name: 'Automaton Hatch', icon: '⚙️',
     mat: 18, seed: 0.42, hp: 340, weakTo: 'blunt', fam: 'construct', maxActive: 3, interval: 22,
-    subtypes: ['rivet_hound', 'scrap_jack', 'heavy_loader'],
+    subtypes: ['rivet_hound', 'scrap_jack', 'heavy_loader'], later: { 2: ['arc_welder', 'mortar_crab'], 3: ['fission_husk'] },
     drops: { steel_plate: 3, coal: 5, copper_wire: 3 },
   },
   {
     kind: 4, id: 'drone_pod', name: 'Drone Relay Pod', icon: '🛸',
     mat: 18, seed: 0.88, hp: 320, weakTo: 'blunt', fam: 'drone', maxActive: 3, interval: 22,
-    subtypes: ['scout_skimmer', 'aegis_drone', 'sniper_node'],
+    subtypes: ['scout_skimmer', 'aegis_drone', 'sniper_node'], later: { 2: ['glass_mantis'], 3: ['corona_drone'] },
     drops: { silicon: 4, optic_chip: 2, copper_wire: 3 },
   },
   {
@@ -40,6 +41,9 @@ export const SPAWNER_DEFS = [
     drops: { hide: 4, sinew: 3, resin: 4, bone: 3 },
   },
 ];
+
+// who comes out of a nest in this ring; the last of them leads
+export const nestlings = (def, ring = 1) => [...def.subtypes.slice(0, -1), ...[2, 3].flatMap((r) => (ring >= r && def.later?.[r]) || []), def.subtypes[def.subtypes.length - 1]];
 
 // fam: whose resistances it has (damage.js), with its own in res; atk: the type it strikes with; bolt: of what it throws, if that differs
 export const MOB_DEFS = {
@@ -67,6 +71,17 @@ export const MOB_DEFS = {
   scout_skimmer:    { name: 'Scout-Skimmer',     role: 'ranged',   mesh: 'skimmer',  mat: 18, seed: 0.88, scale: 0.95, hp: 78,  dmg: 14, speed: 7.2, atkRange: 20,  aggroR: 34, cd: 1.8, weakTo: 'blunt', fam: 'drone', atk: 'electric',  hoverY: 2.0, drops: { silicon: 2, copper_wire: 1 } },
   aegis_drone:      { name: 'Aegis-Drone',       role: 'healer',   mesh: 'aegis',  mat: 18, seed: 0.88, scale: 1.15, hp: 120, dmg: 12, speed: 5.6, atkRange: 18,  aggroR: 32, cd: 2.6, weakTo: 'blunt', fam: 'drone', atk: 'electric',  hoverY: 2.2, drops: { silicon: 2, optic_chip: 1 } },
   sniper_node:      { name: 'Sniper-Node',       role: 'ranged',   mesh: 'node',  mat: 18, seed: 0.88, scale: 1.05, hp: 92,  dmg: 24, speed: 5.0, atkRange: 28,  aggroR: 38, cd: 2.7, weakTo: 'pierce', fam: 'drone', atk: 'ballistic', hoverY: 2.6, drops: { optic_chip: 1, silicon: 3 } },
+
+  // Those of the outer rings, out of the same nests (`later`)
+  arc_welder:       { name: 'Arc-Welder',        role: 'healer',   mesh: 'welder',  mat: 18, seed: 0.42, scale: 0.95, hp: 130, dmg: 15, speed: 5.0, atkRange: 14,  aggroR: 30, cd: 2.6, weakTo: 'pierce', fam: 'construct', atk: 'electric', res: { electric: 0.6 }, drops: { steel_plate: 1, copper_wire: 3 } },
+  mortar_crab:      { name: 'Mortar-Crab',       role: 'ranged',   mesh: 'mortar',  mat: 18, seed: 0.42, scale: 1.00, hp: 150, dmg: 22, speed: 3.8, atkRange: 26,  aggroR: 36, cd: 3.0, weakTo: 'blunt', fam: 'construct', atk: 'ballistic', drops: { steel_plate: 1, iron_fitting: 2, coal: 2 } },
+  fission_husk:     { name: 'Fission Husk',      role: 'brute',    mesh: 'husk',    mat: 18, seed: 0.42, scale: 1.05, hp: 250, dmg: 29, speed: 4.8, atkRange: 3.0, aggroR: 30, cd: 1.9, weakTo: 'blunt', fam: 'construct', atk: 'fire', res: { fire: 0.3 }, drops: { ore_tungsten: 1, steel_plate: 1, coal: 3 } },
+  glass_mantis:     { name: 'Glass Mantis',      role: 'melee',    mesh: 'mantis',  mat: 18, seed: 0.88, scale: 1.05, hp: 105, dmg: 19, speed: 7.6, atkRange: 2.7, aggroR: 32, cd: 1.2, weakTo: 'blunt', fam: 'drone', atk: 'slash', drops: { silicon: 3, glass: 2 } },
+  corona_drone:     { name: 'Corona Drone',      role: 'ranged',   mesh: 'corona',  mat: 18, seed: 0.88, scale: 1.10, hp: 130, dmg: 21, speed: 6.2, atkRange: 24,  aggroR: 36, cd: 2.2, weakTo: 'pierce', fam: 'drone', atk: 'holy', res: { holy: 0.4, dark: 1.3 }, hoverY: 2.2, drops: { optic_chip: 1, silicon: 3, prism_panel: 1 } },
+  hex_lantern:      { name: 'Hex-Lantern',       role: 'ranged',   mesh: 'lantern', mat: 17, seed: 0.42, scale: 1.05, hp: 95,  dmg: 16, speed: 5.8, atkRange: 20,  aggroR: 32, cd: 2.0, weakTo: 'blunt', fam: 'shadow', atk: 'arcane', res: { arcane: 0.5 }, hoverY: 1.2, drops: { void_salt: 2, mana_shard: 2, blood_quartz: 1 } },
+  void_reaver:      { name: 'Void-Reaver',       role: 'melee',    mesh: 'reaver',  mat: 17, seed: 0.42, scale: 1.05, hp: 170, dmg: 26, speed: 6.2, atkRange: 3.1, aggroR: 32, cd: 1.6, weakTo: 'slash', fam: 'shadow', atk: 'dark', drops: { void_salt: 3, mana_shard: 3, obsidian: 1 } },
+  bramble_lynx:     { name: 'Bramble-Lynx',      role: 'melee',    mesh: 'lynx',    mat: 17, seed: 0.88, scale: 1.05, hp: 95,  dmg: 16, speed: 8.0, atkRange: 2.5, aggroR: 32, cd: 1.1, weakTo: 'slash', fam: 'plant', atk: 'bleed', drops: { resin: 2, hide: 1, fiber: 3 } },
+  choir_bloom:      { name: 'Choir-Bloom',       role: 'healer',   mesh: 'choir',   mat: 17, seed: 0.88, scale: 1.10, hp: 150, dmg: 15, speed: 4.4, atkRange: 17,  aggroR: 30, cd: 2.6, weakTo: 'slash', fam: 'plant', atk: 'poison', drops: { spirit_dew: 3, resin: 3 } },
 
   // Ring 1 Solitary Roamers (Sub-Biome-Specific Predators & Guardians)
   scrap_hulk:       { name: 'Ironhide Scrap-Hulk', role: 'solitary', mesh: 'hulk',   mat: 18, seed: 0.42, scale: 1.15, hp: 165, dmg: 19, speed: 5.6, atkRange: 3.1, aggroR: 30, cd: 1.8, weakTo: 'pierce', fam: 'construct', atk: 'blunt', drops: { coal: 3, ore_copper: 3, hide: 2, bone: 2 } },
@@ -164,6 +179,7 @@ export function pickSolitaryMob(card, subBiome, r) {
     if (card.dominant === 'west') return 'abyssal_gatekeeper';
     return 'planar_elder';
   }
+  if (card.ring >= 3) r = (r - 0.42) / 0.58; // the rest is shared out as in the second ring
   // Ring 2–3: mix heavy solitary giants, wyverns, basilisks & broodmothers by sub-biome
   if (subBiome === 'mountains' && r < 0.38) return 'ash_wyvern';
   if (card.dominant === 'north') return subBiome === 'mountains' || r < 0.70 ? 'siege_walker' : 'crag_griffin';

@@ -14,10 +14,11 @@ import { quarry } from './pets.js';
 import { target } from './raids.js';
 import { DMG_TYPE_META } from './damage.js';
 import { has, paceOf } from './status.js';
-import { SPAWNER_DEFS, MOB_DEFS, rollStars, starStats } from './encounters.js';
+import { SPAWNER_DEFS, MOB_DEFS, nestlings, rollStars, starStats } from './encounters.js';
 
 export const DYN_MOB_KEYS = ['moth', ...CREATURES];
-const BIG = { colossus: 1.2, gatekeeper: 1.25, elder: 1.0, archon: 0.9, basilisk: 0.9, wyvern: 1.2, griffin: 1, chimera: 1.1, golem: 1.15, brute: 1.05, siege: 1.3, strider: 1.2, loader: 1.1, briar: 1.1, walker: 1.15, dragon: 1.15, stag: 1, hulk: 1.1, scorpion: 1, spider: 1.1 }; // how far round them they block, at scale 1
+const BIG = { colossus: 1.2, gatekeeper: 1.25, elder: 1.0, archon: 0.9, basilisk: 0.9, wyvern: 1.2, griffin: 1, chimera: 1.1, golem: 1.15, brute: 1.05, siege: 1.3, strider: 1.2, loader: 1.1, briar: 1.1, walker: 1.15, dragon: 1.15, stag: 1, hulk: 1.1, scorpion: 1, spider: 1.1, mortar: 1, choir: 0.8 }; // how far round them they block, at scale 1
+const UPRIGHT = new Set(['husk', 'reaver']); // tall ones lean only a little with the slope
 export const MAX_DYN_MOBS = 24;
 
 // a step of an enemy's: those on foot keep out of the sea, and go round cliffs and outcrops
@@ -78,7 +79,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       hoverY: def.hoverY || 0,
       r: (BIG[def.mesh] || 0.72) * st.scale,
       creature: CREATURES.includes(def.mesh), cseed: creatureSeed(def.mesh, Math.random()),
-      h: (['golem', 'brute', 'briar', 'siege', 'strider', 'loader', 'dragon', 'wyvern', 'chimera', 'colossus', 'archon', 'gatekeeper', 'elder'].includes(def.mesh) ? 2.4 : 1.5) * st.scale,
+      h: (['golem', 'brute', 'briar', 'siege', 'strider', 'loader', 'dragon', 'wyvern', 'chimera', 'colossus', 'archon', 'gatekeeper', 'elder', 'husk', 'reaver'].includes(def.mesh) ? 2.4 : 1.5) * st.scale,
       drops,
       stars,
       spawnerId,
@@ -138,7 +139,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           let aliveCnt = 0;
           for (const m of dynMobs) if (!m.dead && m.spawnerId === nd.id) aliveCnt++;
           if (aliveCnt < sdef.maxActive && dynMobs.length < 28) {
-            const subId = sdef.subtypes[floor(Math.random() * sdef.subtypes.length)];
+            const out = nestlings(sdef, nd.ring || 1), subId = out[floor(Math.random() * out.length)];
             const ang = Math.random() * TAU, rad = 3.2 + Math.random() * 3.0;
             const sx = nd.x + cos(ang) * rad, sz = nd.z + sin(ang) * rad;
             if (landH(sx, sz) > 0.4) {
@@ -306,7 +307,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         const o = bSlot.n * 12;
         let q = qAxis(0, 1, 0, m.yaw);
         if (m.role === 'swoop') q = qMul(q, qMul(qAxis(0, 0, 1, m.bank), qAxis(1, 0, 0, m.tilt)));
-        else if (m.creature && !m.hoverY) { const e = 0.8 * m.scale, gx = (landH(m.x + e, m.z) - landH(m.x - e, m.z)) / (2 * e), gz = (landH(m.x, m.z + e) - landH(m.x, m.z - e)) / (2 * e), l = hypot(gx, 1, gz); q = qMul(qFromY(-gx / l, 1 / l, -gz / l), q); } // stands along the slope
+        else if (m.creature && !m.hoverY) { const e = 0.8 * m.scale, k = UPRIGHT.has(m.mesh) ? 0.35 : 1, gx = (landH(m.x + e, m.z) - landH(m.x - e, m.z)) / (2 * e) * k, gz = (landH(m.x, m.z + e) - landH(m.x, m.z - e)) / (2 * e) * k, l = hypot(gx, 1, gz); q = qMul(qFromY(-gx / l, 1 / l, -gz / l), q); } // stands along the slope
         const animCode = m.role === 'swoop' ? -2 - m.pose : (m.swingT || 0) > 0 ? -4 - min(0.98, 1 - m.swingT / (m.swingDur || 0.42)) : (moved ? -3.0 : -2.0);
         bSlot.data[o] = m.x; bSlot.data[o + 1] = m.y; bSlot.data[o + 2] = m.z; bSlot.data[o + 3] = m.scale;
         bSlot.data[o + 4] = q[0]; bSlot.data[o + 5] = q[1]; bSlot.data[o + 6] = q[2]; bSlot.data[o + 7] = q[3];

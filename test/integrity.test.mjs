@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   ITEMS, RECIPES, STATIONS, stationsNear, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES,
 } from '../src/game/items.js';
-import { MOB_DEFS, SPAWNER_DEFS, pickSolitaryMob } from '../src/game/encounters.js';
+import { MOB_DEFS, SPAWNER_DEFS, nestlings, pickSolitaryMob, pickSpawnerKind } from '../src/game/encounters.js';
 import { DMG_TYPES, DMG_TYPE_META, FAMILIES, FAUNA, MAX_RESIST, WEAK_TO, addResist, damageTaken, dmgMult, hitText, profileOf, profileText, resolveHit } from '../src/game/damage.js';
 import { STATUS, STATUS_IDS, afflicted, cure, has, inflict, paceOf, strike, tickStatus, vulnOf } from '../src/game/status.js';
 import { batter, between, blowTo, hpOf, matOf, regrow, repairCost, soundness, stopAt } from '../src/game/siege.js';
@@ -1634,11 +1634,40 @@ describe('creatures', () => {
     for (const k of KINDS) {
       const m = meshCreature(k), B = bonesOf(k); let lo = 9;
       for (let i = 1; i < m.p.length; i += 3) lo = Math.min(lo, m.p[i]);
-      if (CREATURES.includes(k) && !['wasp', 'cinder', 'shaman', 'skimmer', 'aegis', 'node', 'sentinel', 'archon'].includes(k)) assert.ok(lo > -0.03 && lo < 0.02, `${k} feet at ${lo}`); assert.ok(B.length < 255, k);
+      if (CREATURES.includes(k) && !['wasp', 'cinder', 'shaman', 'skimmer', 'aegis', 'node', 'sentinel', 'archon', 'corona', 'lantern'].includes(k)) assert.ok(lo > -0.03 && lo < 0.02, `${k} feet at ${lo}`); assert.ok(B.length < 255, k);
       B.forEach((b, i) => { assert.ok(b.parent < i, `${k} bone ${i}`); assert.ok(Math.abs(Math.hypot(...b.axis) - 1) < 1e-6); });
       for (const a of m.aux) { const id = Math.round(a * 127) + 127; assert.ok(id >= 0 && id < B.length, `${k} bone ${id}`); }
     }
     assert.equal(creatureBones().n, KINDS.reduce((t, k) => t + bonesOf(k).length, 0));
+  });
+});
+
+describe('the enemies of each ring', () => {
+  const SUBS = ['coast', 'plains', 'forest', 'mountains'];
+  const met = (dominant, ring, marginName = '') => { const nest = new Set(), roam = new Set(); for (const sub of SUBS) for (let r = 0; r < 1; r += 0.004) { const card = { dominant, ring, marginName }, k = pickSpawnerKind(card, sub, r); if (k >= 0) nestlings(SPAWNER_DEFS[k], ring).forEach((id) => nest.add(id)); roam.add(pickSolitaryMob(card, sub, r)); } return { nest, roam }; };
+  it('send new ones out of their nests in the second ring and in the third, and keep the old', () => {
+    const fresh = { north: [['arc_welder', 'mortar_crab'], ['fission_husk']], south: [['glass_mantis'], ['corona_drone']], west: [['hex_lantern'], ['void_reaver']], east: [['bramble_lynx'], ['choir_bloom']] };
+    for (const [civ, [two, three]] of Object.entries(fresh)) {
+      const [a, b, c] = [1, 2, 3].map((r) => met(civ, r).nest);
+      for (const id of two) assert.ok(MOB_DEFS[id] && !a.has(id) && b.has(id) && c.has(id), id); for (const id of three) assert.ok(MOB_DEFS[id] && !a.has(id) && !b.has(id) && c.has(id), id);
+    }
+    for (const d of SPAWNER_DEFS) for (const r of [1, 2, 3]) { const l = nestlings(d, r); assert.equal(l.at(-1), d.subtypes.at(-1), 'the same one leads'); assert.ok(d.subtypes.every((id) => l.includes(id)) && l.every((id) => MOB_DEFS[id])); if (r === 1) assert.deepEqual(l, d.subtypes); }
+  });
+  it('strike and shoot with a harm of their own, and the menders mend', () => {
+    const kinds = { arc_welder: 'electric', mortar_crab: 'ballistic', fission_husk: 'fire', glass_mantis: 'slash', corona_drone: 'holy', hex_lantern: 'arcane', void_reaver: 'dark', bramble_lynx: 'bleed', choir_bloom: 'poison' };
+    let x = 0, z = 0; for (let i = 0; !x && i < 3600; i++) { const u = (i % 60) * 8 - 240, v = Math.floor(i / 60) * 8 - 240; if ([0, 8, -8].every((d) => landH(u + d, v) > 3 && landH(u, v + d) > 3) && Math.abs(landH(u + 6, v) - landH(u - 6, v)) < 2) { x = u; z = v; } } assert.ok(x);
+    for (const [id, type] of Object.entries(kinds)) {
+      const got = [], player = { ...createPlayer(), takeDamage: (n, what, t) => { got.push(t); return n; } }, ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player, playSfx() {}, onDamageFlash() {} });
+      const m = ai.spawnDynMob(id, x + 5, z, 2, null, 0); m.aggro = true;
+      for (let t = 0; t < 20 && !got.length; t += 1 / 30) ai.tick({ dt: 1 / 30, tNow: t, px: x, py: landH(x, z) + 1.7, pz: z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (i, j) => `${i},${j}` });
+      assert.equal(got[0], type, id);
+      if (m.role === 'healer') { const f = ai.spawnDynMob('scrap_jack', x + 6, z, 2, null, 0); f.hp = 20; m.atkT = 0; ai.tick({ dt: 1 / 30, tNow: 30, px: x, py: landH(x, z) + 1.7, pz: z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (i, j) => `${i},${j}` }); assert.ok(f.hp > 20, id); }
+    }
+  });
+  it('still roam the third ring beside its masters', () => {
+    const at = (civ) => met(civ, 3).roam;
+    for (const [civ, ids] of Object.entries({ north: ['fission_colossus', 'ash_wyvern', 'siege_walker', 'crag_griffin'], south: ['solaris_archon', 'dread_scorpion', 'prism_sentinel'], west: ['abyssal_gatekeeper', 'broodmother', 'gloom_moth', 'obsidian_golem'], east: ['planar_elder', 'giant_basilisk', 'briar_warden'] })) for (const id of [...ids, 'elder_dragon', 'ash_wyvern']) assert.ok(at(civ).has(id), `${civ} ${id}`);
+    for (const civ of ['north', 'south', 'west', 'east']) for (const ring of [1, 2, 3]) assert.ok(!met(civ, ring).roam.has(undefined) && !met(civ, ring).roam.has(null));
   });
 });
 

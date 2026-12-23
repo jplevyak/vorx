@@ -6,7 +6,7 @@
 import { clamp, cos, floor, hypot, max, min, sin, TAU } from '../engine/math.js';
 import { isMaterialPiece, PIECE_MAP } from './buildings.js';
 import { enclosure } from './enclosure.js';
-import { MOB_DEFS, SPAWNER_DEFS, rollStars, starStats } from './encounters.js';
+import { MOB_DEFS, SPAWNER_DEFS, nestlings, rollStars, starStats } from './encounters.js';
 import { SIEGE, batter, matOf } from './siege.js';
 
 export const DUSK = 0.70, FIGHT_IN = 90, LEAVE_AT = 112; // time of day they are seen; how near the player has to be to fight, and how far off to leave it to the defences
@@ -95,8 +95,8 @@ export function createRaids(saved, { landH, cardinalAt, rnd = Math.random }) {
     const at = cardinalAt(base.x, base.z); if (at.ring < 1) return null; // the home islands are left in peace
     const from = approach(base, landH, rnd); if (!from) return null;
     const folk = FOLK[at.dominant] || [0, 1, 2, 3, 4, 5], pick = (l) => l[floor(rnd() * l.length)];
-    const kind = SPAWNER_DEFS[at.ring === 1 && rnd() < 0.5 ? 0 : pick(folk)], n = min(8, 2 + at.ring + floor(base.n / 25));
-    const force = Array.from({ length: n }, (_, i) => ({ id: i ? pick(kind.subtypes.slice(0, -1)) : kind.subtypes[kind.subtypes.length - 1], // one leader, the strongest of its kind
+    const kind = SPAWNER_DEFS[at.ring === 1 && rnd() < 0.5 ? 0 : pick(folk)], folks = nestlings(kind, at.ring), n = min(8, 2 + at.ring + floor(base.n / 25));
+    const force = Array.from({ length: n }, (_, i) => ({ id: i ? pick(folks.slice(0, -1)) : folks[folks.length - 1], // one leader, the strongest of its kind
       stars: rollStars(rnd(), at.ring) }));
     return { x: base.x, z: base.z, r: base.r, ring: at.ring, force, cap: 2 + at.ring, broken: 0, sx: from[0], sz: from[1], at: 0.82 + rnd() * 0.14 };
   };
