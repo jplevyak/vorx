@@ -20,6 +20,7 @@ import { FLOWER_MESHES, MAX_SHOWN, clearFlowers, createShow, meshFlower } from '
 import { NIP, PREY, alarm, hurtPrey, newPrey, noise, posePrey, preyDamage, stepPrey } from './game/prey.js';
 import { FAR as SIGHT, GIANT, MAST, allMasts, ashore, berth, chestsNear, partNearest, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
 import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
+import { lightAt } from './world/sunlight.js';
 import { DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
 import { biomeAt, biomeSpec, cardinalAt, isleAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
 import { learn } from './world/memo.js';
@@ -365,17 +366,8 @@ async function boot() {
   let lastSunSh = [0, 1, 0];
 
   function updateSunUniforms() {
-    const ang = (dayTime - 0.25) * TAU; // 0 at sunrise, PI/2 at noon, PI at sunset
-    const sunY = sin(ang);
-    const sunX = cos(ang);
-    const sunZ = -0.32;
-    const isNight = sunY < 0.04;
-    // During night, point shadow/glint light from a high moon so shadows stay crisp and never invert
-    let lx = isNight ? -sunX * 0.7 : sunX;
-    let ly = isNight ? max(-sunY * 0.85, 0.35) : max(sunY, 0.14);
-    let lz = isNight ? 0.28 : sunZ;
-    const ll = hypot(lx, ly, lz) || 1;
-    SUN[0] = lx / ll; SUN[1] = ly / ll; SUN[2] = lz / ll;
+    const { sunY, dir, k } = lightAt(dayTime);
+    for (let i = 0; i < 3; i++) SUN[i] = dir[i];
 
     const dayF = sstep(-0.08, 0.22, sunY);
     const duskF = sstep(-0.12, 0.05, sunY) * sstep(0.32, 0.06, sunY);
@@ -391,7 +383,7 @@ async function boot() {
     const sr = mix(0.28, 1.70, dayF) + duskF * 0.45;
     const sg = mix(0.38, 1.60, dayF) - duskF * 0.22;
     const sb = mix(0.62, 1.45, dayF) - duskF * 0.55;
-    UB[64] = max(sr, 0.12); UB[65] = max(sg, 0.14); UB[66] = max(sb, 0.20); UB[67] = starF;
+    UB[64] = max(sr, 0.12) * k; UB[65] = max(sg, 0.14) * k; UB[66] = max(sb, 0.20) * k; UB[67] = starF;
     for (let i = 0; i < 3; i++) UB[100 + i] = UB[64 + i]; // above the clouds
 
     for (let i = 0; i < 3; i++) UB[48 + i] = SUN[i];
@@ -1954,9 +1946,10 @@ async function boot() {
     r.end();
   }
 
+  const SUN_STEP = LV > 1 ? 0.998 : 0.9994; // cosine of how far the sun moves before its shadows are drawn anew, all at once: 3.6 or 2 degrees
   function updateShadow(e, per) {
     const sunShift = SUN[0] * lastSunSh[0] + SUN[1] * lastSunSh[1] + SUN[2] * lastSunSh[2];
-    if (shPend < 0 && (hypot(F[CX] - shS[shAct].cx, F[CZ] - shS[shAct].cz) > 70 || sunShift < 0.992)) {
+    if (shPend < 0 && (hypot(F[CX] - shS[shAct].cx, F[CZ] - shS[shAct].cz) > 70 || sunShift < SUN_STEP)) {
       shPend = 1 - shAct;
       const p = shS[shPend];
       p.cx = (floor(F[CX] / CHK) + 0.5) * CHK; p.cz = (floor(F[CZ] / CHK) + 0.5) * CHK;

@@ -35,6 +35,7 @@ import { groupOf, inOutcrop, outcropCuts, roundRocks } from '../src/world/outcro
 import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, streamOf, waterAt, waterSurface } from '../src/world/water.js';
 import { FARZ, W_DENS, W_POST, W_RAYS } from '../src/shaders/wgsl.js';
 import { readFileSync } from 'node:fs';
+import { lightAt } from '../src/world/sunlight.js';
 import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
 import { meshCrawler } from '../src/world/crawlers.js';
 import { meshSwimmer } from '../src/world/fish.js';
@@ -2085,6 +2086,19 @@ describe('weapon oils', () => {
     for (let i = 0; i < 81; i++) p.tick(1, {}); assert.equal(s.oil, null);
     for (const bad of [undefined, null, { id: 'berries', rem: 9 }, { id: 'oil_ember', rem: 'x' }, { id: 'oil_ember', rem: -1 }]) assert.equal(cleanOil(bad, ITEMS), null);
     assert.equal(cleanOil({ id: 'oil_ember', rem: 1e9 }, ITEMS).rem, 180);
+  });
+});
+
+describe('sun and moon', () => {
+  it('change places without a jump in the light', () => {
+    const step = 1 / 720 / 30; let was = lightAt(0), turns = 0, most = 0;
+    for (let t = step; t <= 1; t += step) {
+      const l = lightAt(t); assert.ok(Math.abs(Math.hypot(...l.dir) - 1) < 1e-9 && l.dir[1] > 0.1);
+      if (l.dir[0] * was.dir[0] + l.dir[1] * was.dir[1] + l.dir[2] * was.dir[2] < 0.9) { turns++; assert.ok(l.k < 0.01 && was.k < 0.01); }
+      most = Math.max(most, Math.hypot(...l.dir.map((v, i) => v * l.k - was.dir[i] * was.k))); was = l;
+    }
+    assert.equal(turns, 2, 'at sunrise and sunset'); assert.ok(most < 0.02, `${most} in a 30th of a second`);
+    assert.equal(lightAt(0.5).k, 1); assert.equal(lightAt(0).k, 1);
   });
 });
 
