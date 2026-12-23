@@ -1763,7 +1763,7 @@ export function* makeChunk(D, T, ci, cj) {
       const ring = sp.card.ring, q = qMul(qAxis(0, 1, 0, yaw), qAxis(0, 0, 1, lean)), py = y - 0.12, list = fruitTrees[k], bears = sc >= YOUNG, n = max(1, round(f.qty * min(1.3, sc)));
       const hp = max(16, round(S.hp * sc * (1 + ring * 0.55))), wood = max(1, round(S.wood * sc));
       const capRefs = addCap(x, py, z, x, py + S.trunk[0] * sc, z, S.trunk[1] * sc);
-      nodes.push({ id, name: `${bears ? '' : 'Young '}${f.name}`, type: 'tree', x, y: py, z, r: S.r * sc, h: S.tall * sc, hp, maxHp: hp, ...(ring ? { minTier: ring } : {}), drops: { wood, ...(bears ? { [f.id]: n } : {}) }, ...(bears ? { fruit: { item: f.id, n, plural: f.plural }, ripe: true } : {}), bufKind: 'fruitTrees', variant: k, instIdx: list.length / 12, sphRefs: [], capRefs, dead: false });
+      nodes.push({ id, name: `${bears ? '' : 'Young '}${f.name}`, type: 'tree', x, y: py, z, r: S.r * sc, h: S.tall * sc, hp, maxHp: hp, ...(ring ? { minTier: ring } : {}), drops: { wood, ...(bears ? { [f.id]: n } : {}) }, ...(bears ? { fruit: { item: f.id, n, plural: f.plural, sap: f.sap }, ripe: true } : {}), bufKind: 'fruitTrees', variant: k, instIdx: list.length / 12, sphRefs: [], capRefs, dead: false });
       list.push(x, py, z, sc, q[0], q[1], q[2], q[3], 27, fruitSeed(k, tint), bears ? 1 : 0, 0); // the 1: in fruit; then how burnt, like any tree
     }
   }

@@ -12,10 +12,11 @@ import { CARRY, KIT, booster, cleanCarry, emptyCarry, fits, remedy, room } from 
 import { LORE_MAP } from './lore.js';
 import { addResist, damageTaken } from './damage.js';
 import { cleanOil } from './oils.js';
+import { FULL_COAT, cleanCoat, coatResist, softWorn } from './coats.js';
 import { STATUS, afflicted, cure, has, inflict, statusIcon, tickStatus, vulnOf } from './status.js';
 import { AUGMENTS, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS, augmentFitsSlot, computeAugmentBonuses } from './augments.js';
 import { SKILL_DEFS, SKILL_MAP, MAX_SKILL_LVL, xpForLevel, createSkillsState, computeSkillBonuses } from './skills.js';
-import { BUILD_MATERIALS } from './buildings.js';
+import { BUILD_MATERIALS, costNow } from './buildings.js';
 import { getDungeonSites } from '../world/dungeons.js';
 import { placeById } from '../world/places.js';
 
@@ -73,6 +74,7 @@ export function createPlayer() {
     seenItems: ['hands'],
     bagTier: 0, // 0 = 2 slots, 1 = 10 slots (1 bar), 2 = 2 bars, 3 = 4 bars, 4 = 8 bars
     foodBuffs: { meal: null, drink: null, med: null },
+    coat: null, // the treatment on your frond or hide armor: an item's id (coats.js)
     oil: null, // on what you strike with: { id, type, rem } (oils.js)
     fx: {}, // burning, poisoned and so on (status.js); not saved
     carry: emptyCarry(), // what is worn in the slots for food, water and medicine: { id, items, water }
@@ -300,7 +302,7 @@ export function createPlayer() {
       showLoot(msg, 3.4);
     }
     // Auto-pin newly acquired usable gear/consumables onto an empty slot on the active hotbar if not pinned anywhere
-    if (prev === 0 && (def.kind === 'tool' || def.kind === 'mana' || def.kind === 'build' || def.kind === 'food' || def.kind === 'oil' || def.kind === 'boat')) {
+    if (prev === 0 && (def.kind === 'tool' || def.kind === 'mana' || def.kind === 'build' || def.kind === 'food' || def.kind === 'oil' || def.kind === 'coat' || def.kind === 'boat')) {
       if (!state.hotbars.includes(id)) {
         const base = state.hotbarPage * SLOTS_PER_BAR;
         const cap = getHotbarSlots();
@@ -438,6 +440,16 @@ export function createPlayer() {
     if (def.kind === 'food') {
       eat(def);
       state.actionCooldown = 0.4;
+      return true;
+    }
+
+    if (def.kind === 'coat') {
+      const n = softWorn(state.augments);
+      if (!n || state.coat === id) { setStatus(n ? `Your armor already has ${def.name} on it` : 'Only frond or hide armor takes this. Put some on first, under Gear', 2.4); return false; }
+      takeOne(state.bag, id);
+      state.coat = id; applyUpgrades();
+      state.actionCooldown = 0.4;
+      setStatus(`${def.icon} ${def.name} on your armor${n < FULL_COAT ? ` · all its good needs ${FULL_COAT} pieces, you wear ${n}` : ''}`, 2.4);
       return true;
     }
 
@@ -720,6 +732,7 @@ export function createPlayer() {
     state.augBonuses = computeAugmentBonuses(state.augments, { twoHanded });
     const b = state.augBonuses;
     b.toolMult += foodFx('toolMult'); b.dmgReduce = Math.min(0.65, b.dmgReduce + foodFx('dmgReduce'));
+    addResist(b.resist, coatResist(ITEMS[state.coat], state.augments));
     for (const fb of Object.values(state.foodBuffs)) if (fb?.buff?.resist) addResist(b.resist, fb.buff.resist);
     if (announceSynergy && b.synergies.length) {
       for (const sy of b.synergies) {
@@ -755,11 +768,12 @@ export function createPlayer() {
       setStatus('Augment already owned', 1.2);
       return false;
     }
-    if (!hasIngredients(a.cost)) {
+    const cost = costNow(a, { countItem, hasIngredients });
+    if (!hasIngredients(cost)) {
       setStatus('Not enough materials', 1.2);
       return false;
     }
-    if (!consumeIngredients(a.cost)) return false;
+    if (!consumeIngredients(cost)) return false;
     if (!state.ownedAugs.includes(augId)) state.ownedAugs.push(augId);
     if (a.slot === 'piercing' || a.slot === 'tattoo' || a.slot === 'implant' || a.slot === 'relic') discoverAugSlot(a.slot);
     if (a.slot === 'ring') {
@@ -1113,6 +1127,7 @@ export function createPlayer() {
         drink: state.foodBuffs.drink ? { ...state.foodBuffs.drink } : null,
         med: state.foodBuffs.med ? { ...state.foodBuffs.med } : null,
       },
+      coat: state.coat,
       oil: state.oil && { ...state.oil },
       wet: Math.round(state.wet * 10) / 10,
       parch: Math.round(state.parch),
@@ -1190,6 +1205,7 @@ export function createPlayer() {
     cleanThirst(state, data);
     state.carry = cleanCarry(data.carry);
     state.oil = cleanOil(data.oil, ITEMS);
+    state.coat = cleanCoat(data.coat, ITEMS);
     if (data.foodBuffs && typeof data.foodBuffs === 'object') {
       for (const k of ['meal', 'drink', 'med']) {
         const fb = data.foodBuffs[k];

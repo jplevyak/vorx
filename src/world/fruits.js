@@ -15,11 +15,12 @@ export const TREE_SHAPES = {
 export const YOUNG = 0.62;
 
 // home, tiers, sub, rarity: as in flowers.js. grove: how many stand together; qty: what one good tree bears
+// sap: what runs from the tree as it is picked, and how much
 // hang: how the fruit looks (see fruitMeshes.js); skin, blush: its colours; leaf: shaded and sunlit; bark
 export const FRUITS = [
   // --- the starting islands: hot and wet
   { id: 'mango', name: 'Mango Tree', plural: 'Mangos', home: 'isles', tiers: [0], sub: [PL, FO, MT], rarity: 'common', shape: 'grand', hang: 'mango', grove: [1, 2], qty: 4, skin: '#e8a81e', blush: '#d8402a', leaf: ['#1f4a1c', '#5c8c30'], bark: '#6a5a48' },
-  { id: 'papaya', name: 'Papaya Tree', plural: 'Papayas', home: 'isles', tiers: [0], sub: [PL, FO, MT, CO], rarity: 'common', shape: 'papaya', hang: 'papaya', grove: [2, 4], qty: 2, skin: '#6c9a30', blush: '#f2a024', leaf: ['#2c6424', '#7cb044'], bark: '#9a9480' },
+  { id: 'papaya', name: 'Papaya Tree', plural: 'Papayas', home: 'isles', tiers: [0], sub: [PL, FO, MT, CO], rarity: 'common', shape: 'papaya', hang: 'papaya', grove: [2, 4], qty: 2, sap: ['latex', 2], skin: '#6c9a30', blush: '#f2a024', leaf: ['#2c6424', '#7cb044'], bark: '#9a9480' },
   { id: 'macadamia', name: 'Macadamia Tree', plural: 'Macadamia Nuts', home: 'isles', tiers: [0], sub: [PL, FO, MT], rarity: 'uncommon', shape: 'willowy', hang: 'string', grove: [1, 3], qty: 4, skin: '#5f8c34', blush: '#8a6a34', leaf: ['#1c4a28', '#4a8040'], bark: '#7a6a58' },
   // --- south: hot and dry
   { id: 'orange', name: 'Orange Tree', plural: 'Oranges', home: 'south', tiers: [1, 2, 3], sub: [PL, FO, CO], rarity: 'common', shape: 'orchard', hang: 'round', size: 1, grove: [2, 5], qty: 4, skin: '#f08a10', blush: '#ffa820', leaf: ['#18441c', '#417c2c'], bark: '#7c6e5c' },

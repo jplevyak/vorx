@@ -4,6 +4,7 @@
 import { mob } from '../engine/quality.js';
 import { createBin, letBy, onPress, touchWords } from './touch.js';
 import { OIL_SHARE } from '../game/oils.js';
+import { FULL_COAT, coatResist, softWorn } from '../game/coats.js';
 import { canPick } from '../world/fruits.js';
 import { seedKind } from '../world/planting.js';
 import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS } from '../game/items.js';
@@ -274,6 +275,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       if (def.lightR) stats.push(`Light ${def.lightR}m`);
     } else if (def.kind === 'ammo') {
       stats.push(`+${def.ammoDmg} ${DMG_TYPE_META[def.dmgType].icon} ${DMG_TYPE_META[def.dmgType].label}`);
+    } else if (def.kind === 'coat') {
+      stats.push(`Resist ${resistText(def.coat)}`, `Full strength on ${FULL_COAT} pieces of frond or hide armor`, 'Stays until you put on another');
     } else if (def.kind === 'oil') {
       stats.push(`+${Math.round(OIL_SHARE * 100)}% of each blow as ${DMG_TYPE_META[def.oil].icon} ${DMG_TYPE_META[def.oil].label}`, `${def.oilDur / 60} min`, 'Hand weapons only');
     } else if (def.kind === 'food') {
@@ -294,7 +297,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     if (Object.values(MACHINE_RECIPES).some((arr) => arr.some((r) => r.in[id]))) uses.push('Machines');
     if (RESEARCH_TIERS.some((r) => r.cost[id])) uses.push('Research Hub');
     if (BUILD_PIECES.some((p) => costsOf(p).some((c) => c[id]))) uses.push('Building');
-    const augUses = AUG_LIST.filter((a) => a.cost[id]).map((a) => a.name);
+    const augUses = AUG_LIST.filter((a) => costsOf(a).some((c) => c[id])).map((a) => a.name);
     if (augUses.length) learned.push(`Augment Combo: ${augUses.join(' · ')}`);
     if (uses.length) learned.push(`Used in: ${uses.join(' · ')}`);
     for (const lid of player.state.codex) {
@@ -351,6 +354,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       <div class="ht-head"><span class="ht-ico">${a.icon}</span><span class="ht-name">${a.name}</span><span class="ht-tag">${a.slot} · ${a.axis}</span></div>
       <div class="ht-desc">${a.desc || ''}</div>
       ${cost ? `<div class="ht-stats">Ingredients: ${formatCostNames(cost)}</div>` : ''}
+      ${cost ? costsOf(a).filter((c) => c !== cost).map((c) => `<div class="ht-stats">Or: ${formatCostNames(c)}</div>`).join('') : ''}
+      ${a.soft ? '<div class="ht-stats">Takes an armor treatment</div>' : ''}
     `;
   }
 
@@ -440,7 +445,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     if (row && row.dataset.augId) {
       const a = AUG_LIST.find((x) => x.id === row.dataset.augId);
       if (a) {
-        showTip(`aug:${a.id}:${player.state.creative}:${Object.keys(a.cost).map((k) => player.countItem(k)).join(',')}`, augTooltipHtml(a, a.cost), e.clientX, e.clientY);
+        showTip(`aug:${a.id}:${player.state.creative}:${costsOf(a).flatMap(Object.keys).map((k) => player.countItem(k)).join(',')}`, augTooltipHtml(a, costNow(a, player)), e.clientX, e.clientY);
         return;
       }
     }
@@ -592,7 +597,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         sl.root.hidden = false;
         const pid = player.state.buildHotbars[base + i];
         const rawP = pid ? PIECE_MAP[pid] : null;
-        const p = rawP && player.hasSeenAll(rawP.cost) ? rawP : null;
+        const p = rawP && costsOf(rawP).some(player.hasSeenAll) ? rawP : null;
         if (p) {
           sl.root.classList.remove('empty-mode');
           sl.root.classList.toggle('active', p.idx === activeBuildPieceIdx);
@@ -798,7 +803,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     for (let i = 0; i < BUILD_HOTBAR_PAGES * 9; i++) {
       const pid = player.state.buildHotbars[i];
       const rawP = pid ? PIECE_MAP[pid] : null;
-      const piece = rawP && player.hasSeenAll(rawP.cost) ? rawP : null;
+      const piece = rawP && costsOf(rawP).some(player.hasSeenAll) ? rawP : null;
       const el = buildHbSlotEls[i];
       const col = i % 9;
       el.root.hidden = col >= maxSlots;
@@ -1061,7 +1066,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         syncInventory();
         onMachineChanged?.();
       }
-    } else if (ITEMS[id]?.kind === 'food' || ITEMS[id]?.kind === 'oil' || ITEMS[id]?.carrier) {
+    } else if (ITEMS[id]?.kind === 'food' || ITEMS[id]?.kind === 'oil' || ITEMS[id]?.kind === 'coat' || ITEMS[id]?.carrier) {
       if (ITEMS[id].carrier) player.wear(id); else player.useItem(id);
       sync();
       syncInventory();
@@ -1236,6 +1241,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     pushSlot('body', 'Body', '🦺', s.augments.body);
     pushSlot('legs', 'Legs', '👖', s.augments.legs);
     pushSlot('feet', 'Feet', '🥾', s.augments.feet);
+    if (s.coat) { const c = ITEMS[s.coat], r = resistText(coatResist(c, s.augments)); slotsHtml.push(`<div class="aug-slot on"><span>${c.icon}</span><div><div style="font-size:10px;opacity:.72">Treatment · ${Math.min(softWorn(s.augments), FULL_COAT)} of ${FULL_COAT} pieces</div><div>${c.name}${r ? ` · ${r}` : ''}</div></div></div>`); }
     pushSlot('socket', 'Weapon / Tool Socket', '🔩', s.augments.socket);
     pushSlot('offhand', 'Off-Hand', '🛡', s.augments.offhand, is2H);
 
@@ -1269,7 +1275,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
 
     const forgeRows = AUG_LIST.filter((a) => {
       if (!player.isAugSlotDiscovered(a.slot)) return false;
-      if (!s.ownedAugs.includes(a.id) && !player.hasSeenAll(a.cost)) return false;
+      if (!s.ownedAugs.includes(a.id) && !costsOf(a).some(player.hasSeenAll)) return false;
       if (augFilter === 'tech' && a.axis !== 'tech') return false;
       if (augFilter === 'magic' && a.axis !== 'magic') return false;
       if (augFilter === 'owned' && !s.ownedAugs.includes(a.id)) return false;
@@ -1281,9 +1287,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const isEq = isMulti
         ? (a.slot === 'ring' ? s.augments.rings.includes(a.id) : a.slot === 'piercing' ? s.augments.piercings.includes(a.id) : s.augments.tattoos.includes(a.id))
         : s.augments[a.slot] === a.id;
-      const canForge = (isMulti || !owned) && player.hasIngredients(a.cost);
+      const price = costNow(a, player), canForge = (isMulti || !owned) && player.hasIngredients(price);
       const canAddMore = a.slot === 'ring' ? s.augments.rings.length < MAX_RINGS : a.slot === 'piercing' ? s.augments.piercings.length < MAX_PIERCINGS : a.slot === 'tattoo' ? s.augments.tattoos.length < MAX_TATTOOS : !isEq;
-      const costs = Object.entries(a.cost).map(([id, need]) => {
+      const costs = Object.entries(price).map(([id, need]) => {
         const have = player.countItem(id);
         return `<span class="${have >= need ? 'ok' : 'no'}">${ITEMS[id].icon}${fmtCnt(have)}/${need}</span>`;
       }).join('');

@@ -11,7 +11,7 @@ import { batter, between, blowTo, hpOf, matOf, regrow, repairCost, soundness, st
 import { OIL_SHARE, cleanOil, oilHit, takesOil } from '../src/game/oils.js';
 import { createBin, goesOn, stick, touchWords, letBy, onPress } from '../src/ui/touch.js';
 import { createRelics } from '../src/game/relics.js';
-import { AUG_LIST, computeAugmentBonuses } from '../src/game/augments.js';
+import { AUG_LIST, AUGMENTS, computeAugmentBonuses } from '../src/game/augments.js';
 import { createCombatAI } from '../src/game/combatAI.js';
 import { stepMoth } from '../src/game/moth.js';
 import { createFires } from '../src/world/fire.js';
@@ -35,6 +35,7 @@ import { groupOf, inOutcrop, outcropCuts, roundRocks } from '../src/world/outcro
 import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, streamOf, waterAt, waterSurface } from '../src/world/water.js';
 import { FARZ, W_DENS, W_POST, W_RAYS } from '../src/shaders/wgsl.js';
 import { readFileSync } from 'node:fs';
+import { coatResist } from '../src/game/coats.js';
 import { lightAt } from '../src/world/sunlight.js';
 import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
 import { meshCrawler } from '../src/world/crawlers.js';
@@ -104,7 +105,7 @@ describe('Item, recipe, building, and drop reference integrity', () => {
     assert.equal(at({ type: 'campfire' }), 'hand,fire'); assert.equal(at({ type: 'campfire', out: true }), 'hand');
     assert.equal(at({ type: 'workbench' }), 'hand,bench'); assert.equal(at({ type: 'campfire', x: 20 }), 'hand');
     // from bare hands, the fire and the bench can both be built, and then everything they make
-    const got = new Set(['frond', 'stone', 'fiber', 'feather', 'raw_meat', 'hide', 'sinew', 'bone', 'antler', 'berries', 'raw_fish', 'raw_crab', 'raw_lobster', 'coconut']), up = new Set(['hand']);
+    const got = new Set(['frond', 'stone', 'fiber', 'feather', 'raw_meat', 'hide', 'sinew', 'bone', 'antler', 'berries', 'raw_fish', 'raw_crab', 'raw_lobster', 'coconut', 'papaya', 'latex', 'shell_whelk']), up = new Set(['hand']);
     const can = (cost) => Object.keys(cost).every((id) => got.has(id));
     for (let i = 0; i < 12; i++) {
       for (const r of RECIPES) if (up.has(r.at || 'hand') && can(r.cost)) got.add(r.out);
@@ -2073,6 +2074,38 @@ describe('distilling', () => {
     }
     const t = createPlayer(); t.addItem('tonic_resin', 1); t.state.actionCooldown = 0; assert.ok(t.useItem('tonic_resin')); t.state.health = 100; t.takeDamage(40, '', 'electric'); assert.ok(Math.abs(100 - t.state.health - 28) < 0.6, 'the campfire kind does less'); assert.equal(COOKING_RECIPES.find((r) => r.out === 'tonic_resin').tier, 1);
     const p = createPlayer(); p.addItem('pot_cordial', 1); p.useItem('pot_cordial'); assert.equal(p.state.foodBuffs.med.buff.hpRegen, 2);
+  });
+});
+
+describe('setting out in any direction', () => {
+  // all that the starting islands hold: no sinew, copper or resin but what washes up
+  const isles = new Set(['frond', 'stone', 'fiber', 'feather', 'wood', 'raw_meat', 'hide', 'bone', 'berries', 'coconut', 'papaya', 'latex', 'mango', 'macadamia', 'raw_fish', 'mana_shard', ...SHELL_ITEMS]);
+  for (let i = 0; i < 6; i++) for (const r of [...RECIPES.filter((q) => q.at !== 'bench'), ...COOKING_RECIPES.filter((q) => q.tier === 1)]) if (Object.keys(r.cost).every((id) => isles.has(id))) isles.add(r.out);
+  const from = (goods, slot) => AUG_LIST.filter((a) => a.slot === slot && costsOf(a).some((c) => Object.keys(c).every((id) => goods.has(id))));
+  it('has armor for every place on the body, a shield and all four treatments on the starting islands', () => {
+    for (const slot of ['head', 'body', 'legs', 'feet', 'offhand']) assert.ok(from(isles, slot).length, slot);
+    for (const id of ['coat_latex', 'coat_lime', 'coat_wax', 'coat_bone', 'tonic_resin']) assert.ok(isles.has(id), id);
+    for (const a of AUG_LIST) for (const c of costsOf(a)) for (const id in c) assert.ok(ITEMS[id], `${a.id} ${id}`);
+    const pap = FRUITS.find((f) => f.id === 'papaya'); assert.ok(pap.sap[0] === 'latex' && pap.home === 'isles');
+  });
+  it('gives each land better armor for the head and body out of its own goods', () => {
+    const lands = { north: ['ore_iron', 'coal', 'steel_plate', 'mech_frame'], south: ['silicon', 'optic_chip'], west: ['void_salt', 'brimstone_crystal'], east: ['spirit_dew', 'resin', 'root_heart'] };
+    for (const [land, own] of Object.entries(lands)) {
+      const goods = new Set([...isles, 'copper_ingot', 'copper_wire', 'mana_core', 'sinew', ...own]);
+      for (const slot of ['head', 'body']) assert.ok(from(goods, slot).some((a) => !a.soft), `${land} ${slot}`);
+      assert.ok(costsOf(PIECE_MAP.alembic).some((c) => Object.keys(c).every((id) => goods.has(id))), `${land}: an alembic`);
+    }
+    const south = new Set([...isles, 'copper_ingot', 'copper_wire', ...lands.south]); for (const id of ['arm_servo_greaves', 'arm_mag_boots', 'oh_aegis', 'ring_faraday']) assert.ok(from(south, AUGMENTS[id].slot).includes(AUGMENTS[id]), id);
+  });
+  it('puts one treatment at a time on soft armor, for as many pieces as are worn', () => {
+    const p = createPlayer(), s = p.state, res = (t) => +(s.augBonuses.resist[t] || 0).toFixed(3), use = (id) => { s.actionCooldown = 0; return p.useItem(id); };
+    p.addItem('coat_latex', 2); p.addItem('coat_lime', 1); assert.ok(!use('coat_latex')); assert.equal(p.countItem('coat_latex'), 2, 'bare skin keeps it in the pack');
+    for (const [id, n] of [['frond', 11], ['fiber', 30], ['hide', 8]]) p.addItem(id, n);
+    assert.ok(p.craftAugment('arm_frond_hood')); assert.ok(use('coat_latex')); assert.equal(res('electric'), +(0.05 + 0.35 / 3).toFixed(3));
+    assert.ok(p.craftAugment('arm_hide_vest'), 'without sinew'); assert.equal(p.countItem('hide'), 3); assert.ok(p.craftAugment('arm_frond_skirt')); assert.equal(res('electric'), 0.45);
+    assert.ok(!use('coat_latex')); assert.equal(p.countItem('coat_latex'), 1, 'not twice');
+    const q = createPlayer(); q.loadState(JSON.parse(JSON.stringify(p.exportState()))); assert.equal(q.state.coat, 'coat_latex'); assert.equal(+q.state.augBonuses.resist.electric.toFixed(3), 0.45);
+    assert.ok(use('coat_lime')); assert.equal(res('fire'), 0.35); assert.equal(res('electric'), 0.1); assert.deepEqual(coatResist(ITEMS.coat_lime, { body: 'arm_plate_cuirass' }), {});
   });
 });
 

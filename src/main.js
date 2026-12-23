@@ -2948,7 +2948,8 @@ async function boot() {
   function pickFruit(ch, nd) {
     const n = orchard.pick(ch, nd), { item } = nd.fruit, got = n - player.addItem(item, n);
     playSfx('chop'); player.state.hitPulse = 1;
-    player.showLoot(got ? `+${got} ${ITEMS[item].icon} ${ITEMS[item].name}` : 'Inventory full!');
+    const [sap, m] = (n && nd.fruit.sap) || [], bled = sap ? m - player.addItem(sap, m) : 0;
+    player.showLoot([[got, item], [bled, sap]].filter(([k]) => k > 0).map(([k, id]) => `+${k} ${ITEMS[id].icon} ${ITEMS[id].name}`).join(' · ') || 'Inventory full!');
     hudUI.setTarget(null); hudUI.sync(); scheduleSave();
   }
   // where the fruit or nut in hand would be planted: { k, x, y, z }, or { why } it cannot be, or null if that is not what you are doing
@@ -3308,7 +3309,7 @@ async function boot() {
   }
 
   // a stone or a log in the hand is no tool: it does what the bare hand would
-  const inHand = (def) => (def && !def.wclass && !['food', 'oil', 'boat', 'build'].includes(def.kind) ? ITEMS.hands : def);
+  const inHand = (def) => (def && !def.wclass && !['food', 'oil', 'coat', 'boat', 'build'].includes(def.kind) ? ITEMS.hands : def);
   // One shot from a turret, a drone or an imp at x, y, z: at an enemy that is attacking or raiding, else at a predator on the hunt, within `far` m and with
   // nothing solid between. It starts `clear` m out, past whatever fires it; b: the rest of the bolt. Returns whether there was anything to fire at
   function fireAt(x, y, z, far, clear, speed, b) {
@@ -3453,7 +3454,7 @@ async function boot() {
       hudUI.sync();
       return;
     }
-    if (def.kind === 'food' || def.kind === 'oil') {
+    if (def.kind === 'food' || def.kind === 'oil' || def.kind === 'coat') {
       if (player.useSelected()) { playSfx('craft'); scheduleSave(); hudUI.sync(); }
       return;
     }
@@ -4943,6 +4944,8 @@ async function boot() {
           else hudUI.syncActionHint(`${PIECE_MAP[sailingRaft.type].icon} ${sName} · ${abs(raftSpeed).toFixed(1)} m/s · 🌬 Wind ${wDir} (${sailWindLbl}) · ${ctrl} · [E] Disembark`);
         } else if (gliding) {
           hudUI.syncActionHint('🪂 Mana Gliding · Release [SPACE] to drop');
+        } else if (selDef?.kind === 'coat') {
+          hudUI.syncActionHint(`${selDef.icon} ${selDef.name} · [LMB] Put on your armor`);
         } else if (selDef?.kind === 'oil') {
           hudUI.syncActionHint(`${selDef.icon} ${selDef.name} · [LMB] Put on your weapon`);
         } else if (selDef?.ammoType) {

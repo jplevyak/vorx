@@ -20,12 +20,30 @@ export const AUG_SLOT_META = [
 ];
 
 export const AUGMENTS = {
-  // Armor: Head, Body, Legs, Feet
+  // Armor: Head, Body, Legs, Feet. alt: other ways to pay for it, in the goods of another land; soft: takes a treatment (coats.js)
+  arm_frond_hood: {
+    id: 'arm_frond_hood', slot: 'head', name: 'Woven Frond Hat', icon: '👒', axis: 'neutral', load: 0,
+    cost: { frond: 3, fiber: 3 }, soft: true,
+    desc: 'A broad hat of plaited palm: +8 Max HP.',
+    fx: { maxHp: 8, resist: { electric: 0.05 } },
+  },
   arm_hide_hood: {
     id: 'arm_hide_hood', slot: 'head', name: 'Forager Hide Hood', icon: '🪖', axis: 'neutral', load: 0,
-    cost: { hide: 3, fiber: 4 },
+    cost: { hide: 3, fiber: 4 }, soft: true,
     desc: 'Supple wilderness hood: +15 Max HP & +10 Max STA.',
     fx: { maxHp: 15, maxSta: 10, resist: { ice: 0.10 } },
+  },
+  arm_sol_visor: {
+    id: 'arm_sol_visor', slot: 'head', name: 'Solaris Glass Visor', icon: '🥽', axis: 'tech', load: 1.0,
+    cost: { silicon: 4, copper_wire: 2 },
+    desc: 'Smoked southern glass on a wire frame: +30 Max HP & 10% damage reduction.',
+    fx: { maxHp: 30, dmgReduce: 0.10, resist: { fire: 0.15, electric: 0.10, holy: 0.10 } },
+  },
+  arm_ash_hood: {
+    id: 'arm_ash_hood', slot: 'head', name: 'Ashen Conclave Hood', icon: '🎭', axis: 'magic', load: 1.0,
+    cost: { hide: 3, void_salt: 2, brimstone_crystal: 1 },
+    desc: 'Western hood cured in brimstone smoke: +30 Max HP & 10% damage reduction.',
+    fx: { maxHp: 30, dmgReduce: 0.10, resist: { fire: 0.20, dark: 0.10 } },
   },
   arm_steel_helm: {
     id: 'arm_steel_helm', slot: 'head', name: 'Iron Dominion Greathelm', icon: '⛑️', axis: 'tech', load: 1.0,
@@ -39,11 +57,29 @@ export const AUGMENTS = {
     desc: 'Eastern resonance crown: +40 Max MP & +2.5 MP/s regen.',
     fx: { maxMp: 40, mpRegen: 2.5, resist: { dark: 0.15, arcane: 0.10 } },
   },
+  arm_frond_vest: {
+    id: 'arm_frond_vest', slot: 'body', name: 'Woven Frond Vest', icon: '🎽', axis: 'neutral', load: 0,
+    cost: { frond: 5, fiber: 5 }, soft: true,
+    desc: 'Fronds plaited three deep: +15 Max HP & 4% damage reduction.',
+    fx: { maxHp: 15, dmgReduce: 0.04, resist: { electric: 0.05 } },
+  },
   arm_hide_vest: {
     id: 'arm_hide_vest', slot: 'body', name: 'Reinforced Hide Vest', icon: '🦺', axis: 'neutral', load: 0,
-    cost: { hide: 4, sinew: 2 },
+    cost: { hide: 4, sinew: 2 }, alt: [{ hide: 5, fiber: 8 }], soft: true,
     desc: 'Stitched leather jerkin: +30 Max HP & 8% damage reduction.',
     fx: { maxHp: 30, dmgReduce: 0.08, resist: { slash: 0.10, ice: 0.15 } },
+  },
+  arm_sol_vest: {
+    id: 'arm_sol_vest', slot: 'body', name: 'Solaris Ceramic Vest', icon: '🥋', axis: 'tech', load: 1.5,
+    cost: { silicon: 6, copper_ingot: 3, hide: 3 },
+    desc: 'Fired southern plates on a hide backing: +50 Max HP & 15% damage reduction.',
+    fx: { maxHp: 50, dmgReduce: 0.15, resist: { fire: 0.15, electric: 0.15, ballistic: 0.15 } },
+  },
+  arm_bark_vest: {
+    id: 'arm_bark_vest', slot: 'body', name: 'Living-Bark Jerkin', icon: '🪵', axis: 'magic', load: 1.5,
+    cost: { wood: 8, resin: 3, spirit_dew: 2 },
+    desc: 'Eastern bark that closes over its own cuts: +50 Max HP, 14% damage reduction & +0.5 HP/s.',
+    fx: { maxHp: 50, hpRegen: 0.5, dmgReduce: 0.14, resist: { poison: 0.15, pierce: 0.15 } },
   },
   arm_plate_cuirass: {
     id: 'arm_plate_cuirass', slot: 'body', name: 'Heavy Steel Cuirass', icon: '🦾', axis: 'tech', load: 1.5,
@@ -57,15 +93,21 @@ export const AUGMENTS = {
     desc: 'Rune-woven mantle: +55 Max MP & +15% spell power.',
     fx: { maxMp: 55, spellMult: 0.15, resist: { arcane: 0.20, dark: 0.20, fire: 0.10 } },
   },
+  arm_frond_skirt: {
+    id: 'arm_frond_skirt', slot: 'legs', name: 'Woven Frond Leggings', icon: '🩳', axis: 'neutral', load: 0,
+    cost: { frond: 3, fiber: 3 }, soft: true,
+    desc: 'Light and airy: +10 Max STA & +3% move speed.',
+    fx: { maxSta: 10, moveMult: 0.03, resist: { electric: 0.05 } },
+  },
   arm_hide_greaves: {
     id: 'arm_hide_greaves', slot: 'legs', name: 'Trail Hide Leggings', icon: '👖', axis: 'neutral', load: 0,
-    cost: { hide: 3, fiber: 3 },
+    cost: { hide: 3, fiber: 3 }, soft: true,
     desc: 'Flexible scout leggings: +20 Max STA & +6% move speed.',
     fx: { maxSta: 20, moveMult: 0.06, resist: { bleed: 0.10 } },
   },
   arm_servo_greaves: {
     id: 'arm_servo_greaves', slot: 'legs', name: 'Solaris Exo-Greaves', icon: '🦿', axis: 'tech', load: 1.2,
-    cost: { steel_plate: 3, optic_chip: 1 },
+    cost: { steel_plate: 3, optic_chip: 1 }, alt: [{ silicon: 4, copper_wire: 3, hide: 2 }],
     desc: 'Assisted kinetic greaves: +35 Max STA & +12% move speed.',
     fx: { maxSta: 35, moveMult: 0.12, resist: { electric: 0.15 } },
   },
@@ -77,13 +119,13 @@ export const AUGMENTS = {
   },
   arm_hide_boots: {
     id: 'arm_hide_boots', slot: 'feet', name: 'Leather Trail Boots', icon: '🥾', axis: 'neutral', load: 0,
-    cost: { hide: 2, sinew: 2 },
+    cost: { hide: 2, sinew: 2 }, alt: [{ hide: 3, fiber: 6 }], soft: true,
     desc: 'Sturdy hiking boots: +10% move speed & +15 Max STA.',
     fx: { moveMult: 0.10, maxSta: 15, resist: { acid: 0.10 } },
   },
   arm_mag_boots: {
     id: 'arm_mag_boots', slot: 'feet', name: 'Magnetic Thruster Boots', icon: '🧲', axis: 'tech', load: 1.0,
-    cost: { steel_plate: 2, copper_wire: 3 },
+    cost: { steel_plate: 2, copper_wire: 3 }, alt: [{ silicon: 3, copper_wire: 4, hide: 2 }],
     desc: 'High-traction industrial boots: +16% move speed & +25 Max STA.',
     fx: { moveMult: 0.16, maxSta: 25, resist: { electric: 0.20 } },
   },
@@ -123,7 +165,7 @@ export const AUGMENTS = {
   },
   oh_buckler: {
     id: 'oh_buckler', slot: 'offhand', name: 'Timber Buckler', icon: '🛡', axis: 'neutral', load: 0,
-    cost: { wood: 6, copper_ingot: 2 },
+    cost: { wood: 6, copper_ingot: 2 }, alt: [{ wood: 6, hide: 2, shell_scallop: 2 }, { wood: 8, hide: 4 }],
     desc: 'Sturdy off-hand shield: +25 Max HP & 15% damage reduction (1H only).',
     fx: { maxHp: 25, dmgReduce: 0.15, resist: { blunt: 0.10, pierce: 0.10 } },
   },
@@ -147,7 +189,7 @@ export const AUGMENTS = {
   },
   oh_aegis: {
     id: 'oh_aegis', slot: 'offhand', name: 'Aegis Energy Buckler', icon: '💠', axis: 'tech', load: 1.0,
-    cost: { steel_plate: 3, copper_wire: 3, optic_chip: 1 },
+    cost: { steel_plate: 3, copper_wire: 3, optic_chip: 1 }, alt: [{ silicon: 6, copper_wire: 4, optic_chip: 1 }],
     desc: 'Solaris deflector shield: +45 Max HP, +20 Max STA & 25% dmg reduction (1H only).',
     fx: { maxHp: 45, maxSta: 20, dmgReduce: 0.25, resist: { fire: 0.20, electric: 0.20, arcane: 0.15 } },
   },
@@ -167,7 +209,7 @@ export const AUGMENTS = {
   },
   ring_faraday: {
     id: 'ring_faraday', slot: 'ring', name: 'Micro-Faraday Band', icon: '⚖️', axis: 'neutral', load: 0,
-    cost: { relay_pin: 2, static_quartz: 1 },
+    cost: { relay_pin: 2, static_quartz: 1 }, alt: [{ copper_wire: 6, silicon: 2 }],
     desc: 'Rare war-zone combo: reduces Tech/Magic Interference by 28%.',
     fx: { interfReduce: 0.28, resist: { electric: 0.20 } },
   },
