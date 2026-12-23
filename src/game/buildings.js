@@ -22,6 +22,8 @@ export const BUILD_MAT_MAP = Object.fromEntries(BUILD_MATERIALS.map((m) => [m.id
 
 // the ways a piece may be paid for
 export const costsOf = (piece) => [piece.cost, ...(piece.alt || [])];
+// what a skilled builder may have left over: a plain material, never a machine's one part or a carried canoe
+export const spareOf = (cost, items) => Object.keys(cost).find((id) => items[id]?.kind === 'mat') || null;
 // the way of paying that can be met, or else the one nearest to it
 export function costNow(piece, player) {
   if (!piece.alt) return piece.cost;

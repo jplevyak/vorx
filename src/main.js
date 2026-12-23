@@ -79,7 +79,7 @@ import { getDungeonSites, findNearestDungeon } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectMood } from './world/insects.js';
 import { BOATS, SAILS, boatQ, boomAt, driveBoat, packSail, hullPoints, onBoat, stepBoat } from './game/boats.js';
-import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, mastOf, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
+import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, spareOf, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, mastOf, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
 import { ENOUGH, nightPower, TOOLS, POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, skyYield, tickFactory, windYield } from './game/factory.js';
 import { createHud } from './ui/hud.js';
 import { createDevConsole } from './ui/devconsole.js';
@@ -3416,7 +3416,7 @@ async function boot() {
       const paidCost = { ...reqCost };
       let refundedMat = null;
       if (!player.state.creative && Math.random() < (player.state.skillBonuses.buildRefundChance || 0)) {
-        const firstMat = Object.keys(paidCost)[0];
+        const firstMat = spareOf(paidCost, ITEMS);
         if (firstMat && paidCost[firstMat] > 0) {
           player.addItem(firstMat, 1);
           paidCost[firstMat] -= 1;

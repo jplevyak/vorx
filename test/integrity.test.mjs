@@ -17,7 +17,7 @@ import { stepMoth } from '../src/game/moth.js';
 import { createFires } from '../src/world/fire.js';
 import { createBurning, packBurn } from '../src/world/burning.js';
 import { FUEL, burnAux, cleanFire, createBlaze, fuelOf, refundPart } from '../src/world/blaze.js';
-import { BUILD_PIECES, BUILD_MATERIALS, MACHINE_PORTS, PIECE_MAP, POWER_MAST_Y, buildingPieceD, computePowerLinks, costNow, costsOf, mastOf } from '../src/game/buildings.js';
+import { BUILD_PIECES, BUILD_MATERIALS, MACHINE_PORTS, PIECE_MAP, POWER_MAST_Y, buildingPieceD, computePowerLinks, costNow, costsOf, spareOf, mastOf } from '../src/game/buildings.js';
 import { SANCTUM_RECIPES } from '../src/game/sanctums.js';
 import { PREY, alarm, hurtPrey, newPrey, posePrey, preyDamage, stepPrey } from '../src/game/prey.js';
 import { BOATS, boatQ, boomAt, driveBoat, onBoat, packSail, stepBoat } from '../src/game/boats.js';
@@ -1409,6 +1409,11 @@ describe('the tools of the four peoples', () => {
     for (const civ of ['north', 'south', 'west', 'east']) for (const ring of [1, 2]) { const got = new Set([0.1, 0.9].map((h) => pickLoreForLocation({ dominant: civ, ring }, h).id)); assert.equal(got.size, 2); }
     assert.equal(new Set(LORE_ENTRIES.map((q) => q.id)).size, LORE_ENTRIES.length); for (const q of LORE_ENTRIES) for (const k in q.drops) assert.ok(ITEMS[k], `${q.id} ${k}`);
     const h = at('trip_hammer', { steel_plate: 2, coal: 4, ess_frost: 1 }, 't_frost'), g = { id: 'g', type: 'fission', x: 3, y: 0, z: 0, state: { items: [] } }; assert.equal(run(h, 22, [h, g]).frost_steel, 1);
+  });
+
+  it('never hand back their part as a spare', () => {
+    for (const p of BUILD_PIECES) for (const c of costsOf(p)) { const k = spareOf(c, ITEMS); assert.ok(k ? c[k] && ITEMS[k].kind === 'mat' && !k.startsWith('part_') : p.id === 'canoe', p.id); }
+    assert.equal(spareOf(PIECE_MAP.rolling_mill.cost, ITEMS), 'steel_plate');
   });
 
   it('a water saw runs beside fresh water, and nowhere else', () => {
