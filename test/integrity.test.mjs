@@ -117,6 +117,7 @@ describe('Item, recipe, building, and drop reference integrity', () => {
       if (got.has('hammer')) for (const [k, s] of Object.entries(STATIONS)) if (BUILD_PIECES.some((p) => s.types.includes(p.id) && can(p.cost))) up.add(k);
     }
     assert.deepEqual([...up].sort(), ['bench', 'fire', 'hand']);
+    for (const id of ['generator', 'pole']) { const c = BUILD_PIECES.find((p) => p.id === id).cost; assert.ok(c.copper_wire && can(c), `${id}: takes copper, all of it to be had without power`); }
     assert.deepEqual(RECIPES.filter((r) => !got.has(r.out)).map((r) => r.id), ['r_bag_grand']); // steel comes from a smelter
   });
 
