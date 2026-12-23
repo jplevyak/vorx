@@ -178,8 +178,8 @@ export function createDevConsole(api) {
             print(`Added ${n} item stacks (×${qty}) to inventory.`, 'ok');
           } else if (ITEMS[id]) {
             const got = api.giveItem(id, qty);
-            const ico = ITEMS[id].icon.startsWith('<') ? '🪓' : ITEMS[id].icon;
-            print(`Added +${got} ${ico} ${ITEMS[id].name}`, 'ok');
+            const ico = ITEMS[id].icon.startsWith('<') ? '' : ITEMS[id].icon + ' ';
+            print(`Added +${got} ${ico}${ITEMS[id].name}`, 'ok');
           } else {
             const matches = Object.keys(ITEMS).filter((k) => k.includes(id));
             print(`Unknown item "${id}".${matches.length ? ` Did you mean: ${matches.join(', ')}?` : ''}`, 'err');
