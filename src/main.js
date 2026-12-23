@@ -3229,8 +3229,9 @@ async function boot() {
   }
 
   function dismantleAimedBuilding() {
-    if (!buildings.length) return;
-    const removed = aimedPiece(); if (!removed) return;
+    const removed = aimedPiece(), held = player.getSelectedDef()?.kind === 'build';
+    if (!removed) { if (held) player.setStatus('Nothing of yours to take down there. Look at a piece you built, within 10 m', 2); return; }
+    if (!held) { player.setStatus(`Hold your ${ITEMS.hammer.name} to take down the ${PIECE_MAP[removed.type]?.name || 'piece'}`, 2); return; }
     buildings.splice(buildings.indexOf(removed), 1);
     if (machOpen && machOpen.id === removed.id) toggleMach(null);
     const def = PIECE_MAP[removed.type];
@@ -4143,7 +4144,7 @@ async function boot() {
           else if (e.code === 'ArrowLeft' && buildLocked) { e.preventDefault(); nudgeBuild(0, -1); }
           else if (e.code === 'ArrowRight' && buildLocked) { e.preventDefault(); nudgeBuild(0, 1); }
           else if (e.code === 'KeyX' && !e.repeat && !invOpen && aimTarget?.node?.type === 'pet') { petRelease(aimTarget.node); }
-          else if (e.code === 'KeyX' && player.getSelectedDef()?.kind === 'build') { dismantleAimedBuilding(); }
+          else if (e.code === 'KeyX' && !e.repeat && !invOpen) { dismantleAimedBuilding(); }
           else if (e.code === 'BracketLeft') { dayTime = (dayTime - 0.04 + 1) % 1; }
           else if (e.code === 'BracketRight') { dayTime = (dayTime + 0.04) % 1; }
         }
