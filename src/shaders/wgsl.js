@@ -3161,6 +3161,7 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
 `;
 
 // ---------------------------------------------------------------- volumetric light shafts (half res)
+export const FARZ = 5e-5; // depth of what is 2 km away, further than anything drawn under water; the background counts as that far
 export const W_RAYS = S_G + W_FS + /*wgsl*/`
 @group(0) @binding(0) var<uniform> g: G;
 @group(0) @binding(1) var sR: sampler;
@@ -3176,9 +3177,9 @@ export const W_RAYS = S_G + W_FS + /*wgsl*/`
   let nd = vec2f(uv.x * 2. - 1., 1. - uv.y * 2.);
   let rv = g.fwd.xyz + g.right.xyz * (nd.x * g.right.w) + g.up.xyz * (nd.y * g.up.w);
   let rl = length(rv); let rd = rv / rl;
-  let zl = g.fwd.w / max(dp, 1e-6);
+  let zl = g.fwd.w / max(dp, ${FARZ}); // kept in 16 bits: past 65504 some phones store infinity, and the blur of that is black
   var tm = min(zl * rl, 120.);
-  if (rd.y > 1e-4) { tm = min(tm, (swell(g.cam.xz, g.cam.w, 0.).o.y - g.cam.y) / rd.y); } // the swell overhead, taken as level
+  if (rd.y > 1e-4) { tm = min(tm, (swell(g.cam.xz, g.cam.w, 0.).o.y - g.cam.y) / rd.y); tm = max(tm, 0.); } // the swell overhead, taken as level
   let ro = g.cam.xyz; let sx = g.sun.xyz; let k = kd(g.sun.w); let sgz = sg(g.sun.w);
   let dt = tm / ${RAYN}.;
   let j = ign(fc.xy);
@@ -3229,7 +3230,7 @@ fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.), vec3f(1.)); }
 @fragment fn fs(@builtin(position) fc: vec4f) -> @location(0) vec4f {
   let px = vec2i(fc.xy);
   let uv = fc.xy * g.res.zw;
-  let zf = g.fwd.w / max(textureLoad(tDp, px, 0), 1e-6);
+  let zf = g.fwd.w / max(textureLoad(tDp, px, 0), ${FARZ});
   // depth-aware upsample of the half-res shafts
   let h = fc.xy * .5 - .5; let b = floor(h); let f = h - b; let bi = vec2i(b);
   let mx = vec2i(textureDimensions(tR)) - 1;

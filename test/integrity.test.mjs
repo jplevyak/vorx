@@ -33,7 +33,8 @@ import { walkTo } from '../src/game/combatAI.js';
 import { keepNews, learn, takeNews } from '../src/world/memo.js';
 import { groupOf, inOutcrop, outcropCuts, roundRocks } from '../src/world/outcrops.js';
 import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, streamOf, waterAt, waterSurface } from '../src/world/water.js';
-import { W_DENS } from '../src/shaders/wgsl.js';
+import { FARZ, W_DENS, W_POST, W_RAYS } from '../src/shaders/wgsl.js';
+import { readFileSync } from 'node:fs';
 import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
 import { meshCrawler } from '../src/world/crawlers.js';
 import { meshSwimmer } from '../src/world/fish.js';
@@ -2084,6 +2085,14 @@ describe('weapon oils', () => {
     for (let i = 0; i < 81; i++) p.tick(1, {}); assert.equal(s.oil, null);
     for (const bad of [undefined, null, { id: 'berries', rem: 9 }, { id: 'oil_ember', rem: 'x' }, { id: 'oil_ember', rem: -1 }]) assert.equal(cleanOil(bad, ITEMS), null);
     assert.equal(cleanOil({ id: 'oil_ember', rem: 1e9 }, ITEMS).rem, 180);
+  });
+});
+
+describe('light shafts under water', () => {
+  it('keep a distance that fits in 16 bits, and is past the edge of the sea', () => {
+    const near = +readFileSync(new URL('../src/main.js', import.meta.url), 'utf8').match(/NEAR = ([\d.]+)/)[1], far = near / FARZ;
+    assert.ok(far > 900 && far < 65504, `${far} m`);
+    for (const w of [W_RAYS, W_POST]) assert.ok(w.includes(`g.fwd.w / max(`) && w.includes(`, ${FARZ})`) && !w.includes('1e-6)'));
   });
 });
 
