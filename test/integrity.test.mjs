@@ -2067,10 +2067,11 @@ describe('distilling', () => {
     for (const r of MACHINE_RECIPES.alembic) for (const id of Object.keys(r.out)) assert.ok(ALCHEMY_RECIPES.some((a) => a.cost[id]), id);
   });
   it('makes draughts that halve one kind of harm and cure it', () => {
-    for (const [id, type, fx] of [['pot_fireward', 'fire', 'burn'], ['pot_coldward', 'ice', 'chill'], ['pot_antivenom', 'poison', 'poison']]) {
+    for (const [id, type, fx] of [['pot_fireward', 'fire', 'burn'], ['pot_coldward', 'ice', 'chill'], ['pot_insulated', 'electric', 'shock'], ['pot_antivenom', 'poison', 'poison']]) {
       const lost = (drink) => { const p = createPlayer(); p.addItem(id, 1); if (drink) { p.state.fx = { [fx]: { rem: 3, pool: 5, rest: 0 } }; p.state.actionCooldown = 0; assert.ok(p.useItem(id)); assert.ok(!p.state.fx[fx], id); assert.equal(p.countItem(id), 0); } p.state.health = 100; p.takeDamage(40, '', type); return 100 - p.state.health; };
       assert.ok(Math.abs(lost(true) - lost(false) / 2) < 0.6, id);
     }
+    const t = createPlayer(); t.addItem('tonic_resin', 1); t.state.actionCooldown = 0; assert.ok(t.useItem('tonic_resin')); t.state.health = 100; t.takeDamage(40, '', 'electric'); assert.ok(Math.abs(100 - t.state.health - 28) < 0.6, 'the campfire kind does less'); assert.equal(COOKING_RECIPES.find((r) => r.out === 'tonic_resin').tier, 1);
     const p = createPlayer(); p.addItem('pot_cordial', 1); p.useItem('pot_cordial'); assert.equal(p.state.foodBuffs.med.buff.hpRegen, 2);
   });
 });

@@ -2052,7 +2052,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const rows = recs.map((r) => {
         const out = ITEMS[r.out];
         const can = player.hasIngredients(r.cost);
-        const slotTag = out.buffSlot === 'meal' ? 'MAX STAT' : 'REGEN';
+        const slotTag = out.buffSlot === 'meal' ? 'MAX STAT' : out.buffSlot === 'med' ? 'RESIST' : 'REGEN';
         const costHtml = Object.entries(r.cost).map(([id, need]) => {
           const have = player.countItem(id);
           return `<span class="${have >= need ? 'ok' : 'no'}">${ITEMS[id].icon}${have}/${need}</span>`;
