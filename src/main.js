@@ -355,6 +355,12 @@ async function boot() {
   const bugs = createInsects({ landH, snowLine }), bugBuf = device.createBuffer({ size: bugs.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   const pBolt = latePipe('rain', mSpr, 'vsBolt', 'fsBolt', [], { strip: true, blend: ADD });
   const pGl = latePipe('under', mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, constants: { ROWS: 7 } });
+  // an animal whose shader is still being compiled cannot be seen: until it can, it does nothing to you, nor you to it
+  const DRAWN_BY = {
+    reefShark: pShark, greatWhite: pWhite, barracuda: pBarra[0], chevron: pBarra[1], moray: pDen[0], octopus: pDen[1], cuttlefish: pDen[2],
+    wolf: pWolf, leopard: pLeopard, deer: pDeer, rabbit: pRabbit, turkey: pTurkey, lizard: pLizard, shoreCrab: pShoreCrab, coconutCrab: pCoconut,
+  };
+  const unseen = (f) => !pipes.there(DRAWN_BY[f.kind]);
   const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]);
   const pFolSh = shadowPipe(mSolid, 'vsFol', [vbFol, ibSolid], { layout: plFol, fsE: 'fsFolSh' });
   const pTerrSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid], { cull: 'front' });
@@ -2534,7 +2540,7 @@ async function boot() {
   function framePrey(dt, threat, bold) {
     const e = preyEnv; e.px = F[CX]; e.pz = F[CZ]; e.pv = hypot(F[VX], F[VZ]); e.threat = threat; e.bold = bold;
     for (const ch of chunksNear(F[CX], F[CZ])) for (const f of ch.fauna || []) {
-      const P = PREY[f.kind]; if (!P || f.dead) continue;
+      const P = PREY[f.kind]; if (!P || f.dead || unseen(f)) continue;
       e.dt = min(dt, 0.05) * paceOf(f);
       if (!f.ai) {
         const lim = P.see * 1.25 + f.R; if (!threat || (f.ax - e.px) ** 2 + (f.az - e.pz) ** 2 > lim * lim) continue;
@@ -2561,7 +2567,7 @@ async function boot() {
   function frameHunters(dt, bold) {
     const e = seaEnv; e.x = F[CX]; e.y = F[CY] - 0.6; e.z = F[CZ]; e.bold = bold;
     for (const ch of chunks.values()) for (const f of ch.fauna || []) {
-      const P = HUNTERS[f.kind]; if (!P || f.dead) continue;
+      const P = HUNTERS[f.kind]; if (!P || f.dead || unseen(f)) continue;
       if (!f.ai) {
         const lim = f.R + 32; if (!bold || abs(f.ax - e.x) > lim || abs(f.az - e.z) > lim) continue;
         const p = patrol(f, F[TIME]); if (!notice(f, hypot(p[0] - e.x, p[1] - e.y, p[2] - e.z), dt)) continue;
@@ -2596,7 +2602,7 @@ async function boot() {
   function frameReef(dt, bold) {
     const e = reefEnv; e.x = F[CX]; e.y = F[CY] - 0.6; e.z = F[CZ]; e.pv = hypot(F[VX], F[VY], F[VZ]); e.t = F[TIME]; e.bold = bold; e.wet = F[CY] < 0.5 && !waterAt(F[CX], F[CZ]);
     for (const ch of chunksNear(F[CX], F[CZ])) for (const f of ch.fauna || []) {
-      const P = REEFLIFE[f.kind]; if (!P || f.dead) continue;
+      const P = REEFLIFE[f.kind]; if (!P || f.dead || unseen(f)) continue;
       e.dt = min(dt, 0.05) * paceOf(f);
       if (!f.ai) {
         const lim = f.R + 9; if (abs(f.ax - e.x) > lim || abs(f.az - e.z) > lim || !heed(f, F[TIME], e)) continue;
@@ -2867,7 +2873,7 @@ async function boot() {
         // Also raycast live land fauna (pre-cull by anchor distance BEFORE calling faunaPos/landH)
         const isNightRay = dayTime < 0.25 || dayTime > 0.73;
         if (ch.fauna) for (const f of ch.fauna) {
-          if (f.dead || tucked(f)) continue;
+          if (f.dead || tucked(f) || unseen(f)) continue;
           if (f.kind === 'coconutCrab' && !isNightRay) continue;
           const rad = f.kind === 'deer' ? 0.95 * f.sz : (f.kind === 'wolf' || f.kind === 'leopard' || f.kind === 'coconutCrab') ? 0.78 * f.sz : HUNTERS[f.kind] ? 0.55 * f.sz : 0.42 * f.sz;
           const ax = (f.ai?.x ?? f.ax) - ox, az = (f.ai?.z ?? f.az) - oz; // a moray stays by its door
@@ -4542,7 +4548,7 @@ async function boot() {
               if (!ch) continue;
               if (ch.fauna) {
                 for (const f of ch.fauna) {
-                  if (f.dead || tucked(f)) continue;
+                  if (f.dead || tucked(f) || unseen(f)) continue;
                   const p = faunaPos(f, tNow);
                   if (hypot(b.x - p[0], b.y - p[1], b.z - p[2]) < (HUNTERS[f.kind] || REEFLIFE[f.kind] ? 0.75 : 1.35) * f.sz) {
                     hit = true;
@@ -4753,7 +4759,7 @@ async function boot() {
           const ch = chunks.get(ckey(ciP + di, cjP + dj));
           if (!ch || !ch.fauna) continue;
           for (const f of ch.fauna) {
-            if (f.dead) continue;
+            if (f.dead || unseen(f)) continue;
             if (f.kind === 'wolf' || f.kind === 'leopard' || (f.kind === 'coconutCrab' && isNightPred)) nearPreds.push([ch, f]);
           }
         }

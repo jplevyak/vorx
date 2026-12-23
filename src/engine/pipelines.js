@@ -29,6 +29,7 @@ export function createPipelines(device, { idle = 6, playing = 2 } = {}) {
   return {
     need, later,
     blank: (desc) => { blank = device.createRenderPipeline(desc); },
+    there: (h) => !!h.gpu && h.gpu !== blank,
     ready: (...hs) => Promise.all(hs.map((h) => h.ready)),
     // everything needed is compiled; tell(done, all) as they come in
     async needed(tell = () => {}) { let n = 0; await Promise.all(early.map((h) => h.ready.then(() => tell(++n, early.length)))); },

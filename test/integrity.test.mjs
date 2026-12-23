@@ -1979,10 +1979,10 @@ describe('compiling shaders', () => {
   };
   const settle = () => new Promise((r) => setImmediate(r));
   it('starts what is needed at once and holds back the rest, which draws nothing until it is there', async () => {
-    const { asked, p } = rig(); p.blank('b'); const a = p.need('a'), b = p.need('b'), l = p.later('l', 'sky'); assert.deepEqual(asked.map((q) => q.d), ['a', 'b']); assert.equal(l.gpu, 'blank');
+    const { asked, p } = rig(); p.blank('b'); const a = p.need('a'), b = p.need('b'), l = p.later('l', 'sky'); assert.deepEqual(asked.map((q) => q.d), ['a', 'b']); assert.equal(l.gpu, 'blank'); assert.ok(!p.there(l) && !p.there(a));
     let done = false; const told = [], all = p.needed((n, m) => told.push(`${n}/${m}`)).then(() => { done = true; });
     asked[1].ok(); await settle(); assert.ok(!done && b.gpu === 'p:b' && !a.gpu); asked[0].ok(); await all; assert.deepEqual(told, ['1/2', '2/2']);
-    p.release({ rank: () => 0, busy: () => false }); asked[2].ok(); await settle(); assert.equal(l.gpu, 'p:l'); assert.equal(p.left(), 0);
+    p.release({ rank: () => 0, busy: () => false }); asked[2].ok(); await settle(); assert.equal(l.gpu, 'p:l'); assert.ok(p.there(l)); assert.equal(p.left(), 0);
   });
   it('compiles the most wanted next, fewer at a time in play, and goes on after one that fails', async () => {
     const { asked, p } = rig(); p.blank('b'); let wet = false, play = false; const h = {}; for (const of of ['sky', 'sea', 'sky', 'sea', 'fire', 'rain']) (h[of] ||= []).push(p.later(of, of));
@@ -1999,6 +1999,10 @@ describe('waking up after dying', () => {
   it('remembers the last three beds, each once, the newest first', () => {
     let l = []; for (const b of [A, B, A, C]) l = useBed(l, b); assert.deepEqual(l.map((p) => p[0]), [90, 0, 40]);
     l = useBed(l, D); assert.equal(l.length, MAX_BEDS); assert.deepEqual(l.map((p) => p[0]), [300, 90, 0]);
+  it('knows by which shader each wild animal is drawn, so that none attacks unseen', () => {
+    const src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), map = src.slice(src.indexOf('const DRAWN_BY = {'), src.indexOf('const unseen = '));
+    for (const k in FAUNA) assert.ok(new RegExp(`\\b${k}: p[A-Z]`).test(map), k);
+  });
   });
   it('tries them in turn, forgets the lost, passes over fire, and falls back on the shore', () => {
     const l = [C, B, A].map((b) => [b.x, b.y, b.z]), all = [A, B, C];
