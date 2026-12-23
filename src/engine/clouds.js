@@ -8,7 +8,7 @@ import { ceil, floor, hypot, max } from './math.js';
 
 const wrap = (v, m) => ((v % m) + m) % m;
 
-export function createClouds({ device, mod, format, sRep, sClamp }) {
+export function createClouds({ device, mod, pipes, format, sRep, sClamp }) {
   const { TEXTURE_BINDING, RENDER_ATTACHMENT, STORAGE_BINDING, COPY_DST } = GPUTextureUsage, Q = device.queue;
   const S = CLOUD.size, N = CLOUD.slices, M = CLOUD.cells, CELL = CLOUD.reach / M;
   const tNoise = device.createTexture({ size: [CLOUD.noise, CLOUD.noise, CLOUD.noise], dimension: '3d', format: 'rgba8unorm', usage: TEXTURE_BINDING | STORAGE_BINDING });
@@ -17,12 +17,13 @@ export function createClouds({ device, mod, format, sRep, sClamp }) {
   const tWx = device.createTexture({ size: [M, M], format: 'rgba8unorm', usage: TEXTURE_BINDING | COPY_DST });
   const U = new Float32Array(28), ubo = device.createBuffer({ size: U.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 
-  {
-    const p = device.createComputePipeline({ layout: 'auto', compute: { module: mod(W_CNOISE), entryPoint: 'main' } });
+  const pNoise = pipes.need({ layout: 'auto', compute: { module: mod(W_CNOISE), entryPoint: 'main' } }, 'createComputePipelineAsync');
+  const baked = pNoise.ready.then((p) => {
     const e = device.createCommandEncoder(), c = e.beginComputePass();
     c.setPipeline(p); c.setBindGroup(0, device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: tNoise.createView() }] }));
     c.dispatchWorkgroups(CLOUD.noise / 4, CLOUD.noise / 4, CLOUD.noise / 4); c.end(); Q.submit([e.finish()]);
-  }
+  });
+  baked.catch(() => {}); // main.js waits for it, and hears of it there
 
   const m = mod(W_CLOUD);
   const { VERTEX, FRAGMENT } = GPUShaderStage;
@@ -31,7 +32,7 @@ export function createClouds({ device, mod, format, sRep, sClamp }) {
     { binding: 2, visibility: FRAGMENT, sampler: {} }, { binding: 3, visibility: FRAGMENT, texture: {} }, { binding: 4, visibility: FRAGMENT, sampler: {} },
   ] });
   const layout = device.createPipelineLayout({ bindGroupLayouts: [bgl] });
-  const pipe = (entryPoint, f) => device.createRenderPipeline({ layout, vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint, targets: [{ format: f }] } });
+  const pipe = (entryPoint, f) => pipes.need({ layout, vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint, targets: [{ format: f }] } });
   const pSky = pipe('fs', format), pShadow = pipe('fsShadow', 'r8unorm');
   const bg = device.createBindGroup({ layout: bgl, entries: [
     { binding: 0, resource: { buffer: ubo } }, { binding: 1, resource: tNoise.createView() }, { binding: 2, resource: sRep },
@@ -74,13 +75,13 @@ export function createClouds({ device, mod, format, sRep, sClamp }) {
     ]);
     Q.writeBuffer(ubo, 0, U);
     const r = e.beginRenderPass({ colorAttachments: [{ view: vShadow, loadOp: 'clear', storeOp: 'store', clearValue: [1, 1, 1, 1] }] });
-    r.setPipeline(pShadow); r.setBindGroup(0, bg); r.draw(3); r.end();
+    r.setPipeline(pShadow.gpu); r.setBindGroup(0, bg); r.draw(3); r.end();
     startRows(f.x, f.z);
   }
   function slice(e, from, to) {
     const y0 = floor(from * S / N), y1 = floor(to * S / N);
     const r = e.beginRenderPass({ colorAttachments: [{ view: views[C], loadOp: from ? 'load' : 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
-    r.setPipeline(pSky); r.setBindGroup(0, bg); r.setScissorRect(0, y0, S, y1 - y0); r.draw(3); r.end();
+    r.setPipeline(pSky.gpu); r.setBindGroup(0, bg); r.setScissorRect(0, y0, S, y1 - y0); r.draw(3); r.end();
   }
 
   // f: { x, z, sun, sunC, top, hor, haze, left }. Writes the clouds' share of the frame uniforms into UB.
@@ -101,5 +102,5 @@ export function createClouds({ device, mod, format, sRep, sClamp }) {
     UB[o + 4] = A; UB[o + 5] = B; UB[o + 6] = k / N; // cM
     UB[o + 8] = sh.x + L[0] - sh.lx; UB[o + 9] = sh.z + L[1] - sh.lz; UB[o + 10] = 1 / CLOUD.shadowReach; UB[o + 11] = f.left; // cS
   }
-  return { update, vSky: tSky.createView({ dimension: '2d-array' }), vShadow, vNoise: tNoise.createView(), redraw: () => { ready = false; } };
+  return { update, baked, vSky: tSky.createView({ dimension: '2d-array' }), vShadow, vNoise: tNoise.createView(), redraw: () => { ready = false; } };
 }

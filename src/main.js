@@ -12,6 +12,7 @@ import {
   qRot } from './engine/math.js';
 import { createWeather, snowLine, windMs, isSnow } from './world/weather.js';
 import { createClouds } from './engine/clouds.js';
+import { createPipelines } from './engine/pipelines.js';
 import { HERBS, meshHerb } from './world/herbs.js';
 import { FRUITS, TREE_SHAPES, canPick, createOrchard } from './world/fruits.js';
 import { meshFruit, meshFruitTree } from './world/fruitMeshes.js';
@@ -140,7 +141,7 @@ async function boot() {
   const DEPTH = 'depth32float';
   const TU = GPUTextureUsage, BU = GPUBufferUsage, SS = GPUShaderStage;
 
-  const mod = (code) => device.createShaderModule({ code });
+  const mod = (code) => device.createShaderModule({ code }), pipes = createPipelines(device);
   const buf = (data, usage) => {
     const b = device.createBuffer({ size: (data.byteLength + 3) & ~3, usage: usage | BU.COPY_DST });
     Q.writeBuffer(b, 0, data.buffer || data, data.byteOffset || 0, data.byteLength);
@@ -172,7 +173,7 @@ async function boot() {
   const tMap = tex(KS * 128, KS * 128, 'rgba8unorm', TU.TEXTURE_BINDING | TU.COPY_DST);
   const tLand = tex(KS * 128, KS * 128, 'r32float', TU.TEXTURE_BINDING | TU.COPY_DST);
 
-  const clouds = createClouds({ device, mod, format: HDR, sRep, sClamp });
+  const clouds = createClouds({ device, mod, pipes, format: HDR, sRep, sClamp });
 
   const UB = new Float32Array(228), UBS = [0, 1, 2].map(() => new Float32Array(228));
   const ubo = device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST });
@@ -237,7 +238,7 @@ async function boot() {
   });
   const plBlit = device.createPipelineLayout({ bindGroupLayouts: [bglBlit] });
   const mBlit = mod(W_BLIT);
-  const blitPipe = (entry, format, add) => device.createRenderPipeline({
+  const blitPipe = (entry, format, add) => pipes.need({
     layout: plBlit,
     vertex: { module: mBlit, entryPoint: 'vs' },
     fragment: {
@@ -271,7 +272,7 @@ async function boot() {
   const ibBub = { arrayStride: 32, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4')] };
   const ibSnow = { arrayStride: 16, stepMode: 'instance', attributes: [A(0, 0, 'float32x4')] };
 
-  const scenePipe = (m, vsE, fsE, buffers, o = {}) => device.createRenderPipeline({
+  const sceneDesc = (m, vsE, fsE, buffers, o = {}) => ({
     layout: o.layout || pl0,
     vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
     fragment: { module: m, entryPoint: fsE, constants: o.fc, targets: [{ format: HDR, blend: o.blend }] },
@@ -279,7 +280,9 @@ async function boot() {
     depthStencil: { format: DEPTH, depthWriteEnabled: !o.blend, depthCompare: 'greater' },
     multisample: { count: AA, alphaToCoverageEnabled: !!o.a2c && AA > 1 },
   });
-  const shadowPipe = (m, vsE, buffers, o = {}) => device.createRenderPipeline({
+  const scenePipe = (...a) => pipes.need(sceneDesc(...a));
+  const latePipe = (of, ...a) => pipes.later(sceneDesc(...a), of); // not drawn until it is there; `of`: see pipeRank
+  const shadowPipe = (m, vsE, buffers, o = {}) => pipes.need({
     layout: o.layout || pl0,
     vertex: { module: m, entryPoint: vsE, buffers, constants: o.constants },
     fragment: o.fsE ? { module: m, entryPoint: o.fsE, targets: [] } : undefined,
@@ -288,6 +291,11 @@ async function boot() {
   });
 
   await say('Compiling WebGPU shaders…', 0.08, 300);
+  pipes.blank(sceneDesc(mod('@vertex fn vs() -> @builtin(position) vec4f { return vec4f(0., 0., -1., 1.); } @fragment fn fs() -> @location(0) vec4f { return vec4f(0.); }'), 'vs', 'fs', []));
+  // these first: the ground cannot be built, nor the targets set up, without them
+  const autoPipe = (code, format) => { const module = mod(code); return pipes.need({ layout: 'auto', vertex: { module, entryPoint: 'vs' }, fragment: { module, entryPoint: 'fs', targets: [{ format }] } }); };
+  const pDens = pipes.need({ layout: 'auto', compute: { module: mod(W_DENS), entryPoint: 'main' } }, 'createComputePipelineAsync');
+  const pWater = autoPipe(W_WATER, HDR), pRB = autoPipe(W_RBLUR, HDR), pRays = autoPipe(W_RAYS, HDR), pPost = autoPipe(W_POST, FMT), pDetail = autoPipe(W_DETAIL, 'rgba8unorm');
   const mSolid = mod(W_SOLID), mLeaf = mod(W_LEAF), mAnim = mod(W_ANIM + W_BIRD), mSurf = mod(W_SURF), mSpr = mod(W_SPR), mFire = mod(W_FIRE);
   const pTerrain = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid], { cull: 'back' });
   const pSolid = scenePipe(mSolid, 'vs', 'fs', [vbSolid, ibSolid]);
@@ -298,71 +306,64 @@ async function boot() {
   const pLeaf5 = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 5 } });
   const pLeafS = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3, FAR: 70 } });
   const pLeafF = scenePipe(mLeaf, 'vs', 'fs', [ibLeaf], { strip: true, constants: { ROWS: 3 } });
-  const pFish = scenePipe(mAnim, 'vsFish', 'fsFish', [vbSolid, ibAnim]);
-  const pManta = scenePipe(mAnim, 'vsManta', 'fsManta', [vbSolid, ibAnim]);
-  const pShark = scenePipe(mAnim, 'vsShark', 'fsShark', [vbSolid, ibAnim]);
-  const pWhite = scenePipe(mAnim, 'vsShark', 'fsWhite', [vbSolid, ibAnim]);
-  const pBarra = [scenePipe(mAnim, 'vsBarra', 'fsGreatBarra', [vbSolid, ibAnim]), scenePipe(mAnim, 'vsBarra', 'fsChevronBarra', [vbSolid, ibAnim])];
-  const pCrawl = [scenePipe(mAnim, 'vsCrab', 'fsCrab', [vbSolid, ibAnim]), scenePipe(mAnim, 'vsLobster', 'fsLobster', [vbSolid, ibAnim])];
-  const pDen = ['Moray', 'Octopus', 'Cuttle'].map((k) => scenePipe(mAnim, 'vs' + k, 'fs' + k, [vbSolid, ibAnim]));
-  const pDolphin = scenePipe(mAnim, 'vsDolphin', 'fsDolphin', [vbSolid, ibAnim]);
-  const pTuna = scenePipe(mAnim, 'vsTuna', 'fsTuna', [vbSolid, ibAnim]);
+  const pFish = latePipe('sea', mAnim, 'vsFish', 'fsFish', [vbSolid, ibAnim]);
+  const pManta = latePipe('sea', mAnim, 'vsManta', 'fsManta', [vbSolid, ibAnim]);
+  const pShark = latePipe('sea', mAnim, 'vsShark', 'fsShark', [vbSolid, ibAnim]);
+  const pWhite = latePipe('sea', mAnim, 'vsShark', 'fsWhite', [vbSolid, ibAnim]);
+  const pBarra = [latePipe('sea', mAnim, 'vsBarra', 'fsGreatBarra', [vbSolid, ibAnim]), latePipe('sea', mAnim, 'vsBarra', 'fsChevronBarra', [vbSolid, ibAnim])];
+  const pCrawl = [latePipe('sea', mAnim, 'vsCrab', 'fsCrab', [vbSolid, ibAnim]), latePipe('sea', mAnim, 'vsLobster', 'fsLobster', [vbSolid, ibAnim])];
+  const pDen = ['Moray', 'Octopus', 'Cuttle'].map((k) => latePipe('sea', mAnim, 'vs' + k, 'fs' + k, [vbSolid, ibAnim]));
+  const pDolphin = latePipe('sea', mAnim, 'vsDolphin', 'fsDolphin', [vbSolid, ibAnim]);
+  const pTuna = latePipe('sea', mAnim, 'vsTuna', 'fsTuna', [vbSolid, ibAnim]);
   const pReef = [
-    scenePipe(mAnim, 'vsReef', 'fsIdol', [vbSolid, ibAnim]),
-    scenePipe(mAnim, 'vsReef', 'fsButterfly', [vbSolid, ibAnim]),
-    scenePipe(mAnim, 'vsBox', 'fsBoxBrown', [vbSolid, ibAnim]),
-    scenePipe(mAnim, 'vsBox', 'fsBoxBlue', [vbSolid, ibAnim]),
+    latePipe('sea', mAnim, 'vsReef', 'fsIdol', [vbSolid, ibAnim]),
+    latePipe('sea', mAnim, 'vsReef', 'fsButterfly', [vbSolid, ibAnim]),
+    latePipe('sea', mAnim, 'vsBox', 'fsBoxBrown', [vbSolid, ibAnim]),
+    latePipe('sea', mAnim, 'vsBox', 'fsBoxBlue', [vbSolid, ibAnim]),
   ];
-  const pTurtle = [0, 1, 2].map((sp) => scenePipe(mAnim, 'vsTurtle', 'fsTurtle', [vbSolid, ibAnim], { fc: { SP: sp } }));
-  const pBird = BIRDS.map((_, sp) => scenePipe(mAnim, 'vsBird', 'fsBird', [vbSolid, ibAnim], { constants: { SP: sp }, fc: { SP: sp } }));
-  const pStand = BIRDS.map((b, sp) => b.stand && scenePipe(mAnim, 'vsStand', 'fsBird', [vbSolid, ibAnim], { constants: { SP: sp }, fc: { SP: sp } }));
-  const pTurkey = scenePipe(mAnim, 'vsTurkey', 'fsTurkey', [vbSolid, ibAnim]);
-  const pRabbit = scenePipe(mAnim, 'vsRabbit', 'fsRabbit', [vbSolid, ibAnim]);
-  const pLizard = scenePipe(mAnim, 'vsLizard', 'fsLizard', [vbSolid, ibAnim]);
-  const pDeer = scenePipe(mAnim, 'vsDeer', 'fsDeer', [vbSolid, ibAnim]);
-  const pShoreCrab = scenePipe(mAnim, 'vsShoreCrab', 'fsShoreCrab', [vbSolid, ibAnim]);
-  const pCoconut = scenePipe(mAnim, 'vsCoconut', 'fsCoconut', [vbSolid, ibAnim]);
-  const pWolf = scenePipe(mAnim, 'vsPredator', 'fsWolf', [vbSolid, ibAnim]);
-  const pLeopard = scenePipe(mAnim, 'vsPredator', 'fsLeopard', [vbSolid, ibAnim]);
-  const pSurf = scenePipe(mSurf, 'vs', 'fs', []);
+  const pTurtle = [0, 1, 2].map((sp) => latePipe('sea', mAnim, 'vsTurtle', 'fsTurtle', [vbSolid, ibAnim], { fc: { SP: sp } }));
+  const pBird = BIRDS.map((_, sp) => latePipe('sky', mAnim, 'vsBird', 'fsBird', [vbSolid, ibAnim], { constants: { SP: sp }, fc: { SP: sp } }));
+  const pStand = BIRDS.map((b, sp) => b.stand && latePipe('sky', mAnim, 'vsStand', 'fsBird', [vbSolid, ibAnim], { constants: { SP: sp }, fc: { SP: sp } }));
+  const pTurkey = latePipe('land', mAnim, 'vsTurkey', 'fsTurkey', [vbSolid, ibAnim]);
+  const pRabbit = latePipe('land', mAnim, 'vsRabbit', 'fsRabbit', [vbSolid, ibAnim]);
+  const pLizard = latePipe('land', mAnim, 'vsLizard', 'fsLizard', [vbSolid, ibAnim]);
+  const pDeer = latePipe('land', mAnim, 'vsDeer', 'fsDeer', [vbSolid, ibAnim]);
+  const pShoreCrab = latePipe('land', mAnim, 'vsShoreCrab', 'fsShoreCrab', [vbSolid, ibAnim]);
+  const pCoconut = latePipe('night', mAnim, 'vsCoconut', 'fsCoconut', [vbSolid, ibAnim]);
+  const pWolf = latePipe('land', mAnim, 'vsPredator', 'fsWolf', [vbSolid, ibAnim]);
+  const pLeopard = latePipe('land', mAnim, 'vsPredator', 'fsLeopard', [vbSolid, ibAnim]);
+  const pSurf = latePipe('under', mSurf, 'vs', 'fs', []);
   const pBack = scenePipe(mSurf, 'vsB', 'fsB', [], { strip: true });
   const PRE = { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } };
-  const pGhost = scenePipe(mod(W_GHOST), 'vsGhost', 'fsGhost', [vbSolid, ibSolid], { blend: PRE });
-  const pJelly = scenePipe(mAnim, 'vsJelly', 'fsJelly', [vbSolid, ibAnim], { blend: PRE });
-  const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: PRE });
-  const pInk = scenePipe(mSpr, 'vsInk', 'fsInk', [ibBub], { blend: PRE });
+  const pGhost = latePipe('build', mod(W_GHOST), 'vsGhost', 'fsGhost', [vbSolid, ibSolid], { blend: PRE });
+  const pJelly = latePipe('sea', mAnim, 'vsJelly', 'fsJelly', [vbSolid, ibAnim], { blend: PRE });
+  const pBub = latePipe('under', mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: PRE });
+  const pInk = latePipe('under', mSpr, 'vsInk', 'fsInk', [ibBub], { blend: PRE });
   const pSurfA = scenePipe(mSurf, 'vs', 'fsA', [], { blend: PRE });
   const pFresh = scenePipe(mod(W_FRESH), 'vs', 'fs', [{ arrayStride: 24, attributes: [A(0, 0, 'float32x3'), A(1, 12, 'float32x3')] }], { blend: PRE });
   const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
-  const pSnow = scenePipe(mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD });
-  const pRain = scenePipe(mSpr, 'vsRain', 'fsRain', [ibSnow], { strip: true, blend: PRE });
-  const pFlake = scenePipe(mSpr, 'vsFlake', 'fsFlake', [ibSnow], { strip: true, blend: PRE });
-  const pSplash = scenePipe(mSpr, 'vsSplash', 'fsSplash', [ibSnow], { strip: true, blend: PRE });
+  const pSnow = latePipe('under', mSpr, 'vsSnow', 'fsSnow', [ibSnow], { strip: true, blend: ADD });
+  const pRain = latePipe('rain', mSpr, 'vsRain', 'fsRain', [ibSnow], { strip: true, blend: PRE });
+  const pFlake = latePipe('rain', mSpr, 'vsFlake', 'fsFlake', [ibSnow], { strip: true, blend: PRE });
+  const pSplash = latePipe('rain', mSpr, 'vsSplash', 'fsSplash', [ibSnow], { strip: true, blend: PRE });
   const ibFire = { arrayStride: FIRE_FLOATS * 4, stepMode: 'instance', attributes: [A(0, 0, 'float32x4'), A(1, 16, 'float32x4'), A(2, 32, 'float32x4')] };
-  const pFlame = scenePipe(mFire, 'vsFlame', 'fsFlame', [ibFire], { strip: true, blend: PRE });
-  const pSmoke = scenePipe(mFire, 'vsSmoke', 'fsSmoke', [ibFire], { blend: PRE });
-  const pSpark = scenePipe(mFire, 'vsSpark', 'fsSpark', [ibFire], { blend: ADD });
+  const pFlame = latePipe('fire', mFire, 'vsFlame', 'fsFlame', [ibFire], { strip: true, blend: PRE });
+  const pSmoke = latePipe('fire', mFire, 'vsSmoke', 'fsSmoke', [ibFire], { blend: PRE });
+  const pSpark = latePipe('fire', mFire, 'vsSpark', 'fsSpark', [ibFire], { blend: ADD });
   const fireBuf = device.createBuffer({ size: MAX_FIRES * FIRE_FLOATS * 4, usage: BU.VERTEX | BU.COPY_DST });
-  const pMidge = scenePipe(mSpr, 'vsMidge', 'fsFlake', [ibBub], { blend: PRE }), pFirefly = scenePipe(mSpr, 'vsFirefly', 'fsFirefly', [ibBub], { blend: ADD }), pFlutter = scenePipe(mSpr, 'vsFlutter', 'fsFlutter', [ibBub], { blend: PRE });
+  const pMidge = latePipe('bugs', mSpr, 'vsMidge', 'fsFlake', [ibBub], { blend: PRE }), pFirefly = latePipe('night', mSpr, 'vsFirefly', 'fsFirefly', [ibBub], { blend: ADD }), pFlutter = latePipe('bugs', mSpr, 'vsFlutter', 'fsFlutter', [ibBub], { blend: PRE });
   const bugs = createInsects({ landH, snowLine }), bugBuf = device.createBuffer({ size: bugs.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
-  const pBolt = scenePipe(mSpr, 'vsBolt', 'fsBolt', [], { strip: true, blend: ADD });
-  const pGl = scenePipe(mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, constants: { ROWS: 7 } });
+  const pBolt = latePipe('rain', mSpr, 'vsBolt', 'fsBolt', [], { strip: true, blend: ADD });
+  const pGl = latePipe('under', mLeaf, 'vsGl', 'fsGl', [ibBub], { strip: true, blend: ADD, constants: { ROWS: 7 } });
   const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]);
   const pFolSh = shadowPipe(mSolid, 'vsFol', [vbFol, ibSolid], { layout: plFol, fsE: 'fsFolSh' });
   const pTerrSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid], { cull: 'front' });
   const pLeafSh = shadowPipe(mLeaf, 'vs', [ibLeaf], { strip: true, constants: { ROWS: 3 } });
 
-  const mWater = mod(W_WATER);
-  const pWater = device.createRenderPipeline({ layout: 'auto', vertex: { module: mWater, entryPoint: 'vs' }, fragment: { module: mWater, entryPoint: 'fs', targets: [{ format: HDR }] } });
-  const bgWater = device.createBindGroup({ layout: pWater.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uboW } }] });
   const waterViews = [0, 1, 2, 3, 4].map((m) => tWater.createView({ baseMipLevel: m, mipLevelCount: 1 }));
   const waterBG = waterViews.map((v) => blitBG(v));
   const waterPass = waterViews.map((v) => ({ colorAttachments: [colorAtt(v, true)] }));
 
-  const mRays = mod(W_RAYS), mPost = mod(W_POST), mRB = mod(W_RBLUR);
-  const pRB = device.createRenderPipeline({ layout: 'auto', vertex: { module: mRB, entryPoint: 'vs' }, fragment: { module: mRB, entryPoint: 'fs', targets: [{ format: HDR }] } });
-  const pRays = device.createRenderPipeline({ layout: 'auto', vertex: { module: mRays, entryPoint: 'vs' }, fragment: { module: mRays, entryPoint: 'fs', targets: [{ format: HDR }] } });
-  const pPost = device.createRenderPipeline({ layout: 'auto', vertex: { module: mPost, entryPoint: 'vs' }, fragment: { module: mPost, entryPoint: 'fs', targets: [{ format: FMT }] } });
 
   // ---------------------------------------------------------------- dynamic day-night sun & shadow matrix
   let dayTime = 0.32; // 0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset; start at bright morning ~07:40
@@ -452,7 +453,7 @@ async function boot() {
   }
   function bakeRain(e) {
     const r = e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: vRain, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' } });
-    r.setBindGroup(0, bg0s[2]); r.setPipeline(pSolidSh);
+    r.setBindGroup(0, bg0s[2]); r.setPipeline(pSolidSh.gpu);
     const near = [], H = RAIN.width / 2 + 6;
     for (const c of chunks.values()) if (abs((c.ci + 0.5) * CHK - F[CX]) < CHK / 2 + H && abs((c.cj + 0.5) * CHK - F[CZ]) < CHK / 2 + H) near.push(c);
     for (const c of near) if (c.nv) { r.setVertexBuffer(0, c.vbT); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(c.ibT, 'uint32'); r.drawIndexed(c.nIdx, 1, 0, 0, c.nSolid); }
@@ -902,12 +903,12 @@ async function boot() {
     return r.value;
   }
 
-  const pDens = device.createComputePipeline({ layout: 'auto', compute: { module: mod(W_DENS), entryPoint: 'main' } });
   const bdD = device.createBuffer({ size: GN * NY * GN * 4, usage: BU.STORAGE | BU.COPY_SRC });
   const brD = device.createBuffer({ size: GN * NY * GN * 4, usage: BU.MAP_READ | BU.COPY_DST });
 
   // H: the ground under it, from groundMap()
   async function density(nx, ny, nz, ox, oy, oz, pr, slab, H = groundMap(nx, nz, ox, oz, VS)) {
+    if (!pDens.gpu) await pDens.ready;
     const size = nx * ny * nz * 4, bp = buf(pr.data, BU.STORAGE), bh = buf(H, BU.STORAGE);
     for (let z = 0; z < nz; z += slab) {
       const u = new ArrayBuffer(48), uu = new Uint32Array(u), uf = new Float32Array(u);
@@ -916,7 +917,7 @@ async function boot() {
       uu[8] = pr.n[0]; uu[9] = pr.n[1]; uu[10] = pr.n[2]; uu[11] = pr.n[3];
       const bu = buf(new Uint8Array(u), BU.UNIFORM);
       const bg = device.createBindGroup({
-        layout: pDens.getBindGroupLayout(0),
+        layout: pDens.gpu.getBindGroupLayout(0),
         entries: [
           { binding: 0, resource: { buffer: bu } },
           { binding: 1, resource: { buffer: bdD } },
@@ -925,7 +926,7 @@ async function boot() {
         ],
       });
       const e = device.createCommandEncoder(), c = e.beginComputePass();
-      c.setPipeline(pDens); c.setBindGroup(0, bg);
+      c.setPipeline(pDens.gpu); c.setBindGroup(0, bg);
       c.dispatchWorkgroups(ceil(nx / 4), ceil(ny / 4), ceil(min(slab, nz - z) / 4));
       c.end();
       const last = z + slab >= nz;
@@ -1731,15 +1732,15 @@ async function boot() {
   const nFall = LV > 1 ? 7000 : LV ? 14000 : 22000, ibFall = buf(Float32Array.from({ length: nFall * 4 }, rnd), BU.VERTEX); // raindrops and flakes
 
   // ---------------------------------------------------------------- bake rock detail texture
+  await pipes.ready(pWater, pRB, pRays, pPost, pDetail, pMip8);
+  const bgWater = device.createBindGroup({ layout: pWater.gpu.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uboW } }] });
   {
-    const m = mod(W_DETAIL);
-    const p = device.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] } });
     const e = device.createCommandEncoder();
     let r = e.beginRenderPass({ colorAttachments: [colorAtt(tDetail.createView({ baseMipLevel: 0, mipLevelCount: 1 }), true)] });
-    r.setPipeline(p); r.draw(3); r.end();
+    r.setPipeline(pDetail.gpu); r.draw(3); r.end();
     for (let i = 1; i < 11; i++) {
       r = e.beginRenderPass({ colorAttachments: [colorAtt(tDetail.createView({ baseMipLevel: i, mipLevelCount: 1 }), true)] });
-      r.setPipeline(pMip8); r.setBindGroup(0, blitBG(tDetail.createView({ baseMipLevel: i - 1, mipLevelCount: 1 }))); r.draw(3); r.end();
+      r.setPipeline(pMip8.gpu); r.setBindGroup(0, blitBG(tDetail.createView({ baseMipLevel: i - 1, mipLevelCount: 1 }))); r.draw(3); r.end();
     }
     Q.submit([e.finish()]);
   }
@@ -1926,8 +1927,8 @@ async function boot() {
   function bakeChunk(e, k, c) {
     const r = e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shS[k].view, depthLoadOp: 'load', depthStoreOp: 'store' } });
     r.setBindGroup(0, bg0s[k]);
-    if (c.nv) { r.setPipeline(pTerrSh); r.setVertexBuffer(0, c.vbT); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(c.ibT, 'uint32'); r.drawIndexed(c.nIdx, 1, 0, 0, c.nSolid); }
-    r.setPipeline(pSolidSh); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(ibMesh, 'uint32');
+    if (c.nv) { r.setPipeline(pTerrSh.gpu); r.setVertexBuffer(0, c.vbT); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(c.ibT, 'uint32'); r.drawIndexed(c.nIdx, 1, 0, 0, c.nSolid); }
+    r.setPipeline(pSolidSh.gpu); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(ibMesh, 'uint32');
     for (let i = 0; i < 13; i++) { const g = c.solids[i], m = i < 12 ? meshes[i] : COCONUT_M; if (g[1]) r.drawIndexed(m.ib.length, g[1], m.i0, m.v0, g[0]); }
     if (c.palms.n) { r.setVertexBuffer(1, c.palms.buf); r.drawIndexed(PALM.ib.length, c.palms.n, PALM.i0, PALM.v0, 0); }
     if (c.fanPalms.n) { r.setVertexBuffer(1, c.fanPalms.buf); r.drawIndexed(FAN_PALM.ib.length, c.fanPalms.n, FAN_PALM.i0, FAN_PALM.v0, 0); }
@@ -1939,17 +1940,17 @@ async function boot() {
     if (!LV) for (let i = 0; i < NCHUNK; i++) if (c.rk[i].n) { r.setVertexBuffer(1, c.rk[i].buf); r.drawIndexed(meshes[14 + i].ib.length, c.rk[i].n, meshes[14 + i].i0, meshes[14 + i].v0, 0); }
     if (!LV) for (let i = 0; i < 6; i++) if (c.pr[i].n) { r.setVertexBuffer(1, c.pr[i].buf); r.drawIndexed(meshes[4 + i].ib.length, c.pr[i].n, meshes[4 + i].i0, meshes[4 + i].v0, 0); }
     if (c.palms.n || c.fanPalms.n || [...c.oaks, ...c.pines, ...c.fruitTrees].some((o) => o.n)) {
-      r.setPipeline(pFolSh); r.setBindGroup(1, bgFol); r.setVertexBuffer(0, vbFolM); r.setIndexBuffer(ibFolM, 'uint32');
+      r.setPipeline(pFolSh.gpu); r.setBindGroup(1, bgFol); r.setVertexBuffer(0, vbFolM); r.setIndexBuffer(ibFolM, 'uint32');
       for (let k = 0; k < 2; k++) drawLeaves(r, c.oaks[k], OAK_LOD[1][k]);
       for (let k = 0; k < 3; k++) drawLeaves(r, c.pines[k], PINE_LOD1[k]);
       drawLeaves(r, c.palms, PALM); drawLeaves(r, c.fanPalms, FAN_PALM);
       c.fruitTrees.forEach((t, k) => drawLeaves(r, t, FRUIT_TREE_M[k][1]));
     }
     if (placeParts.length && closePlaces.some((p) => floor(p.x / CHK) === c.ci && floor(p.z / CHK) === c.cj)) {
-      r.setPipeline(pSolidSh); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); r.setVertexBuffer(1, placeBuf);
+      r.setPipeline(pSolidSh.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); r.setVertexBuffer(1, placeBuf);
       for (const [k, first, n] of placeParts) for (let i = first; i < first + n; i++) { const p = placeOwner[i], m = PLACE_M[k]; if (floor(p.x / CHK) === c.ci && floor(p.z / CHK) === c.cj) r.drawIndexed(m.ib.length, 1, m.i0, m.v0, i); }
     }
-    if (c.big.n) { r.setPipeline(pLeafSh); r.setVertexBuffer(0, c.big.buf); r.draw(6, c.big.n); }
+    if (c.big.n) { r.setPipeline(pLeafSh.gpu); r.setVertexBuffer(0, c.big.buf); r.draw(6, c.big.n); }
     r.end();
   }
 
@@ -2012,10 +2013,10 @@ async function boot() {
     };
     passRays = { colorAttachments: [colorAtt(vRay, true)] };
     passBlur = { colorAttachments: [colorAtt(vRay2, true)] };
-    bgBlur = device.createBindGroup({ layout: pRB.getBindGroupLayout(0), entries: [{ binding: 0, resource: vRay }] });
+    bgBlur = device.createBindGroup({ layout: pRB.gpu.getBindGroupLayout(0), entries: [{ binding: 0, resource: vRay }] });
     passPost = { colorAttachments: [{ view: null, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] };
     bgRays = [0, 1].map((k) => device.createBindGroup({
-      layout: pRays.getBindGroupLayout(0),
+      layout: pRays.gpu.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: { buffer: ubo } }, { binding: 1, resource: sRep }, { binding: 2, resource: sCmp },
         { binding: 3, resource: shS[k].view }, { binding: 4, resource: tWater.createView() }, { binding: 5, resource: vDp },
@@ -2023,7 +2024,7 @@ async function boot() {
       ],
     }));
     bgPost = device.createBindGroup({
-      layout: pPost.getBindGroupLayout(0),
+      layout: pPost.gpu.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: { buffer: ubo } }, { binding: 1, resource: sClamp }, { binding: 2, resource: vRes },
         { binding: 3, resource: vRay2 }, { binding: 4, resource: vBl[0] }, { binding: 5, resource: vDp },
@@ -2226,8 +2227,8 @@ async function boot() {
     waterPass[0].timestampWrites = tsSlot ? tsBegin : undefined;
     passPost.timestampWrites = tsSlot ? tsEnd : undefined;
 
-    let r = e.beginRenderPass(waterPass[0]); r.setPipeline(pWater); r.setBindGroup(0, bgWater); r.draw(3); r.end();
-    for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
+    let r = e.beginRenderPass(waterPass[0]); r.setPipeline(pWater.gpu); r.setBindGroup(0, bgWater); r.draw(3); r.end();
+    for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16.gpu); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
     clouds.update(e, cloudFrame, weather, UB, 80);
     const wdt = min(F[TIME] - rainT, 0.1); rainT = F[TIME];
     raining = frameRain(e, wdt); striking = frameStorm(wdt); frameSound(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameFlotsam();
@@ -2237,9 +2238,9 @@ async function boot() {
     if (flora.n) Q.writeBuffer(floraBuf, 0, flora.data, 0, flora.n * 12);
     r = e.beginRenderPass(passScene);
     r.setBindGroup(0, bg0[act]);
-    r.setPipeline(pTerrain);
+    r.setPipeline(pTerrain.gpu);
     for (const c of vis) if (c.nv) { r.setVertexBuffer(0, c.vbT); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(c.ibT, 'uint32'); drawCells(r, c, c.T.start, c.T.lo, c.T.hi, 1.5, 1, 0, 0, 200); }
-    r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+    r.setPipeline(pSolid.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
     for (const c of vis) { r.setVertexBuffer(1, c.ibS); for (let i = 0; i < 13; i++) { const g = c.solids[i], m = i < 12 ? meshes[i] : COCONUT_M; if (g[1]) r.drawIndexed(m.ib.length, g[1], m.i0, m.v0, g[0]); } }
     for (const c of vis) if (c.palms.n) { r.setVertexBuffer(1, c.palms.buf); r.drawIndexed(PALM.ib.length, c.palms.n, PALM.i0, PALM.v0, 0); }
     for (const c of vis) if (c.fanPalms.n) { r.setVertexBuffer(1, c.fanPalms.buf); r.drawIndexed(FAN_PALM.ib.length, c.fanPalms.n, FAN_PALM.i0, FAN_PALM.v0, 0); }
@@ -2259,7 +2260,7 @@ async function boot() {
       r.setVertexBuffer(1, t.buf);
       for (const m of [FRUIT_TREE_M[k][treeLod(c)], c.dist < 120 * 120 && FRUIT_M[k][c.dist < 20 * 20 ? 0 : 1]]) if (m) r.drawIndexed(m.ib.length, t.n, m.i0, m.v0, 0);
     });
-    r.setPipeline(pFol); r.setBindGroup(1, bgFol); r.setVertexBuffer(0, vbFolM); r.setIndexBuffer(ibFolM, 'uint32');
+    r.setPipeline(pFol.gpu); r.setBindGroup(1, bgFol); r.setVertexBuffer(0, vbFolM); r.setIndexBuffer(ibFolM, 'uint32');
     for (const c of vis) {
       const lod = treeLod(c);
       for (let k = 0; k < 2; k++) drawLeaves(r, c.oaks[k], OAK_LOD[lod][k]);
@@ -2269,8 +2270,8 @@ async function boot() {
       if (c.dist < HERB_FAR) { c.herbs.forEach((h, k) => drawLeaves(r, h, HERB_M[k])); c.branches.forEach((b, k) => drawLeaves(r, b, BRANCH_M[k])); }
       c.fruitTrees.forEach((t, k) => drawLeaves(r, t, FRUIT_TREE_M[k][lod]));
     }
-    if (F[CY] > 0) { r.setPipeline(pGrass); r.setIndexBuffer(ibGrass, 'uint16'); for (const c of vis) if (c.dist < GRASS.range * GRASS.range) drawGrass(r, c); }
-    r.setPipeline(pSolid); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+    if (F[CY] > 0) { r.setPipeline(pGrass.gpu); r.setIndexBuffer(ibGrass, 'uint16'); for (const c of vis) if (c.dist < GRASS.range * GRASS.range) drawGrass(r, c); }
+    r.setPipeline(pSolid.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
     if (placeParts.length && F[CY] > -2) { r.setVertexBuffer(1, placeBuf); for (const [k, first, n] of placeParts) r.drawIndexed(PLACE_M[k].ib.length, n, PLACE_M[k].i0, PLACE_M[k].v0, first); }
     for (const c of vis) if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
     for (let k = 0; k < 5; k++) for (const c of vis) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
@@ -2313,103 +2314,103 @@ async function boot() {
         if (lod) drawCells(r, c, o.start, o.lo, o.hi, 3, meshes[18 + i], 0, 6, 110);
       }
     }
-    r.setPipeline(pManta); for (const c of vis) if (c.mantas.n) { r.setVertexBuffer(1, c.mantas.buf); r.drawIndexed(MANTA.ib.length, c.mantas.n, MANTA.i0, MANTA.v0, 0); }
+    r.setPipeline(pManta.gpu); for (const c of vis) if (c.mantas.n) { r.setVertexBuffer(1, c.mantas.buf); r.drawIndexed(MANTA.ib.length, c.mantas.n, MANTA.i0, MANTA.v0, 0); }
     const seen = [...vis, ...chunksNear(F[CX], F[CZ]).filter((c) => !vis.includes(c))]; // one that is after you may be far from its own chunk
-    r.setPipeline(pShark); for (const c of seen) drawHerd(r, c.sharks, HERD.shark, 0.7, 14);
-    r.setPipeline(pWhite); for (const c of seen) drawHerd(r, c.whites, WHITE_M, 0.7, 30);
-    for (let k = 0; k < 2; k++) { r.setPipeline(pBarra[k]); for (const c of seen) drawHerd(r, c.barras[k], HERD.barra[k], 0.7, 11); }
-    for (let k = 0; k < 2; k++) { r.setPipeline(pCrawl[k]); for (const c of vis) drawCrawlers(r, c.crawl[k], k); }
-    for (let k = 0; k < 3; k++) { r.setPipeline(pDen[k]); for (const c of seen) if (c.den[k].n) drawCrawlers(r, c.den[k], k, DEN_M); }
-    r.setPipeline(pDolphin); for (const c of vis) drawHerd(r, c.dolphins, HERD.dolphin, 0.7, 16);
-    r.setPipeline(pTuna); for (const c of vis) drawHerd(r, c.tunas, HERD.tuna, 0.7, 12);
-    for (let k = 0; k < 3; k++) { r.setPipeline(pTurtle[k]); for (const c of vis) if (c.turtles[k].n) { r.setVertexBuffer(1, c.turtles[k].buf); r.drawIndexed(TURTLE[k].ib.length, c.turtles[k].n, TURTLE[k].i0, TURTLE[k].v0, 0); } }
-    for (let k = 0; k < 4; k++) { r.setPipeline(pReef[k]); for (const c of vis) drawHerd(r, c.reef[k], HERD.reef[k], 0.6, 8, true); }
+    r.setPipeline(pShark.gpu); for (const c of seen) drawHerd(r, c.sharks, HERD.shark, 0.7, 14);
+    r.setPipeline(pWhite.gpu); for (const c of seen) drawHerd(r, c.whites, WHITE_M, 0.7, 30);
+    for (let k = 0; k < 2; k++) { r.setPipeline(pBarra[k].gpu); for (const c of seen) drawHerd(r, c.barras[k], HERD.barra[k], 0.7, 11); }
+    for (let k = 0; k < 2; k++) { r.setPipeline(pCrawl[k].gpu); for (const c of vis) drawCrawlers(r, c.crawl[k], k); }
+    for (let k = 0; k < 3; k++) { r.setPipeline(pDen[k].gpu); for (const c of seen) if (c.den[k].n) drawCrawlers(r, c.den[k], k, DEN_M); }
+    r.setPipeline(pDolphin.gpu); for (const c of vis) drawHerd(r, c.dolphins, HERD.dolphin, 0.7, 16);
+    r.setPipeline(pTuna.gpu); for (const c of vis) drawHerd(r, c.tunas, HERD.tuna, 0.7, 12);
+    for (let k = 0; k < 3; k++) { r.setPipeline(pTurtle[k].gpu); for (const c of vis) if (c.turtles[k].n) { r.setVertexBuffer(1, c.turtles[k].buf); r.drawIndexed(TURTLE[k].ib.length, c.turtles[k].n, TURTLE[k].i0, TURTLE[k].v0, 0); } }
+    for (let k = 0; k < 4; k++) { r.setPipeline(pReef[k].gpu); for (const c of vis) drawHerd(r, c.reef[k], HERD.reef[k], 0.6, 8, true); }
     if (air) {
-      for (let k = 0; k < 9; k++) { r.setPipeline(pBird[k]); for (const c of vis) drawHerd(r, c.birds[k], HERD.bird[k], k === 0 || (k > 4 && k < 8) ? 0.8 : 1, 26); }
-      for (const [k, up, dist, first, n] of flocks.draws) { const m = (up ? HERD.bird : STAND_M)[k][dist]; r.setPipeline((up ? pBird : pStand)[k]); r.setVertexBuffer(1, flockBuf); r.drawIndexed(m.ib.length, n, m.i0, m.v0, first); }
-      r.setPipeline(pRabbit); for (const c of vis) if (c.rabbits.n) { r.setVertexBuffer(1, c.rabbits.buf); r.drawIndexed(RABBIT.ib.length, c.rabbits.n, RABBIT.i0, RABBIT.v0, 0); }
-      r.setPipeline(pLizard); for (const c of vis) if (c.lizards.n) { r.setVertexBuffer(1, c.lizards.buf); r.drawIndexed(LIZARD_M.ib.length, c.lizards.n, LIZARD_M.i0, LIZARD_M.v0, 0); }
-      r.setPipeline(pTurkey); for (const c of vis) drawHerd(r, c.turkeys, TURKEY_M, 0, 22);
-      r.setPipeline(pDeer); for (let k = 0; k < 2; k++) for (const c of vis) if (c.deer[k].n) { r.setVertexBuffer(1, c.deer[k].buf); r.drawIndexed(DEER[k].ib.length, c.deer[k].n, DEER[k].i0, DEER[k].v0, 0); }
-      r.setPipeline(pShoreCrab); for (const c of vis) drawCrawlers(r, c.shoreCrabs, 0);
-      r.setPipeline(pWolf); for (const c of vis) if (c.wolves.n) { r.setVertexBuffer(1, c.wolves.buf); r.drawIndexed(WOLF.ib.length, c.wolves.n, WOLF.i0, WOLF.v0, 0); }
+      for (let k = 0; k < 9; k++) { r.setPipeline(pBird[k].gpu); for (const c of vis) drawHerd(r, c.birds[k], HERD.bird[k], k === 0 || (k > 4 && k < 8) ? 0.8 : 1, 26); }
+      for (const [k, up, dist, first, n] of flocks.draws) { const m = (up ? HERD.bird : STAND_M)[k][dist]; r.setPipeline((up ? pBird : pStand)[k].gpu); r.setVertexBuffer(1, flockBuf); r.drawIndexed(m.ib.length, n, m.i0, m.v0, first); }
+      r.setPipeline(pRabbit.gpu); for (const c of vis) if (c.rabbits.n) { r.setVertexBuffer(1, c.rabbits.buf); r.drawIndexed(RABBIT.ib.length, c.rabbits.n, RABBIT.i0, RABBIT.v0, 0); }
+      r.setPipeline(pLizard.gpu); for (const c of vis) if (c.lizards.n) { r.setVertexBuffer(1, c.lizards.buf); r.drawIndexed(LIZARD_M.ib.length, c.lizards.n, LIZARD_M.i0, LIZARD_M.v0, 0); }
+      r.setPipeline(pTurkey.gpu); for (const c of vis) drawHerd(r, c.turkeys, TURKEY_M, 0, 22);
+      r.setPipeline(pDeer.gpu); for (let k = 0; k < 2; k++) for (const c of vis) if (c.deer[k].n) { r.setVertexBuffer(1, c.deer[k].buf); r.drawIndexed(DEER[k].ib.length, c.deer[k].n, DEER[k].i0, DEER[k].v0, 0); }
+      r.setPipeline(pShoreCrab.gpu); for (const c of vis) drawCrawlers(r, c.shoreCrabs, 0);
+      r.setPipeline(pWolf.gpu); for (const c of vis) if (c.wolves.n) { r.setVertexBuffer(1, c.wolves.buf); r.drawIndexed(WOLF.ib.length, c.wolves.n, WOLF.i0, WOLF.v0, 0); }
       for (const [i, p] of pets.list.entries()) {
         if (hypot(p.x - F[CX], p.z - F[CZ]) > 140) continue;
-        const M = p.kind === 'wolf' ? WOLF : LEOPARD; r.setPipeline(p.kind === 'wolf' ? pWolf : pLeopard); r.setVertexBuffer(1, petBuf); r.drawIndexed(M.ib.length, 1, M.i0, M.v0, i);
+        const M = p.kind === 'wolf' ? WOLF : LEOPARD; r.setPipeline((p.kind === 'wolf' ? pWolf : pLeopard).gpu); r.setVertexBuffer(1, petBuf); r.drawIndexed(M.ib.length, 1, M.i0, M.v0, i);
       }
       if (dayTime < 0.25 || dayTime > 0.73) {
-        r.setPipeline(pCoconut); for (const c of vis) drawCrawlers(r, c.coconutCrabs, 2);
+        r.setPipeline(pCoconut.gpu); for (const c of vis) drawCrawlers(r, c.coconutCrabs, 2);
       }
-      r.setPipeline(pLeopard); for (const c of vis) if (c.leopards.n) { r.setVertexBuffer(1, c.leopards.buf); r.drawIndexed(LEOPARD.ib.length, c.leopards.n, LEOPARD.i0, LEOPARD.v0, 0); }
+      r.setPipeline(pLeopard.gpu); for (const c of vis) if (c.leopards.n) { r.setVertexBuffer(1, c.leopards.buf); r.drawIndexed(LEOPARD.ib.length, c.leopards.n, LEOPARD.i0, LEOPARD.v0, 0); }
     }
-    r.setPipeline(pFish); for (const c of vis) drawHerd(r, c.fish, HERD.fish, 0.6, 6, true);
-    r.setPipeline(pLeaf); for (const c of vis) if (c.big.n) { r.setVertexBuffer(0, c.big.buf); drawCells(r, c, c.big.start, c.big.lo, c.big.hi, 5, false, 18, 0, 24); }
-    r.setPipeline(pLeaf5); for (const c of vis) if (c.big.n) { r.setVertexBuffer(0, c.big.buf); drawCells(r, c, c.big.start, c.big.lo, c.big.hi, 5, false, 10, 24, 58); }
-    r.setPipeline(pLeafF); for (const c of vis) if (c.bigF.n) { r.setVertexBuffer(0, c.bigF.buf); drawCells(r, c, c.bigF.start, c.bigF.lo, c.bigF.hi, 5, false, 6, 58, 150); }
-    r.setPipeline(pLeafS); for (const c of vis) if (c.small.n) { r.setVertexBuffer(0, c.small.buf); drawCells(r, c, c.small.start, c.small.lo, c.small.hi, 1.5, false, 6, 0, 70); }
+    r.setPipeline(pFish.gpu); for (const c of vis) drawHerd(r, c.fish, HERD.fish, 0.6, 6, true);
+    r.setPipeline(pLeaf.gpu); for (const c of vis) if (c.big.n) { r.setVertexBuffer(0, c.big.buf); drawCells(r, c, c.big.start, c.big.lo, c.big.hi, 5, false, 18, 0, 24); }
+    r.setPipeline(pLeaf5.gpu); for (const c of vis) if (c.big.n) { r.setVertexBuffer(0, c.big.buf); drawCells(r, c, c.big.start, c.big.lo, c.big.hi, 5, false, 10, 24, 58); }
+    r.setPipeline(pLeafF.gpu); for (const c of vis) if (c.bigF.n) { r.setVertexBuffer(0, c.bigF.buf); drawCells(r, c, c.bigF.start, c.bigF.lo, c.bigF.hi, 5, false, 6, 58, 150); }
+    r.setPipeline(pLeafS.gpu); for (const c of vis) if (c.small.n) { r.setVertexBuffer(0, c.small.buf); drawCells(r, c, c.small.start, c.small.lo, c.small.hi, 1.5, false, 6, 0, 70); }
 
     if (air) {
-      r.setPipeline(pBack); r.draw(4);
-      r.setPipeline(pJelly); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+      r.setPipeline(pBack.gpu); r.draw(4);
+      r.setPipeline(pJelly.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
       for (const c of vis) if (c.jellies.n) { r.setVertexBuffer(1, c.jellies.buf); r.drawIndexed(JELLY.ib.length, c.jellies.n, JELLY.i0, JELLY.v0, 0); }
       if (buildPreview && ghostCount > 0) {
         const bm = ghostIsBeltSeg ? BELT_SEG : TIER_MESH[BUILD_MATERIALS[buildMatIdx]?.id + '_' + buildPreview.piece.id] || BMESH[buildPreview.piece.idx];
-        r.setPipeline(pGhost); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ghostBuf); r.setIndexBuffer(ibMesh, 'uint32');
+        r.setPipeline(pGhost.gpu); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ghostBuf); r.setIndexBuffer(ibMesh, 'uint32');
         r.drawIndexed(bm.ib.length, ghostCount, bm.i0, bm.v0, 0);
       }
       if (buildPreview && cableGhostCount > 0) {
-        r.setPipeline(pGhost); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, cableGhostBuf); r.setIndexBuffer(ibMesh, 'uint32');
+        r.setPipeline(pGhost.gpu); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, cableGhostBuf); r.setIndexBuffer(ibMesh, 'uint32');
         r.drawIndexed(CABLE_SEG.ib.length, cableGhostCount, CABLE_SEG.i0, CABLE_SEG.v0, 0);
       }
-      r.setPipeline(pSurfA); r.draw(SURF_R * SURF_S * 6);
-      r.setPipeline(pFresh); for (const c of vis) if (c.fresh) { r.setVertexBuffer(0, c.fresh.vb); r.setIndexBuffer(c.fresh.ib, 'uint32'); r.drawIndexed(c.fresh.n); }
-      if (striking) { r.setPipeline(pBolt); r.draw(122, 14); }
+      r.setPipeline(pSurfA.gpu); r.draw(SURF_R * SURF_S * 6);
+      r.setPipeline(pFresh.gpu); for (const c of vis) if (c.fresh) { r.setVertexBuffer(0, c.fresh.vb); r.setIndexBuffer(c.fresh.ib, 'uint32'); r.drawIndexed(c.fresh.n); }
+      if (striking) { r.setPipeline(pBolt.gpu); r.draw(122, 14); }
       if (fires.n) {
         r.setVertexBuffer(0, fireBuf);
-        r.setPipeline(pSmoke); r.draw(6 * SMOKE_PUFFS, fires.n);
-        r.setPipeline(pFlame); r.draw(4, fires.n);
-        r.setPipeline(pSpark); r.draw(6 * SPARKS, fires.n);
+        r.setPipeline(pSmoke.gpu); r.draw(6 * SMOKE_PUFFS, fires.n);
+        r.setPipeline(pFlame.gpu); r.draw(4, fires.n);
+        r.setPipeline(pSpark.gpu); r.draw(6 * SPARKS, fires.n);
       }
       if (bugs.n.day + bugs.n.night + bugs.n.wing) {
         r.setVertexBuffer(0, bugBuf);
-        if (bugs.n.day) { r.setPipeline(pMidge); r.draw(6 * SWARMS.day.many, bugs.n.day); }
-        if (bugs.n.wing) { r.setPipeline(pFlutter); r.draw(18 * SWARMS.wing.many, bugs.n.wing, 0, MAX_SWARMS * 2); }
-        if (bugs.n.night) { r.setPipeline(pFirefly); r.draw(6 * SWARMS.night.many, bugs.n.night, 0, MAX_SWARMS); }
+        if (bugs.n.day) { r.setPipeline(pMidge.gpu); r.draw(6 * SWARMS.day.many, bugs.n.day); }
+        if (bugs.n.wing) { r.setPipeline(pFlutter.gpu); r.draw(18 * SWARMS.wing.many, bugs.n.wing, 0, MAX_SWARMS * 2); }
+        if (bugs.n.night) { r.setPipeline(pFirefly.gpu); r.draw(6 * SWARMS.night.many, bugs.n.night, 0, MAX_SWARMS); }
       }
       if (raining) {
         const n = (nFall * min(1, raining)) | 0, line = UB[106];
         r.setVertexBuffer(0, ibFall);
-        if (cy > line - 26) { r.setPipeline(pFlake); r.draw(4, n); }
-        if (cy < line + 26) { r.setPipeline(pSplash); r.draw(4, n >> 3); r.setPipeline(pRain); r.draw(4, n); }
+        if (cy > line - 26) { r.setPipeline(pFlake.gpu); r.draw(4, n); }
+        if (cy < line + 26) { r.setPipeline(pSplash.gpu); r.draw(4, n >> 3); r.setPipeline(pRain.gpu); r.draw(4, n); }
       }
     } else {
-      r.setPipeline(pSurf); r.draw(SURF_R * SURF_S * 6);
-      r.setPipeline(pBack); r.draw(4);
-      r.setPipeline(pJelly); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+      r.setPipeline(pSurf.gpu); r.draw(SURF_R * SURF_S * 6);
+      r.setPipeline(pBack.gpu); r.draw(4);
+      r.setPipeline(pJelly.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
       for (const c of vis) if (c.jellies.n) { r.setVertexBuffer(1, c.jellies.buf); r.drawIndexed(JELLY.ib.length, c.jellies.n, JELLY.i0, JELLY.v0, 0); }
       if (buildPreview && ghostCount > 0) {
         const bm = ghostIsBeltSeg ? BELT_SEG : TIER_MESH[BUILD_MATERIALS[buildMatIdx]?.id + '_' + buildPreview.piece.id] || BMESH[buildPreview.piece.idx];
-        r.setPipeline(pGhost); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ghostBuf); r.setIndexBuffer(ibMesh, 'uint32');
+        r.setPipeline(pGhost.gpu); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ghostBuf); r.setIndexBuffer(ibMesh, 'uint32');
         r.drawIndexed(bm.ib.length, ghostCount, bm.i0, bm.v0, 0);
       }
       if (buildPreview && cableGhostCount > 0) {
-        r.setPipeline(pGhost); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, cableGhostBuf); r.setIndexBuffer(ibMesh, 'uint32');
+        r.setPipeline(pGhost.gpu); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, cableGhostBuf); r.setIndexBuffer(ibMesh, 'uint32');
         r.drawIndexed(CABLE_SEG.ib.length, cableGhostCount, CABLE_SEG.i0, CABLE_SEG.v0, 0);
       }
-      r.setPipeline(pBub); for (const c of vis) if (c.bubbles.n) { r.setVertexBuffer(0, c.bubbles.buf); r.draw(4, c.bubbles.n); }
-      r.setPipeline(pGl); for (const c of vis) if (c.glints.n) { r.setVertexBuffer(0, c.glints.buf); r.draw(4, c.glints.n); }
-      if (F[TIME] < inkUntil) { r.setPipeline(pInk); r.setVertexBuffer(0, inkBuf); r.draw(6 * INK_PUFFS, INK_MAX); }
-      r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow);
+      r.setPipeline(pBub.gpu); for (const c of vis) if (c.bubbles.n) { r.setVertexBuffer(0, c.bubbles.buf); r.draw(4, c.bubbles.n); }
+      r.setPipeline(pGl.gpu); for (const c of vis) if (c.glints.n) { r.setVertexBuffer(0, c.glints.buf); r.draw(4, c.glints.n); }
+      if (F[TIME] < inkUntil) { r.setPipeline(pInk.gpu); r.setVertexBuffer(0, inkBuf); r.draw(6 * INK_PUFFS, INK_MAX); }
+      r.setPipeline(pSnow.gpu); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow);
     }
     r.end();
 
-    r = e.beginRenderPass(passRays); if (!air) { r.setPipeline(pRays); r.setBindGroup(0, bgRays[act]); r.draw(3); } r.end();
-    r = e.beginRenderPass(passBlur); r.setPipeline(pRB); r.setBindGroup(0, bgBlur); r.draw(3); r.end();
+    r = e.beginRenderPass(passRays); if (!air) { r.setPipeline(pRays.gpu); r.setBindGroup(0, bgRays[act]); r.draw(3); } r.end();
+    r = e.beginRenderPass(passBlur); r.setPipeline(pRB.gpu); r.setBindGroup(0, bgBlur); r.draw(3); r.end();
     for (let i = 0; i < bloomPass.length; i++) {
-      r = e.beginRenderPass(bloomPass[i]); r.setPipeline(i === 0 ? pDown0 : i < NB ? pDown : pUp); r.setBindGroup(0, bloomBG[i]); r.draw(3); r.end();
+      r = e.beginRenderPass(bloomPass[i]); r.setPipeline((i === 0 ? pDown0 : i < NB ? pDown : pUp).gpu); r.setBindGroup(0, bloomBG[i]); r.draw(3); r.end();
     }
     passPost.colorAttachments[0].view = ctx.getCurrentTexture().createView();
-    r = e.beginRenderPass(passPost); r.setPipeline(pPost); r.setBindGroup(0, bgPost); r.draw(3); r.end();
+    r = e.beginRenderPass(passPost); r.setPipeline(pPost.gpu); r.setBindGroup(0, bgPost); r.draw(3); r.end();
 
     if (tsSlot) { e.resolveQuerySet(qs, 0, 2, qResolve, 0); e.copyBufferToBuffer(qResolve, 0, tsSlot.b, 0, 16); }
     submitList[0] = e.finish();
@@ -5235,10 +5236,25 @@ async function boot() {
     lastSunSh = [SUN[0], SUN[1], SUN[2]];
   }
 
+  await say('Compiling the last shaders…', 0.97, 1200);
+  await Promise.all([clouds.baked, pipes.needed((n, all) => { if (n < all) $('s').textContent = `Compiling shaders… ${n} of ${all}`; })]);
   await say('Starting renderer…', 1, 400);
   render();
   await Q.onSubmittedWorkDone();
   blocking = false;
+  { // the rest of the shaders: first what is about you
+    const pipeRank = (of) => {
+      const wet = F[CY] < 0, dark = dayTime < 0.25 || dayTime > 0.73;
+      if (of === 'under') return wet ? 0 : 3;
+      if (of === 'sea') return wet ? 1 : 5;
+      if (of === 'rain') return raining ? 1 : 7;
+      if (of === 'fire') return fires.n ? 1 : 4;
+      if (of === 'build') return buildPreview ? 0 : 2;
+      if (of === 'night') return dark ? 2 : 8;
+      return of === 'sky' ? 2 : of === 'land' ? 3 : 6;
+    };
+    pipes.release({ rank: pipeRank, busy: () => !menu });
+  }
   setTimeout(keep, 15e3, 'vorxLoad', '');
   ui(true);
   requestAnimationFrame((t) => { F[LAST] = t; requestAnimationFrame(frame); });

@@ -72,6 +72,7 @@ import { MAX_PETS, TAME, canTame, createPets, hunting, might, offerText, quarry,
 import { approach, createRaids, crossed, findBases, reckon, report, undaunted } from '../src/game/raids.js';
 import { MAX_BEDS, readBeds, useBed, wakeIn, wakeText } from '../src/game/beds.js';
 import { SWIM, computeSkillBonuses } from '../src/game/skills.js';
+import { createPipelines } from '../src/engine/pipelines.js';
 import { HUNTERS, anger, notice, patrol, poseHunter, rouse, stepHunter } from '../src/game/sharks.js';
 import { REEF, REEF_KINDS, heed, poseReef, reefPos, startle, stepReef, stir, tucked } from '../src/game/reeflife.js';
 import { FRUITS, REGROW, TREE_SHAPES, canPick, createOrchard, fruitsAt } from '../src/world/fruits.js';
@@ -1968,6 +1969,29 @@ describe('morays, octopuses and cuttlefish', () => {
     const breath = (aug) => { const p = createPlayer(); p.state.augBonuses = computeAugmentBonuses(aug); p.state.oxygen = 100; for (let i = 0; i < 100; i++) p.tick(0.1, { inWater: true }); return 100 - p.state.oxygen; };
     assert.ok(Math.abs(breath({ tattoo1: 'tat_ink' }) / breath({}) - 0.75) < 0.01);
   });
+});
+
+describe('compiling shaders', () => {
+  const rig = () => {
+    const asked = [], dev = { createRenderPipeline: () => 'blank' };
+    for (const k of ['createRenderPipelineAsync', 'createComputePipelineAsync']) dev[k] = (d) => new Promise((res, rej) => asked.push({ d, ok: () => res(`p:${d}`), bad: () => rej(new Error(d)) }));
+    return { asked, p: createPipelines(dev, { idle: 3, playing: 1 }) };
+  };
+  const settle = () => new Promise((r) => setImmediate(r));
+  it('starts what is needed at once and holds back the rest, which draws nothing until it is there', async () => {
+    const { asked, p } = rig(); p.blank('b'); const a = p.need('a'), b = p.need('b'), l = p.later('l', 'sky'); assert.deepEqual(asked.map((q) => q.d), ['a', 'b']); assert.equal(l.gpu, 'blank');
+    let done = false; const told = [], all = p.needed((n, m) => told.push(`${n}/${m}`)).then(() => { done = true; });
+    asked[1].ok(); await settle(); assert.ok(!done && b.gpu === 'p:b' && !a.gpu); asked[0].ok(); await all; assert.deepEqual(told, ['1/2', '2/2']);
+    p.release({ rank: () => 0, busy: () => false }); asked[2].ok(); await settle(); assert.equal(l.gpu, 'p:l'); assert.equal(p.left(), 0);
+  });
+  it('compiles the most wanted next, fewer at a time in play, and goes on after one that fails', async () => {
+    const { asked, p } = rig(); p.blank('b'); let wet = false, play = false; const h = {}; for (const of of ['sky', 'sea', 'sky', 'sea', 'fire', 'rain']) (h[of] ||= []).push(p.later(of, of));
+    p.release({ rank: (of) => (of === 'sea' ? (wet ? 0 : 9) : of === 'sky' ? 1 : 5), busy: () => play }); assert.deepEqual(asked.map((q) => q.d), ['sky', 'sky', 'fire']);
+    wet = play = true; asked[0].ok(); asked[1].ok(); await settle(); assert.equal(asked.length, 3, 'one at a time now');
+    const log = console.error; console.error = () => {}; asked[2].bad(); await settle(); console.error = log; assert.equal(h.fire[0].gpu, 'blank'); assert.equal(asked[3].d, 'sea');
+    for (let i = 3; i < 6; i++) { asked[i].ok(); await settle(); } assert.equal(p.left(), 0); assert.equal(h.rain[0].gpu, 'p:rain');
+  });
+  it('tells whoever waits when a needed one fails', async () => { const { asked, p } = rig(); const h = p.need('a'); asked[0].bad(); await assert.rejects(p.needed()); await assert.rejects(p.ready(h)); });
 });
 
 describe('waking up after dying', () => {
