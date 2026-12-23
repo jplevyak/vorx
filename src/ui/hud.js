@@ -1,6 +1,8 @@
 // ============================================================================
 // first-person HUD, target prompt, inventory & crafting modal
 // ============================================================================
+import { mob } from '../engine/quality.js';
+import { touchWords } from './touch.js';
 import { OIL_SHARE } from '../game/oils.js';
 import { canPick } from '../world/fruits.js';
 import { seedKind } from '../world/planting.js';
@@ -1459,7 +1461,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       lastTargetHp = node.hp; lastTargetFx = stateOf(node);
       targetBox.hidden = false;
       targetName.textContent = node.name;
-      targetHint.textContent =
+      const hint =
         canPick(node) ? `[E] Pick ${node.fruit.plural}${player.getSelectedDef()?.id === 'hands' ? '' : ' · [LMB] Chop'}` :
         node.type === 'soil' ? node.hint :
         node.type === 'tree' ? (node.minutes && !node.scorched && !node.alight ? `Bears fruit in about ${node.minutes} min · ` : '') + (player.getSelectedDef()?.id === 'hands' ? '[Need Axe] Craft Crude Frond Axe' : '[LMB] Chop') :
@@ -1502,6 +1504,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'machine' ? '[E] Configure / Collect' :
         (node.type === 'rock' && player.getSelectedDef()?.id === 'hands') ? '[Need Axe/Pick] Break Boulder' :
         '[LMB] Mine';
+      targetHint.textContent = mob ? touchWords(hint) : hint;
       const damaged = node.hp < node.maxHp;
       targetHpWrap.hidden = !damaged;
       if (damaged) targetHpFill.style.transform = `scaleX(${Math.max(0, node.hp / node.maxHp)})`;
@@ -1648,6 +1651,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       lastActionTxt = '';
       return;
     }
+    if (mob) txt = touchWords(txt);
     actionPill.hidden = false;
     if (txt !== lastActionTxt) {
       lastActionTxt = txt;

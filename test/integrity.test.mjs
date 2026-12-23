@@ -9,6 +9,7 @@ import { DMG_TYPES, DMG_TYPE_META, FAMILIES, FAUNA, MAX_RESIST, WEAK_TO, addResi
 import { STATUS, STATUS_IDS, afflicted, cure, has, inflict, paceOf, strike, tickStatus, vulnOf } from '../src/game/status.js';
 import { batter, between, blowTo, hpOf, matOf, regrow, repairCost, soundness, stopAt } from '../src/game/siege.js';
 import { OIL_SHARE, cleanOil, oilHit, takesOil } from '../src/game/oils.js';
+import { goesOn, stick, touchWords } from '../src/ui/touch.js';
 import { createRelics } from '../src/game/relics.js';
 import { AUG_LIST, computeAugmentBonuses } from '../src/game/augments.js';
 import { createCombatAI } from '../src/game/combatAI.js';
@@ -2083,5 +2084,21 @@ describe('weapon oils', () => {
     for (let i = 0; i < 81; i++) p.tick(1, {}); assert.equal(s.oil, null);
     for (const bad of [undefined, null, { id: 'berries', rem: 9 }, { id: 'oil_ember', rem: 'x' }, { id: 'oil_ember', rem: -1 }]) assert.equal(cleanOil(bad, ITEMS), null);
     assert.equal(cleanOil({ id: 'oil_ember', rem: 1e9 }, ITEMS).rem, 180);
+  });
+});
+
+describe('touch controls', () => {
+  it('walk where the thumb points, slower near the middle, and sprint further out', () => {
+    assert.deepEqual(stick(3, -4), { f: 0, r: 0, fast: false }); assert.deepEqual(stick(0, -52), { f: 1, r: 0, fast: false });
+    const half = stick(0, 26); assert.ok(Math.abs(half.f + 0.5) < 1e-9 && half.r === 0); assert.ok(stick(0, -90).fast && stick(0, -90).f === 1);
+    const s = stick(60, -60); assert.ok(Math.abs(Math.hypot(s.f, s.r) - 1) < 1e-9 && s.f > 0 && s.r > 0, 'no faster aslant'); assert.equal(stick(52, -8).f, 0, 'nearly straight is straight');
+  });
+  it('are spoken of in hints by their names', () => {
+    assert.equal(touchWords('[E] Pick Up · [LMB] Chop · [X] Let Go · [Need Axe]'), '[Act] Pick Up · [Use] Chop · Let Go · [Need Axe]');
+  });
+  it('go on swinging and shooting while held, but not eating, pouring or building', () => {
+    for (const id of ['hands', 'axe', 'hunter_bow', 'laser_rifle', 'staff']) assert.ok(goesOn(ITEMS[id]), id);
+    for (const id of ['berries', 'bucket', 'hammer', 'oil_ember']) assert.ok(!goesOn(ITEMS[id]), id);
+    assert.ok(!goesOn(undefined));
   });
 });

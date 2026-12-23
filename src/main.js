@@ -82,6 +82,7 @@ import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiec
 import { ENOUGH, nightPower, TOOLS, POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, skyYield, tickFactory, windYield } from './game/factory.js';
 import { createHud } from './ui/hud.js';
 import { createDevConsole } from './ui/devconsole.js';
+import { createTouch } from './ui/touch.js';
 import { COMPASS, fmtClock, createMapHud } from './ui/minimap.js';
 import { isHarvested, loadSave, writeSave, backupSave, clearSave, validateSaveData, setHarvestedList, markHarvested, getHarvestedList } from './engine/save.js';
 
@@ -3795,10 +3796,10 @@ async function boot() {
   let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kj = 0, kd = 0, ks = 0;
   let mdx = 0, mdy = 0, lkx = 0, lky = 0, l2x = 0, l2y = 0;
   let hN = 0, hMax = 0, hMin = 1e9;
-  let tId = -1, tN = 0, tx0 = 0, ty0 = 0, tx = 0, ty = 0;
 
   const bPlay = $('d');
-  const release = () => { kf = kb = kl = kr = ku = kj = kd = ks = 0; tId = -1; tN = 0; };
+  let touch = null; // the controls of a touch screen (ui/touch.js)
+  const release = () => { touch?.reset(); kf = kb = kl = kr = ku = kj = kd = ks = 0; };
   const ui = (m) => {
     if (dead) return;
     menu = m;
@@ -4176,18 +4177,24 @@ async function boot() {
   addEventListener('mousemove', (e) => { if (document.pointerLockElement === canvas) { mdx += e.movementX; mdy += e.movementY; } });
   addEventListener('blur', release);
 
-  const touch = (e) => {
-    e.preventDefault(); sound(); tN = e.touches.length;
-    let f = null, first = false;
-    for (let i = 0; i < tN; i++) if (e.touches[i].identifier === tId) f = e.touches[i];
-    if (!f) { tId = -1; if (tN) { f = e.touches[0]; tId = f.identifier; first = true; } }
-    if (f) {
-      const x = rot.matches ? f.clientY : f.clientX, y = rot.matches ? -f.clientX : f.clientY, s = 1100 / min(innerWidth, innerHeight);
-      if (first) { tx0 = x; ty0 = y; } else { mdx += (x - tx) * s; mdy += (y - ty) * s; }
-      tx = x; ty = y;
-    }
-  };
-  for (const n of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) canvas.addEventListener(n, touch, { passive: false });
+  if (mob) touch = createTouch({
+    canvas, turned: () => rot.matches, onTouch: sound,
+    look: (dx, dy) => { const s = 1100 / min(innerWidth, innerHeight); mdx += dx * s; mdy += dy * s; },
+    onStick: ({ f, r, fast }) => { if (menu || invOpen || machOpen || devOpen) return; kf = max(0, f); kb = max(0, -f); kr = max(0, r); kl = max(0, -r); ks = +fast; },
+  });
+  // what the buttons that come and go should be, and whether the Use button is down
+  function frameTouch(def) {
+    const nd = aimTarget?.node, list = [];
+    if (beltStart) list.push(['Escape', 'Cancel']);
+    if (sailingRaft) list.push(['KeyR', sailingRaft.type === 'canoe' ? 'Pick Up' : 'Sail']);
+    else if (nd?.building?.type === 'canoe') list.push(['KeyR', 'Pick Up']);
+    else if (def?.kind === 'build') list.push(['Equal', 'Higher'], ['Minus', 'Lower'], ['KeyT', 'Material'], ['KeyR', 'Turn'], ['KeyX', 'Remove']);
+    else if (def?.kind === 'mana') list.push(['KeyR', 'Spell']);
+    if (nd?.type === 'pet') list.push(['KeyX', 'Let Go']);
+    if (!F[WALK]) list.push(['KeyQ', 'Dive']);
+    touch.offer(list);
+    if (touch.use(def, player.state.actionCooldown <= 0)) primaryAction();
+  }
 
   // ---------------------------------------------------------------- main frame loop
   function frame(now) {
@@ -4218,12 +4225,6 @@ async function boot() {
     stream();
 
     {
-      if (tId >= 0) {
-        const tr = 4 / (innerWidth < innerHeight ? innerWidth : innerHeight);
-        let jx = (tx - tx0) * tr, jy = (ty - ty0) * tr;
-        jx = jx > 1 ? 1 : jx < -1 ? -1 : jx; jy = jy > 1 ? 1 : jy < -1 ? -1 : jy;
-        lkx += jx * 1.5 * dt; lky += jy * dt;
-      }
       const kq = 1 - exp(-dt * 30);
       lkx += mdx * 0.0022; lky += mdy * 0.0022; mdx = 0; mdy = 0;
       const ax = lkx * kq, ay = lky * kq; lkx -= ax; lky -= ay; l2x += ax; l2y += ay;
@@ -4232,9 +4233,9 @@ async function boot() {
       let pitch = F[PIT] - dpt;
       pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
 
-      const wantFast = !!(ks || tN > 1);
+      const wantFast = !!ks;
       const fast = wantFast && player.canSprint();
-      const mf = tId >= 0 ? 0.7 : kf - kb;
+      const mf = kf - kb;
       const mr = kr - kl;
       const moving = abs(mf) > 0.01 || abs(mr) > 0.01;
       const cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
@@ -4410,6 +4411,7 @@ async function boot() {
         if (g > -1e8 && g < 1e8 && w - g < 1.6) { F[WALK] = 1; F[GND] = g; }
       }
 
+      if (touch && !menu && !invOpen && !machOpen && !devOpen) frameTouch(player.getSelectedDef());
       if (!menu) {
         const moored = new Set();
         for (const b of buildings) {

@@ -718,3 +718,58 @@ p { margin: 0; }
   background: #05141e; border: 1px solid #ffffff1a; color: #64748b;
 }
 .sk-perk.on { background: #0d3326; border-color: #4ade8077; color: #86efac; }
+
+/* Touch controls (touch.js), and the rest of the screen made to fit about them */
+#touch { display: none; }
+.touch { touch-action: manipulation; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.touch .g #touch { display: contents; }
+#touch button {
+  position: absolute; border: 2px solid #7ff3ff88; border-radius: 50%; background: #061c28a8; color: #e8fbff;
+  font: 800 13px/1 system-ui, sans-serif; padding: 0; touch-action: none; z-index: 9; -webkit-user-select: none; user-select: none;
+}
+#touch button.on { background: #19c3d6; color: #03222d; }
+#t-use { right: 18px; bottom: 26px; width: 88px; height: 88px; font-size: 17px !important; }
+#t-jump { right: 116px; bottom: 16px; width: 62px; height: 62px; }
+#t-act { right: 104px; bottom: 88px; width: 62px; height: 62px; }
+#touch #t-pack { top: .6em; right: 3.6em; width: 42px; height: 34px; border-radius: 9px; font-size: 18px; z-index: 10; }
+#t-more { position: absolute; right: 14px; bottom: 156px; width: 168px; display: flex; flex-wrap: wrap-reverse; gap: 5px; justify-content: flex-end; pointer-events: none; z-index: 9; }
+#touch #t-more button { position: static; width: 80px; height: 34px; padding: 0 9px; border-radius: 10px; pointer-events: auto; }
+#t-stick {
+  position: absolute; left: 88px; top: calc(100% - 96px); width: 104px; height: 104px; margin: -52px 0 0 -52px; box-sizing: border-box;
+  border-radius: 50%; border: 2px solid #7ff3ff55; background: #061c2855; opacity: .5; pointer-events: none; z-index: 7;
+}
+#t-stick i { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: #e8fbffaa; }
+#t-stick.on { opacity: .9; }
+#t-stick.fast { border-color: #f5b935; box-shadow: 0 0 14px #f5b93588; }
+.touch .g #crosshair { display: block; }
+.touch .g:not(.p) #map-dock { top: 44px; right: auto; left: 12px; }
+.touch #target-box { top: auto; bottom: calc(50% + 18px); }
+.touch #nm { pointer-events: auto; }
+.touch #nm canvas { width: 96px; }
+.touch #wg, .touch .bp-hint, .touch .hb-key, .touch #trash-zone { display: none; }
+.touch #hud { max-width: 98%; gap: 5px; }
+.touch #vitals { width: 440px; gap: 5px; }
+.touch .v-bar { height: 17px; }
+.touch .v-meta { padding: 0 5px; font-size: 8.5px; letter-spacing: 0; }
+.touch #bar-row { flex-direction: column; align-items: center; gap: 4px; max-width: 100%; }
+.touch #loot-toast { bottom: auto; top: 54px; }
+.touch #build-bar { bottom: auto; top: 12px; }
+.touch #o { padding: .4em .7em; }
+.touch .inv-panel { box-sizing: border-box; width: 97%; height: 95%; padding: 8px 12px; gap: 6px; }
+.touch .mach-panel { width: min(560px, 97%); height: auto; max-height: 95%; }
+.touch .inv-head { padding-bottom: 6px; }
+.touch .col-head { flex: none; }
+.touch #hb-matrix { min-height: 0; overflow-y: auto; }
+.touch #inv-close, .touch #mach-close { width: 42px; height: 38px; font-size: 24px; }
+.touch .inv-head span, .touch .col-sub { display: none; }
+/* on a small phone the buttons stand clear of the hotbar */
+@media (max-width: 800px) {
+  #t-use { bottom: 100px; width: 76px; height: 76px; }
+  #t-jump { right: 26px; bottom: 28px; width: 60px; height: 60px; }
+  #t-act { right: 90px; bottom: 150px; width: 54px; height: 54px; }
+  #t-more { bottom: 210px; right: 10px; }
+  .touch .inv-body > .inv-col:last-child { order: -1; }
+  .touch .inv-col { min-height: auto; }
+  .touch #hb-matrix { flex: none; overflow: visible; }
+  #t-stick { top: calc(100% - 150px); left: 74px; }
+}
