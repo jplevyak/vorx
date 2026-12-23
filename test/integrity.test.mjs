@@ -26,6 +26,7 @@ import {
 } from '../src/game/factory.js';
 import { setHarvestedList, validateSaveData } from '../src/engine/save.js';
 import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.js';
+import { BRIGHT, brightOf, gammaOf, initFullscreen } from '../src/ui/screen.js';
 import { CELLS as RC, CELLW, GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, sea, seaGain, swellY } from '../src/engine/math.js';
 import { isleWay, chainIsles, chainName, isleAt, regionName, cardinalAt, findSpawn, inlandOf, landH, rawH, ringCentre } from '../src/world/terrain.js';
 import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells } from '../src/world/rings.js';
@@ -2345,5 +2346,28 @@ describe('touch controls', () => {
     for (const id of ['hands', 'axe', 'hunter_bow', 'laser_rifle', 'staff']) assert.ok(goesOn(ITEMS[id]), id);
     for (const id of ['berries', 'bucket', 'hammer', 'oil_ember']) assert.ok(!goesOn(ITEMS[id]), id);
     assert.ok(!goesOn(undefined));
+  });
+});
+
+describe('the screen settings', () => {
+  it('brightens the dark places most and leaves black and white alone', () => {
+    assert.ok(Math.abs(gammaOf(100) - 1 / 2.2) < 1e-9); const at = (x, p) => x ** gammaOf(p);
+    for (const x of [0.02, 0.2, 0.7]) assert.ok(at(x, 160) > at(x, 100) && at(x, 100) > at(x, 60));
+    for (const p of BRIGHT) assert.ok(at(0, p) === 0 && at(1, p) === 1);
+    assert.deepEqual([undefined, 'x', 0, 999, '130'].map(brightOf), [100, 100, ...BRIGHT, 130]);
+  });
+  it('goes full screen when asked, comes back to it at Resume, and takes a held Esc for a no', async () => {
+    const rig = (lock) => {
+      const row = {}, btn = [{}, {}]; let changed; const doc = { fullscreenElement: null, addEventListener: (_, f) => { changed = f; }, exitFullscreen: async () => { doc.fullscreenElement = null; changed(); } };
+      doc.documentElement = { requestFullscreen: async () => { doc.fullscreenElement = doc.documentElement; changed(); } };
+      return { row, btn, doc, leave: () => { doc.fullscreenElement = null; changed(); }, s: initFullscreen(row, btn, doc, lock ? { keyboard: { lock: async () => {} } } : {}) };
+    };
+    for (const lock of [true, false]) {
+      const r = rig(lock); await r.s.enter(); assert.ok(!r.doc.fullscreenElement, 'not unasked');
+      r.btn[1].onclick(); assert.ok(r.doc.fullscreenElement); assert.equal(r.btn[1].className, 'on');
+      r.leave(); await r.s.enter(); assert.equal(!!r.doc.fullscreenElement, !lock);
+      r.btn[1].onclick(); r.btn[0].onclick(); assert.ok(!r.doc.fullscreenElement); assert.equal(r.btn[0].className, 'on');
+    }
+    const row = {}; initFullscreen(row, [{}, {}], { documentElement: {} }, {}).enter(); assert.ok(row.hidden, 'no button where it cannot be done');
   });
 });

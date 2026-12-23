@@ -88,6 +88,7 @@ import { createHud } from './ui/hud.js';
 import { createDevConsole } from './ui/devconsole.js';
 import { createTouch } from './ui/touch.js';
 import { COMPASS, fmtClock, createMapHud } from './ui/minimap.js';
+import { gammaOf, initBrightness, initFullscreen } from './ui/screen.js';
 import { isHarvested, loadSave, writeSave, backupSave, clearSave, validateSaveData, setHarvestedList, markHarvested, getHarvestedList } from './engine/save.js';
 
 const $ = (id) => document.getElementById(id);
@@ -176,6 +177,7 @@ async function boot() {
   const clouds = createClouds({ device, mod, pipes, format: HDR, sRep, sClamp });
 
   const UB = new Float32Array(228), UBS = [0, 1, 2].map(() => new Float32Array(228));
+  UB[130] = gammaOf(100); // until the menu says otherwise
   const ubo = device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST });
   const uboS = [0, 1, 2].map(() => device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST }));
   const WT = new Float32Array(4);
@@ -3859,7 +3861,8 @@ async function boot() {
   let mdx = 0, mdy = 0, lkx = 0, lky = 0, l2x = 0, l2y = 0;
   let hN = 0, hMax = 0, hMin = 1e9;
 
-  const bPlay = $('d');
+  const bPlay = $('d'), full = initFullscreen($('fs'), $('fs').querySelectorAll('button'));
+  initBrightness($('bs'), $('bn'), (p) => { UB[130] = p; });
   let touch = null; // the controls of a touch screen (ui/touch.js)
   const release = () => { touch?.reset(); kf = kb = kl = kr = ku = kj = kd = ks = 0; };
   const ui = (m) => {
@@ -3876,7 +3879,7 @@ async function boot() {
   };
   const go = () => {
     sound(); ui(false); bPlay.textContent = 'Resume';
-    if (mob) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation.lock('landscape')).catch(() => 0);
+    full.enter();
     if (!mob) capture();
   };
   bPlay.onclick = go;
@@ -4134,7 +4137,7 @@ async function boot() {
             if (machOpen) toggleMach(null, false);
             else if (invOpen) toggleInv(false, false);
             else if (beltStart) { beltStart = null; player.setStatus('Belt cancelled', 1.1); }
-            else { doSave(false); ui(true); }
+            else { doSave(false); ui(true); if (document.pointerLockElement) document.exitPointerLock?.(); } // in full screen the browser leaves this to us
           }
           else if ((e.code >= 'Digit1' && e.code <= 'Digit9') || e.code === 'Digit0') {
             const idx = e.code === 'Digit0' ? 9 : (e.code.charCodeAt(5) - 49);

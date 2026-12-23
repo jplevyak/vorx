@@ -252,7 +252,7 @@ struct G { vp: mat4x4f, sm: mat4x4f, cam: vec4f, right: vec4f, up: vec4f, fwd: v
   // rn = slant of the rain xz (metres sideways per metre fallen), snow line, how hard it falls; rc = centre of the rain map xz, 1 / its width, wetness;
   // ro = distance the rain has fallen, snow on the ground; so = distance the snow has fallen, sea state (sea.k in math.js)
   // fl = lightning: place xz, seed, glow in the cloud; fc = brightness of the bolt, where it meets the ground xz, light on the land
-  rn: vec4f, rc: vec4f, ro: vec4f, so: vec4f, fl: vec4f, fc: vec4f, gp: vec4f, li: array<vec4f, 16>, sw: array<vec4f, 8> }; // gp.x = how far the wind has turned the turbines, gp.y = how many lights
+  rn: vec4f, rc: vec4f, ro: vec4f, so: vec4f, fl: vec4f, fc: vec4f, gp: vec4f, li: array<vec4f, 16>, sw: array<vec4f, 8> }; // gp.x = how far the wind has turned the turbines, gp.y = how many lights; gp.z = the power that sets the brightness (ui/screen.js)
   // li: fires and lanterns, two each: place and reach, colour; sw: the waves, direction xz, height, phase (sea.waves in math.js)
 const SIG = vec3f(.058, .0235, .0195);
 const KD = vec3f(.056, .0245, .0170);
@@ -3413,7 +3413,7 @@ fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.), vec3f(1.)); }
   c *= l / max(l0, 1e-4);
   c = mix(c, vec3f(l), ss(.55, 1., l) * .1);
   c = mix(vec3f(l), c, .93) + vec3f(.008, .002, 0.);
-  c = pow(max(c, vec3f(0.)), vec3f(1. / 2.2));
+  c = pow(max(c, vec3f(0.)), vec3f(g.gp.z));
   let n = ign(fc.xy) + ign(fc.xy + 37.) - 1.;
   return vec4f(c + n / 255., 1.);
 }
