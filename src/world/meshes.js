@@ -45,16 +45,17 @@ export function meshCoral(fan, lo = LV > 1) {
   for (let i = 0; i < n0; i++) br([rr(-0.08, 0.08), 0, rr(-0.08, 0.08)], nrm([rr(-0.5, 0.5), 1, fan ? 0 : rr(-0.5, 0.5)]), fan ? 0.06 : 0.08, fan ? 0.5 : 0.45, 3);
   return m;
 }
-export function meshTubes() {
+export function meshTubes(far) {
   rseed(210);
   const m = new Mesh();
   for (let i = 0; i < 9; i++) {
     const a = rnd() * TAU, r0 = rr(0, 0.28), h = rr(0.45, 1.1), rad = rr(0.07, 0.12), lean = rr(0.05, 0.3), pts = [];
-    for (let k = 0; k <= 4; k++) pts.push([cos(a) * (r0 + lean * k / 4 * h), h * k / 4, sin(a) * (r0 + lean * k / 4 * h)]);
-    m.tube(pts, (k) => rad * (0.8 + 0.25 * k / 4), 12, false, (k) => 0.35 + 0.65 * k / 4);
+    const K = far ? 1 : 4, sg = far ? 6 : 12; // the same tubes for a distance
+    for (let k = 0; k <= K; k++) pts.push([cos(a) * (r0 + lean * k / K * h), h * k / K, sin(a) * (r0 + lean * k / K * h)]);
+    m.tube(pts, (k) => rad * (0.8 + 0.25 * k / K), sg, false, (k) => 0.35 + 0.65 * k / K);
     // rim + dark throat
-    const e = pts[4], n = m.p.length / 3, c = m.v(e[0], e[1] - rad * 1.2, e[2], 0.05);
-    for (let s2 = 0; s2 < 12; s2++) m.tri(n - 12 + s2, n - 12 + (s2 + 1) % 12, c);
+    const e = pts[K], n = m.p.length / 3, c = m.v(e[0], e[1] - rad * 1.2, e[2], 0.05);
+    for (let s2 = 0; s2 < sg; s2++) m.tri(n - sg + s2, n - sg + (s2 + 1) % sg, c);
   }
   return m;
 }
@@ -376,9 +377,9 @@ export function meshTurtle(sp) {
   return m;
 }
 // jellyfish: scalloped translucent bell (aux 0..0.4) + 4 ruffled oral arms & 12 trailing tentacles (aux -0.05..-1)
-export function meshJelly() {
+export function meshJelly(far) {
   const m = new Mesh();
-  const seg = 24;
+  const seg = far ? 10 : 24;
   const prof = [
     [0.001, 0.56, 0.0],
     [0.14, 0.54, 0.05],
@@ -397,8 +398,8 @@ export function meshJelly() {
     const ring = [];
     for (let s = 0; s < seg; s++) {
       const a = (s / seg) * TAU;
-      const scallop = k >= 4 && k <= 7 ? 1 + 0.06 * cos(a * 8) : 1;
-      const yScallop = k === 6 ? -0.03 * cos(a * 8) : 0;
+      const scallop = !far && k >= 4 && k <= 7 ? 1 + 0.06 * cos(a * 8) : 1;
+      const yScallop = !far && k === 6 ? -0.03 * cos(a * 8) : 0;
       ring.push(m.v(cos(a) * r0 * scallop, y0 + yScallop, sin(a) * r0 * scallop, aux));
     }
     rings.push(ring);
@@ -415,7 +416,7 @@ export function meshJelly() {
     const ang = (i / 4) * TAU + 0.4;
     const dx = cos(ang), dz = sin(ang);
     const sx = -dz, sz = dx;
-    const steps = 14, len = 1.65;
+    const steps = far ? 5 : 14, len = 1.65;
     let prev = null;
     for (let s = 0; s <= steps; s++) {
       const u = s / steps;
@@ -437,13 +438,13 @@ export function meshJelly() {
     const r = 0.38 + (i & 1 ? 0.05 : -0.03);
     const len = 1.85 + (i % 3) * 0.35;
     const pts = [];
-    const steps = 12;
+    const steps = far ? 4 : 12;
     for (let s = 0; s <= steps; s++) {
       const u = s / steps;
       const rr0 = r * (1 - 0.25 * u) + 0.03 * sin(u * 10 + i * 2.1);
       pts.push([cos(ang) * rr0, 0.04 - u * len, sin(ang) * rr0]);
     }
-    m.tube(pts, (k) => 0.016 * (1 - 0.65 * k / steps), 4, false, (k) => -0.05 - 0.95 * k / steps);
+    m.tube(pts, (k) => 0.016 * (1 - 0.65 * k / steps), far ? 3 : 4, false, (k) => -0.05 - 0.95 * k / steps);
   }
   return m;
 }

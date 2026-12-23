@@ -201,8 +201,8 @@ export function* makeChunk(D, T, ci, cj) {
       L[cellOf(x, z)].push(x, y, z, len, yaw, tilt, type === 1 ? wid : wid * (1 + LV / 2), hA, type, s1, s2, bend);
     }
   };
-  const glints = [];
-  const glint = (...a) => { nth++ % THIN || glints.push(...a); };
+  const glints = Array.from({ length: nCells }, () => []);
+  const glint = (...a) => { nth++ % THIN || glints[cellOf(a[0], a[2])].push(...a); };
   const solids = [];
   const props = Array.from({ length: 6 }, () => Array.from({ length: nCells }, () => []));
   const wrecks = wrecksNear(X0 + CHK / 2, Z0 + CHK / 2, CHK); // rocks and coral keep off their strongboxes
@@ -1618,6 +1618,20 @@ export function* makeChunk(D, T, ci, cj) {
   }
 
   for (const w of wrecks) if (inC(w.x, w.z)) solid(11, w.x, w.y, w.z, 1, w.q, 3, 0);
+  // rocks lie in order of their cells, so that those near, far and out of sight can be drawn apart
+  const rockCells = [0, 1, 2, 3].map((m) => {
+    const a = solids[m] || [], n = a.length / 12, cell = (i) => cellOf(a[i * 12], a[i * 12 + 2]);
+    const order = Array.from({ length: n }, (_, i) => i).sort((i, j) => cell(i) - cell(j) || i - j), now = new Map(order.map((i, k) => [i, k]));
+    const start = new Uint32Array(nCells + 1), lo = new Float32Array(nCells).fill(1e9), hi = new Float32Array(nCells).fill(-1e9);
+    for (let i = 0; i < n; i++) {
+      const c = cell(i), y = a[i * 12 + 1], r = max(3, a[i * 12 + 3] * 1.5);
+      start[c + 1]++; lo[c] = min(lo[c], y - r); hi[c] = max(hi[c], y + r);
+    }
+    for (let c = 0; c < nCells; c++) start[c + 1] += start[c];
+    if (n) solids[m] = order.flatMap((i) => a.slice(i * 12, i * 12 + 12));
+    for (const nd of nodes) if (nd.bufKind === 'solid' && nd.variant === m) nd.instIdx = now.get(nd.instIdx);
+    return { n, start, lo, hi };
+  });
   const sol = { data: [], ranges: [] };
   let si = 0;
   for (let m = 0; m < 13; m++) {
@@ -1626,20 +1640,21 @@ export function* makeChunk(D, T, ci, cj) {
     si += a.length / 12;
     for (let i = 0; i < a.length; i++) sol.data.push(a[i]);
   }
+  rockCells.forEach((o, m) => { for (let c = 0; c <= nCells; c++) o.start[c] += sol.ranges[m][0]; });
   for (const nd of nodes) {
     nd.finalIdx = nd.bufKind === 'solid' ? sol.ranges[nd.variant][0] + nd.instIdx : nd.instIdx;
   }
-  const packC = (L) => {
+  const packC = (L, w = 12) => {
     let n = 0;
     const start = new Uint32Array(nCells + 1);
-    for (let c = 0; c < nCells; c++) { start[c] = n; n += L[c].length / 12; }
+    for (let c = 0; c < nCells; c++) { start[c] = n; n += L[c].length / w; }
     start[nCells] = n;
-    const data = new Float32Array(n * 12), lo = new Float32Array(nCells).fill(1e9), hi = new Float32Array(nCells).fill(-1e9);
+    const data = new Float32Array(n * w), lo = new Float32Array(nCells).fill(1e9), hi = new Float32Array(nCells).fill(-1e9);
     let k = 0;
     for (let c = 0; c < nCells; c++) {
       const a = L[c];
-      for (let i = 0; i < a.length; i += 12) {
-        for (let j = 0; j < 12; j++) data[k++] = a[i + j];
+      for (let i = 0; i < a.length; i += w) {
+        for (let j = 0; j < w; j++) data[k++] = a[i + j];
         lo[c] = min(lo[c], a[i + 1] - 3);
         hi[c] = max(hi[c], a[i + 1] + 3);
       }
@@ -1869,7 +1884,7 @@ export function* makeChunk(D, T, ci, cj) {
 
   return {
     grass,
-    glints: new Float32Array(glints),
+    glints: packC(glints, 8),
     nodes,
     fauna,
     spawners: spawners.map((s) => new Float32Array(s)),
@@ -1881,12 +1896,12 @@ export function* makeChunk(D, T, ci, cj) {
       sph: colSph.map((a) => new Float32Array(a)),
       cap: colCap.map((a) => new Float32Array(a)),
     },
-    chunks: chunks.map(packC),
-    props: props.map(packC),
+    chunks: chunks.map((L) => packC(L)),
+    props: props.map((L) => packC(L)),
     big: pack(big),
     bigF: pack(big, 2, 1.5),
     small: pack(small),
-    solids: { data: new Float32Array(sol.data), ranges: sol.ranges },
+    solids: { data: new Float32Array(sol.data), ranges: sol.ranges, rocks: rockCells },
     bubbles: new Float32Array(bubbles),
     palms: new Float32Array(palms),
     fanPalms: new Float32Array(fanPalms),
@@ -1902,7 +1917,7 @@ export function* makeChunk(D, T, ci, cj) {
     pines: pines.map((p) => new Float32Array(p)),
     oaks: oaks.map((o) => new Float32Array(o)),
     crystals: new Float32Array(crystals),
-    shells: shells.map(packC),
+    shells: shells.map((L) => packC(L)),
     birds: birds.map((b) => new Float32Array(b)),
     volD,
     gm,

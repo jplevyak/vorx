@@ -26,7 +26,7 @@ import {
 } from '../src/game/factory.js';
 import { setHarvestedList, validateSaveData } from '../src/engine/save.js';
 import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.js';
-import { GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, sea, seaGain, swellY } from '../src/engine/math.js';
+import { CELLS as RC, CELLW, GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, sea, seaGain, swellY } from '../src/engine/math.js';
 import { isleWay, chainIsles, chainName, isleAt, regionName, cardinalAt, findSpawn, inlandOf, landH, rawH, ringCentre } from '../src/world/terrain.js';
 import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells } from '../src/world/rings.js';
 import { walkTo } from '../src/game/combatAI.js';
@@ -564,7 +564,7 @@ describe('Grass', () => {
 describe('Undergrowth', () => {
   it('ferns, elephant ears and fallen fronds keep clear of rocks', () => {
     const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
-    let plants = 0;
+    let plants = 0, mined = 0;
     for (const [ci, cj] of [[5, 1], [5, 2], [6, 1]]) {
       const D = new Float32Array(GN * NY * GN);
       for (let z = 0, i = 0; z < GN; z++) for (let y = 0; y < NY; y++) for (let x = 0; x < GN; x++, i++) {
@@ -572,6 +572,13 @@ describe('Undergrowth', () => {
       }
       const w = drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj));
       const rocks = w.nodes.filter((n) => n.bufKind === 'solid' && n.type !== 'coconut').map((n) => [...w.solids.data.subarray(n.finalIdx * 12, n.finalIdx * 12 + 4)]);
+      // rocks and glints lie cell by cell, each in its own, and what can be mined still points at its own rock
+      const D4 = w.solids.data, inCell = (d, i, wd, c, what) => assert.equal(Math.floor((d[i * wd] - ci * CHK) / CELLW) + RC * Math.floor((d[i * wd + 2] - cj * CHK) / CELLW), c, what);
+      w.solids.rocks.forEach((o, m) => {
+        assert.equal(o.start[0], w.solids.ranges[m][0]); assert.equal(o.start[RC * RC] - o.start[0], w.solids.ranges[m][1]);
+        for (let c = 0; c < RC * RC; c++) for (let i = o.start[c]; i < o.start[c + 1]; i++) { inCell(D4, i, 12, c, 'rock'); assert.ok(D4[i * 12 + 1] > o.lo[c] && D4[i * 12 + 1] < o.hi[c]); }
+      });
+      for (const n of w.nodes) if (n.bufKind === 'solid') { assert.ok(Math.hypot(D4[n.finalIdx * 12] - n.x, D4[n.finalIdx * 12 + 2] - n.z) < 1e-3, n.id); mined++; }
       for (const n of w.nodes) {
         const shape = PLANT_SHAPE[n.bufKind];
         if (!shape) continue;
@@ -592,6 +599,7 @@ describe('Undergrowth', () => {
         }
       }
     }
+    assert.ok(mined > 20, `only ${mined} rocks`);
     assert.ok(plants > 25, `only ${plants} plants`);
   });
 });
@@ -1991,6 +1999,10 @@ describe('compiling shaders', () => {
     const log = console.error; console.error = () => {}; asked[2].bad(); await settle(); console.error = log; assert.equal(h.fire[0].gpu, 'blank'); assert.equal(asked[3].d, 'sea');
     for (let i = 3; i < 6; i++) { asked[i].ok(); await settle(); } assert.equal(p.left(), 0); assert.equal(h.rain[0].gpu, 'p:rain');
   });
+  it('knows by which shader each wild animal is drawn, so that none attacks unseen', () => {
+    const src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), map = src.slice(src.indexOf('const DRAWN_BY = {'), src.indexOf('const unseen = '));
+    for (const k in FAUNA) assert.ok(new RegExp(`\\b${k}: p[A-Z]`).test(map), k);
+  });
   it('tells whoever waits when a needed one fails', async () => { const { asked, p } = rig(); const h = p.need('a'); asked[0].bad(); await assert.rejects(p.needed()); await assert.rejects(p.ready(h)); });
 });
 
@@ -1999,10 +2011,6 @@ describe('waking up after dying', () => {
   it('remembers the last three beds, each once, the newest first', () => {
     let l = []; for (const b of [A, B, A, C]) l = useBed(l, b); assert.deepEqual(l.map((p) => p[0]), [90, 0, 40]);
     l = useBed(l, D); assert.equal(l.length, MAX_BEDS); assert.deepEqual(l.map((p) => p[0]), [300, 90, 0]);
-  it('knows by which shader each wild animal is drawn, so that none attacks unseen', () => {
-    const src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), map = src.slice(src.indexOf('const DRAWN_BY = {'), src.indexOf('const unseen = '));
-    for (const k in FAUNA) assert.ok(new RegExp(`\\b${k}: p[A-Z]`).test(map), k);
-  });
   });
   it('tries them in turn, forgets the lost, passes over fire, and falls back on the shore', () => {
     const l = [C, B, A].map((b) => [b.x, b.y, b.z]), all = [A, B, C];

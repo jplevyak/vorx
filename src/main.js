@@ -1621,11 +1621,14 @@ async function boot() {
   await say('Building procedural geometry…', 0.14, 900);
   // oaks: [lod][variant] wood meshes, each with its leaf cards; Low quality starts one level down
   const OAK_LOD = (LV > 1 ? [1, 2, 2] : [0, 1, 2]).map((lod) => [0, 1].map((k) => meshOak(k, lod).build()));
+  const SPONGE = [
+    [[[0, 0, 0.5], [0.34, 0, 0.6], [0.5, 0.2, 0.85], [0.6, 0.6, 1], [0.55, 0.95, 1], [0.47, 1.08, 1], [0.38, 1.1, 0.9], [0.3, 1.0, 0.45], [0.26, 0.6, 0.15], [0, 0.35, 0.05]], 18, 0.3, 9],
+    [[[0, 0, 0.5], [0.2, 0, 0.6], [0.26, 0.5, 0.85], [0.4, 1.25, 1], [0.4, 1.42, 1], [0.33, 1.48, 0.9], [0.26, 1.38, 0.4], [0.18, 0.8, 0.12], [0, 0.5, 0.05]], 16, 0.35, 8],
+    [[[0, 0, 0.5], [0.5, 0, 0.7], [0.72, 0.18, 1], [0.74, 0.38, 1], [0.62, 0.5, 0.9], [0.48, 0.42, 0.45], [0.4, 0.2, 0.15], [0, 0.14, 0.06]], 18, 0.25, 10],
+  ];
   const meshes = [
     meshChunk(1, 3), meshChunk(7, 3), meshChunk(13, 3), meshChunk(22, 3),
-    meshLathe([[0, 0, 0.5], [0.34, 0, 0.6], [0.5, 0.2, 0.85], [0.6, 0.6, 1], [0.55, 0.95, 1], [0.47, 1.08, 1], [0.38, 1.1, 0.9], [0.3, 1.0, 0.45], [0.26, 0.6, 0.15], [0, 0.35, 0.05]], 18, 0.3, 9),
-    meshLathe([[0, 0, 0.5], [0.2, 0, 0.6], [0.26, 0.5, 0.85], [0.4, 1.25, 1], [0.4, 1.42, 1], [0.33, 1.48, 0.9], [0.26, 1.38, 0.4], [0.18, 0.8, 0.12], [0, 0.5, 0.05]], 16, 0.35, 8),
-    meshLathe([[0, 0, 0.5], [0.5, 0, 0.7], [0.72, 0.18, 1], [0.74, 0.38, 1], [0.62, 0.5, 0.9], [0.48, 0.42, 0.45], [0.4, 0.2, 0.15], [0, 0.14, 0.06]], 18, 0.25, 10),
+    ...SPONGE.map((p) => meshLathe(...p)),
     meshCoral(0), meshCoral(1), meshTubes(),
   ].map((m) => m.build());
 
@@ -1706,6 +1709,10 @@ async function boot() {
   const WHITE_M = [far(meshSwimmer(GREAT_WHITE)), far(meshSwimmer(GREAT_WHITE, true))];
   const BIRD_FAR = BIRDS.map((_, k) => far(meshBird(k, true))), STAND_M = BIRDS.map((b, k) => b.stand && [far(meshBird(k, false, true)), far(meshBird(k, true, true))]);
   const TURKEY_M = [far(meshTurkey()), far(meshTurkey(true))];
+  const ROCK_SEED = [1, 7, 13, 22], BIG_SEED = [5, 17, 41];
+  const ROCK_M = ROCK_SEED.map((k, i) => [meshes[i], far(meshChunk(k, 2, 1)), far(meshChunk(k, 1, 1))]);
+  const STONE_FAR = [...[3, 11, 29].map((k) => far(meshChunk(k, 1))), ...BIG_SEED.map((k) => far(meshChunk(k, 1, 1)))];
+  const SPONGE_FAR = SPONGE.map(([p, , lump]) => far(meshLathe(p, 8, lump))), TUBES_FAR = far(meshTubes(true)), JELLY_FAR = far(meshJelly(true));
   const PINE_LOD1 = [0, 1, 2].map((k) => { const pm = meshPine(k, 1).build(); meshes.push(pm); return pm; });
   const PINE_LOD2 = [0, 1, 2].map((k) => { const pm = meshPine(k, 2).build(); meshes.push(pm); return pm; });
   meshes.push(...OAK_LOD[1], ...OAK_LOD[2]);
@@ -1828,7 +1835,7 @@ async function boot() {
     c.grass = { n: gr.n, data: gr.data, start: gr.start, lo: gr.lo, hi: gr.hi, buf: gr.n ? mk(gr.data, BU.VERTEX | BU.COPY_DST) : null };
     const fresh = waterSurface(ci, cj, landH);
     c.fresh = fresh && { n: fresh.ib.length, vb: mk(fresh.data, BU.VERTEX), ib: mk(fresh.ib, BU.INDEX) };
-    c.ibS = mk(solidData, BU.VERTEX); c.nSolid = nSolid; c.solids = Wd.solids.ranges;
+    c.ibS = mk(solidData, BU.VERTEX); c.nSolid = nSolid; c.solids = Wd.solids.ranges; c.rocks = Wd.solids.rocks;
     const inst = (o, data) => ({ n: o.n, start: o.start, lo: o.lo, hi: o.hi, buf: o.n && data ? mk(data, BU.VERTEX) : null });
     c.shells = Wd.shells.map((o) => ({ ...inst(o, null), data: o.data, buf: o.n ? mk(o.data, BU.VERTEX | BU.COPY_DST) : null })); // kept, to be picked up
     c.rk = Wd.chunks.map((o) => inst(o, o.data));
@@ -1853,7 +1860,7 @@ async function boot() {
     });
     c.skeletons = list(Wd.skeletons || [], 12);
     c.pines = Wd.pines.map((p) => list(p, 12)); c.oaks = Wd.oaks.map((o) => list(o, 12)); c.crystals = list(Wd.crystals, 12);
-    c.birds = Wd.birds.map(crawlers); c.glints = list(Wd.glints, 8);
+    c.birds = Wd.birds.map(crawlers); c.glints = inst(Wd.glints, Wd.glints.data);
     c.birdData = c.birds.map((b) => b.data);
     c.jellies = list(Wd.jellies, 8);
     c.rabbits = list(Wd.rabbits, 8);
@@ -2100,6 +2107,8 @@ async function boot() {
       run = i; was = m;
     }
   }
+  // how far away (m) rocks take their second and third meshes, and small stones, sponges and tubes their second
+  const ROCK_AT = [0, 20, 60, 1e4], STONE_AT = 24;
   function drawCells(r, ch, start, lo, hi, mar, indexed, verts, minD, maxD) {
     const cx = F[CX], cy = F[CY], cz = F[CZ], fx = F[FX], fy = F[FY], fz = F[FZ], rx = F[RX], rz = F[RZ], ux = F[UX], uy = F[UY], uz = F[UZ];
     const ox = ch.ci * CHK, oz = ch.cj * CHK, ds = indexed === 1 ? 1 : det * det;
@@ -2247,7 +2256,11 @@ async function boot() {
     r.setPipeline(pTerrain.gpu);
     for (const c of vis) if (c.nv) { r.setVertexBuffer(0, c.vbT); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(c.ibT, 'uint32'); drawCells(r, c, c.T.start, c.T.lo, c.T.hi, 1.5, 1, 0, 0, 200); }
     r.setPipeline(pSolid.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
-    for (const c of vis) { r.setVertexBuffer(1, c.ibS); for (let i = 0; i < 13; i++) { const g = c.solids[i], m = i < 12 ? meshes[i] : COCONUT_M; if (g[1]) r.drawIndexed(m.ib.length, g[1], m.i0, m.v0, g[0]); } }
+    for (const c of vis) {
+      r.setVertexBuffer(1, c.ibS);
+      c.rocks.forEach((o, i) => { if (o.n) for (let k = 0; k < 3; k++) drawCells(r, c, o.start, o.lo, o.hi, 3, ROCK_M[i][k], 0, ROCK_AT[k], ROCK_AT[k + 1]); });
+    }
+    for (const c of vis) { r.setVertexBuffer(1, c.ibS); for (let i = 4; i < 13; i++) { const g = c.solids[i], m = i < 12 ? meshes[i] : COCONUT_M; if (g[1]) r.drawIndexed(m.ib.length, g[1], m.i0, m.v0, g[0]); } }
     for (const c of vis) if (c.palms.n) { r.setVertexBuffer(1, c.palms.buf); r.drawIndexed(PALM.ib.length, c.palms.n, PALM.i0, PALM.v0, 0); }
     for (const c of vis) if (c.fanPalms.n) { r.setVertexBuffer(1, c.fanPalms.buf); r.drawIndexed(FAN_PALM.ib.length, c.fanPalms.n, FAN_PALM.i0, FAN_PALM.v0, 0); }
     for (const c of vis) if (c.ferns.n) { r.setVertexBuffer(1, c.ferns.buf); r.drawIndexed(FERN_M.ib.length, c.ferns.n, FERN_M.i0, FERN_M.v0, 0); }
@@ -2307,17 +2320,18 @@ async function boot() {
       for (const c of vis) {
         const o = c.rk[i]; if (!o.n) continue;
         r.setVertexBuffer(1, o.buf);
-        drawCells(r, c, o.start, o.lo, o.hi, 3, meshes[14 + i], 0, 0, i > 5 ? 30 : big ? 40 : 96);
-        if (big) drawCells(r, c, o.start, o.lo, o.hi, 3, meshes[20 + i], 0, 40, 150);
+        drawCells(r, c, o.start, o.lo, o.hi, 3, meshes[14 + i], 0, 0, i > 5 ? 30 : big ? ROCK_AT[1] : STONE_AT);
+        if (big) drawCells(r, c, o.start, o.lo, o.hi, 3, meshes[20 + i], 0, ROCK_AT[1], ROCK_AT[2]);
+        if (i < 6) drawCells(r, c, o.start, o.lo, o.hi, 3, STONE_FAR[i], 0, big ? ROCK_AT[2] : STONE_AT, big ? 150 : 96);
       }
     }
     for (let i = 0; i < 6; i++) {
-      const lod = i === 3 || i === 4;
+      const near = i === 3 || i === 4 ? 6 : STONE_AT, m = i < 3 ? SPONGE_FAR[i] : i === 5 ? TUBES_FAR : meshes[18 + i];
       for (const c of vis) {
         const o = c.pr[i]; if (!o.n) continue;
         r.setVertexBuffer(1, o.buf);
-        drawCells(r, c, o.start, o.lo, o.hi, 3, meshes[4 + i], 0, 0, lod ? 6 : 110);
-        if (lod) drawCells(r, c, o.start, o.lo, o.hi, 3, meshes[18 + i], 0, 6, 110);
+        drawCells(r, c, o.start, o.lo, o.hi, 3, meshes[4 + i], 0, 0, near);
+        drawCells(r, c, o.start, o.lo, o.hi, 3, m, 0, near, 110);
       }
     }
     r.setPipeline(pManta.gpu); for (const c of vis) if (c.mantas.n) { r.setVertexBuffer(1, c.mantas.buf); r.drawIndexed(MANTA.ib.length, c.mantas.n, MANTA.i0, MANTA.v0, 0); }
@@ -2358,7 +2372,7 @@ async function boot() {
     if (air) {
       r.setPipeline(pBack.gpu); r.draw(4);
       r.setPipeline(pJelly.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
-      for (const c of vis) if (c.jellies.n) { r.setVertexBuffer(1, c.jellies.buf); r.drawIndexed(JELLY.ib.length, c.jellies.n, JELLY.i0, JELLY.v0, 0); }
+      for (const c of vis) if (c.jellies.n) { r.setVertexBuffer(1, c.jellies.buf); const m = c.dist > 30 * 30 ? JELLY_FAR : JELLY; r.drawIndexed(m.ib.length, c.jellies.n, m.i0, m.v0, 0); }
       if (buildPreview && ghostCount > 0) {
         const bm = ghostIsBeltSeg ? BELT_SEG : TIER_MESH[BUILD_MATERIALS[buildMatIdx]?.id + '_' + buildPreview.piece.id] || BMESH[buildPreview.piece.idx];
         r.setPipeline(pGhost.gpu); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ghostBuf); r.setIndexBuffer(ibMesh, 'uint32');
@@ -2393,7 +2407,7 @@ async function boot() {
       r.setPipeline(pSurf.gpu); r.draw(SURF_R * SURF_S * 6);
       r.setPipeline(pBack.gpu); r.draw(4);
       r.setPipeline(pJelly.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
-      for (const c of vis) if (c.jellies.n) { r.setVertexBuffer(1, c.jellies.buf); r.drawIndexed(JELLY.ib.length, c.jellies.n, JELLY.i0, JELLY.v0, 0); }
+      for (const c of vis) if (c.jellies.n) { r.setVertexBuffer(1, c.jellies.buf); const m = c.dist > 30 * 30 ? JELLY_FAR : JELLY; r.drawIndexed(m.ib.length, c.jellies.n, m.i0, m.v0, 0); }
       if (buildPreview && ghostCount > 0) {
         const bm = ghostIsBeltSeg ? BELT_SEG : TIER_MESH[BUILD_MATERIALS[buildMatIdx]?.id + '_' + buildPreview.piece.id] || BMESH[buildPreview.piece.idx];
         r.setPipeline(pGhost.gpu); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, ghostBuf); r.setIndexBuffer(ibMesh, 'uint32');
@@ -2404,7 +2418,7 @@ async function boot() {
         r.drawIndexed(CABLE_SEG.ib.length, cableGhostCount, CABLE_SEG.i0, CABLE_SEG.v0, 0);
       }
       r.setPipeline(pBub.gpu); for (const c of vis) if (c.bubbles.n) { r.setVertexBuffer(0, c.bubbles.buf); r.draw(4, c.bubbles.n); }
-      r.setPipeline(pGl.gpu); for (const c of vis) if (c.glints.n) { r.setVertexBuffer(0, c.glints.buf); r.draw(4, c.glints.n); }
+      r.setPipeline(pGl.gpu); for (const c of vis) if (c.glints.n) { r.setVertexBuffer(0, c.glints.buf); drawCells(r, c, c.glints.start, c.glints.lo, c.glints.hi, 1, 0, 4, 0, 80); }
       if (F[TIME] < inkUntil) { r.setPipeline(pInk.gpu); r.setVertexBuffer(0, inkBuf); r.draw(6 * INK_PUFFS, INK_MAX); }
       r.setPipeline(pSnow.gpu); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow);
     }
