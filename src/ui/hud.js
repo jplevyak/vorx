@@ -2119,9 +2119,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       machTitle.textContent = '📜 Lore Codex & Cultural Mastery';
       setSub(`${player.state.codex.length}/${LORE_ENTRIES.length} Archives Discovered · J / Esc to close`);
       const civCards = Object.values(CIV_META).map((c) => {
-        const m = player.state.mastery[c.id] || 0;
-        const pct = Math.min(100, Math.round((m / 3) * 100));
-        return `<div class="m-chip" style="border-color:${c.color}66"><span>${c.icon}</span><strong>${c.name} (${c.dir})</strong><span style="color:${c.color}">Mastery ${m}/3 (${pct}%)</span></div>`;
+        const m = player.state.mastery[c.id] || 0, of = LORE_ENTRIES.filter((e) => e.civ === c.id).length;
+        const pct = Math.min(100, Math.round((m / of) * 100));
+        return `<div class="m-chip" style="border-color:${c.color}66"><span>${c.icon}</span><strong>${c.name} (${c.dir})</strong><span style="color:${c.color}">Mastery ${m}/${of} (${pct}%)</span></div>`;
       }).join('');
       const entries = LORE_ENTRIES.map((e) => {
         const found = player.state.codex.includes(e.id);

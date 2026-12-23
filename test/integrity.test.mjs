@@ -35,6 +35,7 @@ import { groupOf, inOutcrop, outcropCuts, roundRocks } from '../src/world/outcro
 import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, streamOf, waterAt, waterSurface } from '../src/world/water.js';
 import { FARZ, W_DENS, W_POST, W_RAYS } from '../src/shaders/wgsl.js';
 import { readFileSync } from 'node:fs';
+import { LORE_ENTRIES, pickLoreForLocation } from '../src/game/lore.js';
 import { coatResist } from '../src/game/coats.js';
 import { lightAt } from '../src/world/sunlight.js';
 import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
@@ -1385,6 +1386,29 @@ describe('the tools of the four peoples', () => {
   it('of the outer rings each need something only another people\'s tool or land gives', () => {
     const from = { iron_fitting: 'north', steel_plate: 'north', tar: 'west', acid: 'west', glass: 'south', board: 'east', plank: 'east', steel_sheet: 'north', prism_panel: 'south', obsidian_slab: 'west' };
     for (const [id, t] of Object.entries(TOOLS).filter(([, t]) => t.ring > 1)) assert.ok(Object.keys(PIECE_MAP[id].cost).some((k) => from[k] && from[k] !== t.civ), id);
+  });
+
+  it('of every ring can also be built, and run, from one land alone, the long way round', () => {
+    const plain = ['wood', 'stone', 'fiber', 'berries', 'ore_copper', 'mana_shard', 'coal'], own = {
+      north: ['ore_iron', 'frostroot', 'ore_tungsten'], south: ['silicon', 'prickly_pear', 'astral_prism', 'optic_chip'],
+      west: ['void_salt', 'brimstone_crystal', 'obsidian', 'blood_quartz', 'void_heart', 'ember_pepper'], east: ['resin', 'spirit_dew', 'ironwood_log', 'worldroot_bough', 'astral_prism', 'glowcap'] };
+    own.north.push('uranium_rod'); // from the bulkheads of the Capital
+    const makes = { north: ['steel_sheet', 'tungsten_plate', 'uranium_rod'], south: ['prism_panel', 'optic_chip', 'photonic_lattice'], west: ['obsidian_slab', 'void_alloy'], east: ['plank', 'laminate'] };
+    for (const civ in own) {
+      const mine = Object.entries(TOOLS).filter(([, t]) => t.civ === civ), have = new Set([...plain, ...own[civ], ...mine.map(([, t]) => t.part)]), built = new Set(), made = new Set(), ok = (c) => Object.keys(c).every((k) => have.has(k));
+      for (let n = 0; n < 30; n++) for (const m of ['miner', 'smelter', 'assembler', 'alembic', ...mine.map(([id]) => id)]) if (costsOf(PIECE_MAP[m]).some(ok)) { built.add(m); for (const r of MACHINE_RECIPES[m]) if (ok(r.in)) for (const k in r.out) { have.add(k); made.add(k); } }
+      for (const [id] of mine) assert.ok(built.has(id), `${civ}: ${id}`); for (const k of makes[civ]) assert.ok(made.has(k), `${civ}: ${k}`);
+      if (civ === 'south') assert.ok(costsOf(PIECE_MAP.solar).some(ok));
+    }
+  });
+
+  it('cost far more the long way round, and the lore tells of the trade', () => {
+    const stand = ['frost_steel', 'sun_quartz', 'ember_glass', 'cured_timber'], sum = (c) => Object.values(c).reduce((a, b) => a + b, 0);
+    for (const [id, t] of Object.entries(TOOLS).filter(([, t]) => t.ring > 1)) { const p = PIECE_MAP[id], [c] = p.alt; assert.equal(c[t.part], 1); assert.ok(sum(c) > 2 * sum(p.cost), id); assert.ok(stand.some((k) => c[k] >= (t.ring === 3 ? 14 : 6)), id); }
+    for (const k of stand) { const r = Object.values(MACHINE_RECIPES).flat().filter((q) => q.out[k]); assert.equal(r.length, 1); assert.ok(r[0].time >= 20 && Object.keys(r[0].in).some((i) => i.startsWith('ess_'))); }
+    for (const civ of ['north', 'south', 'west', 'east']) for (const ring of [1, 2]) { const got = new Set([0.1, 0.9].map((h) => pickLoreForLocation({ dominant: civ, ring }, h).id)); assert.equal(got.size, 2); }
+    assert.equal(new Set(LORE_ENTRIES.map((q) => q.id)).size, LORE_ENTRIES.length); for (const q of LORE_ENTRIES) for (const k in q.drops) assert.ok(ITEMS[k], `${q.id} ${k}`);
+    const h = at('trip_hammer', { steel_plate: 2, coal: 4, ess_frost: 1 }, 't_frost'), g = { id: 'g', type: 'fission', x: 3, y: 0, z: 0, state: { items: [] } }; assert.equal(run(h, 22, [h, g]).frost_steel, 1);
   });
 
   it('a water saw runs beside fresh water, and nowhere else', () => {

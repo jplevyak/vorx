@@ -21,6 +21,8 @@ export const CASTAWAY_JOURNALS = [
     text: 'If you find my bones, weave a proper pack before sailing past the outer islands. The beasts on the distant continents do not wait for nightfall the way the coconut crabs do.' },
   { id: 'cast6', civ: 'castaway', ring: 0, title: 'Final Entry — Day 94', drops: { wood: 3, fiber: 3 },
     text: 'There IS a way off this planet. Neither the northern muscle nor the southern light could escape alone—and the western arches fell silent without the eastern spirits. Sail far, traveler.' },
+  { id: 'cast7', civ: 'castaway', ring: 0, title: 'Water-Stained Cargo List', drops: { frond: 2, fiber: 3 },
+    text: 'Washed up in a sealed tube: “Out of the North, steel and iron. Out of the South, glass. Out of the West, tar and acid. Out of the East, planks.” Four hands wrote on it, and all four signed. They must have been friends once.' },
 ];
 
 export const LORE_ENTRIES = [
@@ -32,6 +34,10 @@ export const LORE_ENTRIES = [
     text: 'Tracked siege-walkers are holding the NW trenches. Keep the blast furnaces roaring; the Western demons melt when pinned under flak.' },
   { id: 'n3', civ: 'north', ring: 3, title: 'Silo 09 Orbital Telemetry', drops: { mech_frame: 2, copper_ingot: 4 },
     text: 'Heavy-Lift Booster reached lunar orbit again, but our relay computers drift blind past the outer moon. Without Solaris star-charts, we are caged in this system.' },
+  { id: 'n4', civ: 'north', ring: 1, title: 'Harbour Toll Sheet', drops: { iron_fitting: 4, coal: 4 },
+    text: 'Outbound: forty crates of fittings, to the Conclave and the Communion. Inbound: Solaris glass, Conclave acid. Without those two the rolling mills do not get built, so the Solaris glass goes through untaxed.' },
+  { id: 'n5', civ: 'north', ring: 2, title: 'Blockade Order 7', drops: { steel_plate: 2, frostroot: 3 },
+    text: 'No glass from the South, no acid from the West. Foundries will quench plate in distilled Frostroot instead. It takes six times the coal and the crews curse it. Whoever ends this war, buy glass.' },
 
   // South — Solaris Lattice
   { id: 's1', civ: 'south', ring: 1, title: 'Mirror Array Calibration', drops: { copper_wire: 4, photonic_paste: 1, static_quartz: 1 },
@@ -40,6 +46,10 @@ export const LORE_ENTRIES = [
     text: 'Sentinel laser drones neutralized three inbound rifts along the SW glass border. Warning: residual arcane fields are scrambling micro-circuitry within 40 meters.' },
   { id: 's3', civ: 'south', ring: 3, title: 'Star-Drive Blueprint Fragment', drops: { copper_wire: 6, mech_frame: 1 },
     text: 'The interstellar navigation core is complete—zero drift across forty light-years. Yet our ultralight launch frames shear apart at Mach 6. We needed Northern steel.' },
+  { id: 's4', civ: 'south', ring: 1, title: 'Import Manifest, Quay 3', drops: { glass: 3, silicon: 3 },
+    text: 'Received: Northern steel plate, Eastern heartwood, Conclave acid in sealed jars. Paid in clear glass. Analysis: buying costs one ninth of making do. Recommend we stay on good terms with everyone.' },
+  { id: 's5', civ: 'south', ring: 2, title: 'Shortage Protocol', drops: { silicon: 4, prickly_pear: 3 },
+    text: 'Trade routes closed. Substitute for steel, plank and acid: glass and silicon, fused in the kiln and cooled in cactus balm. Yield poor. Saw frames also need crystal prisms now. Efficiency has never been lower.' },
 
   // West — Obsidian Conclave
   { id: 'w1', civ: 'west', ring: 1, title: 'Alchemist’s Marginalia', drops: { mana_shard: 4, void_salt: 1, moth_wing: 1 },
@@ -48,6 +58,10 @@ export const LORE_ENTRIES = [
     text: 'Seven ash-demons bound to the western perimeter. If the ward-stones crack, do not flee toward the tech lines—their interference shatters containment.' },
   { id: 'w3', civ: 'west', ring: 3, title: 'Planetary Gate Theorem', drops: { mana_core: 2, mana_shard: 4 },
     text: 'Our obsidian arches step cleanly to any shore on this planet, yet collapse whenever aimed beyond the sky. Only the Eastern mystics can hear the other planes.' },
+  { id: 'w4', civ: 'west', ring: 1, title: 'Debts of the Salt-Broker', drops: { void_salt: 2, brimstone_crystal: 2 },
+    text: 'Owed to me: iron straps from the Dominion, glass from the Lattice. Owed by me: tar and acid to both. We despise one another, and not one of us could raise a saw without the other three.' },
+  { id: 'w5', civ: 'west', ring: 2, title: 'Recipe Written in Anger', drops: { obsidian: 2, ember_pepper: 3 },
+    text: 'The iron ships are burned. Then let obsidian do the work of iron: soften it in the retort with void salt and the spirit of ember pepper. A month of labour for what one barrel of tar used to buy.' },
 
   // East — Verdant Communion
   { id: 'e1', civ: 'east', ring: 1, title: 'Whispering Root-Stone', drops: { wood: 6, spirit_dew: 1, root_heart: 1 },
@@ -56,6 +70,10 @@ export const LORE_ENTRIES = [
     text: 'The iron machines from the north deafen the spirit-groves with static. Our elders etched resonance tattoos to shield the mind from their clamor.' },
   { id: 'e3', civ: 'east', ring: 3, title: 'Planar Choir Transcription', drops: { mana_core: 2, antler: 1 },
     text: 'We have spoken across the veil and drunk the light of distant planes—yet a living body cannot cross without an anchor. The Conclave’s arches were the missing half.' },
+  { id: 'e4', civ: 'east', ring: 1, title: 'Song of the Four Boats', drops: { board: 6, resin: 2 },
+    text: 'One boat brings iron, and one brings glass, and one brings tar that smells of smoke. We send them home with planks. No land grows everything; that is why there are boats.' },
+  { id: 'e5', civ: 'east', ring: 2, title: 'The Year No Boats Came', drops: { resin: 3, glowcap: 3 },
+    text: 'We steeped ironwood in resin and glowcap venom until it rang like metal, and built our saws from that. It cost a grove. The elders planted another, and left a lamp burning at the harbour.' },
 
   // Diagonal War-Zone Margins
   { id: 'wz_ne', civ: 'north', ring: 1, margin: 'NE', title: 'NE Blighted Ironwood Wreck', drops: { copper_ingot: 2, relay_pin: 2, root_heart: 1 },
@@ -78,6 +96,6 @@ export function pickLoreForLocation(card, seedHash) {
   }
   const pool = LORE_ENTRIES.filter((e) => e.civ === card.dominant && !e.margin);
   if (!pool.length) return LORE_ENTRIES[0];
-  const exact = pool.find((e) => e.ring === card.ring);
-  return exact || pool[Math.floor(seedHash * pool.length) % pool.length];
+  const exact = pool.filter((e) => e.ring === card.ring), of = exact.length ? exact : pool;
+  return of[Math.floor(seedHash * of.length) % of.length];
 }

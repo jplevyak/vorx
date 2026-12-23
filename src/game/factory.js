@@ -27,22 +27,26 @@ export const MACHINE_RECIPES = {
   ],
   shaving_horse: [
     { id: 'h_board', name: 'Split Boards', in: { wood: 1 }, out: { board: 2 }, time: 3.0 },
+    { id: 'h_cure', name: 'Cure Ironwood in Venom', in: { ironwood_log: 1, resin: 3, ess_venom: 1 }, out: { cured_timber: 1 }, time: 20.0 },
   ],
   trip_hammer: [
     { id: 't_fit', name: 'Beat Iron Fittings', in: { ore_iron: 1, coal: 1 }, out: { iron_fitting: 2 }, time: 4.0 },
     { id: 't_steel', name: 'Forge Steel (Coal)', in: { ore_iron: 3, coal: 3 }, out: { steel_plate: 1 }, time: 9.0 },
     { id: 't_steel_ch', name: 'Forge Steel (Charcoal)', in: { ore_iron: 2, charcoal: 1 }, out: { steel_plate: 1 }, time: 5.0 },
+    { id: 't_frost', name: 'Quench Steel in Frostroot', in: { steel_plate: 2, coal: 4, ess_frost: 1 }, out: { frost_steel: 1 }, time: 20.0 },
   ],
   sand_kiln: [
     { id: 'k_glass', name: 'Melt Glass (Wood)', in: { stone: 2, wood: 2 }, out: { glass: 1 }, time: 5.0 },
     { id: 'k_glass_ch', name: 'Melt Glass (Charcoal)', in: { stone: 2, charcoal: 1 }, out: { glass: 3 }, time: 4.0 },
     { id: 'k_silicon', name: 'Refine Silicon (Wood)', in: { stone: 3, wood: 2 }, out: { silicon: 1 }, time: 5.0 },
     { id: 'k_silicon_ch', name: 'Refine Silicon (Charcoal)', in: { stone: 3, charcoal: 1 }, out: { silicon: 3 }, time: 4.0 },
+    { id: 'k_sun', name: 'Fuse Quartz in Cactus Balm', in: { glass: 3, silicon: 2, ess_balm: 1 }, out: { sun_quartz: 1 }, time: 20.0 },
   ],
   ash_retort: [
     { id: 'r_char', name: 'Bake Charcoal', in: { wood: 2 }, out: { charcoal: 2 }, time: 4.0 },
     { id: 'r_tar', name: 'Draw Off Tar', in: { wood: 3 }, out: { tar: 1, charcoal: 1 }, time: 5.0 },
     { id: 'r_acid', name: 'Distil Acid', in: { brimstone_crystal: 1, charcoal: 1 }, out: { acid: 2 }, time: 6.0 },
+    { id: 'r_ember', name: 'Bind Obsidian with Ember', in: { obsidian: 2, void_salt: 2, ess_ember: 1 }, out: { ember_glass: 1 }, time: 20.0 },
   ],
   alembic: [ // over a small fire of its own: the wood is for that
     { id: 'd_spirit', name: 'Distil Clear Spirit', in: { berries: 4, wood: 1 }, out: { spirits: 2 }, time: 6.0 },
@@ -64,6 +68,7 @@ export const MACHINE_RECIPES = {
   prism_saw: [
     { id: 'p_panel', name: 'Cut Prism Panels', in: { glass: 2, silicon: 1 }, out: { prism_panel: 2 }, time: 4.0 },
     { id: 'p_chip', name: 'Cut Photonic Chips', in: { silicon: 2, copper_wire: 2, acid: 1 }, out: { optic_chip: 2 }, time: 4.5 },
+    { id: 'p_chip_sun', name: 'Cut Photonic Chips (No Acid)', in: { silicon: 4, copper_wire: 4, sun_quartz: 1 }, out: { optic_chip: 2 }, time: 14.0 },
   ],
   wire_saw: [
     { id: 'c_slab', name: 'Cut Obsidian Slabs', in: { obsidian: 1 }, out: { obsidian_slab: 2 }, time: 4.0 },
@@ -76,6 +81,8 @@ export const MACHINE_RECIPES = {
   fission_press: [
     { id: 'f_tung', name: 'Press Tungsten Plate', in: { ore_tungsten: 2, charcoal: 1 }, out: { tungsten_plate: 1 }, time: 5.0 },
     { id: 'f_rod', name: 'Press Fission Rods', in: { steel_plate: 1, coal: 2, acid: 1 }, out: { uranium_rod: 2 }, time: 6.0 },
+    { id: 'f_tung_co', name: 'Press Tungsten Plate (Coal)', in: { ore_tungsten: 3, coal: 8 }, out: { tungsten_plate: 1 }, time: 14.0 },
+    { id: 'f_rod_fr', name: 'Press Fission Rod (No Acid)', in: { frost_steel: 1, steel_plate: 1, coal: 6 }, out: { uranium_rod: 1 }, time: 16.0 },
   ],
   laser_cutter: [
     { id: 'e_lat', name: 'Cut Photonic Lattice', in: { prism_panel: 1, optic_chip: 1 }, out: { photonic_lattice: 2 }, time: 5.0 },
@@ -84,6 +91,7 @@ export const MACHINE_RECIPES = {
   void_crucible: [
     { id: 'u_alloy', name: 'Melt Void Alloy', in: { void_heart: 1, steel_plate: 2 }, out: { void_alloy: 3 }, time: 6.0 },
     { id: 'u_core', name: 'Condense Mana Core', in: { mana_shard: 2, void_salt: 1 }, out: { mana_core: 1 }, time: 3.5 },
+    { id: 'u_alloy_em', name: 'Melt Void Alloy (No Steel)', in: { void_heart: 2, ember_glass: 2 }, out: { void_alloy: 2 }, time: 14.0 },
   ],
   assembler: [
     { id: 'a_wire', name: 'Draw Copper Wire', in: { copper_ingot: 1 }, out: { copper_wire: 2 }, time: 3.2 },
