@@ -2095,6 +2095,9 @@ describe('touch controls', () => {
   });
   it('are spoken of in hints by their names', () => {
     assert.equal(touchWords('[E] Pick Up · [LMB] Chop · [X] Let Go · [Need Axe]'), '[Act] Pick Up · [Use] Chop · Let Go · [Need Axe]');
+    assert.equal(touchWords('Boarded Log Raft · Space Sail · W/S Row · A/D Steer · E Disembark'), 'Boarded Log Raft · Sail · Row · Steer · [Act] Disembark');
+    assert.equal(touchWords('Driving Armored Tank · W/S Drive · A/D Steer · LMB Cannon · E Exit'), 'Driving Armored Tank · Drive · Steer · [Use] Cannon · [Act] Exit');
+    assert.equal(touchWords('Harbour · E / Esc to close'), 'Harbour'); assert.equal(touchWords('E / Esc to close'), ''); assert.equal(touchWords('Press X again to let Rex go for good'), 'Tap Let Go again to let Rex go for good');
   });
   it('throw a thing away only at the second tap on it, and never bare hands', () => {
     const b = createBin(); assert.ok(!b.tap('wood') && !b.tap('wood'), 'not while off');

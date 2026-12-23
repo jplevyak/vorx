@@ -16,7 +16,9 @@ export function stick(dx, dy) {
 
 // Hints speak of keys: here of the buttons, and those that carry their own name need no key before it
 const KEYS = /\[(R|X|Q|F|T|SPACE|Space|W\/S|A\/D)\] ?/g;
-export const touchWords = (t) => t.replace(/\[LMB\]/g, '[Use]').replace(/\[E\]/g, '[Act]').replace(KEYS, '');
+export const touchWords = (t) => t.replace(/\[LMB\]/g, '[Use]').replace(/\[E\]/g, '[Act]').replace(KEYS, '').replace('[M] ', 'the ')
+  .replace(/( · |^)(W\/S|A\/D|Space|R) (?=[A-Z])/g, '$1').replace(/ · E (?=[A-Z])/g, ' · [Act] ').replace(/\bLMB\b/g, '[Use]')
+  .replace(/( · |^)[EJ] \/ Esc to close/, '').replace('Press X', 'Tap Let Go').replace(/\bclick\b/g, 'tap Use');
 
 // What going on using holds good for: a swing or a shot, but not a bucket, a meal or a wall
 export const goesOn = (def) => ['tool', 'gun', 'laser', 'wand', 'mana'].includes(def?.kind) && def.wclass !== 'bucket';

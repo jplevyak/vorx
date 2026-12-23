@@ -239,6 +239,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   const machModal = document.getElementById('mach-modal');
   const machTitle = document.getElementById('mach-title');
   const machSub = document.getElementById('mach-sub');
+  const setSub = (t) => { machSub.textContent = mob ? touchWords(t) : t; };
   const machBody = document.getElementById('mach-body');
   const machCloseBtn = document.getElementById('mach-close');
   const hoverTip = document.getElementById('hover-tip');
@@ -1580,7 +1581,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     lastSel = s.selected;
 
     const selDef = player.getSlotDef(hbBase + s.selected);
-    const label = s.statusMsg || (selDef ? selDef.name : '');
+    const label = s.statusMsg ? (mob ? touchWords(s.statusMsg) : s.statusMsg) : selDef ? selDef.name : '';
     if (label !== lastStatus) {
       lastStatus = label;
       statusEl.textContent = label;
@@ -1589,7 +1590,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
 
     if (s.lootToast !== lastLoot) {
       lastLoot = s.lootToast;
-      lootEl.innerHTML = s.lootToast;
+      lootEl.innerHTML = mob ? touchWords(s.lootToast) : s.lootToast;
       lootEl.classList.toggle('show', !!s.lootToast);
     }
 
@@ -1739,15 +1740,30 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     openMachine = b || null;
     lastMachGrid = grid || null;
     machModal.hidden = !openMachine;
-    lastMachHtml = '';
+    lastMachHtml = ''; drawn = null;
     if (openMachine) syncMachine(grid);
   }
 
+  // drawn anew, a list stays where it was scrolled to
+  let drawn = null;
+  function drawMach(html) {
+    const at = drawn === openMachine ? machBody.firstElementChild?.scrollTop : 0; drawn = openMachine;
+    machBody.innerHTML = html; if (at) machBody.firstElementChild.scrollTop = at;
+  }
+  // By mouse a button works as it goes down, since what is shown may be drawn anew before it comes up. A finger may be about to scroll, so it works
+  // as that is lifted, if it has not strayed
+  let tapped = null;
   machBody.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !openMachine) return;
     const btn = e.target.closest('button');
-    if (!btn) return;
+    tapped = null; if (!btn || btn.disabled) return;
+    if (e.pointerType === 'touch') { tapped = { btn, b: openMachine, id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
     e.preventDefault();
+    machPress(btn);
+  });
+  addEventListener('pointerup', (e) => { const t = tapped; if (t?.id !== e.pointerId) return; tapped = null; if (t.b === openMachine && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 12) machPress(t.btn); });
+  addEventListener('pointercancel', () => { tapped = null; });
+  function machPress(btn) {
     const b = openMachine;
     if (btn.dataset.sfCraft) {
       if (player.craftAtSanctum(btn.dataset.sfCraft, b.civ, b.ring)) {
@@ -1920,7 +1936,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       return;
     }
     if (b.type === 'hub') {
-      machSub.textContent = 'Orbital Research Milestones · E / Esc to close';
+      setSub('Orbital Research Milestones · E / Esc to close');
       const rows = RESEARCH_TIERS.map((r) => {
         const done = player.state.research[r.id];
         const can = !done && player.hasIngredients(r.cost);
@@ -1936,7 +1952,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const html = `<div style="display:flex;flex-direction:column;gap:8px;max-height:56vh;overflow-y:auto;padding-right:4px">${rows}</div>`;
       if (html !== lastMachHtml) {
         lastMachHtml = html;
-        machBody.innerHTML = html;
+        drawMach(html);
       }
       return;
     }
@@ -1982,7 +1998,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       syncMachine(lastMachGrid);
       onMachineChanged?.();
     }
-  });
+  }
 
   // the Craft tab's recipes that are made at a station, for its own panel
   const makeRows = (at) => RECIPES.filter((r) => r.at === at && player.hasSeenAll(r.cost)).map((r) => {
@@ -2002,7 +2018,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     if (b.type === 'campfire' || b.type === 'hearth' || b.type === 'culinary_forge') {
       const sTier = b.type === 'culinary_forge' ? 3 : b.type === 'hearth' ? 2 : 1;
       machTitle.textContent = sTier === 3 ? '🍳 Arcane Culinary Forge (Tier 3)' : sTier === 2 ? '🍲 Iron Hearth & Cauldron (Tier 2)' : '🔥 Campfire (Tier 1)';
-      machSub.textContent = 'Cook meals (Max-Stat buff) & infusions (Regen-Speed buff) — stack 1 Meal + 1 Drink!';
+      setSub('Cook meals (Max-Stat buff) & infusions (Regen-Speed buff) — stack 1 Meal + 1 Drink!');
       const recs = COOKING_RECIPES.filter((r) => r.tier <= sTier);
       const rows = recs.map((r) => {
         const out = ITEMS[r.out];
@@ -2028,7 +2044,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
           ? '<p class="inv-tip">Build a Tier-3 🍳 Arcane Culinary Forge to unlock 4–5 ingredient cardinal feasts & elixirs.</p>'
           : '';
       const html = `<div style="display:flex;flex-direction:column;gap:7px;max-height:56vh;overflow-y:auto;padding-right:4px">${makeRows('fire')}${rows}</div>${nextHint}`;
-      if (html !== lastMachHtml) { lastMachHtml = html; machBody.innerHTML = html; }
+      if (html !== lastMachHtml) { lastMachHtml = html; drawMach(html); }
       return;
     }
     if (b.type === 'victory') {
@@ -2036,7 +2052,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const s = player.state;
       const bCount = (getBuildings?.() || []).length;
       machTitle.textContent = isTech ? '🚀 INTERSTELLAR STARSHIP LAUNCHED' : '✨ INTERPLANAR GATE CROSSED';
-      machSub.textContent = isTech ? 'Tech Axis Victory (North Iron Dominion × South Solaris Lattice)' : 'Magic Axis Victory (West Obsidian Conclave × East Verdant Communion)';
+      setSub(isTech ? 'Tech Axis Victory (North Iron Dominion × South Solaris Lattice)' : 'Magic Axis Victory (West Obsidian Conclave × East Verdant Communion)');
       const story = isTech
         ? 'Northern heavy-lift boosters thunder through the upper atmosphere, carrying the Solaris Lattice’s quantum Star-Drive Core intact into high orbit. As the booster stages separate, photonic navigation locks onto distant stars—breaking free of this solar system forever.'
         : 'Western obsidian gate geometry locks around the Eastern spirit-choir’s harmonic frequency. The veil parts without collapsing, revealing shimmering uncharted planes of existence—and you step across in the flesh.';
@@ -2060,13 +2076,13 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         </div>`;
       if (html !== lastMachHtml) {
         lastMachHtml = html;
-        machBody.innerHTML = html;
+        drawMach(html);
       }
       return;
     }
     if (b.type === 'codex') {
       machTitle.textContent = '📜 Lore Codex & Cultural Mastery';
-      machSub.textContent = `${player.state.codex.length}/${LORE_ENTRIES.length} Archives Discovered · J / Esc to close`;
+      setSub(`${player.state.codex.length}/${LORE_ENTRIES.length} Archives Discovered · J / Esc to close`);
       const civCards = Object.values(CIV_META).map((c) => {
         const m = player.state.mastery[c.id] || 0;
         const pct = Math.min(100, Math.round((m / 3) * 100));
@@ -2084,23 +2100,23 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const html = `<div class="m-sec"><h4>Cultural Mastery</h4><div class="m-row">${civCards}</div></div><div class="m-sec"><h4>Discovered Archives</h4><div style="display:flex;flex-direction:column;gap:7px;max-height:46vh;overflow-y:auto;padding-right:4px">${entries}</div></div>`;
       if (html !== lastMachHtml) {
         lastMachHtml = html;
-        machBody.innerHTML = html;
+        drawMach(html);
       }
       return;
     }
     if (b.type === 'harbor') {
       machTitle.textContent = `⚓ ${b.name}`;
-      machSub.textContent = 'Harbour · E / Esc to close';
+      setSub('Harbour · E / Esc to close');
       const { boat, to } = voyages(b.id);
       const html = `<div style="font-size:12px;color:#bde9f5;margin-bottom:8px;line-height:1.45">Take passage to any harbour you have been to. Time goes by on the way. ${boat ? `Your <b>${boat}</b>, moored here, comes along.` : 'Moor a boat at the pier and it comes along.'}</div><div style="display:flex;flex-direction:column;gap:7px;max-height:54vh;overflow-y:auto">${
         to.map((d) => `<button class="m-btn primary" data-voyage="${d.id}" style="text-align:left">${d.id === 'home' ? '🏝' : '⚓'} ${d.name} · ${(d.dist / 1000).toFixed(1)} km ${d.way} · ${d.hours < 1 ? 'under an hour' : `${Math.round(d.hours)} h`}</button>`).join('')}</div>`;
-      if (html !== lastMachHtml) { lastMachHtml = html; machBody.innerHTML = html; }
+      if (html !== lastMachHtml) { lastMachHtml = html; drawMach(html); }
       return;
     }
     if (b.type === 'sanctum_forge') {
       const sf = SANCTUM_FORGES[b.sanctumId] || { icon: '🏛', name: b.name || 'Sanctum Forge', desc: '' };
       machTitle.textContent = `${sf.icon} ${sf.name}`;
-      machSub.textContent = `${b.civ.toUpperCase()} · Ring ${b.ring} Fixed Sanctum Forge · E / Esc to close`;
+      setSub(`${b.civ.toUpperCase()} · Ring ${b.ring} Fixed Sanctum Forge · E / Esc to close`);
       const list = recipesForSanctum(b.civ, b.ring);
       const rows = list.map((r) => {
         const can = player.hasIngredients(r.cost);
@@ -2114,14 +2130,14 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const html = `<div style="font-size:12px;color:#bde9f5;margin-bottom:8px;opacity:.9">${sf.desc}</div><div style="display:flex;flex-direction:column;gap:7px;max-height:54vh;overflow-y:auto;padding-right:4px">${rows}</div>`;
       if (html !== lastMachHtml) {
         lastMachHtml = html;
-        machBody.innerHTML = html;
+        drawMach(html);
       }
       return;
     }
     const def = PIECE_MAP[b.type];
     machTitle.textContent = `${def.icon} ${def.name}`;
     if (b.type === 'workbench') {
-      machSub.textContent = 'Gear, Forging & Permanent Upgrades · E / Esc to close';
+      setSub('Gear, Forging & Permanent Upgrades · E / Esc to close');
       const rows = WORKBENCH_RECIPES.map((r) => {
         const owned = r.upgrade && player.state.upgrades[r.upgrade];
         const can = !owned && player.hasIngredients(r.cost);
@@ -2139,12 +2155,12 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const html = `<div style="display:flex;flex-direction:column;gap:7px;max-height:56vh;overflow-y:auto;padding-right:4px">${makeRows('bench')}${rows}</div>`;
       if (html !== lastMachHtml) {
         lastMachHtml = html;
-        machBody.innerHTML = html;
+        drawMach(html);
       }
       return;
     }
     if (b.type === 'hub') {
-      machSub.textContent = 'Orbital Research Milestones · E / Esc to close';
+      setSub('Orbital Research Milestones · E / Esc to close');
       const rows = RESEARCH_TIERS.map((r) => {
         const done = player.state.research[r.id];
         const can = !done && player.hasIngredients(r.cost);
@@ -2160,7 +2176,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const html = `<div style="display:flex;flex-direction:column;gap:8px;max-height:56vh;overflow-y:auto;padding-right:4px">${rows}</div>`;
       if (html !== lastMachHtml) {
         lastMachHtml = html;
-        machBody.innerHTML = html;
+        drawMach(html);
       }
       return;
     }
@@ -2168,7 +2184,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     const rec = getRecipe(b);
     const localGrid = unwired(b.type) ? null : grid?.nodeGrid?.get(b.id) || grid; // null: it needs no electricity
     const pct = localGrid ? Math.round(localGrid.eff * 100) : 0;
-    machSub.textContent = localGrid ? `Network ⚡ ${localGrid.demand}/${localGrid.gen} W (${pct}%) · E / Esc to close` : `${b.type === 'alembic' ? 'Distil here, brew further down · ' : ''}E / Esc to close`;
+    setSub(localGrid ? `Network ⚡ ${localGrid.demand}/${localGrid.gen} W (${pct}%) · E / Esc to close` : `${b.type === 'alembic' ? 'Distil here, brew further down · ' : ''}E / Esc to close`);
 
     let html = '', brew = '';
     if (b.type === 'alembic') { // under what it distils
@@ -2347,7 +2363,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     html += brew;
     if (html !== lastMachHtml) {
       lastMachHtml = html;
-      machBody.innerHTML = html;
+      drawMach(html);
     }
     const progFill = machBody.querySelector('.m-prog-fill');
     if (progFill) progFill.style.transform = `scaleX(${(st.progress || 0).toFixed(3)})`;

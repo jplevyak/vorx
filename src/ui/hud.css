@@ -743,6 +743,9 @@ p { margin: 0; }
 #t-stick.fast { border-color: #f5b935; box-shadow: 0 0 14px #f5b93588; }
 .touch .g #crosshair { display: block; }
 .touch .g:not(.p) #map-dock { top: 44px; right: auto; left: 12px; }
+.touch #power-pill { left: 186px; top: 60px; }
+.touch #res-pill { left: 186px; top: 92px; }
+.touch #action-pill { box-sizing: border-box; max-width: calc(100% - 256px); padding: 6px 12px; font-size: 11px; line-height: 1.25; white-space: normal; text-align: center; }
 .touch #target-box { top: auto; bottom: calc(50% + 18px); }
 .touch #nm { pointer-events: auto; }
 .touch #nm canvas { width: 96px; }
@@ -760,6 +763,7 @@ p { margin: 0; }
 .touch #loot-toast { bottom: auto; top: 54px; }
 .touch #build-bar { bottom: auto; top: 12px; }
 .touch #o { padding: .4em .7em; }
+.touch #inv-modal, .touch #mach-modal { grid-template-rows: 100%; } /* or the panel is as tall as what is in it, and nothing scrolls */
 .touch .inv-panel { box-sizing: border-box; width: 97%; height: 95%; padding: 8px 12px; gap: 6px; }
 .touch .mach-panel { width: min(560px, 97%); height: auto; max-height: 95%; }
 .touch .inv-head { padding-bottom: 6px; }
@@ -767,6 +771,7 @@ p { margin: 0; }
 .touch #hb-matrix, .touch #build-hb-matrix { min-height: 0; overflow-y: auto; justify-content: flex-start; }
 .touch #inv-close, .touch #mach-close { width: 42px; height: 38px; font-size: 24px; }
 .touch .inv-head span, .touch .col-sub { display: none; }
+.touch #mach-sub { display: block; }
 /* on a small phone the buttons stand clear of the hotbar */
 @media (max-width: 800px) {
   #t-use { bottom: 100px; width: 76px; height: 76px; }
