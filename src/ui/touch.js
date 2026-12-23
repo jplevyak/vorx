@@ -16,7 +16,7 @@ export function stick(dx, dy) {
 
 // Hints speak of keys: here of the buttons, and those that carry their own name need no key before it
 const KEYS = /\[(R|X|Q|F|T|SPACE|Space|W\/S|A\/D)\] ?/g;
-export const touchWords = (t) => t.replace(/\[LMB\]/g, '[Use]').replace(/\[E\]/g, '[Act]').replace(KEYS, '').replace('[M] ', 'the ')
+export const touchWords = (t) => t.replace('Press [T]', 'Tap Material').replace(/\[LMB\]/g, '[Use]').replace(/\[E\]/g, '[Act]').replace(KEYS, '').replace('[M] ', 'the ')
   .replace(/( · |^)(W\/S|A\/D|Space|R) (?=[A-Z])/g, '$1').replace(/ · E (?=[A-Z])/g, ' · [Act] ').replace(/\bLMB\b/g, '[Use]')
   .replace(/( · |^)[EJ] \/ Esc to close/, '').replace('Press X', 'Tap Let Go').replace(/\bclick\b/g, 'tap Use');
 
@@ -31,6 +31,22 @@ export function createBin() {
     turn(to = !on) { on = to; marked = ''; },
     tap(id) { if (!on || !id || id === 'hands') { marked = ''; return false; } const twice = marked === id; marked = twice ? '' : id; return twice; }, // is it to go?
   };
+}
+
+// What still works while Info is on: finding your way about. Anything else that is tapped only tells about itself
+export const letBy = (el) => !!el.closest('.info-btn, .inv-tab, .flt-btn, .hb-row-btn, #inv-close, #mach-close, input');
+
+// Buttons in a list that is drawn anew work as the mouse goes down on them, or they may be gone before it comes up. A finger may be about to
+// scroll, so for it they work as it is lifted, if it has not strayed. what(e): the thing pressed, if any; act(thing)
+export function onPress(el, what, act) {
+  let held = null;
+  el.addEventListener('pointerdown', (e) => {
+    held = null; if (e.button !== 0) return;
+    const it = what(e); if (!it) return;
+    if (e.pointerType === 'touch') held = { it, id: e.pointerId, x: e.clientX, y: e.clientY }; else act(it);
+  });
+  addEventListener('pointerup', (e) => { const h = held; if (h?.id !== e.pointerId) return; held = null; if (hypot(e.clientX - h.x, e.clientY - h.y) < SLIP) act(h.it); });
+  addEventListener('pointercancel', () => { held = null; });
 }
 
 // turned(): whether the page is drawn on its side, on a phone held upright; look(dx, dy): px; onStick({ f, r, fast }); onTouch(): at any touch

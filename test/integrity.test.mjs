@@ -9,7 +9,7 @@ import { DMG_TYPES, DMG_TYPE_META, FAMILIES, FAUNA, MAX_RESIST, WEAK_TO, addResi
 import { STATUS, STATUS_IDS, afflicted, cure, has, inflict, paceOf, strike, tickStatus, vulnOf } from '../src/game/status.js';
 import { batter, between, blowTo, hpOf, matOf, regrow, repairCost, soundness, stopAt } from '../src/game/siege.js';
 import { OIL_SHARE, cleanOil, oilHit, takesOil } from '../src/game/oils.js';
-import { createBin, goesOn, stick, touchWords } from '../src/ui/touch.js';
+import { createBin, goesOn, stick, touchWords, letBy, onPress } from '../src/ui/touch.js';
 import { createRelics } from '../src/game/relics.js';
 import { AUG_LIST, computeAugmentBonuses } from '../src/game/augments.js';
 import { createCombatAI } from '../src/game/combatAI.js';
@@ -2097,12 +2097,25 @@ describe('touch controls', () => {
     assert.equal(touchWords('[E] Pick Up · [LMB] Chop · [X] Let Go · [Need Axe]'), '[Act] Pick Up · [Use] Chop · Let Go · [Need Axe]');
     assert.equal(touchWords('Boarded Log Raft · Space Sail · W/S Row · A/D Steer · E Disembark'), 'Boarded Log Raft · Sail · Row · Steer · [Act] Disembark');
     assert.equal(touchWords('Driving Armored Tank · W/S Drive · A/D Steer · LMB Cannon · E Exit'), 'Driving Armored Tank · Drive · Steer · [Use] Cannon · [Act] Exit');
-    assert.equal(touchWords('Harbour · E / Esc to close'), 'Harbour'); assert.equal(touchWords('E / Esc to close'), ''); assert.equal(touchWords('Press X again to let Rex go for good'), 'Tap Let Go again to let Rex go for good');
+    assert.equal(touchWords('Harbour · E / Esc to close'), 'Harbour'); assert.equal(touchWords('E / Esc to close'), ''); assert.equal(touchWords('Press X again to let Rex go for good'), 'Tap Let Go again to let Rex go for good'); assert.equal(touchWords('Press [T] to switch'), 'Tap Material to switch');
   });
   it('throw a thing away only at the second tap on it, and never bare hands', () => {
     const b = createBin(); assert.ok(!b.tap('wood') && !b.tap('wood'), 'not while off');
     b.turn(); assert.ok(b.on && !b.tap('wood')); assert.equal(b.marked, 'wood'); assert.ok(!b.tap('stone'), 'another thing starts again'); assert.ok(!b.tap('wood')); assert.ok(b.tap('wood')); assert.equal(b.marked, '');
     assert.ok(!b.tap('hands') && !b.tap('hands')); b.tap('wood'); b.turn(false); b.turn(true); assert.ok(!b.tap('wood'), 'turning it off forgets');
+  });
+  it('let only finding your way about through while Info is on', () => {
+    const el = (...is) => ({ closest: (q) => (q.split(', ').some((x) => is.includes(x)) ? {} : null) });
+    for (const q of ['.info-btn', '.inv-tab', '.flt-btn', '#inv-close', '#mach-close', 'input']) assert.ok(letBy(el(q)), q);
+    for (const q of ['.bag-item', '.cr-btn', '.m-btn', '#trash-zone', '.inv-slot']) assert.ok(!letBy(el(q)), q);
+  });
+  it('press buttons in lists as the finger lifts, unless it was scrolling', () => {
+    const page = new EventTarget(), list = new EventTarget(), did = [], was = globalThis.addEventListener; globalThis.addEventListener = page.addEventListener.bind(page);
+    try { onPress(list, (e) => e.it, (it) => did.push(it)); } finally { if (was) globalThis.addEventListener = was; else delete globalThis.addEventListener; }
+    const ev = (on, type, o) => on.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, pointerType: 'touch', clientX: 0, clientY: 0, ...o }));
+    ev(list, 'pointerdown', { it: 'a' }); assert.equal(did.length, 0); ev(page, 'pointerup', { clientY: 3 }); assert.deepEqual(did, ['a']);
+    ev(list, 'pointerdown', { it: 'b' }); ev(page, 'pointerup', { clientY: 40 }); ev(list, 'pointerdown', { it: 'b' }); ev(page, 'pointercancel'); ev(page, 'pointerup'); assert.deepEqual(did, ['a'], 'a scroll is no press');
+    ev(list, 'pointerdown', { it: 'c', pointerType: 'mouse' }); assert.deepEqual(did, ['a', 'c'], 'a mouse presses at once');
   });
   it('go on swinging and shooting while held, but not eating, pouring or building', () => {
     for (const id of ['hands', 'axe', 'hunter_bow', 'laser_rifle', 'staff']) assert.ok(goesOn(ITEMS[id]), id);

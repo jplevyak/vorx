@@ -513,6 +513,7 @@ p { margin: 0; }
   color: #e8fbff; font: 600 11.5px/1.4 system-ui, sans-serif;
 }
 #hover-tip[hidden] { display: none; }
+.info-btn { display: none; }
 .ht-head { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
 .ht-ico { font-size: 16px; line-height: 1; }
 .ht-name { font-weight: 800; font-size: 12.5px; color: #fff; }
@@ -752,6 +753,16 @@ p { margin: 0; }
 .touch #wg, .touch .bp-hint, .touch .hb-key { display: none; }
 .touch #trash-zone { padding: 9px 11px; border-style: solid; }
 .touch #trash-zone.armed { background: #b91c1c; border-color: #fca5a5; color: #fff; }
+.touch .info-btn:not([hidden]) {
+  display: block; flex: none; margin: 0 8px 0 auto; padding: 10px 12px; border-radius: 7px; border: 1px solid #7ff3ff55; background: #092231; color: #cbeaf2;
+  font: 800 12px/1 system-ui, sans-serif;
+}
+.touch .info-btn.on { background: #7ff3ff; border-color: #fff; color: #03222d; }
+.asking button:disabled { pointer-events: none; } /* or a tap on one is lost to the row it is in */
+.touch #hover-tip { left: 50%; bottom: 10px; box-sizing: border-box; width: max-content; max-width: min(520px, 94%); transform: translateX(-50%); font-size: 13px; }
+.touch #hover-tip.high { bottom: auto; top: 58px; } /* below the tabs and the Info button */
+.touch .ht-name { font-size: 14px; }
+.touch .ht-desc, .touch .ht-stats, .touch .ht-learned { font-size: 12.5px; }
 .binning .bag-item { border-color: #f8717188; }
 .binning .bag-item.marked { background: #991b1b; border-color: #fff; }
 .touch .g #bm:not([hidden]) ~ #touch #t-more { z-index: 13; }

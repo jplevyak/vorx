@@ -2,7 +2,7 @@
 // first-person HUD, target prompt, inventory & crafting modal
 // ============================================================================
 import { mob } from '../engine/quality.js';
-import { createBin, touchWords } from './touch.js';
+import { createBin, letBy, onPress, touchWords } from './touch.js';
 import { OIL_SHARE } from '../game/oils.js';
 import { canPick } from '../world/fruits.js';
 import { seedKind } from '../world/planting.js';
@@ -321,7 +321,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     const costObj = isMat ? costForMaterial(p, matObj.id) : costNow(p, player);
     const costParts = formatCostNames(costObj);
     const learned = [];
-    if (matObj) learned.push(`${matObj.icon} ${matObj.name}: ${matObj.hp} HP · ${Math.round(matObj.resist * 100)}% Dmg Resist · Weak: ${weakText(matObj)}${matObj.regen ? ` · +${matObj.regen} HP/s` : ''} ([T] switch)`);
+    if (matObj) learned.push(`${matObj.icon} ${matObj.name}: ${matObj.hp} HP · ${Math.round(matObj.resist * 100)}% Dmg Resist · Weak: ${weakText(matObj)}${matObj.regen ? ` · +${matObj.regen} HP/s` : ''} (${mob ? 'Material button' : '[T]'} switches)`);
     if (p.id === 'generator' && player.state.research.t2) learned.push('⚡ Wind Mastery unlocked: +60 W rated output');
     if (p.id === 'conveyor' && player.state.research.t1) learned.push('⚡ Belt Overclock unlocked: +45% belt speed');
     if (p.alt) for (const c of costsOf(p)) if (c !== costObj) learned.push(`Or: ${Object.entries(c).map(([id, n]) => `${ITEMS[id].icon} ${n} ${ITEMS[id].name}`).join(', ')}`);
@@ -346,14 +346,33 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     `;
   }
 
+  function augTooltipHtml(a, cost = null) {
+    return `
+      <div class="ht-head"><span class="ht-ico">${a.icon}</span><span class="ht-name">${a.name}</span><span class="ht-tag">${a.slot} · ${a.axis}</span></div>
+      <div class="ht-desc">${a.desc || ''}</div>
+      ${cost ? `<div class="ht-stats">Ingredients: ${formatCostNames(cost)}</div>` : ''}
+    `;
+  }
+
+  // what a machine makes of what, in how long
+  function machineTooltipHtml(r) {
+    const list = (o) => Object.entries(o).map(([id, n]) => `${ITEMS[id].icon} ${n} ${ITEMS[id].name}`).join(', '), first = Object.keys(r.out)[0];
+    return `
+      <div class="ht-head"><span class="ht-ico">${ITEMS[first].icon}</span><span class="ht-name">${r.name}</span><span class="ht-tag">${r.time} s</span></div>
+      <div class="ht-desc">${ITEMS[first].desc || ''}</div>
+      <div class="ht-stats">${Object.keys(r.in).length ? `${list(r.in)} → ` : 'Makes '}${list(r.out)}</div>
+    `;
+  }
+
   let lastTipKey = '';
   function showTip(key, html, cx, cy) {
     if (!html) { hideTip(); return; }
     if (key !== lastTipKey) {
       lastTipKey = key;
-      hoverTip.innerHTML = html;
+      hoverTip.innerHTML = mob ? touchWords(html) : html;
     }
     hoverTip.hidden = false;
+    if (mob) return; // it has its own place
     const pad = 14;
     const w = hoverTip.offsetWidth || 240;
     const h = hoverTip.offsetHeight || 80;
@@ -384,7 +403,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   });
   modeBarEl?.addEventListener('pointerleave', hideTip);
 
-  invModal.addEventListener('pointermove', (e) => {
+  // what the pack and the panels tell about the thing at e.target, when the mouse is over it or, with Info on, a finger has tapped it
+  function tellPack(e) {
     const slotBtn = e.target.closest('.inv-slot');
     if (slotBtn) {
       const idx = Number(slotBtn.dataset.invIdx);
@@ -410,16 +430,17 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       showTip(`bp:${idx}:${player.state.creative}`, pieceTooltipHtml(idx), e.clientX, e.clientY);
       return;
     }
+    const worn = ask && e.target.closest('[data-tip-aug], [data-wear], [data-stow], [data-unstow]')?.dataset; // the mouse has titles for these
+    if (worn) {
+      const a = AUGMENTS[worn.tipAug], id = worn.wear || worn.stow || worn.unstow;
+      if (a) showTip(`on:${a.id}`, augTooltipHtml(a), e.clientX, e.clientY); else showTip(`item:${id}:${player.state.codex.length}`, itemTooltipHtml(id), e.clientX, e.clientY);
+      return;
+    }
     const row = e.target.closest('.craft-row');
     if (row && row.dataset.augId) {
       const a = AUG_LIST.find((x) => x.id === row.dataset.augId);
       if (a) {
-        const html = `
-          <div class="ht-head"><span class="ht-ico">${a.icon}</span><span class="ht-name">${a.name}</span><span class="ht-tag">${a.slot} · ${a.axis}</span></div>
-          <div class="ht-desc">${a.desc || ''}</div>
-          <div class="ht-stats">Ingredients: ${formatCostNames(a.cost)}</div>
-        `;
-        showTip(`aug:${a.id}:${player.state.creative}:${Object.keys(a.cost).map((k) => player.countItem(k)).join(',')}`, html, e.clientX, e.clientY);
+        showTip(`aug:${a.id}:${player.state.creative}:${Object.keys(a.cost).map((k) => player.countItem(k)).join(',')}`, augTooltipHtml(a, a.cost), e.clientX, e.clientY);
         return;
       }
     }
@@ -431,11 +452,13 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       return;
     }
     hideTip();
-  });
-  invModal.addEventListener('pointerleave', hideTip);
+  }
+  invModal.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch') tellPack(e); });
+  invModal.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') hideTip(); });
 
-  machModal?.addEventListener('pointermove', (e) => {
-    const row = e.target.closest('[data-make-id], [data-wb-id], [data-cook-id], [data-res-id], [data-al-id]');
+  const TELLS = '[data-make-id], [data-wb-id], [data-cook-id], [data-res-id], [data-al-id], [data-sf-id], [data-rec], [data-dep], [data-dep-store], [data-tip-item]';
+  function tellMach(e) {
+    const row = e.target.closest(TELLS);
     if (!row) { hideTip(); return; }
     if (row.dataset.makeId) {
       const r = RECIPES.find((x) => x.id === row.dataset.makeId);
@@ -475,9 +498,29 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         return;
       }
     }
-    hideTip();
-  });
-  machModal?.addEventListener('pointerleave', hideTip);
+    const d = row.dataset, r = d.sfId ? recipesForSanctum(openMachine.civ, openMachine.ring).find((x) => x.id === d.sfId) : null;
+    const m = d.rec ? MACHINE_RECIPES[openMachine.type]?.find((x) => x.id === d.rec) : null;
+    if (m) { showTip(`rec:${m.id}:${Object.keys(m.in).map((k) => player.countItem(k)).join(',')}`, machineTooltipHtml(m), e.clientX, e.clientY); return; }
+    const id = r?.out || d.dep || d.depStore || d.tipItem;
+    showTip(`at:${id}:${r ? Object.keys(r.cost).map((k) => player.countItem(k)).join(',') : ''}`, itemTooltipHtml(id, r?.cost), e.clientX, e.clientY);
+  }
+  machModal?.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch') tellMach(e); });
+  machModal?.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') hideTip(); });
+
+  // By finger nothing hovers: with Info on, a tap tells about a thing and does nothing else with it
+  let ask = false;
+  const invInfo = document.getElementById('inv-info'), machInfo = document.getElementById('mach-info');
+  const setAsk = (to) => { ask = to; hideTip(); for (const b of [invInfo, machInfo]) b?.classList.toggle('on', to); for (const m of [invModal, machModal]) m?.classList.toggle('asking', to); };
+  if (mob) for (const [modal, btn, tell] of [[invModal, invInfo, tellPack], [machModal, machInfo, tellMach]]) {
+    btn.addEventListener('click', () => { if (bin.on) { setBin(false); syncInventory(); } pickSlot = pickBuildSlot = -1; setAsk(!ask); if (modal === invModal) setInvTab(invTab); });
+    for (const n of ['pointerdown', 'click', 'contextmenu']) modal.addEventListener(n, (e) => {
+      if (!ask || letBy(e.target)) return;
+      e.stopPropagation(); if (n === 'pointerdown') return;
+      e.preventDefault();
+      const r = e.target.getBoundingClientRect(), low = matchMedia('(orientation: portrait)').matches ? r.left + r.width / 2 < innerWidth / 2 : r.top + r.height / 2 > innerHeight / 2;
+      hoverTip.classList.toggle('high', low); tell(e); // out of the way of what was tapped
+    }, true);
+  }
 
   // Build 9 Mode Hotbar slots (Shift+1..9)
   const modeSlotEls = [];
@@ -839,7 +882,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   const trashZone = document.getElementById('trash-zone');
   const bin = createBin(); // by finger there is no dragging to the trash
   const setBin = (to) => { bin.turn(to); if (mob && trashZone) { trashZone.textContent = bin.on ? 'Done' : '🗑 Throw Away'; trashZone.classList.toggle('armed', bin.on); bagGrid?.classList.toggle('binning', bin.on); } };
-  if (mob) { setBin(false); trashZone?.addEventListener('click', () => { pickSlot = -1; setBin(); syncInventory(); }); }
+  if (mob) { setBin(false); trashZone?.addEventListener('click', () => { pickSlot = -1; setAsk(false); setBin(); syncInventory(); }); }
   const clearDragStyles = () => {
     invModal.querySelectorAll('.drag-over').forEach((n) => n.classList.remove('drag-over'));
   };
@@ -1075,7 +1118,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   let invOpen = false;
   function setInventoryOpen(open, tab = null) {
     invOpen = open;
-    pickSlot = -1; setBin(false);
+    pickSlot = -1; setBin(false); setAsk(false);
     invModal.hidden = !open;
     if (open) {
       if (tab) setInvTab(tab);
@@ -1161,8 +1204,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       ${bag.slots ? `<div class="carry-row">${inside}</div>` : ''}
       ${can.length || spare ? `<div class="carry-row">${can.map((id) => chip('add', `data-stow="${id}"`, `+ ${ITEMS[id].icon} ${ITEMS[id].name}`, 'Click to put it in')).join('')}${spare}</div>` : ''}</div>`;
   }
-  function carryClick(e) {
-    const b = e.target.closest('[data-wear],[data-stow],[data-unstow],[data-carry-fill],[data-carry-off]'); if (!b) return false;
+  function carryClick(el) {
+    const b = el.closest('[data-wear],[data-stow],[data-unstow],[data-carry-fill],[data-carry-off]'); if (!b) return false;
     const d = b.dataset;
     if (d.wear) player.wear(d.wear); else if (d.stow) player.stow(d.stow); else if (d.unstow) player.unstow(d.carry, d.unstow); else if (d.carryFill) player.fillCarrier(d.carryFill); else player.takeOff(d.carryOff);
     sync(); syncAugmentView(); onMachineChanged?.();
@@ -1186,7 +1229,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const cls = `aug-slot ${eq ? 'on' : ''} ${disabled2H ? 'disabled-2h' : ''}`;
       const sub = disabled2H ? `${label} · 2H (${held.name})` : label;
       const val = eq ? eq.name : (disabled2H ? 'Inactive (2-Handed)' : 'Empty');
-      slotsHtml.push(`<div class="${cls}" ${eq ? `data-unequip="${key}" style="cursor:pointer" title="Click to unequip"` : ''}><span>${eq ? eq.icon : ico}</span><div><div style="font-size:10px;opacity:.72">${sub}</div><div>${val}</div></div></div>`);
+      slotsHtml.push(`<div class="${cls}" ${eq ? `data-unequip="${key}" data-tip-aug="${augId}" style="cursor:pointer" title="Click to unequip"` : ''}><span>${eq ? eq.icon : ico}</span><div><div style="font-size:10px;opacity:.72">${sub}</div><div>${val}</div></div></div>`);
     };
 
     pushSlot('head', 'Head', '⛑️', s.augments.head);
@@ -1370,22 +1413,21 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     `;
   }
 
-  invViewAug?.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    if (carryClick(e)) return;
-    const flt = e.target.closest('[data-aug-flt]');
+  if (invViewAug) onPress(invViewAug, (e) => e.target, (el) => {
+    if (carryClick(el)) return;
+    const flt = el.closest('[data-aug-flt]');
     if (flt) {
       augFilter = flt.dataset.augFlt || 'all';
       syncAugmentView();
       return;
     }
-    const un = e.target.closest('[data-unequip]');
+    const un = el.closest('[data-unequip]');
     if (un) {
       player.equipAugment(un.dataset.unequip, null);
       sync(); syncAugmentView(); onMachineChanged?.();
       return;
     }
-    const btn = e.target.closest('button');
+    const btn = el.closest('button');
     if (!btn) return;
     if (btn.dataset.augCraft) {
       if (player.craftAugment(btn.dataset.augCraft)) {
@@ -1740,7 +1782,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     openMachine = b || null;
     lastMachGrid = grid || null;
     machModal.hidden = !openMachine;
-    lastMachHtml = ''; drawn = null;
+    lastMachHtml = ''; drawn = null; setAsk(false);
     if (openMachine) syncMachine(grid);
   }
 
@@ -1748,21 +1790,13 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   let drawn = null;
   function drawMach(html) {
     const at = drawn === openMachine ? machBody.firstElementChild?.scrollTop : 0; drawn = openMachine;
-    machBody.innerHTML = html; if (at) machBody.firstElementChild.scrollTop = at;
+    machBody.innerHTML = html; if (machInfo) machInfo.hidden = !ask && !machBody.querySelector(TELLS); if (at) machBody.firstElementChild.scrollTop = at;
   }
-  // By mouse a button works as it goes down, since what is shown may be drawn anew before it comes up. A finger may be about to scroll, so it works
-  // as that is lifted, if it has not strayed
-  let tapped = null;
-  machBody.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || !openMachine) return;
-    const btn = e.target.closest('button');
-    tapped = null; if (!btn || btn.disabled) return;
-    if (e.pointerType === 'touch') { tapped = { btn, b: openMachine, id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
-    e.preventDefault();
-    machPress(btn);
-  });
-  addEventListener('pointerup', (e) => { const t = tapped; if (t?.id !== e.pointerId) return; tapped = null; if (t.b === openMachine && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 12) machPress(t.btn); });
-  addEventListener('pointercancel', () => { tapped = null; });
+  onPress(machBody, (e) => {
+    const btn = openMachine && e.target.closest('button'); if (!btn || btn.disabled) return null;
+    if (e.pointerType !== 'touch') e.preventDefault();
+    return { btn, b: openMachine };
+  }, ({ btn, b }) => { if (b === openMachine) machPress(btn); });
   function machPress(btn) {
     const b = openMachine;
     if (btn.dataset.sfCraft) {
@@ -2214,7 +2248,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       html = `<div class="m-sec"><h4>Solaris Photovoltaic Array</h4><div class="m-row"><span class="m-chip" style="color:#38bdf8">☀️ Generating +${curW} W</span><span class="m-chip">${clear === null ? '🌙 No sun until morning' : `Daylight ${Math.round(day * 100)}% · ${clear}% gets through the cloud`}</span><span class="m-chip">🔌 ${sz} connected node${sz === 1 ? '' : 's'}</span></div></div>`;
     } else if (b.type === 'drone_hub') {
       const outs = Object.entries(st.outBuf).filter(([, q]) => q > 0);
-      const outHtml = outs.map(([id, q]) => `<span class="m-chip">${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id} ×${q}</span>`).join('');
+      const outHtml = outs.map(([id, q]) => `<span class="m-chip" data-tip-item="${id}">${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id} ×${q}</span>`).join('');
       html = `
         <div class="m-sec">
           <h4>Autonomous Solaris Drone (-25 W)</h4>
@@ -2305,15 +2339,15 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       html = `<div class="m-sec"><h4>Power Relay Network</h4><div class="m-row"><span class="m-chip">⚡ ${localGrid ? `${localGrid.demand}/${localGrid.gen} W (${pct}%)` : '0/0 W'}</span><span class="m-chip">🔌 ${sz} connected node${sz === 1 ? '' : 's'} · Chains poles ≤ 26 m &amp; machines ≤ 20 m</span></div></div>`;
     } else if (b.type === 'splitter') {
       const buf = Object.entries(st.outBuf).filter(([, q]) => q > 0);
-      const chips = buf.map(([id, q]) => `<span class="m-chip">${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id} ×${q}</span>`).join('');
+      const chips = buf.map(([id, q]) => `<span class="m-chip" data-tip-item="${id}">${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id} ×${q}</span>`).join('');
       html = `<div class="m-sec"><h4>Conveyor Splitter (1 IN → 3 OUT Round-Robin)</h4><div class="m-row">${chips || '<span class="m-chip">Buffer empty — connect 1 IN belt &amp; up to 3 OUT belts</span>'}</div></div>`;
     } else if (b.type === 'conveyor') {
       const cap = Math.max(3, Math.floor((b.length || 3.0) / 0.95));
-      const items = st.items.map((it) => `<span class="m-chip">${ITEMS[it.id]?.icon || ''} ${ITEMS[it.id]?.name || it.id}</span>`).join('');
+      const items = st.items.map((it) => `<span class="m-chip" data-tip-item="${it.id}">${ITEMS[it.id]?.icon || ''} ${ITEMS[it.id]?.name || it.id}</span>`).join('');
       html = `<div class="m-sec"><h4>Belt Cargo (${st.items.length}/${cap})</h4><div class="m-row">${items || '<span class="m-chip">Empty — transports items from OUT port to IN port</span>'}</div></div>`;
     } else if (b.type === 'storage') {
       const stored = Object.entries(st.outBuf).filter(([, q]) => q > 0);
-      const chips = stored.map(([id, q]) => `<span class="m-chip">${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id} ×${q}</span>`).join('');
+      const chips = stored.map(([id, q]) => `<span class="m-chip" data-tip-item="${id}">${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id} ×${q}</span>`).join('');
       const invMats = [];
       for (const id of Object.keys(ITEMS)) {
         if (ITEMS[id].maxStack > 1 && player.countItem(id) > 0) invMats.push(id);
@@ -2339,12 +2373,12 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         ? inEntries.map(([id, need]) => {
             const inB = st.inBuf[id] || 0;
             const have = player.countItem(id);
-            return `<span class="m-chip">${ITEMS[id].icon} ${ITEMS[id].name}: ${inB} buffered (uses ${need}/craft)</span>` +
+            return `<span class="m-chip" data-tip-item="${id}">${ITEMS[id].icon} ${ITEMS[id].name}: ${inB} buffered (uses ${need}/craft)</span>` +
               (have > 0 ? `<button class="m-btn" data-dep="${id}">+ Deposit (${Math.min(have, 10)})</button>` : '');
           }).join('')
         : '<span class="m-chip">Automatic extraction (no input required)</span>';
       const outs = Object.entries(st.outBuf).filter(([, q]) => q > 0);
-      const outHtml = outs.map(([id, q]) => `<span class="m-chip">${ITEMS[id].icon} ${ITEMS[id].name} ×${q}</span>`).join('');
+      const outHtml = outs.map(([id, q]) => `<span class="m-chip" data-tip-item="${id}">${ITEMS[id].icon} ${ITEMS[id].name} ×${q}</span>`).join('');
       html = `
         <div class="m-sec">
           <h4>Production Progress ${TOOLS[b.type]?.water && !atWater(b) ? `· THE WHEEL IS STILL (Build it within ${WHEEL_REACH} m of a stream, pool or lake)` : localGrid && localGrid.eff <= 0 ? '· NO ELECTRICITY (Connect ⚡ Generator or 🔌 Pole ≤ 20 m)' : st.overclocked ? '· ✦ +35% MANA OVERCLOCK' : ''}</h4>
