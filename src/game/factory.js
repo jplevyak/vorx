@@ -172,6 +172,15 @@ export function setRecipe(b, id) {
 
 export const STORAGE_CAP = 500;
 
+// Take what a machine has ready, or what lies on a belt, as when something the next machine will not have holds up the rest.
+// add(id, n) gives back how many did not fit, and those stay. Returns { id: how many were taken }
+export function takeOut(st, add) {
+  const got = {}, take = (id, n) => { const rem = add(id, n); if (n > rem) got[id] = (got[id] || 0) + n - rem; return rem; };
+  for (const [id, n] of Object.entries(st.outBuf)) { if (n <= 0) continue; const rem = take(id, n); if (rem > 0) st.outBuf[id] = rem; else delete st.outBuf[id]; }
+  st.items = st.items.filter((it) => take(it.id, 1) > 0);
+  return got;
+}
+
 export function bufTotal(buf) {
   let n = 0;
   for (const k in buf) n += buf[k] || 0;

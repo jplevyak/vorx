@@ -16,7 +16,7 @@ import { AUGMENTS, AUG_LIST, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS } from '../ga
 import { SKILL_DEFS, MAX_SKILL_LVL, xpForLevel } from '../game/skills.js';
 import { SLOT_COUNT, SLOTS_PER_BAR, HOTBAR_PAGES, BUILD_HOTBAR_PAGES } from '../game/player.js';
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, costsOf } from '../game/buildings.js';
-import { MACHINE_RECIPES, TOOLS, WHEEL_REACH, atWater, ensureMachineState, getRecipe, setRecipe, unwired } from '../game/factory.js';
+import { MACHINE_RECIPES, TOOLS, WHEEL_REACH, atWater, ensureMachineState, getRecipe, setRecipe, takeOut, unwired } from '../game/factory.js';
 import { FED, MEALS } from '../game/hunger.js';
 import { JUICE, WET } from '../game/thirst.js';
 import { CARRY, fits, room } from '../game/carriers.js';
@@ -2017,14 +2017,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         onMachineChanged?.();
       }
     } else if (btn.dataset.collectAll) {
-      const parts = [];
-      for (const [id, qty] of Object.entries(st.outBuf)) {
-        if (qty <= 0) continue;
-        const rem = player.addItem(id, qty);
-        const got = qty - rem;
-        if (got > 0) parts.push(`+${got} ${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id}`);
-        if (rem <= 0) delete st.outBuf[id]; else st.outBuf[id] = rem;
-      }
+      const parts = Object.entries(takeOut(st, player.addItem)).map(([id, n]) => `+${n} ${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id}`);
       if (parts.length) player.showLoot(parts.join(' · '));
       else player.setStatus('Inventory full!', 1.2);
       lastMachHtml = '';
@@ -2044,6 +2037,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     const btn = (n, label, cls) => `<button class="m-btn ${cls}" data-make="${r.id}" data-times="${n}" ${player.hasIngredients(r.cost, n) ? '' : 'disabled'}>${label}</button>`;
     return `<div class="craft-row" data-make-id="${r.id}"><div class="cr-ico">${out.icon}</div><div><div class="cr-name">${out.name}${r.count > 1 ? ` ×${r.count}` : ''}</div><div class="cr-desc">${r.desc}</div><div class="cr-cost">${costs}</div></div><div class="cr-btns">${btn(1, 'Make', 'primary')}${btn(5, '×5', '')}</div></div>`;
   }).join('');
+
+  const takeBtn = (n) => `<div class="m-row"><button class="m-btn primary" data-collect-all="1" ${n ? '' : 'disabled'}>Take Items</button></div>`;
 
   function syncMachine(grid) {
     if (!openMachine) return;
@@ -2340,11 +2335,11 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     } else if (b.type === 'splitter') {
       const buf = Object.entries(st.outBuf).filter(([, q]) => q > 0);
       const chips = buf.map(([id, q]) => `<span class="m-chip" data-tip-item="${id}">${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id} ×${q}</span>`).join('');
-      html = `<div class="m-sec"><h4>Conveyor Splitter (1 IN → 3 OUT Round-Robin)</h4><div class="m-row">${chips || '<span class="m-chip">Buffer empty — connect 1 IN belt &amp; up to 3 OUT belts</span>'}</div></div>`;
+      html = `<div class="m-sec"><h4>Conveyor Splitter (1 IN → 3 OUT Round-Robin)</h4><div class="m-row">${chips || '<span class="m-chip">Buffer empty — connect 1 IN belt &amp; up to 3 OUT belts</span>'}</div>${takeBtn(buf.length)}</div>`;
     } else if (b.type === 'conveyor') {
       const cap = Math.max(3, Math.floor((b.length || 3.0) / 0.95));
       const items = st.items.map((it) => `<span class="m-chip" data-tip-item="${it.id}">${ITEMS[it.id]?.icon || ''} ${ITEMS[it.id]?.name || it.id}</span>`).join('');
-      html = `<div class="m-sec"><h4>Belt Cargo (${st.items.length}/${cap})</h4><div class="m-row">${items || '<span class="m-chip">Empty — transports items from OUT port to IN port</span>'}</div></div>`;
+      html = `<div class="m-sec"><h4>Belt Cargo (${st.items.length}/${cap})</h4><div class="m-row">${items || '<span class="m-chip">Empty — transports items from OUT port to IN port</span>'}</div>${takeBtn(st.items.length)}</div>`;
     } else if (b.type === 'storage') {
       const stored = Object.entries(st.outBuf).filter(([, q]) => q > 0);
       const chips = stored.map(([id, q]) => `<span class="m-chip" data-tip-item="${id}">${ITEMS[id]?.icon || ''} ${ITEMS[id]?.name || id} ×${q}</span>`).join('');

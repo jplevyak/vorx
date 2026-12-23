@@ -22,7 +22,7 @@ import { SANCTUM_RECIPES } from '../src/game/sanctums.js';
 import { PREY, alarm, hurtPrey, newPrey, posePrey, preyDamage, stepPrey } from '../src/game/prey.js';
 import { BOATS, boatQ, driveBoat, onBoat, stepBoat } from '../src/game/boats.js';
 import {
-  TOOLS, nightPower, setRecipe, unwired, atWater, partOf, POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, tickFactory, windYield,
+  TOOLS, nightPower, setRecipe, unwired, atWater, partOf, POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, takeOut, tickFactory, windYield,
 } from '../src/game/factory.js';
 import { setHarvestedList, validateSaveData } from '../src/engine/save.js';
 import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.js';
@@ -2084,6 +2084,22 @@ describe('weapon oils', () => {
     for (let i = 0; i < 81; i++) p.tick(1, {}); assert.equal(s.oil, null);
     for (const bad of [undefined, null, { id: 'berries', rem: 9 }, { id: 'oil_ember', rem: 'x' }, { id: 'oil_ember', rem: -1 }]) assert.equal(cleanOil(bad, ITEMS), null);
     assert.equal(cleanOil({ id: 'oil_ember', rem: 1e9 }, ITEMS).rem, 180);
+  });
+});
+
+describe('a jammed belt', () => {
+  it('runs again once what lies on it is taken off', () => {
+    const at = (id, type, x) => { const b = { id, type, x, y: 0, z: 0, rot: 0 }; ensureMachineState(b); return b; };
+    const crate = at('c', 'storage', 0), smelter = at('s', 'smelter', 12), belt = Object.assign(at('b', 'conveyor', 6), { fromId: 'c', toId: 's', length: 6, pts: [[3, 0, 0], [6, 0, 0], [9, 0, 0]] }), all = [crate, smelter, belt];
+    smelter.state.recipe = 's_copper'; belt.state.items = [{ id: 'coal', t: 0.9 }, { id: 'coal', t: 0.6 }]; crate.state.outBuf = { ore_copper: 4 };
+    const run = () => { for (let i = 0; i < 200; i++) tickFactory(all, 0.1); }; run();
+    assert.ok(belt.state.items.some((i) => i.id === 'coal') && belt.state.items.some((i) => i.id === 'ore_copper') && !smelter.state.inBuf.ore_copper, 'the coal holds up the copper');
+    const pack = {}, coal = belt.state.items.filter((i) => i.id === 'coal').length, got = takeOut(belt.state, (id, n) => { pack[id] = (pack[id] || 0) + n; return 0; });
+    assert.deepEqual(got, pack); assert.equal(got.coal, coal); assert.equal(belt.state.items.length, 0); crate.state.outBuf = { ore_copper: 4 }; run(); assert.ok(smelter.state.inBuf.ore_copper > 0);
+  });
+  it('keeps what does not fit in the pack', () => {
+    const st = { outBuf: { wood: 5 }, items: [{ id: 'stone', t: 1 }, { id: 'coal', t: 0.5 }] };
+    assert.deepEqual(takeOut(st, (id, n) => (id === 'wood' ? 2 : id === 'coal' ? n : 0)), { wood: 3, stone: 1 }); assert.deepEqual(st, { outBuf: { wood: 2 }, items: [{ id: 'coal', t: 0.5 }] });
   });
 });
 
