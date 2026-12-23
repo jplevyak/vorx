@@ -682,7 +682,7 @@ export function createPlayer() {
     }
 
     if (inWater) {
-      const o2Mult = (state.skillBonuses.o2DrainMult || 1) * (1 - foodFx('o2Save'));
+      const o2Mult = (state.skillBonuses.o2DrainMult || 1) * (1 - foodFx('o2Save')) * (1 - (state.augBonuses.o2Save || 0));
       state.oxygen = max0(state.oxygen - 4.2 * o2Mult * dt);
       if (state.oxygen <= 0) {
         state.health = max0(state.health - 9 * dt);

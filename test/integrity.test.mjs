@@ -73,6 +73,7 @@ import { approach, createRaids, crossed, findBases, reckon, report, undaunted } 
 import { MAX_BEDS, readBeds, useBed, wakeIn, wakeText } from '../src/game/beds.js';
 import { SWIM, computeSkillBonuses } from '../src/game/skills.js';
 import { HUNTERS, anger, notice, patrol, poseHunter, rouse, stepHunter } from '../src/game/sharks.js';
+import { REEF, REEF_KINDS, heed, poseReef, reefPos, startle, stepReef, stir, tucked } from '../src/game/reeflife.js';
 import { FRUITS, REGROW, TREE_SHAPES, canPick, createOrchard, fruitsAt } from '../src/world/fruits.js';
 import { meshFruit, meshFruitTree } from '../src/world/fruitMeshes.js';
 import { GROW, createPlanting, seedKind } from '../src/world/planting.js';
@@ -106,7 +107,7 @@ describe('Item, recipe, building, and drop reference integrity', () => {
     assert.equal(at({ type: 'campfire' }), 'hand,fire'); assert.equal(at({ type: 'campfire', out: true }), 'hand');
     assert.equal(at({ type: 'workbench' }), 'hand,bench'); assert.equal(at({ type: 'campfire', x: 20 }), 'hand');
     // from bare hands, the fire and the bench can both be built, and then everything they make
-    const got = new Set(['frond', 'stone', 'fiber', 'feather', 'raw_meat', 'hide', 'sinew', 'bone', 'antler', 'berries', 'raw_fish', 'raw_crab', 'raw_lobster', 'coconut', 'papaya', 'latex', 'shell_whelk']), up = new Set(['hand']);
+    const got = new Set(['frond', 'stone', 'fiber', 'feather', 'raw_meat', 'hide', 'sinew', 'bone', 'antler', 'berries', 'raw_fish', 'raw_crab', 'raw_lobster', 'raw_octopus', 'raw_cuttlefish', 'coconut', 'papaya', 'latex', 'shell_whelk']), up = new Set(['hand']);
     const can = (cost) => Object.keys(cost).every((id) => got.has(id));
     for (let i = 0; i < 12; i++) {
       for (const r of RECIPES) if (up.has(r.at || 'hand') && can(r.cost)) got.add(r.out);
@@ -1910,7 +1911,7 @@ describe('hunting and gathering in the sea', () => {
     return { ci, cj, ...drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj)) };
   };
   it('puts crabs, lobsters, shells and hunters in the sea, and lets them be found', () => {
-    let deep = 0, crabs = 0, hunters = 0;
+    let deep = 0, crabs = 0, hunters = 0; const den = [0, 0, 0];
     for (const [ci, cj] of [[1, 0], [0, 1], [-1, -1], [2, 2]]) {
       const w = chunk(ci, cj); for (const L of w.shells) for (let i = 0; i < L.n; i++) if (L.data[i * 12 + 1] < -1) deep++;
       const c = { ci, cj, shells: w.shells, crawl: w.crawl.map((data) => ({ data })) };
@@ -1918,7 +1919,12 @@ describe('hunting and gathering in the sea', () => {
       if (w.crawl[0].length) { crabs++; const p = crawlPos(w.crawl[0], 0, 40, CRAB_GAIT), f = fishOnLine([c], 40, [p[0], p[1] + 2, p[2]], [0, -1, 0], 6, 0.4); assert.equal(f?.item, 'raw_crab'); assert.ok(Math.hypot(p[0] - w.crawl[0][0], p[2] - w.crawl[0][2]) < 1.5 && Math.abs(p[1] - w.crawl[0][1]) < 2); }
       for (const f of w.fauna) if (HUNTERS[f.kind]) { hunters++; const D = { reefShark: w.sharks, greatWhite: w.whites, barracuda: w.barras[0], chevron: w.barras[1] }[f.kind]; assert.equal(D[f.instIdx * 8], Math.fround(f.ax)); assert.notEqual(f.kind, 'greatWhite', 'none among the home islands'); }
     }
-    assert.ok(deep > 50 && crabs > 0 && hunters > 0);
+    for (const w of [chunk(1, 0), chunk(-1, -1)]) for (const f of w.fauna) if (REEF[f.kind]) {
+      const k = REEF_KINDS.indexOf(f.kind), D = w.den[k], j = f.instIdx * 8; den[k]++;
+      assert.deepEqual([...poseReef(f, null, new Float32Array(8))], [...D.slice(j, j + 8)], f.kind); assert.ok(f.ay < -3.5, `${f.kind} ${f.ay}`);
+      for (let t = 0; t < 40; t += 4) { const p = reefPos(f, t); assert.ok(p[1] < -3 && landH(p[0], p[2]) < p[1] + 0.1, `${f.kind} is in the ground`); if (k === 1) assert.ok(p[1] - landH(p[0], p[2]) < 0.8); }
+    }
+    assert.ok(deep > 50 && crabs > 0 && hunters > 0 && den.every((n) => n > 0), `${den}`);
   });
   it('makes a better swimmer of one who swims: slow at first, then faster and longer of breath', () => {
     const at = (lvl) => computeSkillBonuses({ swimming: { lvl } }), breath = (l) => 100 / (4.2 * at(l).o2DrainMult), sprint = (l) => SWIM.fast * at(l).swimSpeedMult;
@@ -1926,6 +1932,41 @@ describe('hunting and gathering in the sea', () => {
     assert.ok(Math.abs(SWIM.speed * at(25).swimSpeedMult - 6.5) < 0.1);
     for (const [l, secs] of [[0, 24], [10, 29], [25, 38], [50, 67]]) assert.ok(Math.abs(breath(l) - secs) < 1, `breath at ${l}: ${breath(l)}`);
     assert.ok(sprint(0) > HUNTERS.reefShark.speed && sprint(0) < HUNTERS.barracuda.speed && sprint(15) > HUNTERS.greatWhite.speed);
+  });
+});
+
+describe('morays, octopuses and cuttlefish', () => {
+  const FLOOR = -10, still = () => 0.5;
+  const env = (o = {}) => ({ dt: 1 / 60, t: 0, pv: 0, x: 0, y: FLOOR + 0.3, z: 0, wet: true, bold: true, clear: (x, y) => y > FLOOR - 0.05, floor: () => FLOOR, ...o });
+  const eel = () => ({ kind: 'moray', ax: 0, ay: FLOOR + 0.2, az: 0, R: 1, ph: 0, spd: 0.2, sz: 1, sd: 0.3 });
+  const run = (f, e, secs, seen = () => {}) => { const out = { bite: 0, ink: 0, home: 0 }; for (let i = 0; i < secs * 60; i++) { e.t = i / 60; if (!f.ai) { if (!heed(f, e.t, e)) continue; const w = stir(f, e.t, e, still); if (w) out[w]++; } const w = stepReef(f, f.ai, e, still); if (w) out[w]++; if (w === 'home') f.ai = null; seen(f, e.t, w); } return out; };
+  it('has a moray warn, strike and hide, and leave alone who keeps off or comes from behind', () => {
+    let first = 0, hid = false; const f = eel(), r = run(f, env({ x: 2 }), 12, (q, t, w) => { if (w === 'bite') first ||= t; hid ||= tucked(q); });
+    assert.ok(first > 0.9 && first < 2, `first bite after ${first} s`); assert.ok(r.bite >= 2 && r.bite <= 6 && hid, `${r.bite} bites`);
+    assert.equal(run(eel(), env({ x: 4 }), 5).bite, 0); assert.equal(run(eel(), env({ x: -1.4 }), 5).bite, 0); assert.equal(run(eel(), env({ x: 2, bold: false }), 5).bite, 0);
+    const g = eel(); run(g, env({ x: 2 }), 0.5); assert.equal(run(g, env({ x: 9 }), 6).home, 1); assert.equal(g.ai, null);
+    const h = eel(); startle(h, 0, env({ x: 5 })); run(h, env({ x: 5 }), 1); assert.ok(tucked(h), 'hurt from afar, it hides'); run(h, env({ x: 5 }), 2); assert.ok(tucked(h)); run(h, env({ x: 5 }), 6); assert.ok(!tucked(h));
+  });
+  it('has an octopus flee in ink, settle elsewhere and fade into the ground, and lets the slow come nearer', () => {
+    const octo = () => ({ kind: 'octopus', ax: 0, ay: FLOOR, az: 0, R: 0, ph: 0, spd: 0, sz: 1, sd: 0.3 });
+    assert.ok(!heed(octo(), 0, env({ x: 2.2 })) && heed(octo(), 0, env({ x: 2.2, pv: 7 })) && !heed(octo(), 0, env({ x: 1, wet: false })));
+    const f = octo(), r = run(f, env({ x: 1 }), 15); assert.equal(r.ink, 1); assert.equal(r.home, 1); assert.equal(f.ai, null);
+    assert.ok(f.ax < -5 && f.ax > -15 && f.ay === FLOOR, `${f.ax} ${f.ay}`); assert.equal(poseReef(f, null, new Float32Array(8))[3], 0);
+    assert.equal(startle(f, 0, env({ x: f.ax + 1 }), still), f.ink > 0 ? null : 'ink');
+    const c = octo(); let far = 0; for (let k = 0; k < 40; k++) { const p = reefPos(c, 0); run(c, env({ x: p[0] + 1, z: p[2] }), 3); far = Math.max(far, Math.hypot(reefPos(c, 0)[0], reefPos(c, 0)[2])); } assert.ok(far < 60, `chased ${far} m off`);
+  });
+  it('has cuttlefish back away facing you, and go home when you have gone', () => {
+    const f = { kind: 'cuttlefish', ax: 0, ay: FLOOR + 1.5, az: 0, R: 3, ph: 0, spd: 0.14, sz: 1, sd: 0.3 }, e = env({ x: 4.2, y: FLOOR + 1.5 });
+    assert.ok(heed(f, 0, e)); assert.equal(stir(f, 0, e, still), 'ink'); for (let i = 0; i < 60; i++) stepReef(f, f.ai, e, still);
+    assert.ok(f.ai.x < -1 && Math.cos(f.ai.yaw) > 0.8, 'facing where it came from'); assert.ok(poseReef(f, f.ai, new Float32Array(8))[3] < -1);
+    assert.equal(run(f, env({ x: 90 }), 30).home, 1);
+  });
+  it('gives food, ink and a use for it', () => {
+    for (const k of REEF_KINDS) { assert.ok(FAUNA[k]); for (const id in REEF[k].drops) assert.ok(ITEMS[id], id); }
+    for (const id of ['octopus', 'cuttlefish']) assert.equal(RECIPES.find((r) => r.cost[`raw_${id}`])?.out, `cooked_${id}`);
+    assert.ok(AUGMENTS.tat_ink.cost.ink_sac); assert.equal(computeAugmentBonuses({ tattoo1: 'tat_ink' }).o2Save, 0.25);
+    const breath = (aug) => { const p = createPlayer(); p.state.augBonuses = computeAugmentBonuses(aug); p.state.oxygen = 100; for (let i = 0; i < 100; i++) p.tick(0.1, { inWater: true }); return 100 - p.state.oxygen; };
+    assert.ok(Math.abs(breath({ tattoo1: 'tat_ink' }) / breath({}) - 0.75) < 0.01);
   });
 });
 

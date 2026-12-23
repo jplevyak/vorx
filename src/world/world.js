@@ -12,6 +12,7 @@ import {
 import { wrecksNear } from './wrecks.js';
 import { caveCuts, cavesNear } from './caves.js';
 import { HUNTERS } from '../game/sharks.js';
+import { REEF, REEF_KINDS } from '../game/reeflife.js';
 import { fbm2, hash2u, landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone, isleWay } from './terrain.js';
 import { inOutcrop, outcropCuts, outcropsNear } from './outcrops.js';
 import { ARCHIPELAGO_R } from './rings.js';
@@ -1186,7 +1187,7 @@ export function* makeChunk(D, T, ci, cj) {
   // those that can turn on you: beside its place in the drawing list, each is an animal with health
   const hunters = [], hunt = (kind, arr) => {
     for (let i = 0; i < arr.length; i += 8) {
-      const [ax, ay, az, R, ph, spd, sz, sd] = arr.slice(i, i + 8), id = `${kind}:${ci}:${cj}:${i / 8}`, P = HUNTERS[kind];
+      const [ax, ay, az, R, ph, spd, sz, sd] = arr.slice(i, i + 8), id = `${kind}:${ci}:${cj}:${i / 8}`, P = HUNTERS[kind] || REEF[kind];
       if (isHarvested(id)) { arr[i + 6] = 0; continue; }
       hunters.push({ id, name: P.name, type: 'fauna', kind, variant: 0, instIdx: i / 8, ax, ay, az, R, ph, spd, sz, sd, hp: P.hp, maxHp: P.hp, drops: { ...P.drops }, dead: false });
     }
@@ -1268,6 +1269,40 @@ export function* makeChunk(D, T, ci, cj) {
       n++;
     }
   }
+
+  // --- morays under stones, octopuses on open ground, cuttlefish in twos and threes just above it (game/reeflife.js)
+  cs(49);
+  const den = [[], [], []], SHALLOW = -22; // where there is such ground, within easy reach of a breath
+  const bedAt = (x, y, z) => { // the seabed near height y: up to 0.9 m above it and 1.4 m below
+    if (Dw(x, y + 0.9, z) > 0) return null;
+    let a = y + 0.9; while (a > y - 1.4 && Dw(x, a, z) <= 0) a -= 0.15;
+    return a > y - 1.4 ? a + 0.075 : null;
+  };
+  const doors = stones.filter((q) => q[3] > 0.45 && q[3] < 1.7 && q[1] < -4 && inC(q[0], q[2]));
+  for (let n = 0, tries = 0; n < 5 && tries < 160 && doors.length; tries++) {
+    const q = doors[rnd() * doors.length | 0], sz = rr(0.85, 1.25), yaw = rnd() * TAU, c = cos(yaw), s = sin(yaw), pitch = rr(0.12, 0.4);
+    const out = 0.5 * q[3], R = 0.45 * q[3] + rr(0.45, 0.62) * sz, bed = bedAt(q[0] + c * q[3] * 0.95, q[1], q[2] + s * q[3] * 0.95);
+    if (bed === null || bed > q[1] + 0.35 * q[3]) continue; // from under the stone, not out of its top
+    const x = q[0] + c * out, y = bed + 0.12 * sz, z = q[2] + s * out, far = R + 0.5; let ok = true;
+    for (let d = q[3] * 0.6 + 0.2; d < far && ok; d += 0.2) { // room for its neck
+      const px = x + c * d, pz = z + s * d, py = y + sin(pitch) * d;
+      ok = Dw(px, py, pz) < -0.02 && !stones.some((o) => o !== q && hypot(o[0] - px, o[1] - py, o[2] - pz) < o[3] * 0.9 + 0.1);
+    }
+    for (let i = 0; i < den[0].length && ok; i += 8) ok = hypot(den[0][i] - x, den[0][i + 2] - z) > 8;
+    if (ok) { den[0].push(x, y, z, R, yaw, pitch, sz, min(rnd(), 0.999)); n++; }
+  }
+  for (let n = 0, tries = 0, want = rnd() * 4 | 0; n < want && tries < 400 && nCore; tries++) {
+    const i = pickV(), x = T.wp[i], y = T.wp[i + 1], z = T.wp[i + 2], sz = rr(0.8, 1.2);
+    if (T.wn[i + 1] < 0.9 || !inC(x, z) || y > -4 || (tries < 280 && y < SHALLOW) || stones.some((q) => hypot(q[0] - x, q[2] - z) < q[3] + 0.4 * sz && abs(q[1] - y) < 2)) continue;
+    const bed = bedAt(x, y, z); if (bed === null) continue;
+    den[1].push(x, bed, z, 0, rnd() * TAU, 0, sz, min(rnd(), 0.999)); n++;
+  }
+  if (rnd() < 0.6) for (let tries = 0; !den[2].length && tries < 80 && nCore; tries++) {
+    const i = pickV(), x = T.wp[i], y = T.wp[i + 1] + rr(1.1, 1.8), z = T.wp[i + 2], R = rr(1.8, 3.4), dir = rnd() < 0.5 ? 1 : -1, ph = rnd() * TAU;
+    if (!inC(x, z) || y > -4 || (tries < 60 && y < SHALLOW) || !ovalClear(x, y, z, R + 0.4, 0.7, 0.35, 0.5)) continue;
+    for (let k = 0, cnt = 2 + (rnd() * 2 | 0); k < cnt; k++) den[2].push(x, y + rr(-0.15, 0.15), z, R * rr(0.92, 1.1), ph + k * 1.7 / R * dir, dir * 0.42 / R, rr(0.7, 1.05), min(rnd(), 0.999));
+  }
+  for (const [k, kind] of REEF_KINDS.entries()) hunt(kind, den[k]);
 
   // --- jellyfish: schools (blooms) of small ones + larger solitary ones
   const jellies = [];
@@ -1879,6 +1914,7 @@ export function* makeChunk(D, T, ci, cj) {
     dolphins: new Float32Array(dolphins),
     tunas: new Float32Array(tunas),
     crawl: crawl.map((c) => new Float32Array(c)),
+    den: den.map((d) => new Float32Array(d)),
     barras: barras.map((b) => new Float32Array(b)),
     turtles: turtles.map((t) => new Float32Array(t)),
     reef: reef.map((t) => new Float32Array(t)),

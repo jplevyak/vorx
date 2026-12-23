@@ -6,6 +6,7 @@ import { LV, SHADOW, AA, WATER, RAYN } from "../engine/quality.js";
 import { YTOP, SWELL_Q, SWELL, KS, CHK, NY, VS, OY, SURF_R, SURF_S } from "../engine/math.js";
 import { ARCHIPELAGO_R, RING_R } from "../world/rings.js";
 import { clawFrame } from "../world/crawlers.js";
+import { ARM } from "../world/reefmesh.js";
 import { KINDS, GAIT, creatureBones } from '../world/creatures.js';
 import { BIRDS, hipOf } from "../world/birds.js";
 import { W_SKYCLOUDS } from "./clouds.js";
@@ -2307,6 +2308,115 @@ fn crawlSea(i: VS, K: i32) -> vec4f {
 }
 @fragment fn fsCrab(i: VS) -> @location(0) vec4f { return crawlSea(i, 0); }
 @fragment fn fsLobster(i: VS) -> @location(0) vec4f { return crawlSea(i, 1); }
+// ---- morays, octopuses and cuttlefish: part codes in aux, see world/reefmesh.js; rows and moods from game/reeflife.js
+fn seaOut(i: VI, p: vec3f, n: vec3f) -> VS { var o: VS; o.cp = g.vp * vec4f(p, 1.); o.wp = p; o.n = n; o.op = i.p; o.sd = i.b.w; o.tip = i.n.w; return o; }
+fn faceTo(yaw: f32, pitch: f32) -> Frame {
+  var f: Frame; f.T = vec3f(cos(yaw) * cos(pitch), sin(pitch), sin(yaw) * cos(pitch));
+  f.S = normalize(cross(vec3f(0., 1., 0.), f.T)); f.U = cross(f.T, f.S); return f;
+}
+// where the middle of a moray's body runs, s along it from the door, E how much of it is out: sideways and up
+fn eelBend(s: f32, E: f32, sd: f32, calm: f32) -> vec2f {
+  let t = g.cam.w; let q = ss(0., .7, s);
+  return vec2f(q * calm * (.055 * sin(t * .9 + sd * 20. - s * 2.4) + .02 * sin(t * 2.1 + sd * 9.)) + .10 * sin(s * 5. + sd * 6.) * ss(0., .3, s) * ss(E, E - .5, s),
+    .10 * ss(0., 1., s / max(E, .3)) * ss(.2, .6, E) + q * calm * .018 * sin(t * 1.3 + sd * 31.));
+}
+@vertex fn vsMoray(i: VI) -> VS {
+  let sz = i.b.z; let E = i.a.w / sz; let gape = floor(i.b.w) / 31.; let sd = fract(i.b.w); let f = faceTo(i.b.x, i.b.y); let c = round(i.n.w * 127.);
+  var l = i.p; var n = i.n.xyz; let calm = 1. - ss(.15, .8, gape);
+  // it breathes with its mouth, and opens it wide when it means it
+  let open = .13 + .09 * sin(g.cam.w * 1.7 + sd * 20.) * calm + .62 * gape; let H = vec3f(-.185, -.014, 0.);
+  if ((c < -.5 && c > -30.5) || c == -41.) { let k = select(ss(0., .35, (-c - 1.) / 29.), 1., c == -41.); l = H + rotv(l - H, vec3f(0., 0., -1.), open * k); n = rotv(n, vec3f(0., 0., -1.), open * k); }
+  else if (l.x > -.2 && c > -1.) { let k = ss(-.24, -.12, l.x) * open * .28; l = H + rotv(l - H, vec3f(0., 0., 1.), k); n = rotv(n, vec3f(0., 0., 1.), k); }
+  else if (c == -40.) { let k = open * .28; l = H + rotv(l - H, vec3f(0., 0., 1.), k); }
+  let s = E + l.x; let q = max(s, -.12); let thin = ss(-.14, .02, s); // what is still in the hole is drawn in to a point
+  let b = eelBend(q, E, sd, calm); let b2 = eelBend(q + .02, E, sd, calm); let d = (b2 - b) / .02;
+  let T = normalize(f.T + f.S * d.x + f.U * d.y); let S = normalize(cross(vec3f(0., 1., 0.), T)); let U = cross(T, S);
+  return seaOut(i, i.a.xyz + (f.T * q + f.S * b.x + f.U * b.y + (U * l.y + S * l.z) * thin) * sz, T * n.x + U * n.y + S * n.z);
+}
+@vertex fn vsOctopus(i: VI) -> VS {
+  let t = g.cam.w; let sz = i.b.z; let jet = i.a.w; let sd = fract(i.b.w); let f = faceTo(i.b.x, i.b.y); let c = round(i.n.w * 127.);
+  var l = i.p; var n = i.n.xyz;
+  if (c > .5 && c < 112.5) {
+    let k = floor((c - 1.) / 14.); let j = c - 1. - 14. * k; let az = (k + .5) / ${ARM.n.toFixed(1)} * TAU; let h = hs(k * 3.7 + sd * 11.);
+    let d = vec3f(cos(az), 0., sin(az)); let step = ${ARM.len.toFixed(3)} / 13.; let off = l - (d * (${ARM.root.toFixed(3)} + step * j) + vec3f(0., ${ARM.y.toFixed(3)}, 0.));
+    // on the ground it winds outwards and curls up at the end; as it shoots off, all eight trail behind it
+    let turn = (select(-1., 1., h > .5) * (.55 + .9 * h)) * .055; let lazy = .020 * sin(t * .55 + k * 2.4 + sd * 30.);
+    var C = vec3f(d.x * ${ARM.root.toFixed(3)}, ${ARM.y.toFixed(3)}, d.z * ${ARM.root.toFixed(3)}); var a = az; var D = d; let e = ss(0., .9, jet);
+    for (var m = 0.; m < j; m += 1.) {
+      a += turn * m * .42 + lazy * m * .5;
+      let lift = select(0., .55 * max(sin(t * .7 + h * 40.), 0.) * (m - 6.) / 7., m > 6. && h > .45);
+      let rest = vec3f(cos(a), select(-.42, .0, m > 3.) + lift, sin(a));
+      let trail = vec3f(1., .10 * sin(t * 7. - m * .7 + k), 0.) + d * (.34 - .05 * m);
+      D = normalize(mix(rest, trail, e)); C += D * step;
+    }
+    C.y = max(C.y, mix(.036 * (1. - .06 * j), C.y, e));
+    let S = normalize(cross(D, vec3f(.01, 1., 0.))); let U = cross(S, D); let P0 = vec3f(-d.z, 0., d.x);
+    let r = dot(off, P0); l = C + S * r + U * off.y; n = S * dot(n, P0) + U * n.y + D * dot(n, d);
+  } else {
+    let back = ss(-.05, -.25, l.x); let puff = 1. + back * (.045 * sin(t * 1.5 + sd * 20.) + .10 * sin(t * 9.) * jet);
+    l.y = .15 + (l.y - .15) * puff * mix(1., .84, jet * back); l.z *= puff * mix(1., .86, jet * back); l.x *= mix(1., 1.12, jet * back);
+    l.y -= (1. - jet) * back * .035 * (1. + sin(t * .8 + sd * 9.)); // it sags a little
+  }
+  return seaOut(i, i.a.xyz + (f.T * l.x + f.U * l.y + f.S * l.z) * sz, f.T * n.x + f.U * n.y + f.S * n.z);
+}
+@vertex fn vsCuttle(i: VI) -> VS {
+  let t = g.cam.w; let sd = fract(i.b.w); let c = round(i.n.w * 127.); var f: Frame; var jet = 0.;
+  if (i.a.w < 0.) { f = faceTo(i.b.x, i.b.y); f.P = i.a.xyz; jet = -1. - i.a.w; }
+  else { f = oval(i.a, t * i.b.y + i.b.x, sign(i.b.y), .7, .3, 2., i.b.w * 6., .05); } // CUT in game/reeflife.js
+  var l = i.p; var n = i.n.xyz;
+  if (c > 117.5) { // the frill ripples from front to back
+    let e = (c - 118.) / 4.; let w = t * 5.5 + l.x * 26. + sign(l.z) * .6 + sd * 20.; l.y += e * .030 * sin(w) * (1. - .6 * jet); l.z *= 1. - .22 * e * jet; n = normalize(vec3f(-.8 * e * cos(w), 1., 0.));
+  } else if (c > .5) {
+    let k = floor((c - 1.) / 14.); let j = (c - 1. - 14. * k) / 13.; let q = j * j;
+    l.y += q * (.020 * sin(t * 1.4 + k * 1.9 + sd * 20.) + .05 * jet); l.z += q * .016 * sin(t * 1.1 + k * 2.7 + sd * 13.) * (1. - jet); l.z *= 1. - .45 * jet * j;
+  }
+  return seaOut(i, f.P + (f.T * l.x + f.U * l.y + f.S * l.z) * i.b.z, f.T * n.x + f.U * n.y + f.S * n.z);
+}
+@fragment fn fsMoray(i: VS) -> @location(0) vec4f {
+  let mot = textureSample(tD, sR, i.op.xy * 3. + i.sd).a; let c = i.tip * 127.; let p = i.op; let sd = fract(i.sd); let kind = fract(sd * 7.3);
+  let v = vor(vec2f(p.x * 15., atan2(p.z, p.y) * 1.9) + sd * 40.); let side = abs(normalize(i.n).y);
+  var alb = mix(vec3f(.16, .24, .06), vec3f(.36, .42, .12), mot);                                                                 // green
+  if (kind > .40) { alb = mix(vec3f(.10, .055, .025), vec3f(.80, .68, .42), ss(.10, .26, v.y - v.x) * (.75 + .4 * mot)); }          // honeycomb of pale lines
+  if (kind > .40) { alb = mix(vec3f(.78, .66, .40), alb * .35, ss(.05, .15, v.y - v.x)); }
+  if (kind > .72) { alb = mix(vec3f(.34, .22, .11) * (.7 + .6 * mot), vec3f(.045, .03, .02), ss(.42, .30, v.x)); }                  // brown with dark blotches
+  alb = mix(alb, alb * 1.35 + .02, step(117., c) * ss(119.5, 121.5, c)); alb *= mix(1., .75, step(117., c));
+  // the roof and floor of the mouth
+  let inside = select(ss(.0, -.4, i.n.y) * step(-.19, p.x) * step(p.y, .012), ss(.3, .7, i.n.y), c < -.5 && c > -31.) * step(p.x, -.004) * step(-1000., side);
+  alb = mix(alb, vec3f(.42, .20, .17), inside * .85);
+  alb *= 1. - .6 * ss(.016, .006, length(vec2f(p.x + .30, p.y + .005)));                                                          // the hole it breathes out of
+  alb = mix(alb, vec3f(.86, .84, .74), step(c, -35.)); let pupil = ss(.62, .5, length(vec2f(p.x + .072, p.y - .034)) / .0125);
+  alb = mix(alb, mix(vec3f(.75, .70, .50), vec3f(.008), pupil), step(c, -100.));
+  return seaShade(i, alb, .8 + step(c, -100.), .15 * step(-35., c), 0.);
+}
+@fragment fn fsOctopus(i: VS) -> @location(0) vec4f {
+  let mot = textureSample(tD, sR, i.wp.xz * .9).a; let fine = textureSample(tD, sR, i.op.xz * 5. + i.op.y * 3. + i.sd).a; let c = i.tip * 127.; let p = i.op; let sd = fract(i.sd); let hue = floor(i.sd) / 31.;
+  let arm = step(.5, c); let v = vor(p.xz * 34. + p.y * 20.);
+  // hidden it has the colours of the sand and weed about it, in blotches; frightened it goes dark red with pale spots, or white
+  let calm = mix(mix(vec3f(.17, .17, .11), vec3f(.38, .37, .27), ss(.25, .75, mot)), vec3f(.09, .10, .05), ss(.50, .68, fine) * .8) * (.45 + .95 * fine);
+  let wave = ss(-.2, .5, sin(p.x * 14. - g.cam.w * 6. + p.z * 5.));
+  let fear = mix(mix(vec3f(.42, .07, .035), vec3f(.62, .17, .07), fine), vec3f(.88, .76, .66), max(ss(.24, .14, v.x) * .55, (1. - wave) * .35 * hue));
+  var alb = mix(calm, fear, ss(.05, .7, hue)) * (1. - .30 * ss(.25, .05, v.x) * (1. - hue));
+  let k = floor((c - .5) / 14.); let az = (k + .5) / ${ARM.n.toFixed(1)} * TAU; let across = -p.x * sin(az) + p.z * cos(az); let run = p.x * cos(az) + p.z * sin(az);
+  let r = .044 * (1. - .95 * pow(sat((run - ${ARM.root.toFixed(3)}) / ${ARM.len.toFixed(3)}), .8)); let under = arm * ss(.25, -.35, (p.y - ${ARM.y.toFixed(3)}) / max(r, .004));
+  alb = mix(alb, mix(vec3f(.42, .38, .30), vec3f(.80, .68, .60), hue), under * .7);
+  let cup = vec2f((fract(run * 30.) - .5) * 1., (abs(across) / max(r, .004) - .42) * 1.1); alb = mix(alb, alb * 1.4 + .03, under * lineAt(length(cup) - .30, .12) * ss(9., 2., distance(i.wp, g.cam.xyz)));
+  let q = vec2f(p.x - .036, p.y - .171) / .019; let eye = step(c, -100.); // a pupil like a slot
+  alb = mix(alb, mix(vec3f(.80, .58, .22), vec3f(.008), ss(.30, .20, abs(q.y)) * ss(.85, .7, abs(q.x))), eye);
+  return seaShade(i, alb, .7 + eye, .08 * (1. - eye), .1 * arm);
+}
+@fragment fn fsCuttle(i: VS) -> @location(0) vec4f {
+  let mot = textureSample(tD, sR, i.op.xz * 4. + i.sd).a; let c = i.tip * 127.; let p = i.op; let sd = fract(i.sd); let hue = floor(i.sd) / 31.; let t = g.cam.w; let fin = step(117., c);
+  // stripes across the back that wander and flow, faster the more it minds you
+  let warp = (mot - .5) * 1.7 + .5 * sin(p.z * 22. + sd * 9.); let flow = t * .8; let band = sin(p.x * 46. + warp * 2.4 - flow + abs(p.z) * 9.);
+  var alb = mix(vec3f(.30, .15, .08), vec3f(.78, .62, .42), ss(-.35, .45, band)) * (.8 + .35 * mot);
+  let pulse = ss(.1, .9, sin(p.x * 9. + t * 9.)); alb = mix(alb, mix(vec3f(.16, .03, .05), vec3f(.92, .80, .62), pulse), hue * .85);
+  alb = mix(alb, vec3f(.90, .84, .74), ss(-.05, -.6, i.n.y) * .7 * (1. - fin) * ss(.02, -.02, p.y));
+  let arms = step(.5, c) * (1. - fin); alb = mix(alb, mix(vec3f(.46, .30, .16), vec3f(.22, .50, .44), .5 + .5 * sin(p.x * 60. - t * 2.)), arms * .55);
+  alb = mix(alb, vec3f(.62, .74, .72), fin * .5); alb = mix(alb, vec3f(.20, .62, .72), fin * lineAt(c - 119.6, .5) * .8); // a line of blue along the frill
+  let q = vec2f(p.x - .285, p.y - .008) / .027; let eye = step(c, -100.); // a pupil like a W
+  alb = mix(alb, mix(vec3f(.78, .72, .52), vec3f(.008), ss(.20, .10, abs(q.y - .02 - .20 * cos(q.x * 8.))) * ss(.80, .66, abs(q.x))), eye);
+  return seaShade(i, alb, .8 + eye, .35 * (1. - eye), .35 * fin);
+}
 // on land: the body sits on the plane through the ground under its feet
 fn crawlLand(i: VI, K: i32, x: vec2f, T0: vec2f, sz: f32, w: Crawl) -> VS {
   let h = .30 * sz; let S = vec2f(-T0.y, T0.x);
@@ -3165,6 +3275,25 @@ fn quad(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2. - 1.; }
   c = c * T + fogIn(g.cam.xyz, v / d, d, z, g.sun.xyz) * (1. - T);
   al *= mix(.35, 1., T);
   return vec4f(min(max(c * al, vec3f(0.)), vec3f(20.)), al);
+}
+// ink let go under water (game/reeflife.js): a = where and when; b = seed, seconds it lasts, size
+@vertex fn vsInk(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f) -> VO {
+  var o: VO; o.cp = vec4f(0., 0., -1., 1.); let k = f32(vi / 6u); let q = quad(array<u32, 6>(0u, 1u, 2u, 2u, 1u, 3u)[vi % 6u]);
+  let age = g.cam.w - a.w; if (age < 0. || age > b.y) { return o; }
+  let h = h22(vec2f(k * 3.7 + .5, b.x * 77.)); let h2 = h22(vec2f(k * 1.9 + 20., b.x * 53.)); let grow = 1. - exp(-age * 1.5);
+  let an = h.x * TAU; let up = h.y * 2. - 1.; let d = vec3f(cos(an) * sqrt(1. - up * up), up * .7, sin(an) * sqrt(1. - up * up));
+  let p = a.xyz + (d * (.15 + .75 * h2.x) * grow + vec3f(0., .05 * age, 0.)) * b.z; let sz = b.z * (.10 + (.42 + .4 * h2.y) * grow + .04 * age);
+  let turn = h2.x * 6. + age * .15; let r = vec2f(q.x * cos(turn) - q.y * sin(turn), q.x * sin(turn) + q.y * cos(turn));
+  let w = p + (g.right.xyz * r.x + g.up.xyz * r.y) * sz;
+  if (w.y > -.05) { return o; }
+  o.cp = g.vp * vec4f(w, 1.); o.uv = q; o.wp = w; o.pr = vec4f(h.x * 7., .80 * ss(b.y, b.y * .35, age) * ss(0., .15, age) * ss(.15, .7, distance(p, g.cam.xyz)), 0., 0.);
+  return o;
+}
+@fragment fn fsInk(i: VO) -> @location(0) vec4f {
+  let n = textureSample(tD, sR, i.uv * .22 + i.pr.x).a; let r = length(i.uv) + (n - .5) * .55; let al = i.pr.y * ss(.95, .15, r);
+  let z = zone(i.wp); let v = i.wp - g.cam.xyz; let d = length(v); let T = exp(-SIG.g * d);
+  let c = (vec3f(.012, .010, .016) + sunE(i.wp.y, z) * .008) * T + fogIn(g.cam.xyz, v / d, d, z, g.sun.xyz) * (1. - T);
+  return vec4f(c * al, al);
 }
 @vertex fn vsSnow(@builtin(vertex_index) vi: u32, @location(0) a: vec4f) -> VO {
   var o: VO; let q = quad(vi); let t = g.cam.w;

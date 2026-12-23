@@ -43,6 +43,7 @@ import {
 import { meshBeltSeg, meshRuin, meshSanctumForge } from './world/machines.js';
 import { meshDungeon } from './world/masonry.js';
 import { meshCrawler } from './world/crawlers.js';
+import { meshReef } from './world/reefmesh.js';
 import { CREATURES, NESTS, meshCreature } from './world/creatures.js';
 import { meshSwimmer, FISH as FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA as TUNA_K, BARRACUDA, CHEVRON, SHARK as SHARK_K, DOLPHIN as DOLPHIN_K, GREAT_WHITE } from './world/fish.js';
 import { BIRDS, meshBird, meshTurkey } from './world/birds.js';
@@ -62,6 +63,7 @@ import { FED } from './game/hunger.js';
 import { WET } from './game/thirst.js';
 import { fishOnLine, shellOnLine, softWalk } from './world/shoal.js';
 import { HUNTERS, anger, notice, patrol, poseHunter, stepHunter } from './game/sharks.js';
+import { REEF as REEFLIFE, REEF_KINDS, heed, poseReef, reefPos, startle, stepReef, stir, tucked } from './game/reeflife.js';
 import { DMG_TYPE_META, FAUNA, weakText, dmgMult, hitText, profileText, resolveHit } from './game/damage.js';
 import { batter, between, hpOf, matOf, regrow, repairCost, soundness, stopAt } from './game/siege.js';
 import { SWIM } from './game/skills.js';
@@ -302,6 +304,7 @@ async function boot() {
   const pWhite = scenePipe(mAnim, 'vsShark', 'fsWhite', [vbSolid, ibAnim]);
   const pBarra = [scenePipe(mAnim, 'vsBarra', 'fsGreatBarra', [vbSolid, ibAnim]), scenePipe(mAnim, 'vsBarra', 'fsChevronBarra', [vbSolid, ibAnim])];
   const pCrawl = [scenePipe(mAnim, 'vsCrab', 'fsCrab', [vbSolid, ibAnim]), scenePipe(mAnim, 'vsLobster', 'fsLobster', [vbSolid, ibAnim])];
+  const pDen = ['Moray', 'Octopus', 'Cuttle'].map((k) => scenePipe(mAnim, 'vs' + k, 'fs' + k, [vbSolid, ibAnim]));
   const pDolphin = scenePipe(mAnim, 'vsDolphin', 'fsDolphin', [vbSolid, ibAnim]);
   const pTuna = scenePipe(mAnim, 'vsTuna', 'fsTuna', [vbSolid, ibAnim]);
   const pReef = [
@@ -327,6 +330,7 @@ async function boot() {
   const pGhost = scenePipe(mod(W_GHOST), 'vsGhost', 'fsGhost', [vbSolid, ibSolid], { blend: PRE });
   const pJelly = scenePipe(mAnim, 'vsJelly', 'fsJelly', [vbSolid, ibAnim], { blend: PRE });
   const pBub = scenePipe(mSpr, 'vsBub', 'fsBub', [ibBub], { strip: true, blend: PRE });
+  const pInk = scenePipe(mSpr, 'vsInk', 'fsInk', [ibBub], { blend: PRE });
   const pSurfA = scenePipe(mSurf, 'vs', 'fsA', [], { blend: PRE });
   const pFresh = scenePipe(mod(W_FRESH), 'vs', 'fs', [{ arrayStride: 24, attributes: [A(0, 0, 'float32x3'), A(1, 12, 'float32x3')] }], { blend: PRE });
   const ADD = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
@@ -1045,6 +1049,8 @@ async function boot() {
   let windStr = weather.state.str;
   let sailPowerPct = 0;
   const PRED_INST = new Float32Array(8);
+  const INK_MAX = 8, INK_PUFFS = 22, INK_LASTS = 9, inkRow = new Float32Array(8), inkBuf = device.createBuffer({ size: 32 * INK_MAX, usage: BU.VERTEX | BU.COPY_DST });
+  let inkUntil = 0, inkNext = 0;
   const nearPreds = [], petFoes = [], petRows = new Float32Array(8 * MAX_PETS), petBuf = device.createBuffer({ size: 32 * MAX_PETS, usage: BU.VERTEX | BU.COPY_DST });
   let predAtkCd = 0;
   const dev = { creative: false, fly: false, noclip: false, god: false, speed: 1, debug: false };
@@ -1660,6 +1666,7 @@ async function boot() {
     meshes.push(m);
   }
   const CRAWL = [0, 1, 2].map((k) => [false, true].map((far) => { const cm = meshCrawler(k, far).build(); meshes.push(cm); return cm; })); // crab, lobster, coconut crab: near, far
+  const DEN_M = [0, 1, 2].map((k) => [false, true].map((far) => { const cm = meshReef(k, far).build(); meshes.push(cm); return cm; })); // moray, octopus, cuttlefish: near, far
   const FAN_PALM = meshFanPalm().build(); meshes.push(FAN_PALM);
   const FERN_M = meshFern().build(); meshes.push(FERN_M);
   const ELEPHANT_M = meshElephantEar().build(); meshes.push(ELEPHANT_M);
@@ -1826,7 +1833,7 @@ async function boot() {
     const crawlers = (data) => ({ ...list(data, 8), data }); // kept, to choose a mesh by distance (drawCrawlers, drawHerd)
     c.fish = crawlers(Wd.fish); c.mantas = list(Wd.mantas, 8); c.sharks = crawlers(Wd.sharks); c.whites = crawlers(Wd.whites);
     c.dolphins = crawlers(Wd.dolphins); c.tunas = crawlers(Wd.tunas);
-    c.crawl = Wd.crawl.map(crawlers); c.barras = Wd.barras.map(crawlers);
+    c.crawl = Wd.crawl.map(crawlers); c.barras = Wd.barras.map(crawlers); c.den = Wd.den.map(crawlers);
     c.turtles = Wd.turtles.map((t) => list(t, 8)); c.reef = Wd.reef.map(crawlers);
     c.bubbles = list(Wd.bubbles, 8); c.palms = list(Wd.palms, 12);
     c.fanPalms = list(Wd.fanPalms || [], 12); c.ferns = list(Wd.ferns || [], 12);
@@ -2056,7 +2063,7 @@ async function boot() {
   const rowOrd = new Uint8Array(CELLS);
 
   // crabs and lobsters one by one: the fine mesh close by, the light one further off, nothing once they are specks
-  function drawCrawlers(r, o, k) {
+  function drawCrawlers(r, o, k, M = CRAWL) {
     for (let i = 0, run = 0, was = -1; i <= o.n; i++) {
       let lod = -1;
       if (i < o.n) {
@@ -2064,7 +2071,7 @@ async function boot() {
         lod = d < 11 ? 0 : d < 85 ? 1 : -1;
       }
       if (lod === was && i < o.n) continue;
-      if (was >= 0) { const m = CRAWL[k][was]; r.setVertexBuffer(1, o.buf); r.drawIndexed(m.ib.length, i - run, m.i0, m.v0, run); }
+      if (was >= 0) { const m = M[k][was]; r.setVertexBuffer(1, o.buf); r.drawIndexed(m.ib.length, i - run, m.i0, m.v0, run); }
       run = i; was = lod;
     }
   }
@@ -2312,6 +2319,7 @@ async function boot() {
     r.setPipeline(pWhite); for (const c of seen) drawHerd(r, c.whites, WHITE_M, 0.7, 30);
     for (let k = 0; k < 2; k++) { r.setPipeline(pBarra[k]); for (const c of seen) drawHerd(r, c.barras[k], HERD.barra[k], 0.7, 11); }
     for (let k = 0; k < 2; k++) { r.setPipeline(pCrawl[k]); for (const c of vis) drawCrawlers(r, c.crawl[k], k); }
+    for (let k = 0; k < 3; k++) { r.setPipeline(pDen[k]); for (const c of seen) if (c.den[k].n) drawCrawlers(r, c.den[k], k, DEN_M); }
     r.setPipeline(pDolphin); for (const c of vis) drawHerd(r, c.dolphins, HERD.dolphin, 0.7, 16);
     r.setPipeline(pTuna); for (const c of vis) drawHerd(r, c.tunas, HERD.tuna, 0.7, 12);
     for (let k = 0; k < 3; k++) { r.setPipeline(pTurtle[k]); for (const c of vis) if (c.turtles[k].n) { r.setVertexBuffer(1, c.turtles[k].buf); r.drawIndexed(TURTLE[k].ib.length, c.turtles[k].n, TURTLE[k].i0, TURTLE[k].v0, 0); } }
@@ -2390,6 +2398,7 @@ async function boot() {
       }
       r.setPipeline(pBub); for (const c of vis) if (c.bubbles.n) { r.setVertexBuffer(0, c.bubbles.buf); r.draw(4, c.bubbles.n); }
       r.setPipeline(pGl); for (const c of vis) if (c.glints.n) { r.setVertexBuffer(0, c.glints.buf); r.draw(4, c.glints.n); }
+      if (F[TIME] < inkUntil) { r.setPipeline(pInk); r.setVertexBuffer(0, inkBuf); r.draw(6 * INK_PUFFS, INK_MAX); }
       r.setPipeline(pSnow); r.setVertexBuffer(0, ibSnowB); r.draw(4, nSnow);
     }
     r.end();
@@ -2453,6 +2462,7 @@ async function boot() {
   const midY = (f) => (f.kind === 'coconutCrab' ? 0.3 : 0.62) * f.sz; // height of a predator's middle
   function faunaPos(f, t) {
     if (HUNTERS[f.kind]) { const p = f.ai ? [f.ai.x, f.ai.y, f.ai.z] : patrol(f, t); FPOS[0] = p[0]; FPOS[1] = p[1]; FPOS[2] = p[2]; return FPOS; }
+    if (REEFLIFE[f.kind]) { const p = reefPos(f, t); FPOS[0] = p[0]; FPOS[1] = p[1]; FPOS[2] = p[2]; return FPOS; }
     if (f.ai && PREY[f.kind]) { FPOS[0] = f.ai.x; FPOS[1] = f.ai.y + PREY[f.kind].mid * f.sz; FPOS[2] = f.ai.z; return FPOS; }
     if (f.kind === 'lizard') {
       const ta = softWalk(t * 0.22 + f.sd * 13, 0.7) * f.spd * 2.6 + f.ph;
@@ -2514,6 +2524,7 @@ async function boot() {
     if (TAME[f.kind]) f.trust = f.calm = 0; // so much for making friends
     const p = faunaPos(f, F[TIME]), d = hypot(p[0] - F[CX], p[2] - F[CZ]);
     if (HUNTERS[f.kind]) provoke(ch, f);
+    else if (REEFLIFE[f.kind]) disturb(ch, f, true);
     else if (PREY[f.kind]) { hurtPrey(f, wake(f), d < PREY[f.kind].reach + 0.8, Math.random); scareHerd(ch, f); }
     else if (NIP[f.kind] && d < 3 && Math.random() < NIP[f.kind][0]) { player.takeDamage(NIP[f.kind][1], (n) => `${f.name} ${f.kind === 'lizard' ? 'bit' : 'pinched'} you! (-${n} HP)`, FAUNA[f.kind].atk); playSfx('bite'); }
   }
@@ -2539,7 +2550,7 @@ async function boot() {
   }
 
   // ---------------------------------------------------------------- sharks and barracudas (game/sharks.js)
-  const hunterList = (ch, f) => (f.kind === 'greatWhite' ? ch.whites : f.kind === 'reefShark' ? ch.sharks : ch.barras[f.kind === 'chevron' ? 1 : 0]);
+  const hunterList = (ch, f) => (REEFLIFE[f.kind] ? ch.den[REEF_KINDS.indexOf(f.kind)] : f.kind === 'greatWhite' ? ch.whites : f.kind === 'reefShark' ? ch.sharks : ch.barras[f.kind === 'chevron' ? 1 : 0]);
   function provoke(ch, f) { // it comes for you, and so do the nearest of its kind
     const [x, y, z] = faunaPos(f, F[TIME]), far = (o) => { const p = faunaPos(o, F[TIME]); return hypot(p[0] - x, p[1] - y, p[2] - z); };
     anger(f, F[TIME]);
@@ -2560,6 +2571,41 @@ async function boot() {
       if (what === 'bite') { player.takeDamage(P.dmg, (n) => `${f.name} bit you! (-${n} HP)`, FAUNA[f.kind].atk); playSfx('bite'); }
       if (what === 'home' || (a.state === 'home' && hypot(a.x - e.x, a.z - e.z) > 90)) { f.ai = null; PRED_INST.set([f.ax, f.ay, f.az, f.R, f.ph, f.spd, f.sz, f.sd]); } else poseHunter(f, a, PRED_INST);
       list.data.set(PRED_INST, f.instIdx * 8); Q.writeBuffer(list.buf, f.instIdx * 32, PRED_INST);
+    }
+  }
+
+  // ---------------------------------------------------------------- morays, octopuses and cuttlefish (game/reeflife.js)
+  function seabedUnder(x, y, z) { // height of it, or null if there is none within 30 m
+    let a = y; while (a > y - 30 && rockD(x, a, z) <= 0) a -= 0.4;
+    if (a <= y - 30) return null;
+    let b = a + 0.4; for (let i = 0; i < 6; i++) { const m = (a + b) / 2; if (rockD(x, m, z) > 0) a = m; else b = m; }
+    return b;
+  }
+  const reefEnv = { clear: (x, y, z) => rockD(x, y, z) < -0.3 && propD(x, y, z) < -0.1, floor: seabedUnder };
+  function letInk(f) {
+    const [x, y, z] = reefPos(f, F[TIME]);
+    inkRow.set([x, y, z, F[TIME], Math.random(), INK_LASTS, f.kind === 'octopus' ? 1.5 : 1.15, 0]); Q.writeBuffer(inkBuf, inkNext * 32, inkRow);
+    inkNext = (inkNext + 1) % INK_MAX; inkUntil = F[TIME] + INK_LASTS; playSfx('splash');
+  }
+  function disturb(ch, f, hurt) { // it is off, and those with it
+    const e = reefEnv, p = [...faunaPos(f, F[TIME])];
+    if ((hurt ? startle(f, F[TIME], e) : stir(f, F[TIME], e)) === 'ink') letInk(f);
+    if (f.kind === 'cuttlefish') for (const o of ch.fauna) if (o !== f && !o.dead && !o.ai && o.kind === f.kind) { const q = faunaPos(o, F[TIME]); if (hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) < 6) stir(o, F[TIME], e); } // one cloud will do for all
+  }
+  function frameReef(dt, bold) {
+    const e = reefEnv; e.x = F[CX]; e.y = F[CY] - 0.6; e.z = F[CZ]; e.pv = hypot(F[VX], F[VY], F[VZ]); e.t = F[TIME]; e.bold = bold; e.wet = F[CY] < 0.5 && !waterAt(F[CX], F[CZ]);
+    for (const ch of chunksNear(F[CX], F[CZ])) for (const f of ch.fauna || []) {
+      const P = REEFLIFE[f.kind]; if (!P || f.dead) continue;
+      e.dt = min(dt, 0.05) * paceOf(f);
+      if (!f.ai) {
+        const lim = f.R + 9; if (abs(f.ax - e.x) > lim || abs(f.az - e.z) > lim || !heed(f, F[TIME], e)) continue;
+        disturb(ch, f, false); if (f.kind === 'moray') player.setStatus('A Moray Eel gapes at you from its hole', 1.8);
+      }
+      const what = stepReef(f, f.ai, e), list = hunterList(ch, f);
+      if (what === 'ink') letInk(f);
+      if (what === 'bite') { player.takeDamage(P.dmg, (n) => `${f.name} bit you! (-${n} HP)`, FAUNA[f.kind].atk); playSfx('bite'); }
+      if (what === 'home') f.ai = null;
+      poseReef(f, f.ai, PRED_INST); list.data.set(PRED_INST, f.instIdx * 8); Q.writeBuffer(list.buf, f.instIdx * 32, PRED_INST);
     }
   }
 
@@ -2609,7 +2655,7 @@ async function boot() {
         if (!ch || !ch.fauna || !ch.fauna.length) continue;
         for (let i = 0; i < ch.fauna.length; i++) {
           const f = ch.fauna[i];
-          if (f.dead || HUNTERS[f.kind]) continue;
+          if (f.dead || HUNTERS[f.kind] || REEFLIFE[f.kind]) continue;
           if (f.ai) {
             const adx = px - f.ai.x, adz = pz - f.ai.z;
             if (adx * adx + adz * adz > 4) continue;
@@ -2820,10 +2866,10 @@ async function boot() {
         // Also raycast live land fauna (pre-cull by anchor distance BEFORE calling faunaPos/landH)
         const isNightRay = dayTime < 0.25 || dayTime > 0.73;
         if (ch.fauna) for (const f of ch.fauna) {
-          if (f.dead) continue;
+          if (f.dead || tucked(f)) continue;
           if (f.kind === 'coconutCrab' && !isNightRay) continue;
           const rad = f.kind === 'deer' ? 0.95 * f.sz : (f.kind === 'wolf' || f.kind === 'leopard' || f.kind === 'coconutCrab') ? 0.78 * f.sz : HUNTERS[f.kind] ? 0.55 * f.sz : 0.42 * f.sz;
-          const ax = (f.ai ? f.ai.x : f.ax) - ox, az = (f.ai ? f.ai.z : f.az) - oz;
+          const ax = (f.ai?.x ?? f.ax) - ox, az = (f.ai?.z ?? f.az) - oz; // a moray stays by its door
           const maxR = faunaDist + rad + (f.ai ? 1.5 : (f.R || 0) + 1.5);
           if (ax * ax + az * az > maxR * maxR) continue;
           const p = faunaPos(f, t);
@@ -2989,12 +3035,12 @@ async function boot() {
     nd.dead = true;
     if (nd.type === 'dynMob') return;
     if (nd.type === 'tree') dropClimbers(ch, nd.id);
-    if (!planting.forget(nd.id) && nd.type !== 'coconut' && nd.type !== 'herb' && !HUNTERS[nd.kind]?.back) markHarvested(nd.id); // these have grown back by the time you return
+    if (!planting.forget(nd.id) && nd.type !== 'coconut' && nd.type !== 'herb' && !(HUNTERS[nd.kind] || REEFLIFE[nd.kind])?.back) markHarvested(nd.id); // these have grown back by the time you return
     burning.forget(nd.id); orchard.forget(nd.id);
     if (nd.type === 'fauna') {
-      if (HUNTERS[nd.kind]) hunterList(ch, nd).data[nd.instIdx * 8 + 6] = 0;
+      const sea = (HUNTERS[nd.kind] || REEFLIFE[nd.kind]) && hunterList(ch, nd); if (sea) sea.data[nd.instIdx * 8 + 6] = 0;
       const gpuBuf =
-        HUNTERS[nd.kind] ? hunterList(ch, nd).buf :
+        sea ? sea.buf :
         nd.kind === 'rabbit' ? ch.rabbits?.buf :
         nd.kind === 'lizard' ? ch.lizards?.buf :
         nd.kind === 'turkey' ? ch.turkeys?.buf :
@@ -4495,9 +4541,9 @@ async function boot() {
               if (!ch) continue;
               if (ch.fauna) {
                 for (const f of ch.fauna) {
-                  if (f.dead) continue;
+                  if (f.dead || tucked(f)) continue;
                   const p = faunaPos(f, tNow);
-                  if (hypot(b.x - p[0], b.y - p[1], b.z - p[2]) < (HUNTERS[f.kind] ? 0.75 : 1.35) * f.sz) {
+                  if (hypot(b.x - p[0], b.y - p[1], b.z - p[2]) < (HUNTERS[f.kind] || REEFLIFE[f.kind] ? 0.75 : 1.35) * f.sz) {
                     hit = true;
                     const h = strike(f, b.dmg, bType), said = hitText(h, bType, h.note);
                     if (f.fx) hurting.set(f, ch);
@@ -4699,6 +4745,7 @@ async function boot() {
           dark: isNightPred, lit: torchAt.on, lures: [...lightOrbs, ...buildings.filter((b) => b.type === 'campfire' && !b.out)] });
         frameRaids();
         frameHunters(dt, !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.noclip && !dev.god && F[CY] - EYE < -0.9 && !waterAt(F[CX], F[CZ]));
+        frameReef(dt, !dev.god && F[CY] - EYE < -0.9 && !inSanctuary && calmTimer <= 0 && !invOpen && !machOpen);
         framePrey(dt, !dev.fly && !dev.noclip && !drivingTank, canAggro);
         nearPreds.length = 0;
         for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {

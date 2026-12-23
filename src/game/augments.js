@@ -241,6 +241,12 @@ export const AUGMENTS = {
     desc: 'Metallic sub-dermal weave: +35 Max HP & +1 HP/s regen.',
     fx: { maxHp: 35, hpRegen: 1.0, resist: { bleed: 0.15, slash: 0.05 } },
   },
+  tat_ink: {
+    id: 'tat_ink', slot: 'tattoo', name: 'Sea-Ink Tattoo', icon: '🐙', axis: 'neutral', load: 0,
+    cost: { ink_sac: 3, bone: 1 },
+    desc: 'Eight arms round the ribs, pricked in with a bone: uses 25% less breath under water & +15 Max STA.',
+    fx: { o2Save: 0.25, maxSta: 15 },
+  },
 
   // Implants / Permanent Blessings
   imp_servo: {
@@ -292,7 +298,7 @@ export function computeAugmentBonuses(equipped, { twoHanded = false } = {}) {
     maxHp: 0, maxSta: 0, maxMp: 0,
     hpRegen: 0, mpRegen: 0,
     moveMult: 1, toolMult: 1, spellMult: 1,
-    rangeAdd: 0, interfReduce: 0, gliderMult: 1, dmgReduce: 0, resist: {},
+    rangeAdd: 0, interfReduce: 0, gliderMult: 1, dmgReduce: 0, o2Save: 0, resist: {},
     techLoad: 0, magicLoad: 0,
     synergies: [],
   };
@@ -316,6 +322,7 @@ export function computeAugmentBonuses(equipped, { twoHanded = false } = {}) {
     if (f.interfReduce) out.interfReduce += f.interfReduce;
     if (f.gliderMult) out.gliderMult *= f.gliderMult;
     if (f.dmgReduce) out.dmgReduce = Math.min(0.65, out.dmgReduce + f.dmgReduce);
+    if (f.o2Save) out.o2Save = Math.min(0.6, out.o2Save + f.o2Save);
     if (f.resist) addResist(out.resist, f.resist);
   };
   if (equipped) {

@@ -60,6 +60,9 @@ export const FAUNA = {
   barracuda:   { fam: 'fish',    atk: 'pierce' },
   chevron:     { fam: 'fish',    atk: 'pierce' },
   greatWhite:  { fam: 'fish',    atk: 'bleed',  res: { slash: 0.8, ice: 0.7 } },
+  moray:       { fam: 'fish',    atk: 'bleed',  res: { slash: 1.2, poison: 0.7 } },
+  octopus:     { fam: 'fish',    atk: 'blunt',  res: { blunt: 0.6, slash: 1.4, pierce: 1.2 } }, // nothing in it to break
+  cuttlefish:  { fam: 'fish',    atk: 'pierce', res: { slash: 1.3, pierce: 1.3 } },
 };
 
 const table = (d) => Object.freeze({ ...FAMILIES[d.fam], ...(d.weakTo ? { [d.weakTo]: WEAK_TO } : {}), ...d.res });
