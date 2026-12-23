@@ -791,6 +791,27 @@ function addSail(m, z, w, top, h, aux) {
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) m.quad(g[j][i], g[j + 1][i], g[j + 1][i + 1], g[j][i + 1]);
 }
 
+// Sails set along the hull, that swing about the mast and fill to either side. The shader knows them by their codes, and their
+// measures by heart: change them there too (sailShape in wgsl.js)
+const CLAW = -0.26, CLAW_SPAR = -0.21, WING = -0.29, WING_SPAR = -0.23, JIB = -0.32;
+function sheet(m, N, at, aux) {
+  const g = Array.from({ length: N + 1 }, (_, j) => Array.from({ length: N + 1 }, (_, i) => m.v(...at(j / N, i / N), aux)));
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) m.quad(g[j][i], g[j + 1][i], g[j + 1][i + 1], g[j][i + 1]);
+}
+// a crab claw: two spars that meet low at the bow, 0.9 and 0.17 rad up, and a hollow-edged sail between
+function addClaw(m) {
+  const at = (a, r) => [0.1, 2.2 + sin(a) * r, -2 + cos(a) * r];
+  sheet(m, 10, (j, i) => at(0.9 - 0.73 * j, 0.05 + i * 3.8 * (1 - 0.24 * sin(PI * j))), CLAW);
+  for (const [a, r] of [[0.9, 4], [0.17, 3.95]]) m.tube([at(a, -0.12), at(a, r / 2), at(a, r)], (k) => [0.05, 0.05, 0.03][k], 7, true, () => CLAW_SPAR);
+}
+// a tall sail behind a mast at x, z -1.2, on a boom at 2.9
+function addWing(m, x) {
+  sheet(m, 10, (j, i) => [x, 6.7 - 3.8 * j, -1.08 + i * (0.7 + 2.3 * j ** 0.8)], WING);
+  m.tube([[x, 2.84, -1.1], [x, 2.84, 2.05]], (k) => [0.06, 0.04][k], 7, true, () => WING_SPAR);
+}
+// a three-cornered sail on the clipper's forestay
+const addJib = (m) => sheet(m, 10, (j, i) => { const y = 6.2 - 3.25 * j, z = -8.18 + (y - 2.7) * 1.386; return [0, y, z + i * 4.05 * j]; }, JIB);
+
 export function meshBuilding(type) {
   if (isCarpentry(type)) { const w = meshCarpentry(type); if (type === 'raft') addSail(w, -0.78, 2.25, 3.9, 1.72, -0.35); return w; }
   if (isMasonry(type)) return meshMasonry(type); if (isMasonry('stone_' + type)) return meshMasonry('stone_' + type); if (isMachine(type)) return meshMachine(type);
@@ -803,13 +824,12 @@ export function meshBuilding(type) {
     m.tube([[0.2, 0.34, -0.9], [0.24, 0.34, 0.5]], () => 0.018, 6, true, () => partCode(POLE, 2));
     addBox(m, 0.26, 0.345, 0.72, 0.15, 0.022, 0.46, partCode(BOARD, 2));
   } else if (type === 'outrigger') {
-    // Outrigger Canoe: a slim hull held upright by a float on either side, with a small square sail
+    // Outrigger Canoe: a slim hull held upright by a float on either side, with a crab-claw sail
     addHull(m, { len: 3, beam: 0.46, keel: -0.24, gun: 0.46, sheer: 0.34, deck: 0.18 });
     for (const sx of [-1.7, 1.7]) m.tube([-1.95, -1.6, -0.9, 0, 0.9, 1.6, 1.95].map((z) => [sx, 0.02 + 0.05 * z * z * 0.6, z]), (k) => [0.03, 0.11, 0.15, 0.16, 0.15, 0.11, 0.03][k], 10, true, () => partCode(POLE, 2));
     for (const z of [-1.0, 1.0]) m.tube([[-1.72, 0.2, z], [-1.2, 0.46, z], [0, 0.54, z], [1.2, 0.46, z], [1.72, 0.2, z]], () => 0.05, 7, true, () => partCode(POLE, 0));
     m.tube([[0, 0.1, -0.7], [0, 4.1, -0.7]], (k) => [0.075, 0.05][k], 8, true, () => partCode(POLE, 1)); // mast
-    for (const y of [2.15, 3.94]) m.tube([[-1.12, y, -0.76], [1.12, y, -0.76]], () => 0.04, 6, true, () => partCode(POLE, 0)); // boom and yard
-    addSail(m, -0.82, 2.1, 3.9, 1.72, -0.35);
+    addClaw(m);
     m.tube([[0.4, 0.75, 2.1], [0.55, -0.3, 2.75]], (k) => [0.035, 0.06][k], 6, true, () => partCode(POLE, 1)); // steering paddle
   } else if (type === 'longship') {
     // Longship: a long keeled hull with high curled stems, rowing benches, a steering oar and a tall square sail
@@ -824,7 +844,7 @@ export function meshBuilding(type) {
     for (const z of [-4.3, 4.3]) m.tube([[0, 6.88, -0.5], [0, 1.5, z]], () => 0.016, 4, true, () => partCode(ROPE, 1)); // stays, made fast above the yard so as to pass over the sail
     m.tube([[1.2, 1.5, 3.2], [1.42, 0.5, 3.5], [1.5, -0.75, 3.85]], (k) => [0.045, 0.05, 0.13][k], 8, true, () => partCode(POLE, 1)); // steering oar
   } else if (type === 'clipper') {
-    // Clipper: a deep, long hull with a bowsprit, a raised stern, and two masts each with a tall square sail
+    // Clipper: a deep, long hull with a bowsprit, a raised stern, and two masts each with a tall square sail, and a jib before them
     addHull(m, { len: 6.4, beam: 1.65, keel: -0.95, gun: 1.3, sheer: 0.7, deck: 0.8 });
     for (const z of [-5, -3.6, 0, 3.2]) addBox(m, 0, 0.84, z, 1.5 - abs(z) * 0.12, 0.05, 0.16, partCode(BOARD, 0)); // deck beams
     addBox(m, 0, 0.98, -0.35, 1.0, 0.32, 1.2, partCode(BOARD, 2)); addBox(m, 0, 1.17, -0.35, 1.12, 0.06, 1.32, partCode(BOARD, 0)); // hatch
@@ -836,7 +856,7 @@ export function meshBuilding(type) {
       addSail(m, z - 0.23, 4.4, 6.5, 3.4, -0.45);
       for (const s of [-1, 1]) for (const d of [0.5, 1.2]) m.tube([[0, 6.3, z], [s * 1.5, 1.45, z + d]], () => 0.016, 4, true, () => partCode(ROPE, 1)); // shrouds
     }
-    m.tube([[0, 7.1, -2.2], [0, 2.7, -8.3]], () => 0.016, 4, true, () => partCode(ROPE, 1)); m.tube([[0, 7.1, 1.5], [0, 2.0, 6.2]], () => 0.016, 4, true, () => partCode(ROPE, 1));
+    m.tube([[0, 7.1, -2.2], [0, 2.7, -8.3]], () => 0.016, 4, true, () => partCode(ROPE, 1)); addJib(m); m.tube([[0, 7.1, 1.5], [0, 2.0, 6.2]], () => 0.016, 4, true, () => partCode(ROPE, 1));
     m.tube([[0, 0.8, 3.5], [0, 1.5, 3.5]], () => 0.06, 8, true, () => partCode(POLE, 1)); // the wheel, on its post
     m.tube(Array.from({ length: 17 }, (_, i) => [0.42 * cos(i * TAU / 16), 1.55 + 0.42 * sin(i * TAU / 16), 3.42]), () => 0.03, 6, false, () => partCode(POLE, 0));
     for (let i = 0; i < 4; i++) { const a = i * PI / 4, c = 0.52 * cos(a), s = 0.52 * sin(a); m.tube([[-c, 1.55 - s, 3.42], [c, 1.55 + s, 3.42]], () => 0.018, 5, true, () => partCode(POLE, 0)); }
@@ -848,9 +868,8 @@ export function meshBuilding(type) {
       addHull(m, { len: 5.8, beam: 0.5, keel: -0.42, gun: 0.72, sheer: 0.4, deck: 0.45 });
       for (let i = from; i < m.p.length; i += 3) m.p[i] += s * 2.4;
       m.tube([[s * 2.4, 0.4, -1.2], [s * 2.4, 4, -1.2], [s * 2.4, 7.1, -1.2]], (k) => [0.12, 0.1, 0.05][k], 10, true, () => partCode(POLE, 1));
-      m.tube([[s * 2.4 - 1.35, 6.54, -1.33], [s * 2.4 + 1.35, 6.54, -1.33]], () => 0.055, 8, true, () => partCode(POLE, 0));
-      const at = m.p.length; addSail(m, -1.43, 2.5, 6.5, 3.4, -0.45); for (let i = at; i < m.p.length; i += 3) m.p[i] += s * 2.4;
-      for (const z of [-5.3, 3.6]) m.tube([[s * 2.4, 7.05, -1.2], [s * 2.4, 0.95, z]], () => 0.016, 4, true, () => partCode(ROPE, 1));
+      addWing(m, s * 2.4);
+      m.tube([[s * 2.4, 7.05, -1.2], [s * 2.4, 0.95, -5.3]], () => 0.016, 4, true, () => partCode(ROPE, 1)); // no stay behind, where the sail swings
       for (const z of [-2.8, 3.4]) addBox(m, s * 2.4, -0.68, z, 0.07, 0.75, 0.42, 0.6); // the legs of the wings
     }
     for (const z of [-2.8, 3.4]) addBox(m, 0, -1.02, z, 5.7, 0.06, 0.5, 0.6); // the wings

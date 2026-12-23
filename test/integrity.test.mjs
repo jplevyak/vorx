@@ -20,7 +20,7 @@ import { FUEL, burnAux, cleanFire, createBlaze, fuelOf, refundPart } from '../sr
 import { BUILD_PIECES, BUILD_MATERIALS, MACHINE_PORTS, PIECE_MAP, POWER_MAST_Y, buildingPieceD, computePowerLinks, costNow, costsOf, mastOf } from '../src/game/buildings.js';
 import { SANCTUM_RECIPES } from '../src/game/sanctums.js';
 import { PREY, alarm, hurtPrey, newPrey, posePrey, preyDamage, stepPrey } from '../src/game/prey.js';
-import { BOATS, boatQ, driveBoat, onBoat, stepBoat } from '../src/game/boats.js';
+import { BOATS, boatQ, boomAt, driveBoat, onBoat, packSail, stepBoat } from '../src/game/boats.js';
 import {
   TOOLS, nightPower, setRecipe, unwired, atWater, partOf, POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, takeOut, tickFactory, windYield,
 } from '../src/game/factory.js';
@@ -853,6 +853,21 @@ describe('Weather', () => {
     assert.ok(driveBoat({ type: 'raft', rot: 0, sail: 3 }, [1, 0], 1, 0, 0, 0).heel > 0, 'wind to the right leans it right');
   });
 
+  it('gives each boat a sail of its own, that likes a wind of its own and never jumps', () => {
+    const at = (type, deg, sail = 3) => { const a = Math.PI - deg * Math.PI / 180; return driveBoat({ type, rot: 0, sail }, [Math.sin(a), -Math.cos(a)], 1, 0, 0, 0); };
+    const best = (type) => { let b = 0; for (let d = 0; d <= 180; d++) { if (at(type, d).speed > at(type, b).speed) b = d; if (d) assert.ok(Math.abs(at(type, d).speed - at(type, d - 1).speed) < 1.6, `${type} ${d}`); } return b; };
+    assert.deepEqual(['raft', 'outrigger', 'longship', 'clipper', 'foilship'].map(best), [180, 95, 160, 130, 95]);
+    assert.ok(at('raft', 90).speed < BOATS.raft.sail * 0.3 && at('raft', 60).speed < BOATS.raft.row, 'a raft rows upwind');
+    assert.ok(at('outrigger', 60).speed > BOATS.outrigger.row && at('foilship', 45).speed > at('clipper', 45).speed * 3);
+    assert.ok(at('raft', 90).drift > 2 && at('raft', 90).drift > 2 * at('outrigger', 90).drift && Math.abs(at('raft', 180).drift) < 1e-9 && at('raft', 90, 0).drift === 0);
+  });
+
+  it('swings the sails set along the hull to the lee side, and tells the shader how they lie', () => {
+    const b = { type: 'outrigger', rot: 0, sail: 3 };
+    assert.ok(boomAt(b, [1, 0]) > 0.3 && boomAt(b, [-1, 0]) < -0.3, 'to the right in a wind to the right'); assert.equal(boomAt(b, [0, -1], -0.4), -1, 'stays on its side in a wind from astern'); assert.equal(boomAt(b, [0, 1], 0.4), 0.1);
+    for (const sailVis of [0, 0.35, 1]) for (const swing of [-1, 0, 0.6, 1]) { const w = Math.fround(packSail({ ...b, sailVis, swing })), k = Math.floor(w / 2); assert.ok(w < 100, 'less than charred timber'); assert.ok(Math.abs(k / 40 - sailVis) < 0.02 && Math.abs((w - 2 * k) / 0.95 - 1 - swing) < 1e-4); }
+  });
+
   it('has a boat for each ring that makes the pace its width is set by, payable in the goods of any of its peoples', () => {
     ['longship', 'clipper', 'foilship'].forEach((type, i) => {
       let m = 0; for (let k = 0; k < 72; k++) { const a = k / 36 * Math.PI, w = [Math.sin(a), -Math.cos(a)]; m += Math.max(...[1, 2, 3].map((sail) => driveBoat({ type, rot: 0, sail }, w, 0.61, 0, 0, 0.6).speed), driveBoat({ type, rot: 0, sail: 0 }, w, 0.61, 1, 0, 0.6).speed) / 72; }
@@ -1484,11 +1499,11 @@ describe('crates washed up on the beach', () => {
 describe('carpentry and wrecks', () => {
   it('keeps the stays of every boat out of its sails, furled or full', () => {
     for (const type of ['raft', 'outrigger', 'longship', 'clipper', 'foilship']) {
-      const m = meshBuilding(type), V = (i) => m.p.slice(i * 3, i * 3 + 3), cloth = (i) => m.aux[i] < -0.2 && m.aux[i] > -0.5, sails = [];
+      const m = meshBuilding(type), V = (i) => m.p.slice(i * 3, i * 3 + 3), cloth = (i) => m.aux[i] < -0.335 && m.aux[i] > -0.5, swings = (i) => m.aux[i] < -0.2 && m.aux[i] >= -0.335, sails = [];
       for (let i = 0; i < m.aux.length; i++) if (cloth(i)) { const v = Array.from({ length: 81 }, (_, k) => V(i + k)), xs = v.map((p) => p[0]); sails.push([Math.min(...xs), Math.max(...xs), v[0][2], m.aux[i] < -0.4]); i += 80; }
-      assert.ok(sails.length, type);
+      assert.equal(sails.length > 0, ['raft', 'longship', 'clipper'].includes(type), `square: ${type}`); assert.equal(m.aux.some((v, i) => swings(i)), ['outrigger', 'clipper', 'foilship'].includes(type), `along the hull: ${type}`);
       for (let t = 0; t < m.i.length; t++) {
-        const a = V(m.i[t]), b = V(m.i[t % 3 === 2 ? t - 2 : t + 1]); if (cloth(m.i[t]) || Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1) continue; // long parts: knots may touch
+        const a = V(m.i[t]), b = V(m.i[t % 3 === 2 ? t - 2 : t + 1]); if (cloth(m.i[t]) || swings(m.i[t]) || Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 1) continue; // long parts: knots may touch
         for (const [x0, x1, z0, tall] of sails) for (const open of [0.08, 0.33, 0.67, 1]) for (const gust of [0.11, 0.25]) {
           const top = tall ? 6.5 : 3.9, h = tall ? 3.4 : 1.75; let was = 0; // the sail as the shader draws it (vsSolid in wgsl.js)
           for (let k = 0; k <= 60; k++) {

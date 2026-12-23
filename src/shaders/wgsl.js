@@ -540,6 +540,40 @@ fn treeSway(p: vec3f, aux: f32, sc: f32, mat: f32, sd: f32) -> vec3f {
 fn lieBend(p: vec3f, sd: f32) -> vec3f {
   return vec3f(p.x, p.y + .10 * fract(sd * 17.9) * max(p.x, 0.) * max(p.x, 0.), p.z * (.78 + .27 * fract(sd * 29.7)) + (fract(sd * 41.3) - .5) * .36 * p.x * p.x);
 }
+// the sails of a boat, furled or filled (w: packSail in game/boats.js; their measures: meshes.js)
+struct Sail { p: vec3f, n: vec3f };
+fn sailShape(p0: vec3f, n0: vec3f, code: f32, w: f32) -> Sail {
+  var p = p0; let k = floor(max(w, 0.) * .5); let sail = clamp(k / 40., .08, 1.); let swing = (max(w, 0.) - 2. * k) / .95 - 1.;
+  if (code < -.335) { // square, across the hull: it fills forward
+    let tall = code < -.4; let topY = select(3.90, 6.5, tall); let hgt = select(1.75, 3.4, tall);
+    let drop = topY - p.y;
+    p.y = topY - drop * sail;
+    p.z -= sin(clamp(drop / hgt, 0., 1.) * 3.14159) * sail * select(1., 1.8, tall) * (.18 + .07 * sin(g.cam.w * 4.2 + p.x * 2.5));
+    return Sail(p, n0);
+  }
+  let lee = clamp(swing * 8., -1., 1.) * sail * (1. + .12 * sin(g.cam.w * 3.7 + p.y * 1.7 - p.z * 2.1));
+  if (code < -.305) { // the jib slides down its stay
+    let y = 2.95 + (p.y - 2.95) * sail; let h = (p.y - 2.95) / 3.25; let c = (p.z + 8.18 - (p.y - 2.7) * 1.386) / max(4.05 * (1. - h), .01);
+    p = vec3f(p.x + lee * .55 * sin(3.14159 * sat(c)) * (1. - h), y, p.z + (y - p.y) * 1.386);
+    return Sail(p, n0);
+  }
+  var mast = vec2f(0., -.7);
+  if (code < -.275 || (code < -.22 && code > -.245)) { // wing sails come down on their booms
+    mast = vec2f(select(-2.4, 2.4, p.x > 0.), -1.2);
+    if (code < -.275) {
+      let h = sat((p.y - 2.9) / 3.8); let c = sat((p.z + 1.08) / (.7 + 2.3 * pow(max(1. - h, 0.), .8)));
+      p.x += lee * .42 * sin(3.14159 * c) * sin(3.14159 * (.12 + .8 * h)); p.y = 2.9 + (p.y - 2.9) * sail;
+    }
+  } else { // the crab claw closes, its lower spar up against the upper
+    let d = vec2f(p.z + 2., p.y - 2.2); let r = length(d);
+    if (r > .2) {
+      let a = atan2(d.y, d.x); let to = .9 - (.9 - a) * sail; let u = sat((.9 - a) / .73);
+      p = vec3f(p.x + select(0., lee * .13 * r * sin(3.14159 * u), code < -.245), 2.2 + sin(to) * r, -2. + cos(to) * r);
+    }
+  }
+  let a = swing * 1.3; let c = cos(a); let s = sin(a); let q = vec2f(p.x - mast.x, p.z - mast.y);
+  return Sail(vec3f(mast.x + q.x * c + q.y * s, p.y, mast.y - q.x * s + q.y * c), vec3f(n0.x * c + n0.z * s, n0.y, -n0.x * s + n0.z * c));
+}
 struct VI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f };
 struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) op: vec3f, @location(3) on: vec3f,
   @location(4) @interpolate(flat) m: vec4f, @location(5) @interpolate(flat) q: vec4f, @location(6) ao: f32, @location(7) @interpolate(flat) bo: f32 };
@@ -555,16 +589,9 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
     let dx = lp_.x; let dy = lp_.y - 4.15;
     lp_ = vec3f(dx * ca - dy * sa, dx * sa + dy * ca + 4.15, lp_.z);
   }
-  if (abs(i.c.x - 15.) < .5 && i.n.w < -.2 && i.n.w > -.5) { // boat sails furling & wind billow (i.c.w = 0..1 sailOpen; see addSail in meshes.js)
-    let sail = clamp(i.c.w, .08, 1.);
-    let tall = i.n.w < -.4; let topY = select(3.90, 6.5, tall); let hgt = select(1.75, 3.4, tall);
-    let drop = topY - lp_.y;
-    lp_.y = topY - drop * sail;
-    let billow = sin(clamp(drop / hgt, 0., 1.) * 3.14159) * sail * select(1., 1.8, tall);
-    lp_.z -= billow * (.18 + .07 * sin(g.cam.w * 4.2 + lp_.x * 2.5));
-  }
   if ((abs(i.c.x - 6.) < .5 || abs(i.c.x - 12.) < .5 || abs(i.c.x - 14.) < .5) && abs(i.c.w + 1.) < .1) { lp_ = lieBend(lp_, i.c.y); }
   var nn = i.n.xyz;
+  if (abs(i.c.x - 15.) < .5 && i.n.w < -.2 && i.n.w > -.5) { let s = sailShape(lp_, nn, i.n.w, i.c.w); lp_ = s.p; nn = s.n; }
   if (abs(i.c.x - 28.) < .5) { let cp = creaturePose(lp_, nn, i.n.w, i.c.y, i.c.w); lp_ = cp.p; nn = cp.n; }
   else if (abs(i.c.x - 21.) < .5) { // gloom moth: c.w = -2 in flight, -3 reared up with wings spread before a dive, -4 diving (game/moth.js)
     let x = -i.c.w - 2.; let raised = sat(1. - abs(x - 1.)); let dive = sat(x - 1.); let t = g.cam.w; let sd = select(-1., 1., lp_.x >= 0.); let ax = abs(lp_.x);
@@ -894,6 +921,8 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     // crafted timber planks (ao < -.78 = green IN port, -.5..-.2 = cream sail cloth, ao > .78 = amber OUT port, ao > .45 = iron)
     if (i.ao < -.78) {
       alb = vec3f(.25, .98, .55); emi = vec3f(.16, 1.35, .52); gloss = .8; bump = .1;
+    } else if (i.ao < -.2 && i.ao > -.245) {
+      alb = vec3f(.44, .31, .19) * (.75 + .4 * B.h); gloss = .12; bump = .2; // the spars of a sail that swings
     } else if (i.ao < -.2 && i.ao > -.5) {
       alb = vec3f(.92, .88, .76) * (.88 + .18 * B.h); gloss = .08; bump = .12; // cream canvas sail
     } else if (i.ao > .78) {

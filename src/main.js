@@ -78,7 +78,7 @@ import { MOB_DEFS, SPAWNER_DEFS } from './game/encounters.js';
 import { getDungeonSites, findNearestDungeon } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectMood } from './world/insects.js';
-import { BOATS, SAILS, boatQ, driveBoat, hullPoints, onBoat, stepBoat } from './game/boats.js';
+import { BOATS, SAILS, boatQ, boomAt, driveBoat, packSail, hullPoints, onBoat, stepBoat } from './game/boats.js';
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, mastOf, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
 import { ENOUGH, nightPower, TOOLS, POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, skyYield, tickFactory, windYield } from './game/factory.js';
 import { createHud } from './ui/hud.js';
@@ -1030,7 +1030,7 @@ async function boot() {
   const PASSAGE = 25; // m/s a passage between harbours makes good
   let machOpenLast = null; // the harbour whose bell was last rung
   let seenPlaces = [], closePlaces = []; // harbours and landmarks in sight, and those near enough to walk into
-  let raftSpeed = 0;
+  let raftSpeed = 0, raftDrift = 0; // drift: m/s to the right
   let drivingTank = null;
   let tankSpeed = 0;
   let nextBuildingSeq = 1;
@@ -1127,7 +1127,7 @@ async function boot() {
 
   const vehScratch = new Float32Array(256 * 12);
   // the instance's fourth number: a raft's sail, a campfire that is out, charred timber
-  const auxOf = (b) => (BOATS[b.type] ? (b.sailVis ?? ((b.sail || 0) / 3)) : b.type === 'campfire' ? (b.out ? -1 : 0) : burnAux(b));
+  const auxOf = (b) => (BOATS[b.type] ? packSail(b) : b.type === 'campfire' ? (b.out ? -1 : 0) : burnAux(b));
   const drawnAt = new WeakMap(); // building -> [its instance list, its place there]
   const paintBuilding = (b) => { const [g, i] = drawnAt.get(b) || []; if (g?.buf && i < g.n) Q.writeBuffer(g.buf, i * 48 + 44, new Float32Array([auxOf(b)])); };
   function updateBuildingGroupInPlace(type) {
@@ -3253,7 +3253,7 @@ async function boot() {
 
   function board(b) {
     sailingRaft = b;
-    raftSpeed = 0;
+    raftSpeed = 0; raftDrift = 0;
     playSfx('splash');
     swamp = 0;
     if (BOATS[sailingRaft.type].paddled) player.setStatus('Got into the canoe · W/S Paddle · A/D Steer · E Get Out · R Pick Up', 2.2);
@@ -4025,7 +4025,7 @@ async function boot() {
           sailingRaft.sail = ((sailingRaft.sail || 0) + 1) % 4;
           const lbl = SAILS[sailingRaft.sail];
           playSfx('splash');
-          player.setStatus(`⛵ ${lbl}`, 1.4);
+          player.setStatus(`⛵ ${lbl}${sailingRaft.sail === 1 ? ` · ${BOATS[sailingRaft.type].say}` : ''}`, sailingRaft.sail === 1 ? 3.5 : 1.4);
           break;
         }
         kj = v;
@@ -4100,7 +4100,7 @@ async function boot() {
             sailingRaft.sail = ((sailingRaft.sail || 0) + 1) % 4;
             const lbl = SAILS[sailingRaft.sail];
             playSfx('splash');
-            player.setStatus(`⛵ ${lbl}`, 1.4);
+            player.setStatus(`⛵ ${lbl}${sailingRaft.sail === 1 ? ` · ${BOATS[sailingRaft.type].say}` : ''}`, sailingRaft.sail === 1 ? 3.5 : 1.4);
           }
           else if (e.code === 'KeyR' && player.getSelectedDef()?.kind === 'mana') {
             player.cycleSpell();
@@ -4284,6 +4284,8 @@ async function boot() {
         const rfx = -sin(sailingRaft.rot), rfz = -cos(sailingRaft.rot);
         const dr = driveBoat(sailingRaft, [windX, windZ], windStr, kf > 0 ? 1 : kb > 0 ? -1 : 0, F[TIME], sea.k / SEA_MAX);
         sailPowerPct = dr.power; sailWindLbl = dr.label;
+        sailingRaft.swing = (sailingRaft.swing || 0) + (boomAt(sailingRaft, [windX, windZ], sailingRaft.swing) - (sailingRaft.swing || 0)) * (1 - exp(-dt * 2.5));
+        raftDrift += (dr.drift - raftDrift) * (1 - exp(-dt * boat.gain));
         raftSpeed += (dr.speed * moveMult * (skb.sailSpeedMult || 1) - raftSpeed) * (1 - exp(-dt * boat.gain));
         if (abs(raftSpeed) > 1.2 && dr.speed) player.gainSkillXp('sailing', dt * 2.2);
         raftBumpCd = max(0, raftBumpCd - dt);
@@ -4294,8 +4296,10 @@ async function boot() {
           sailingRaft.rot -= turn; yaw += turn;
         }
         const push = cur ? 1.5 : 0;
-        const nx = sailingRaft.x + (rfx * raftSpeed + (cur ? cur.vx * push + cur.inX * 1.6 : 0)) * dt;
-        const nz = sailingRaft.z + (rfz * raftSpeed + (cur ? cur.vz * push + cur.inZ * 1.6 : 0)) * dt;
+        let nx = sailingRaft.x + (rfx * raftSpeed + (cur ? cur.vx * push + cur.inX * 1.6 : 0)) * dt;
+        let nz = sailingRaft.z + (rfz * raftSpeed + (cur ? cur.vz * push + cur.inZ * 1.6 : 0)) * dt;
+        // the wind pushes it sideways too, but not on to the land
+        if (boatClear(sailingRaft, nx - rfz * raftDrift * dt, nz + rfx * raftDrift * dt)) { nx -= rfz * raftDrift * dt; nz += rfx * raftDrift * dt; } else raftDrift = 0;
         if (boatClear(sailingRaft, nx, nz)) {
           sailingRaft.x = nx; sailingRaft.z = nz;
         } else if (abs(nx - sailingRaft.x) > 1e-4 && boatClear(sailingRaft, nx, sailingRaft.z)) {
@@ -4317,7 +4321,7 @@ async function boot() {
         updateBuildingGroupInPlace(sailingRaft.type);
         // The view goes where the helm goes, but stays level: a horizon that rolls makes people ill
         [x, y, z] = onBoat(sailingRaft, 0, boat.eye, boat.helm);
-        vx = rfx * raftSpeed + (cur ? cur.vx * push : 0); vy = 0; vz = rfz * raftSpeed + (cur ? cur.vz * push : 0);
+        vx = rfx * raftSpeed - rfz * raftDrift + (cur ? cur.vx * push : 0); vy = 0; vz = rfz * raftSpeed + rfx * raftDrift + (cur ? cur.vz * push : 0);
         F[WALK] = 1; F[GND] = sailingRaft.y + boat.deck;
         if (swamp > 14) { swamp = 0; sailingRaft = null; raftSpeed = 0; F[WALK] = 0; playSfx('splash'); player.showLoot('🌊 A wave tips you out of your canoe', 3); }
       } else if (F[WALK] && !chunkAt(F[CX], F[CZ])) {
