@@ -9,7 +9,7 @@ import { DMG_TYPES, DMG_TYPE_META, FAMILIES, FAUNA, MAX_RESIST, WEAK_TO, addResi
 import { STATUS, STATUS_IDS, afflicted, cure, has, inflict, paceOf, strike, tickStatus, vulnOf } from '../src/game/status.js';
 import { batter, between, blowTo, hpOf, matOf, regrow, repairCost, soundness, stopAt } from '../src/game/siege.js';
 import { OIL_SHARE, cleanOil, oilHit, takesOil } from '../src/game/oils.js';
-import { goesOn, stick, touchWords } from '../src/ui/touch.js';
+import { createBin, goesOn, stick, touchWords } from '../src/ui/touch.js';
 import { createRelics } from '../src/game/relics.js';
 import { AUG_LIST, computeAugmentBonuses } from '../src/game/augments.js';
 import { createCombatAI } from '../src/game/combatAI.js';
@@ -2095,6 +2095,11 @@ describe('touch controls', () => {
   });
   it('are spoken of in hints by their names', () => {
     assert.equal(touchWords('[E] Pick Up · [LMB] Chop · [X] Let Go · [Need Axe]'), '[Act] Pick Up · [Use] Chop · Let Go · [Need Axe]');
+  });
+  it('throw a thing away only at the second tap on it, and never bare hands', () => {
+    const b = createBin(); assert.ok(!b.tap('wood') && !b.tap('wood'), 'not while off');
+    b.turn(); assert.ok(b.on && !b.tap('wood')); assert.equal(b.marked, 'wood'); assert.ok(!b.tap('stone'), 'another thing starts again'); assert.ok(!b.tap('wood')); assert.ok(b.tap('wood')); assert.equal(b.marked, '');
+    assert.ok(!b.tap('hands') && !b.tap('hands')); b.tap('wood'); b.turn(false); b.turn(true); assert.ok(!b.tap('wood'), 'turning it off forgets');
   });
   it('go on swinging and shooting while held, but not eating, pouring or building', () => {
     for (const id of ['hands', 'axe', 'hunter_bow', 'laser_rifle', 'staff']) assert.ok(goesOn(ITEMS[id]), id);

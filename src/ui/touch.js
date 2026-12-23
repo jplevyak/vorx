@@ -21,6 +21,16 @@ export const touchWords = (t) => t.replace(/\[LMB\]/g, '[Use]').replace(/\[E\]/g
 // What going on using holds good for: a swing or a shot, but not a bucket, a meal or a wall
 export const goesOn = (def) => ['tool', 'gun', 'laser', 'wand', 'mana'].includes(def?.kind) && def.wclass !== 'bucket';
 
+// Throwing things out of the pack by finger: turn it on, then tap a thing twice. A stack goes all at once and does not come back
+export function createBin() {
+  let on = false, marked = '';
+  return {
+    get on() { return on; }, get marked() { return marked; },
+    turn(to = !on) { on = to; marked = ''; },
+    tap(id) { if (!on || !id || id === 'hands') { marked = ''; return false; } const twice = marked === id; marked = twice ? '' : id; return twice; }, // is it to go?
+  };
+}
+
 // turned(): whether the page is drawn on its side, on a phone held upright; look(dx, dy): px; onStick({ f, r, fast }); onTouch(): at any touch
 export function createTouch({ canvas, turned, look, onStick, onTouch }) {
   const root = document.createElement('div'); root.id = 'touch';

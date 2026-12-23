@@ -2,6 +2,7 @@
 // Biome Minimap, Full World Map (M) & Polar Wind-Efficiency Gauge
 // ============================================================================
 import { abs, ceil, clamp, cos, floor, mix, PI, round, sin, sstep, TAU } from '../engine/math.js';
+import { mob } from '../engine/quality.js';
 import { biomeAt, regionName, WORLD_SEED } from '../world/terrain.js';
 import { isWet } from '../world/water.js';
 import { RING_R, ringMid } from '../world/rings.js';
@@ -339,7 +340,7 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
     compass(bg, 'N', c, 20 * dp, dp, '#ff6b6b'); compass(bg, 'S', c, S - 34 * dp, dp, '#e8fbff');
     compass(bg, 'E', S - 20 * dp, c, dp, '#e8fbff'); compass(bg, 'W', 56 * dp, c, dp, '#e8fbff');
     bg.font = bmF[3]; bg.textAlign = 'left'; bg.textBaseline = 'top'; bg.fillStyle = '#fff';
-    bg.fillText(`WORLD MAP (SEED ${WORLD_SEED}) · ${fmtClock(st.dayTime)} · WHEEL ZOOM · J CODEX · M CLOSE`, 12 * dp, 10 * dp);
+    bg.fillText(`WORLD MAP (SEED ${WORLD_SEED}) · ${fmtClock(st.dayTime)}${mob ? '' : ' · WHEEL ZOOM · J CODEX · M CLOSE'}`, 12 * dp, 10 * dp);
     const bw = BMG * s, bx = S - 16 * dp - bw, by = S - 30 * dp;
     bg.fillStyle = '#e8fbff'; bg.fillRect(bx, by, bw, 2 * dp); bg.fillRect(bx, by - 4 * dp, dp, 6 * dp); bg.fillRect(bx + bw - dp, by - 4 * dp, dp, 6 * dp);
     bg.textAlign = 'center'; bg.textBaseline = 'bottom'; bg.fillText(BMG < 1000 ? `${BMG} m` : `${BMG / 1000} km`, bx + bw / 2, by - 4 * dp);

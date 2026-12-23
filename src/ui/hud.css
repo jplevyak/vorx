@@ -746,7 +746,12 @@ p { margin: 0; }
 .touch #target-box { top: auto; bottom: calc(50% + 18px); }
 .touch #nm { pointer-events: auto; }
 .touch #nm canvas { width: 96px; }
-.touch #wg, .touch .bp-hint, .touch .hb-key, .touch #trash-zone { display: none; }
+.touch #wg, .touch .bp-hint, .touch .hb-key { display: none; }
+.touch #trash-zone { padding: 9px 11px; border-style: solid; }
+.touch #trash-zone.armed { background: #b91c1c; border-color: #fca5a5; color: #fff; }
+.binning .bag-item { border-color: #f8717188; }
+.binning .bag-item.marked { background: #991b1b; border-color: #fff; }
+.touch .g #bm:not([hidden]) ~ #touch #t-more { z-index: 13; }
 .touch #hud { max-width: 98%; gap: 5px; }
 .touch #vitals { width: 440px; gap: 5px; }
 .touch .v-bar { height: 17px; }
@@ -759,7 +764,7 @@ p { margin: 0; }
 .touch .mach-panel { width: min(560px, 97%); height: auto; max-height: 95%; }
 .touch .inv-head { padding-bottom: 6px; }
 .touch .col-head { flex: none; }
-.touch #hb-matrix { min-height: 0; overflow-y: auto; }
+.touch #hb-matrix, .touch #build-hb-matrix { min-height: 0; overflow-y: auto; justify-content: flex-start; }
 .touch #inv-close, .touch #mach-close { width: 42px; height: 38px; font-size: 24px; }
 .touch .inv-head span, .touch .col-sub { display: none; }
 /* on a small phone the buttons stand clear of the hotbar */
@@ -770,6 +775,6 @@ p { margin: 0; }
   #t-more { bottom: 210px; right: 10px; }
   .touch .inv-body > .inv-col:last-child { order: -1; }
   .touch .inv-col { min-height: auto; }
-  .touch #hb-matrix { flex: none; overflow: visible; }
+  .touch #hb-matrix, .touch #build-hb-matrix { flex: none; overflow: visible; }
   #t-stick { top: calc(100% - 150px); left: 74px; }
 }

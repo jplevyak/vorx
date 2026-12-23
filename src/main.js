@@ -4085,6 +4085,7 @@ async function boot() {
             }
           }
           else if (e.code === 'KeyF') { primaryAction(); }
+          else if (!bmBox.hidden && (e.code === 'Minus' || e.code === 'Equal')) mapHud.zoomBy(e.code === 'Minus' ? 1 : -1);
           else if (e.code === 'KeyZ' && player.getSelectedDef()?.kind === 'build') { beltStart = null; buildPieceIdx = (buildPieceIdx + BUILD_PIECES.length - 1) % BUILD_PIECES.length; }
           else if (e.code === 'KeyC' && player.getSelectedDef()?.kind === 'build') { beltStart = null; buildPieceIdx = (buildPieceIdx + 1) % BUILD_PIECES.length; }
           else if (e.code === 'KeyG' && player.getSelectedDef()?.kind === 'build') {
@@ -4185,10 +4186,11 @@ async function boot() {
   // what the buttons that come and go should be, and whether the Use button is down
   function frameTouch(def) {
     const nd = aimTarget?.node, list = [];
-    if (beltStart) list.push(['Escape', 'Cancel']);
-    if (sailingRaft) list.push(['KeyR', sailingRaft.type === 'canoe' ? 'Pick Up' : 'Sail']);
+    if (!bmBox.hidden) list.push(['Equal', 'Zoom In'], ['Minus', 'Zoom Out'], ['KeyM', 'Close Map']);
+    else if (beltStart) list.push(['Escape', 'Cancel']);
+    else if (sailingRaft) list.push(['KeyR', sailingRaft.type === 'canoe' ? 'Pick Up' : 'Sail']);
     else if (nd?.building?.type === 'canoe') list.push(['KeyR', 'Pick Up']);
-    else if (def?.kind === 'build') list.push(['Equal', 'Higher'], ['Minus', 'Lower'], ['KeyT', 'Material'], ['KeyR', 'Turn'], ['KeyX', 'Remove']);
+    else if (def?.kind === 'build') list.push(['Equal', 'Higher'], ['Minus', 'Lower'], ['KeyT', 'Material'], ['KeyR', 'Turn'], ['KeyG', { snap: 'Snap', grid: 'Grid', free: 'Free' }[buildMode]], ['KeyX', 'Remove']);
     else if (def?.kind === 'mana') list.push(['KeyR', 'Spell']);
     if (nd?.type === 'pet') list.push(['KeyX', 'Let Go']);
     if (!F[WALK]) list.push(['KeyQ', 'Dive']);

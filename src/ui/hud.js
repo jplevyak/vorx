@@ -2,7 +2,7 @@
 // first-person HUD, target prompt, inventory & crafting modal
 // ============================================================================
 import { mob } from '../engine/quality.js';
-import { touchWords } from './touch.js';
+import { createBin, touchWords } from './touch.js';
 import { OIL_SHARE } from '../game/oils.js';
 import { canPick } from '../world/fruits.js';
 import { seedKind } from '../world/planting.js';
@@ -836,6 +836,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   window.addEventListener('keyup', (e) => { if (e.key === 'Shift') shiftHeld = false; }, true);
   window.addEventListener('blur', () => { shiftHeld = false; });
   const trashZone = document.getElementById('trash-zone');
+  const bin = createBin(); // by finger there is no dragging to the trash
+  const setBin = (to) => { bin.turn(to); if (mob && trashZone) { trashZone.textContent = bin.on ? 'Done' : '🗑 Throw Away'; trashZone.classList.toggle('armed', bin.on); bagGrid?.classList.toggle('binning', bin.on); } };
+  if (mob) { setBin(false); trashZone?.addEventListener('click', () => { pickSlot = -1; setBin(); syncInventory(); }); }
   const clearDragStyles = () => {
     invModal.querySelectorAll('.drag-over').forEach((n) => n.classList.remove('drag-over'));
   };
@@ -978,6 +981,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     const btn = e.target.closest('.bag-item');
     if (!btn || !btn.dataset.itemId) return;
     const id = btn.dataset.itemId;
+    if (bin.on) { if (bin.tap(id) && player.deleteItem(id)) { sync(); onMachineChanged?.(); } syncInventory(); return; }
     if (ITEMS[id]?.carrier) { player.wear(id); sync(); syncInventory(); onMachineChanged?.(); return; }
     if (e.target.closest('.bag-eat')) {
       player.toggleSaved(id);
@@ -1070,7 +1074,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   let invOpen = false;
   function setInventoryOpen(open, tab = null) {
     invOpen = open;
-    pickSlot = -1;
+    pickSlot = -1; setBin(false);
     invModal.hidden = !open;
     if (open) {
       if (tab) setInvTab(tab);
@@ -1437,7 +1441,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         const put = s.savedFood.includes(id);
         const eatHtml = MEALS[id] ? `<span class="bag-eat" data-eat="${id}" title="${put ? 'Put by. Click to let it be eaten when you are hungry' : 'Eaten by itself when you are hungry. Click to put it by'}">${put ? '🔒' : '🍽'}</span>` : '';
         const cntHtml = id === 'hands' ? '' : `<span class="hb-cnt">${fmtCnt(cnt)}</span>`;
-        return `<button type="button" class="bag-item ${ax}" draggable="true" data-item-id="${id}">${eatHtml}${cntHtml}<span class="hb-ico">${def.icon}</span><span class="bag-name">${def.name}</span></button>`;
+        return `<button type="button" class="bag-item ${ax}${id === bin.marked ? ' marked' : ''}" draggable="true" data-item-id="${id}">${eatHtml}${cntHtml}<span class="hb-ico">${def.icon}</span><span class="bag-name">${id === bin.marked ? 'Tap again' : def.name}</span></button>`;
       }).join('') || '<p class="inv-tip">No matching items in inventory.</p>';
     }
   }
