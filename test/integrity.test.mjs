@@ -2635,8 +2635,11 @@ describe('the capital of the north (world/cities.js, game/conquest.js)', async (
     const real = C.cityD, D = flood(-20, 150, up); assert.ok(D(0, 205) && D(0, 186), 'the gate'); assert.ok(real(c, c.x, c.y + 2, c.z + 190, shut) > 0 && real(c, c.x, c.y + 2, c.z + 190, up) < 0);
     assert.ok(!by(0, 20) && !D(0, 20), 'the second wall is shut');
     for (const [u, v] of [[0, 190], [0, -186], [186, 0], [-186, 40]]) assert.ok(real(c, c.x + u, c.y + 3, c.z + v, shut) > 0);
-    for (const g of c.wards[0].guard) assert.ok(D(g.u, g.v), `${g.id} stands in a wall`);
-    for (const id of ['winch', 'bunk']) { const p = C.partOf(c, id); assert.ok([[2, 0], [-2, 0], [0, 2], [0, -2]].some(([a, b]) => D(p.u + a, p.v + b)), id); }
+    const all = flood(-20, 150, (id) => id !== 'silo'), every = flood(-20, 150, () => true); assert.ok(all(0, 20) && !all(0, -40) && every(0, -40), 'the silo door');
+    for (const w of c.wards) for (const g of w.guard) { assert.ok(every(g.u, g.v), `${w.id} ${g.id} stands in a wall`); assert.equal(w.id === 'silo', !all(g.u, g.v)); }
+    for (const p of C.cityParts(c)) if (p.id && !['bars', 'beacon', 'barrel'].includes(p.kind)) { const [x, z] = C.outOf(p, 0, p.kind === 'furnace' ? 3.6 : p.kind === 'bunk' ? 2 : 1.6), [a, b] = C.outOf(p, 1.9, 0); assert.ok(every(x - c.x, z - c.z) || every(a - c.x, b - c.z), `${p.id} cannot be reached`); }
+    for (const w of c.wards) for (const id of [w.desk, w.bunk, ...(w.jobs || [])].filter(Boolean)) assert.equal(C.partOf(c, id)?.ward, w.id, id);
+    for (const id of ['winch']) { const p = C.partOf(c, id); assert.ok([[2, 0], [-2, 0], [0, 2], [0, -2]].some(([a, b]) => D(p.u + a, p.v + b)), id); }
   });
   it('has stairs that climb to the walk, with no step too high', () => {
     const p = C.cityParts(c).find((q) => q.kind === 'stair'), top = (x, z) => { let y = c.y + 17; while (C.cityD(c, x, y, z, shut) <= 0) y -= 0.05; return y - c.y; };
@@ -2660,5 +2663,30 @@ describe('the capital of the north (world/cities.js, game/conquest.js)', async (
     for (const at of [-150, 0, 150]) for (let k = 0; k < 3; k++) { W.standGuard(c, w, posts, c.x + at, c.z + 123, () => ({ hp: 0, dead: true })); for (const m of posts.values()) Object.assign(m, { hp: 0, dead: true }); }
     assert.equal(w.down.length, G.length); assert.ok(W.takeWard(c, w, 'desk').won && W.takeWard(c, w, 'desk').had && W.isOpen(c, w, 'gate') && !W.isOpen(c, w, 'inner'));
     assert.deepEqual(W.readWars(JSON.parse(JSON.stringify({ north: w, moon: w, east: 3 }))), { north: w }); assert.deepEqual(W.readWars(undefined), {});
+  });
+  it('remakes the foundry’s guards until its fires are out, and shields the reactor’s until its breakers are thrown', () => {
+    const w = W.freshWar(), posts = new Map(), F = W.wardOf(c, 'foundry'), R = W.wardOf(c, 'reactor'), at = (u, v, now, kill) => { const fell = W.standGuard(c, w, posts, c.x + u, c.z + v, () => ({ hp: 5 }), now); if (kill) for (const m of posts.values()) if (m.hp) Object.assign(m, { hp: 0, dead: true }); return fell; };
+    at(-90, -10, 0, true); assert.equal(at(-90, -10, 1).length, 0); assert.equal(W.holds(w, F).length, F.guard.length); assert.ok(posts.get('j1').until > 1);
+    at(-90, -10, 40); at(-90, -10, 41); assert.equal(posts.get('j1').hp, 5, 'built again'); at(-90, -10, 42, true); at(-90, -10, 43);
+    w.done.push('furnace1', 'furnace2'); at(-90, -10, 44); assert.equal(W.holds(w, F).length, F.guard.length); w.done.push('furnace3'); assert.ok(at(-90, -10, 45).length > 5); assert.ok(W.holds(w, F).length < 5);
+    at(90, -10, 50); const m = posts.get('r-j1'); assert.ok(Math.abs(m.veil - R.veils) < 1e-9); w.done.push('breaker1'); at(90, -10, 51); assert.ok(m.veil > R.veils && m.veil < 1); w.done.push('breaker2', 'breaker3'); at(90, -10, 52); assert.equal(m.veil, 1);
+    assert.ok(!W.isOpen(c, w, 'silo')); w.won.push('foundry'); assert.ok(!W.isOpen(c, w, 'silo')); w.won.push('reactor'); assert.ok(W.isOpen(c, w, 'silo'));
+  });
+  it('has gates that can be beaten down, but not the silo’s', () => {
+    const w = W.freshWar(); assert.equal(W.batterGate(c, w, 'silo', 1e9), null); assert.equal(W.batterGate(c, w, 'gate', 400).left, 2000); assert.deepEqual(W.readWars({ north: w }).north.hurt, { gate: 400 });
+    assert.ok(W.batterGate(c, w, 'gate', 2000).broke && W.isOpen(c, w, 'gate')); assert.equal(W.batterGate(c, w, 'gate', 5), null);
+  });
+  it('sets a Marshal over the silo whose armour only steam will strip, and whose core the booster needs', () => {
+    const m = { x: 0, z: 0, hp: 900, maxHp: 900 }, hurt = (n) => { m.hp -= strike(Object.assign(m, { kind: 'iron_marshal' }), n, 'blunt').dmg; };
+    assert.equal(W.stepMarshal(m, 0.1), null); m.hp = 500; assert.equal(W.stepMarshal(m, 0.1), 'lock'); assert.equal(W.stepMarshal(m, 0.1), null); const h = m.hp; hurt(100); assert.ok(h - m.hp < 12, `${h - m.hp}`);
+    assert.ok(!W.scald(m, 30, 0) && m.locked); assert.ok(W.scald(m, 5, 0) && !m.locked && m.stun > 0); const k = m.hp; hurt(100); assert.ok(k - m.hp > 100);
+    m.hp = 500; for (let t = 0; t < 10; t += 0.1) W.stepMarshal(m, 0.1); assert.equal(m.guard, 1); m.hp = 200; assert.equal(W.stepMarshal(m, 0.1), 'lock'); W.scald(m, 0, 0); m.hp = 20; assert.equal(W.stepMarshal(m, 0.1), null);
+    assert.equal(PIECE_MAP.booster.cost.launch_core, 1); assert.equal(W.SPOILS.silo.launch_core, 1);
+  });
+  it('lets no shot through its bars, however fast', () => {
+    const z = c.z + 190, y = c.y + 2; for (let k = 0; k < 20; k++) { const from = z + 0.4 + k * 0.05, hit = C.cityStruck(c, c.x, y, from, c.x, y, from - 1.6, () => false); assert.ok(hit && Math.abs(hit[2] - z) < 0.6); assert.equal(C.cityStruck(c, c.x, y, from, c.x, y, from - 1.6, () => true), null); }
+  });
+  it('gives its troopers shields that must be got round', () => {
+    assert.equal(W.shieldOf(0, 0, 5, false), W.SHIELD.keeps); assert.equal(W.shieldOf(0, 0, 5, true), 1); assert.equal(W.shieldOf(0, 5, -2, false), 1); assert.ok(Math.abs(W.turnTo(3, -3, 0.1) - 3.1) < 1e-9); assert.ok(Math.abs(W.turnTo(0.05, 0, 0.1)) < 1e-9);
   });
 });

@@ -10,6 +10,7 @@ import { upCliff } from '../world/relief.js';
 import { stepMoth } from './moth.js';
 import { MAX_BODIES, layBody, stepBody } from './bodies.js';
 import { ITEMS } from './items.js';
+import { SHIELD, shieldOf, turnTo } from './conquest.js';
 import { SIEGE, between, stopAt } from './siege.js';
 import { cityAt, cityBars, cityStep } from '../world/cities.js';
 import { quarry } from './pets.js';
@@ -43,7 +44,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
 
   // a step that walls and doors stand in the way of: m.stopped is what stopped it
   function go(m, x, z) {
-    const ox = m.x, oz = m.z; walkTo(m, x, z); m.stopped = null;
+    const ox = m.x, oz = m.z; if (m.still) return; walkTo(m, x, z); m.stopped = null;
     const c = cityAt(ox, oz, 2); if (c) cityStep(c, m, ox, oz, min(0.75, m.r * 0.7), gates(c));
     const list = buildings(); if (list.length) [m.x, m.z, m.stopped] = stopAt(list, ox, m.y, oz, m.x, m.z, min(0.8, m.r * 0.7));
   }
@@ -166,7 +167,8 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         dynMobs.splice(i, 1); if (m.hp <= 0) { bodies.push(layBody(m, MOB_DEFS[m.mobId]?.fam)); if (bodies.length > MAX_BODIES) bodies.shift(); } // those with life left have only gone away
         continue;
       }
-      const dt = time * paceOf(m); // for one chilled or shocked, time goes slowly
+      if (m.stun > 0) { m.stun = max(0, m.stun - time); m.atkT = max(m.atkT, 0.3); m.rangedCd = max(m.rangedCd || 0, 0.3); }
+      const dt = m.stun > 0 ? 0 : time * paceOf(m); // for one chilled or shocked, time goes slowly
       const dxP = px - m.x, dzP = pz - m.z;
       const dP = hypot(dxP, dzP);
       if (dP > 125) { if (m.nest) m.nest.spawned = false; m.left = true; dynMobs.splice(i, 1); continue; }
@@ -203,7 +205,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       } else if (m.aggro && dP > 0.1) {
         const nx = dxP / dP, nz = dzP / dP;
         const tx = -nz * (m.strafeDir || 1), tz = nx * (m.strafeDir || 1);
-        m.yaw = atan2(nx, nz);
+        m.yaw = m.special === 'shield' ? turnTo(m.yaw, atan2(nx, nz), SHIELD.turn * dt) : m.stun > 0 ? m.yaw : atan2(nx, nz); // one behind a shield turns slowly: go round it
         const fireBolt = (spd, dmgMul = 1.0, spread = 0) => {
           const bx = m.x, by = m.y + 1.25 * m.scale, bz = m.z;
           const tFlight = clamp(dP / spd, 0.18, 1.35);
@@ -238,7 +240,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           const radMove = dP > 15 ? 0.85 : dP < 8 ? -0.65 : 0.0;
           go(m, m.x + (nx * radMove + tx * 0.65) * m.speed * dt, m.z + (nz * radMove + tz * 0.65) * m.speed * dt);
           if (hurt && m.atkT <= 0) {
-            hurt.hp = min(hurt.maxHp, hurt.hp + round(hurt.maxHp * 0.22));
+            for (const a of m.special === 'aura' ? dynMobs.filter((q) => !q.dead && hypot(q.x - m.x, q.z - m.z) < 14) : [hurt]) a.hp = min(a.maxHp, a.hp + round(min(a.maxHp, 700) * (m.special === 'aura' ? 0.14 : 0.22)));
             m.atkT = m.cd;
           } else if (m.atkT <= 0 && dP <= m.atkRange) {
             fireBolt(21, 0.9);
@@ -268,7 +270,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             m.jumpVy = m.role === 'melee' ? 7.0 : 5.8;
             m.jumpCd = 5.5 + Math.random() * 3.5;
           }
-          if (dP >= 9.0 && dP <= 32.0 && m.rangedCd <= 0) {
+          if (dP >= 9.0 && dP <= 32.0 && m.rangedCd <= 0 && m.special !== 'shield') {
             if (m.special === 'barrage5' || m.special === 'regen5') {
               for (const ang of [-0.24, -0.12, 0, 0.12, 0.24]) fireBolt(24, 0.65, ang);
               m.rangedCd = 3.8;
@@ -311,6 +313,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           if (m.atkT <= 0 && (m.stopped || d < 2.4)) bash(m, m.stopped || b);
         }
       }
+      if (m.special === 'shield') m.guard = shieldOf(m.yaw, px - m.x, pz - m.z, m.swingT > 0);
       const moved = hypot(m.x - oxM, m.z - ozM) > 0.005;
       if (m.role !== 'swoop') m.y = landH(m.x, m.z) + m.hoverY + (m.jumpY || 0) + (m.hoverY > 0 ? sin(tNow * 2.6 + i) * 0.18 : 0);
       const bSlot = dynMobBufs[m.mesh];

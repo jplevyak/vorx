@@ -56,7 +56,8 @@ export const statusText = (who) => afflicted(who).map((id) => `${statusIcon(id)}
 
 // A hit on a creature or a nest, with what it leaves behind. A nest is no living thing: nothing takes hold of it
 export function strike(node, amount, type) {
-  const hit = resolveHit(node.kind, amount * vulnOf(node), type);
+  const hit = resolveHit(node.kind, amount * vulnOf(node) * (node.guard ?? 1) * (node.veil ?? 1), type); // guard, veil: a shield in the way, locked armour, or the field of a capital's reactor (conquest.js)
   const began = node.type === 'spawner' ? '' : inflict(node, type, hit.dmg);
-  return { ...hit, note: began ? ` · ${statusIcon(began)} ${STATUS[began].label}!` : '' };
+  const stops = (node.veil ?? 1) < 0.99 ? ' · ⚡ Shielded by the reactor' : (node.guard ?? 1) < 0.1 ? ' · 🔒 His armour is locked' : (node.guard ?? 1) < 1 ? ' · 🛡️ On the shield' : '';
+  return { ...hit, note: stops + (began ? ` · ${statusIcon(began)} ${STATUS[began].label}!` : '') };
 }

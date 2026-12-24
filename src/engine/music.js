@@ -10,6 +10,8 @@ export const MOODS = {
   south: { root: 52, scale: LYDIAN, bpm: 72, prog: [[0, 1, 0, 4], [5, 1, 0, 1]], lead: ['glass', 1, 0.6], fig: ['harp', 1, 0.28], pad: ['choir', 0, 0.22], bass: 0.35, busy: 0.6 },
   east: { root: 55, scale: MIXO, bpm: 76, prog: [[0, 6, 3, 0], [0, 4, 3, 0]], lead: ['flute', 1, 0.8], fig: ['harp', 0, 0.32], pad: ['strings', 0, 0.18], bass: 0.4, busy: 0.8 },
   west: { root: 47, scale: PHRYG, bpm: 56, prog: [[0, 1, 0, 6], [0, 5, 1, 0]], lead: ['choir', 1, 0.7], fig: ['harp', 0, 0.36], pad: ['strings', 0, 0.26], bass: 0.5, drum: 0.3, busy: 0.4 },
+  // Ironhold: a slow march over anvils
+  citadel: { root: 43, scale: MINOR, bpm: 69, prog: [[0, 0, 5, 6], [3, 2, 5, 0]], lead: ['horn', 0, 0.7], fig: ['bell', 0, 0.16], pad: ['strings', 0, 0.32], bass: 0.5, drum: 0.6, pulse: [0, 2, 2.5], busy: 0.35 },
   deep: { root: 45, scale: LYDIAN, bpm: 50, prog: [[0, 1, 5, 1], [0, 4, 1, 0]], lead: ['glass', 2, 0.45], fig: ['kalimba', 1, 0.2], pad: ['choir', 1, 0.3], bass: 0.3, busy: 0.25 },
   cave: { root: 40, scale: MINOR, bpm: 48, prog: [[0, 5, 0, 6], [0, 3, 0, 5]], lead: ['bell', 1, 0.42], fig: ['kalimba', 2, 0.2], pad: ['choir', 1, 0.24], bass: 0.45, busy: 0.2 },
   dread: { root: 48, scale: PHRYG, bpm: 66, prog: [[0, 0, 1, 0], [0, 0, 5, 1]], lead: ['horn', 0, 0.55], fig: ['bass', 0, 0.22], pad: ['strings', 0, 0.3], bass: 0.4, drum: 0.7, pulse: [0, 0.75], busy: 0.3 },
@@ -56,9 +58,9 @@ export function compose(mood, { night = false, rnd = Math.random } = {}) {
 export const hum = (mood) => { const { root, scale } = MOODS[mood]; return [root - 12, root - 5, root + 2 + (scale[1] - 2), root + 9 + (scale[5] - 9), root + 12 + scale[2]]; };
 
 // where you are, in moods: card is terrain.js's cardinalAt
-export const moodOf = ({ card, under = false, cave = false, raid = false, threat = false }) => (raid ? 'raid' : threat ? 'dread' : under ? 'deep' : cave ? 'cave' : { north: 'north', south: 'south', east: 'east', west: 'west' }[card.dominant] || 'isles');
+export const moodOf = ({ card, under = false, cave = false, city = '', raid = false, threat = false }) => (raid ? 'raid' : threat ? 'dread' : under ? 'deep' : cave ? 'cave' : city ? { north: 'citadel' }[city] || city : { north: 'north', south: 'south', east: 'east', west: 'west' }[card.dominant] || 'isles');
 
-const LAND = new Set(['isles', 'north', 'south', 'east', 'west']);
+const LAND = new Set(['isles', 'north', 'south', 'east', 'west', 'citadel']);
 export const REST = [70, 160]; // seconds without music between pieces
 export function createConductor(rnd = Math.random) {
   let rest = 14, left = 0, now = null, was = null, since = 0, clock = 0; const heard = {};

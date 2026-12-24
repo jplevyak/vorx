@@ -21,9 +21,9 @@ import { FLOWER_MESHES, MAX_SHOWN, clearFlowers, createShow, meshFlower } from '
 import { NIP, PREY, alarm, hurtPrey, loopYaw, newPrey, noise, posePrey, preyDamage, stepPrey } from './game/prey.js';
 import { FAR as SIGHT, GIANT, MAST, allMasts, ashore, berth, chestsNear, partNearest, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
 import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
-import { HALF as CITY_HALF, KINDS as CITY_PARTS, cityAt, cityD, cityOf, cityParts, cityRoof, citiesNear, outOf, partOf } from './world/cities.js';
+import { HALF as CITY_HALF, KINDS as CITY_PARTS, cityAt, cityBars, cityD, cityStruck, cityOf, cityParts, cityRoof, citiesNear, outOf, partOf } from './world/cities.js';
 import { createCityDraw, sphereSeen } from './world/citydraw.js';
-import { SPOILS, freshWar, holds, isOpen, standGuard, takeWard } from './game/conquest.js';
+import { SPOILS, freshWar, holds, VENT, batterGate, isOpen, scald, standGuard, stepMarshal, takeWard, turnTo, undone } from './game/conquest.js';
 import { lightAt } from './world/sunlight.js';
 import { DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
 import { biomeAt, biomeSpec, cardinalAt, isleAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
@@ -67,7 +67,7 @@ import { endSound, setSound, struckSound } from './engine/foley.js';
 import { createSteps, surfaceOf } from './game/steps.js';
 import { FRIGHT, HUNT, PAIN, createCallers, createSurvey, leavesOf, sideOf } from './game/earshot.js';
 import { moodOf } from './engine/music.js';
-import { createHelm, createWorkshop } from './game/workshop.js';
+import { createForge, createHelm, createWorkshop } from './game/workshop.js';
 import { holdSounds, initAudio, playMusic, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
 import { FED } from './game/hunger.js';
@@ -558,21 +558,22 @@ async function boot() {
     if (leafN-- <= 0) { leafN = 9; const l = []; for (const c of chunksNear(x, z)) for (const n of c.nodes || []) if (n.type === 'tree' && !n.dead && abs(n.x - x) < 38 && abs(n.z - z) < 38) l.push([n.x - x, n.z - z, n.h]); lv = leavesOf(l); }
     W.shore = ears.shore; W.shorePan = sideOf(ears.shoreX, ears.shoreZ, yaw); W.brook = ears.brook; W.brookPan = sideOf(ears.brookX, ears.brookZ, yaw); W.leaves = lv.leaves; W.leavesPan = sideOf(lv.x, lv.z, yaw);
     W.crickets = F[CY] > 0 ? insectMood(UB[63], h, weather.state.str).night * min(1, insectHome(x, z, snowLine(x, z, h.cold)) + 0.25 * lv.leaves) : 0;
-    playMusic(step, moodOf({ card: cardinalAt(x, z), under: W.under, cave: W.cave, raid: !!raiders, threat: !!raids.plan && (dayTime >= DUSK || dayTime < DAWN) && hypot(raids.plan.x - x, raids.plan.z - z) < 150 }), UB[63] < 0.25);
+    playMusic(step, moodOf({ card: cardinalAt(x, z), under: W.under, cave: W.cave, city: !!hereCity && !!cityAt(x, z) && hereCity.civ, raid: !!raiders || !!marshalOf()?.aggro, threat: !!raids.plan && (dayTime >= DUSK || dayTime < DAWN) && hypot(raids.plan.x - x, raids.plan.z - z) < 150 }), UB[63] < 0.25);
     if (menu) { holdSounds({}); return; }
     callMobs.length = 0; for (const m of dynMobs) if (hypot(m.x - x, m.z - z) < 45) { m.fam ??= MOB_DEFS[m.mobId]?.fam; callMobs.push(m); }
     caller.day = UB[63]; caller.dawn = dayTime > 0.22 && dayTime < 0.34; caller.fair = clamp(1 - h.rain * 1.6, 0, 1) * (1 - h.storm); caller.cold = h.cold; caller.indoors = W.under || W.cave;
     for (const [kind, loud, at] of callers(step, caller)) playSfx(kind, loud, at);
   }
   // machines, turbines, boats and the tank (workshop.js)
-  const workshop = createWorkshop(), helm = createHelm(); let oars = false, holdT = 0;
+  const workshop = createWorkshop(), helm = createHelm(), forge = createForge(); let oars = false, holdT = 0;
   function frameWorks(dt) {
     const x = F[CX], y = F[CY], z = F[CZ], at = (b) => [b.x, b.y + 0.3, b.z];
     const a = workshop({ dt, x, y, z, list: buildings, powered: (b) => (lastGrid.nodeGrid?.get(b.id)?.eff || 0) >= ENOUGH, spin: UB[128], wind: windStr, sun: lastGrid.daylight || 0 });
     const b = helm({ dt, t: F[TIME], boat: sailingRaft, spec: sailingRaft && BOATS[sailingRaft.type], speed: raftSpeed, at: sailingRaft && at(sailingRaft), wind: windStr, power: sailPowerPct, rowing: oars, sea: min(1, sea.k / SEA_MAX),
       moored: buildings.filter((q) => BOATS[q.type] && q !== sailingRaft && hypot(q.x - x, q.z - z) < 30 && landH(q.x, q.z) < q.y).map(at), tank: drivingTank && { at: at(drivingTank), speed: tankSpeed } });
-    for (const s of [...a.shots, ...b.shots]) playSfx(...s);
-    if ((holdT += dt) > 0.1) { holdT = 0; holdSounds({ ...a.loops, ...b.loops }); }
+    const c = hereCity && forge({ dt, x, y, z, parts: cityParts(hereCity), near: (p) => (p.kind === 'furnace' ? 1.5 * (cityLook(hereCity, p) === p.kind) : p.kind === 'ladle' ? +!warOf(hereCity).won.includes('foundry') : p.kind === 'cooler' ? 1.6 : 0.7) }) || { shots: [], loops: {} };
+    for (const s of [...a.shots, ...b.shots, ...c.shots]) playSfx(...s);
+    if ((holdT += dt) > 0.1) { holdT = 0; holdSounds({ ...c.loops, ...a.loops, ...b.loops }); }
   }
   // your footsteps, and your strokes in the water (steps.js)
   const steps = createSteps();
@@ -805,7 +806,7 @@ async function boot() {
   const growTrees = (dt) => { orchard.tick(dt, () => chunks.values()); planting.tick(dt); flotsam.tick(dt); loot.tick(dt); };
   function frameFires(dt) {
     const yw = F[YAW], cp = cos(F[PIT]), right = [cos(yw), sin(yw)];
-    fires.update(dt, F[TIME], [F[CX], F[CY], F[CZ]], buildings, [UB[76], UB[77]], lightOrbs, UB[63] * UB[99]);
+    fires.update(dt, F[TIME], [F[CX], F[CY], F[CZ]], buildings, [UB[76], UB[77]], lightOrbs, UB[63] * UB[99]); cityFires(UB[63]);
     for (const c of cavesNear(F[CX], F[CZ], 75)) for (const [from, to, reach, k] of [[0, 3, 10, 1.1], [3, 7, 11, 0.8]]) { // sea caves are lit by their crystals, those on the ledge and those in the pool, till you mine them
       const left = c.gems.slice(from, to).filter((g, i) => !isHarvested(`${c.id}:${from + i}`)); if (!left.length) continue;
       const mid = (v) => left.reduce((t, g) => t + g[v], 0) / left.length; fires.light(mid('x'), mid('y') + 1.2, mid('z'), reach, CAVE_GLOW, k * (left.length / (to - from)));
@@ -877,36 +878,102 @@ async function boot() {
   function gatesOf(c) { let f = gateKeys.get(c); if (!f) gateKeys.set(c, f = (id) => isOpen(c, warOf(c), id)); return f; }
   const wallD = (x, y, z) => (hereCity ? cityD(hereCity, x, y, z, gatesOf(hereCity)) : -1e3);
   // a bunk in every ward you hold is as good as a bed of your own
-  const cityBeds = () => Object.keys(player.state.cities).map(cityOf).filter(Boolean).flatMap((c) => (warOf(c).won.includes('gate') ? [partOf(c, 'bunk')].map((p) => ({ id: `${c.id}:bunk`, type: 'bed', x: p.x, y: c.y + 0.5, z: p.z, rot: 0 })) : []));
-  function frameCity() {
+  const cityBeds = () => Object.keys(player.state.cities).map(cityOf).filter(Boolean).flatMap((c) => c.wards.filter((w) => w.bunk && warOf(c).won.includes(w.id)).map((w) => { const p = partOf(c, w.bunk); return { id: `${c.id}:${p.id}`, type: 'bed', x: p.x, y: c.y + 0.5, z: p.z, rot: 0 }; }));
+  const gunYaw = new Map(), gunCd = new Map(), ventAt = new Map(); // by part id: which way a gun points, when it may fire again; when a vent was opened
+  const marshalOf = () => { const m = posts.get('marshal'); return m && !m.dead && m.mobId ? m : null; };
+  const cityLook = (c, p) => { const w = warOf(c); return p.kind === 'beacon' ? (w.won.includes(p.ward) ? 'won' : p.kind) : (p.kind === 'furnace' || p.kind === 'breaker') && (w.done.includes(p.id) || w.won.includes(p.ward)) ? `${p.kind}_off` : p.kind; };
+  function frameCity(dt) {
     const x = F[CX], z = F[CZ]; hereCity = citiesNear(x, z, CITY_HALF * 1.5 + 60)[0] || null; const c = hereCity; if (!c) { posts.clear(); return; }
     if (!player.state.cities[c.civ]) {
       if (max(abs(x - c.x), abs(z - c.z)) > CITY_HALF + 45) return;
       player.state.cities[c.civ] = freshWar(); mapHud?.markDirty?.(); scheduleSave(); playSfx('mana');
       player.showLoot(`♜ ${c.name}, ${c.title}, on your map`, 4.5);
     }
-    const w = warOf(c), fell = standGuard(c, w, posts, x, z, (g) => { const m = spawnDynMob(g.mob, c.x + g.u, c.z + g.v, 3, `${c.id}:${g.id}`, g.stars); if (m && g.name) m.name = g.name; return m; });
-    for (const g of fell) { const ward = c.wards.find((q) => q.guard.includes(g)), left = holds(w, ward).length; player.setStatus(left ? `${ward.name}: ${left} of its garrison left` : `${ward.name} has no defenders left. Take its command post`, 3); scheduleSave(); }
+    const w = warOf(c), fell = standGuard(c, w, posts, x, z, (g) => { const m = spawnDynMob(g.mob, c.x + g.u, c.z + g.v, 3, `${c.id}:${g.id}`, g.stars); if (m) { if (g.name) m.name = g.name; if (g.still) { m.still = true; m.yaw = 0; } } return m; }, F[TIME]);
+    for (const g of fell) { const ward = c.wards.find((q) => q.guard.includes(g)), left = holds(w, ward).length; player.setStatus(left ? `${ward.name}: ${left} of its garrison left` : ward.id === 'silo' ? '👑 The Marshal has fallen. The silo’s console is yours to use' : `${ward.name} has no defenders left. Take its command post`, 3); scheduleSave(); }
+    const boss = marshalOf(); if (boss && stepMarshal(boss, dt) === 'lock') {
+      player.setStatus('🔒 The Marshal locks his armour! Draw him to a steam vent and open it', 4); playSfx('klaxon', 1.2, [boss.x, boss.y + 2, boss.z]);
+      for (const s of [-1, 1]) { const t = spawnDynMob('shield_trooper', c.x + s * 9, c.z - 32, 3, `${c.id}:called`, 0); if (t) t.aggro = true; }
+    }
+    frameGuns(c, w);
+  }
+  // the guns on their mounts: manned, they fire at you; once the ward is yours, at your enemies
+  const canBeSeen = () => !dev.fly && !dev.noclip && !dev.god && calmTimer <= 0 && !menu;
+  function frameGuns(c, w) {
+    for (const p of cityParts(c)) {
+      if (p.kind !== 'barrel' || hypot(p.x - F[CX], p.z - F[CZ]) > 90) continue;
+      const y = c.y + 2.15, ready = F[TIME] >= (gunCd.get(p.id) || 0);
+      if (w.won.includes(p.ward)) {
+        const n = bolts.length; if (!ready || !fireAt(p.x, y, p.z, 48, 3.2, 60, { life: 1.2, dmg: 70, dmgType: 'ballistic', mat: 18 })) continue;
+        const b = bolts[n]; gunYaw.set(p.id, Math.atan2(b.vx, b.vz)); gunCd.set(p.id, F[TIME] + 0.9); playSfx('cannon', 1.6, [p.x, y, p.z]); continue;
+      }
+      const ward = c.wards.find((q) => q.id === p.ward), crew = posts.get(ward.guard.find((g) => g.still)?.id);
+      if (!crew || crew.dead || !crew.mobId || crew.stun > 0 || hypot(crew.x - p.x, crew.z - p.z) > 7) continue;
+      const dx = F[CX] - p.x, dy = F[CY] - 0.3 - y, dz = F[CZ] - p.z, d = hypot(dx, dy, dz); if (d > 52 || d < 4 || !canBeSeen() || !crew.aggro && d > 40) continue;
+      const f = 3.2 / d; if (cityBars(c, p.x + dx * f, y + dy * f, p.z + dz * f, F[CX], F[CY], F[CZ], gatesOf(c))) continue;
+      gunYaw.set(p.id, turnTo(gunYaw.get(p.id) || 0, Math.atan2(dx, dz), 0.2)); crew.aggro = true; if (!ready) continue;
+      gunCd.set(p.id, F[TIME] + 1.7); playSfx('cannon', 1.8, [p.x, y, p.z]);
+      const t = d / 34 * 0.5, ax = dx + F[VX] * t, az = dz + F[VZ] * t, l = hypot(ax, dy, az), v = 34; gunYaw.set(p.id, Math.atan2(ax, az));
+      combatAI.enemyBolts.push({ x: p.x + ax / l * 3.2, y: y + dy / l * 3.2, z: p.z + az / l * 3.2, vx: ax / l * v, vy: dy / l * v, vz: az / l * v, dmg: 34, dmgType: 'ballistic', life: 1.8, src: 'the ward’s gun', mat: 20 });
+    }
   }
   // what is said of the thing looked at in a city, and what it does
   const cityNode = (c, p) => {
-    const w = warOf(c), ward = c.wards[0], won = w.won.includes(ward.id), left = holds(w, ward).length, node = { id: `${c.id}:${p.id}:${won}:${left}`, type: 'city', part: p, hp: 1, maxHp: 1 };
-    if (p.id === 'bunk') return won ? { ...node, type: 'bed', name: 'Garrison Bunk', building: cityBeds().find((b) => b.id === `${c.id}:bunk`) } : { ...node, name: 'Garrison Bunk', hint: 'Yours to sleep in once the ward is taken' };
-    if (p.id === 'desk') return { ...node, name: `Command Post · ${ward.name}`, hint: won ? 'The ward is yours' : left ? `Its garrison still holds it: ${left} left` : '[E] Take the Ward' };
-    if (p.id === 'winch') return { ...node, name: 'Gate Winch', hint: gatesOf(c)('gate') ? 'The gate is up' : '[E] Raise the Main Gate' };
-    return { ...node, name: p.id === 'gate' ? 'The Main Gate' : 'The Inner Gate', hint: p.id === 'gate' ? 'Barred, and raised from within. Water has worn a way under the west wall' : 'Sealed. Nothing here will open it yet' };
+    const w = warOf(c), node = { id: `${c.id}:${p.id}`, type: 'city', part: p, hp: 1, maxHp: 1 }, say = (name, hint, more) => ({ ...node, id: `${node.id}:${hint}`, name, hint, ...more }), up = gatesOf(c);
+    const ward = c.wards.find((q) => q.id === p.ward), won = !!ward && w.won.includes(ward.id), left = ward ? holds(w, ward).length : 0;
+    if (p.kind === 'bunk') return won ? { ...node, type: 'bed', name: 'Garrison Bunk', building: cityBeds().find((b) => b.id === node.id) } : say('Garrison Bunk', 'Yours to sleep in once the ward is taken');
+    if (p.kind === 'desk' && ward.id === 'silo') return say('Launch Console', won ? (needsCore() ? '[E] Take Another Launch Core' : 'The Dominion’s plans are yours') : left ? 'The Marshal holds the silo' : '[E] Take the Launch Core');
+    if (p.kind === 'desk') return say(`Command Post · ${ward.name}`, won ? 'The ward is yours' : left ? `Its garrison still holds it: ${left} left` : '[E] Take the Ward');
+    if (p.kind === 'winch') return say('Gate Winch', up(p.lifts) ? 'The gate is up' : p.needs && !w.won.includes(p.needs) ? `Locked from the command post of ${c.wards.find((q) => q.id === p.needs).name}` : `[E] Raise ${c.gates[p.lifts].name.replace(/^The/, 'the')}`);
+    if (p.kind === 'furnace') return say('Line Furnace', cityLook(c, p) !== p.kind ? 'Cold. It will build no more' : '[E] Damp the Fire · while the three burn, the line rebuilds the garrison');
+    if (p.kind === 'breaker') return say('Field Breaker', cityLook(c, p) !== p.kind ? 'Thrown' : '[E] Throw the Breaker · the three of them feed the garrison’s shields');
+    if (p.kind === 'vent') { const ready = F[TIME] - (ventAt.get(p.id) ?? -99) > VENT.rest; return say('Steam Vent', ready ? '[E] Open the Vent · it scalds what stands close by' : 'Building pressure'); }
+    const G = c.gates[p.id], hp = G.hp ? G.hp - (w.hurt[p.id] || 0) : 1;
+    return { ...say(G.name, G.needs ? `Sealed until ${G.needs.filter((q) => !w.won.includes(q)).map((q) => c.wards.find((k) => k.id === q).name.replace(/^The/, 'the')).join(' and ')} ${G.needs.filter((q) => !w.won.includes(q)).length > 1 ? 'are' : 'is'} taken` : p.id === 'gate' ? 'Raised from within, or beaten down. Water has worn a way under the west wall' : 'Its winch answers to the Gate Ward. Or beat it down, or go over the wall'), hp, maxHp: G.hp || 1 };
   };
+  const needsCore = () => !player.state.capstones.north && !player.countItem('launch_core') && !buildings.some((b) => b.type === 'booster');
   function useCity(c, p) {
-    const w = warOf(c); if (w === NO_WAR) return;
-    if (p.id === 'winch' && !gatesOf(c)('gate')) { w.open.push('gate'); liftGate(c, 'gate'); player.showLoot('⚙️ The main gate goes up', 3); }
-    if (p.id === 'desk') {
-      const shut = !gatesOf(c)('gate'), t = takeWard(c, w, p.id); if (!t || t.had) return;
-      if (t.left) { playSfx('hit'); player.setStatus(`⚔️ ${t.left} of the garrison still hold ${t.ward.name}`, 2.4); return; }
-      playSfx('mana'); if (shut) liftGate(c, 'gate');
-      const got = Object.entries(SPOILS[t.ward.id] || {}).map(([id, n]) => [id, n - player.addItem(id, n)]).filter(([, n]) => n > 0).map(([id, n]) => `+${n} ${ITEMS[id].icon} ${ITEMS[id].name}`);
-      player.showLoot(`♜ ${t.ward.name} is yours. Its bunk is a bed for you${got.length ? ` · ${got.join(' · ')}` : ''}`, 5);
+    const w = warOf(c), at = [p.x, c.y + 1.4, p.z]; if (w === NO_WAR) return;
+    if (p.kind === 'winch' && !gatesOf(c)(p.lifts) && (!p.needs || w.won.includes(p.needs))) { w.open.push(p.lifts); liftGate(c, p.lifts); player.showLoot(`⚙️ ${c.gates[p.lifts].name} goes up`, 3); }
+    if ((p.kind === 'furnace' || p.kind === 'breaker') && cityLook(c, p) === p.kind) {
+      w.done.push(p.id); const ward = c.wards.find((q) => q.id === p.ward), n = undone(w, ward).length; playSfx(p.kind === 'furnace' ? 'steam' : 'clunk', 1.6, at); rouse(c, p.x, p.z, 45);
+      player.showLoot(p.kind === 'furnace' ? (n ? `🔥 The fire is out. ${n} still feed the line` : '🔥 The line stands still. What falls now stays down') : n ? `⚡ The shields weaken. ${n} breakers left` : '⚡ The field is down. The garrison has no more shields', 3.2);
+    }
+    if (p.kind === 'vent' && F[TIME] - (ventAt.get(p.id) ?? -99) > VENT.rest) {
+      ventAt.set(p.id, F[TIME]); playSfx('steam', 2, at); const boss = marshalOf(), was = boss && scald(boss, p.x, p.z);
+      for (const m of dynMobs) if (m !== boss && !m.dead && hypot(m.x - p.x, m.z - p.z) < VENT.reach) { m.stun = VENT.stun * 0.6; m.aggro = true; }
+      player.setStatus(was ? '💨 The steam bursts his armour open! Strike now' : boss?.stun > 0 ? '💨 The steam staggers him' : '💨 Steam, and nobody in it', 3); hudUI.sync(); return;
+    }
+    if (p.kind === 'desk') {
+      const shut = !gatesOf(c)('gate'), sealed = !gatesOf(c)('silo'), t = takeWard(c, w, p.id); if (!t) return; const silo = t.ward.id === 'silo';
+      if (t.had && !(silo && needsCore())) return;
+      if (t.left) { playSfx('hit'); player.setStatus(silo ? '⚔️ The Marshal still holds the silo' : `⚔️ ${t.left} of the garrison still hold ${t.ward.name}`, 2.4); return; }
+      playSfx('mana'); if (shut && gatesOf(c)('gate')) liftGate(c, 'gate'); const doors = sealed && gatesOf(c)('silo'); if (doors) liftGate(c, 'silo');
+      const got = Object.entries(t.had ? { launch_core: 1 } : SPOILS[t.ward.id] || {}).map(([id, n]) => [id, n - player.addItem(id, n)]).filter(([, n]) => n > 0).map(([id, n]) => `+${n} ${ITEMS[id].icon} ${ITEMS[id].name}`).join(' · ');
+      player.showLoot(silo ? `🚀 ${t.had ? '' : `${c.name} is yours. `}With its Launch Core and plans you can build the Orbital Booster${got ? ` · ${got}` : ' · your pack is too full to take it'}` : `♜ ${t.ward.name} is yours. Its bunk is a bed for you${doors ? '. The silo door is opening' : ''}${got ? ` · ${got}` : ''}`, 6);
     }
     scheduleSave(); hudUI.sync();
+  }
+  const rouse = (c, x, z, r) => { for (const m of dynMobs) if (!m.dead && m.spawnerId?.startsWith(c.id) && hypot(m.x - x, m.z - z) < r) m.aggro = true; };
+  // a blow at a gate, from a hand weapon or a shell: loud, and heard by all who hold it
+  const GATE_TAKES = { blunt: 1.5, ballistic: 1, fire: 0.5, acid: 1.3, slash: 0.5, pierce: 0.35 };
+  function hitGate(p, dmg, type) {
+    const c = hereCity, r = c && p?.kind === 'bars' && warOf(c) !== NO_WAR && batterGate(c, warOf(c), p.id, dmg * (GATE_TAKES[type] ?? 0.7)); if (!r) return false;
+    playSfx('build', 1.8, [p.x, c.y + 2, p.z]); rouse(c, p.x, p.z, 70);
+    if (r.broke) { playSfx('cannon', 1.5, [p.x, c.y + 2, p.z]); liftGate(c, p.id); player.showLoot(`💥 ${c.gates[p.id].name} gives way`, 3); } else player.setStatus(`${c.gates[p.id].name}: ${ceil(r.left)}/${c.gates[p.id].hp}`, 1);
+    scheduleSave(); return true;
+  }
+  // light in the streets after dark and in the rooms at all hours, and steam and smoke
+  function cityFires(day) {
+    const c = hereCity; if (!c || hypot(c.x - F[CX], c.z - F[CZ]) > 340) return; const w = warOf(c), WARM = [2.3, 1.35, 0.55, 0.05];
+    for (const p of cityParts(c)) {
+      const d = hypot(p.x - F[CX], p.z - F[CZ]); if (d > 110) continue; const k = p.kind;
+      if (k === 'lamp' && day < 0.5 && d < 70) fires.light(p.x, c.y + 6, p.z, 20, WARM, 1 - day * 2);
+      else if (k === 'command' && d < 40) { const [x, z] = outOf(p, 0, 0); fires.light(x, c.y + 4.4, z, 15, WARM, 0.8); } else if (k === 'keep' && d < 60) {
+        const hot = marshalOf()?.locked ? [3, 0.5, 0.2, 0.04] : WARM; for (const [u, v] of [[-15, 0], [15, 0], [0, 15], [0, -15]]) fires.light(p.x + u, c.y + 9, p.z + v, 30, hot, 1.5);
+      } else if (k === 'furnace' && cityLook(c, p) === k) { const [x, z] = outOf(p, 0, 3.6); fires.light(x, c.y + 1.8, z, 14, [3, 1.1, 0.25, 0.06], 1); fires.add(p.x, c.y + 11.4, p.z, 0.5, 0.4, { seed: p.x % 7, on: 0, smoke: 1 }); } else if (k === 'cooler' && !w.won.includes('reactor')) fires.add(p.x, c.y + 33, p.z, 2.5, 0.5, { seed: 3, on: 0, smoke: 1.4 });
+      else if (k === 'vent' && F[TIME] - (ventAt.get(p.id) ?? -99) < 3.5) { const [x, z] = outOf(p, -0.4, 1.4); fires.add(x, c.y + 1.6, z, 1.1, 0.6, { seed: F[TIME] % 5, on: 0, smoke: 2 }); }
+    }
   }
   function liftGate(c, id) { const p = partOf(c, id); playSfx('setmetal', 1.4, [p.x, p.y + 3, p.z]); patchShadow(`${c.id}:${id}`, p.x, p.y + 4, p.z, 18); }
   // the first thing in a city that the eye's line meets, within a reach: { t, part: one of those that do something, or null }
@@ -914,11 +981,11 @@ async function boot() {
     if (!hereCity) return null;
     for (let s = 0.4; s < reach; s += 0.15) {
       const x = ox + dx * s, y = oy + dy * s, z = oz + dz * s; if (wallD(x, y, z) < -0.05) continue;
-      const part = cityParts(hereCity).find((p) => p.id && p.kind !== 'beacon' && abs(p.x - x) < 6 && abs(p.z - z) < 6 && !(p.kind === 'bars' && gatesOf(hereCity)(p.id)) && CITY_PARTS[p.kind].solid.some((b) => { const [ax, az] = outOf(p, b[0], b[4]), [bx, bz] = outOf(p, b[1], b[5]), e = 0.2; return x > min(ax, bx) - e && x < max(ax, bx) + e && z > min(az, bz) - e && z < max(az, bz) + e && y - p.y < b[3] + e; }));
-      return { t: s, part: part || null };
+      return { t: s, part: cityPartAt(x, y, z) };
     }
     return null;
   }
+  const cityPartAt = (x, y, z) => cityParts(hereCity).find((p) => p.id && p.kind !== 'beacon' && abs(p.x - x) < 6 && abs(p.z - z) < 6 && !(p.kind === 'bars' && gatesOf(hereCity)(p.id)) && CITY_PARTS[p.kind].solid.some((b) => { const [ax, az] = outOf(p, b[0], b[4]), [bx, bz] = outOf(p, b[1], b[5]), e = 0.2; return x > min(ax, bx) - e && x < max(ax, bx) + e && z > min(az, bz) - e && z < max(az, bz) + e && y - p.y < b[3] + e; })) || null;
   // the pack was too full for the part a master carried
   function noRoom(m) { if (m.part && !player.countItem(m.part)) player.setStatus(`No room for the ${ITEMS[m.part].name}! Make some, go a good way off, and its keeper will be back`, 12); }
   function searchFlotsam(f) {
@@ -2396,7 +2463,7 @@ async function boot() {
     vis.sort((a, b) => a.dist - b.dist);
 
     framePlaces();
-    cityDraw.frame({ x: cx, y: cy, z: cz, sees: sphereSeen(cx, cy, cz, [fx, fy, fz], [rx, 0, rz], [ux, uy, uz], fTx, TANH) }, clamp(F[TIME] - cityT, 0, 0.1), (c, id) => gatesOf(c)(id), (c) => warOf(c).won.includes('gate')); cityT = F[TIME];
+    cityDraw.frame({ x: cx, y: cy, z: cz, sees: sphereSeen(cx, cy, cz, [fx, fy, fz], [rx, 0, rz], [ux, uy, uz], fTx, TANH) }, clamp(F[TIME] - cityT, 0, 0.1), (c, id) => gatesOf(c)(id), cityLook, (p) => gunYaw.get(p.id) || 0); cityT = F[TIME];
     const e = device.createCommandEncoder();
     updateShadow(e, blocking ? 1e9 : 3); patchShadows(e);
     let tsSlot = null;
@@ -3801,6 +3868,10 @@ async function boot() {
     if (aimTarget?.node.type === 'shell') { if (player.state.actionCooldown <= 0) { triggerVmSwing(def, true); pickShell(aimTarget.node.shell); } return; }
     if (aimTarget?.node.type === 'pet' && !def.ammoType && def.kind !== 'wand') return; // never at your own
     if (aimTarget?.node.type === 'fish') { catchFish(aimTarget.node, def); return; }
+    if (aimTarget?.node.type === 'city' && aimTarget.node.part.kind === 'bars' && !def.ammoType && def.kind !== 'wand') {
+      if (player.consumeSwing(def.staCost ?? 7, def.atkSpeed ?? 0.30)) { triggerVmSwing(def, true); if (def.id === 'hands') player.setStatus('Your fists do nothing to it', 1.4); else hitGate(aimTarget.node.part, def.huntDmg || 14, def.dmgType || 'blunt'); }
+      hudUI.sync(); return;
+    }
     if (aimTarget?.node.type === 'bird' && def.kind !== 'wand') {
       if (player.consumeSwing(def.staCost ?? 7, def.atkSpeed ?? 0.30)) { triggerVmSwing(def, true); shotBird(aimTarget.node.bird); aimTarget = null; hudUI.setTarget(null); }
       hudUI.sync(); return;
@@ -4736,8 +4807,10 @@ async function boot() {
           b.life -= dt;
           const bird = flocks.onLine([b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt], [b.x, b.y, b.z], 0.34);
           if (bird) { shotBird(bird); bolts.splice(i, 1); continue; }
-          let hit = b.life <= 0 || rockD(b.x, b.y, b.z) > 0;
+          const struck = hereCity && cityStruck(hereCity, b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt, b.x, b.y, b.z, gatesOf(hereCity)); if (struck) [b.x, b.y, b.z] = struck;
+          let hit = !!struck || b.life <= 0 || rockD(b.x, b.y, b.z) > 0;
           if (hit) flocks.startle(b.x, b.y, b.z, 5);
+          if (struck) hitGate(cityPartAt(b.x, b.y, b.z), b.dmg, b.dmgType || 'pierce');
           const bType = b.dmgType || 'pierce';
           // 1) Dynamic Mobs (Ring 1–3 raiders, giants, serpents, dragons, bosses)
           if (!hit) {
@@ -4959,7 +5032,7 @@ async function boot() {
         // Dynamic Spawners, Solitary Roamers, Mob Subtype AI & Enemy Bolts
         combatAI.tick({ dt, tNow, px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], canAggro, ciP, cjP, chunks, ckey,
           dark: isNightPred, lit: torchAt.on, lures: [...lightOrbs, ...buildings.filter((b) => b.type === 'campfire' && !b.out)] });
-        frameCity(); frameRaids();
+        frameCity(dt); frameRaids();
         frameHunters(dt, !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.noclip && !dev.god && F[CY] - EYE < -0.9 && !waterAt(F[CX], F[CZ]));
         frameReef(dt, !dev.god && F[CY] - EYE < -0.9 && !inSanctuary && calmTimer <= 0 && !invOpen && !machOpen);
         framePrey(dt, !dev.fly && !dev.noclip && !drivingTank, canAggro);

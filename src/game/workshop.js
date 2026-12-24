@@ -44,6 +44,21 @@ export function createWorkshop(rnd = Math.random) {
   };
 }
 
+// a capital at work: e: { dt, x, y, z, parts: what stands in it, near(p): how loud it is, 0 if still }. As createWorkshop's
+export function createForge(rnd = Math.random) {
+  let beat = 1; const VOICE = { furnace: 'furnace', cooler: 'hum', hall: 'mill', ladle: 'drill' };
+  return function step(e) {
+    const loops = {}, shots = [], ear = [e.x, e.y, e.z], halls = [];
+    for (const p of e.parts) {
+      const kind = VOICE[p.kind]; if (!kind || hypot(p.x - e.x, p.z - e.z) > 60) continue; const loud = e.near(p); if (!loud) continue;
+      const at = [p.x, p.y + 3, p.z], l = loud * hear(ear, 0, at, SOUNDS[kind].carry).loud; if (p.kind === 'hall') halls.push(at);
+      if (l > 0 && !(loops[kind]?.l > l)) loops[kind] = Object.assign([loud, at], { l });
+    }
+    if (halls.length && (beat -= e.dt) <= 0) { beat = 1.4 + rnd() * 1.3; shots.push([rnd() < 0.3 ? 'press' : 'hammer', 1.3 + 0.5 * rnd(), halls[floor(rnd() * halls.length)]]); }
+    return { shots, loops };
+  };
+}
+
 // e: { dt, t, boat: the one you sail or null, spec: its line in BOATS, speed, at: [x, y, z], wind: 0..1, power: 0..1 what the sails give, rowing, sea: 0..1, moored: [[x, y, z], ...] near by, tank: { at, speed } or null }
 export function createHelm(rnd = Math.random) {
   const rr = (a, b) => a + (b - a) * rnd(); let creak = 1, flap = 0.5, idle = 2, phase = 0;

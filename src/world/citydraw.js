@@ -5,7 +5,7 @@ import { CHK, abs, floor, hypot, max, min } from '../engine/math.js';
 import { KINDS, citiesNear, cityParts, turnQ } from './cities.js';
 import { CITY_KINDS, FINE, SEEN, meshCity } from './citymesh.js';
 
-const FAR = 3150, MAX = 700, HIGH = { keep: 145, tower: 30, hall: 42, gate: 30, wall: 16, drain: 16 };
+const FAR = 3150, MAX = 700, HIGH = { cooler: 36, ladle: 23, furnace: 12, keep: 145, tower: 30, hall: 42, gate: 30, wall: 16, drain: 16 };
 
 export function createCityDraw({ device, queue, BU, buf, onReady }) {
   const made = new Map(), queueUp = CITY_KINDS.flatMap((k) => [[k, 1], [k, 0]]); // the coarse ones first
@@ -13,17 +13,17 @@ export function createCityDraw({ device, queue, BU, buf, onReady }) {
   const runs = []; let near = [], at = [1e9, 0], still = null; // still: every part once, by chunk, for the shadows
   const lifts = new Map(); // how far up each set of bars is, 0 to 1
   const keyOf = (kind, far) => kind + (far ? '~' : '');
-  const put = (D, o, p, lift, s) => { const q = turnQ(p.turn); D[o] = p.x; D[o + 1] = p.y + lift * 8.6; D[o + 2] = p.z; D[o + 3] = 1; D[o + 4] = q[0]; D[o + 5] = q[1]; D[o + 6] = q[2]; D[o + 7] = q[3]; D[o + 8] = p.mat[0]; D[o + 9] = p.mat[1]; D[o + 10] = s; D[o + 11] = 0; };
+  const put = (D, o, p, lift, s, yaw) => { const q = yaw === undefined ? turnQ(p.turn) : [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)]; D[o] = p.x; D[o + 1] = p.y + lift * 8.6; D[o + 2] = p.z; D[o + 3] = 1; D[o + 4] = q[0]; D[o + 5] = q[1]; D[o + 6] = q[2]; D[o + 7] = q[3]; D[o + 8] = p.mat[0]; D[o + 9] = p.mat[1]; D[o + 10] = s; D[o + 11] = 0; };
   function layShadows() {
     const by = new Map(), all = [];
-    for (const c of near) for (const p of cityParts(c)) if (p.kind !== 'slab' && p.kind !== 'beacon') { const k = `${floor(p.x / CHK)},${floor(p.z / CHK)}`; if (!by.has(k)) by.set(k, []); by.get(k).push({ ...p, mat: c.mat }); }
+    for (const c of near) for (const p of cityParts(c)) if (p.kind !== 'slab' && p.kind !== 'beacon' && p.kind !== 'barrel') { const k = `${floor(p.x / CHK)},${floor(p.z / CHK)}`; if (!by.has(k)) by.set(k, []); by.get(k).push({ ...p, mat: c.mat }); }
     const cast = new Map();
     for (const [k, l] of by) { l.sort((a, b) => (a.kind < b.kind ? -1 : 1)); cast.set(k, l.map((p) => { all.push(p); return [p.kind, p.id, all.length - 1]; })); }
     const D = new Float32Array(max(1, all.length) * 12); all.forEach((p, i) => put(D, i * 12, p, 0, 1));
     still?.buf.destroy(); still = { buf: buf(D, BU.VERTEX), cast };
   }
-  // cam: { x, y, z, sees(x, y, z, r) }. open(city, id): whether bars are up; won(city): whether its light burns for you
-  function frame(cam, dt, open, won) {
+  // cam: { x, y, z, sees(x, y, z, r) }. open(city, id): whether bars are up; look(city, part): which mesh it has now; yawOf(part): of a gun
+  function frame(cam, dt, open, look, yawOf) {
     runs.length = 0;
     if (hypot(cam.x - at[0], cam.z - at[1]) > 60) {
       at = [cam.x, cam.z]; const was = near; near = citiesNear(cam.x, cam.z, FAR + 300);
@@ -38,12 +38,12 @@ export function createCityDraw({ device, queue, BU, buf, onReady }) {
     for (const c of near) for (const p of cityParts(c)) {
       const d = hypot(p.x - cam.x, p.z - cam.z), far = d > (SEEN[p.kind] ?? FAR); if (far) continue;
       const h = (HIGH[p.kind] || 8) / 2; if (!cam.sees(p.x, p.y + h, p.z, KINDS[p.kind].r + h)) continue;
-      const kind = p.kind === 'beacon' && won(c) ? 'won' : p.kind, fine = d - KINDS[p.kind].r < (FINE[p.kind] ?? 95);
+      const kind = look(c, p), fine = d - KINDS[p.kind].r < (FINE[p.kind] ?? 95);
       const k = made.has(keyOf(kind, !fine)) ? keyOf(kind, !fine) : keyOf(kind, 1); if (!made.has(k)) continue;
       let lift = 0; if (p.kind === 'bars') { lift = lifts.get(p) || 0; const to = +open(c, p.id); lift = lift < to ? min(to, lift + dt / 5) : to; lifts.set(p, lift); }
       if (!lists.has(k)) lists.set(k, []); lists.get(k).push([p, c.mat, lift, (SEEN[p.kind] ?? FAR) > 192 ? 1.5 : 1]);
     }
-    for (const [k, l] of lists) { const first = n; for (const [p, mat, lift, s] of l) if (n < MAX) put(data, n++ * 12, { ...p, mat }, lift, s); if (n > first) runs.push([made.get(k), first, n - first]); }
+    for (const [k, l] of lists) { const first = n; for (const [p, mat, lift, s] of l) if (n < MAX) put(data, n++ * 12, { ...p, mat }, lift, s, p.kind === 'barrel' ? yawOf(p) : undefined); if (n > first) runs.push([made.get(k), first, n - first]); }
     if (n) queue.writeBuffer(inst, 0, data, 0, n * 12);
   }
   // what is drawn: with the solid pipeline set. Leaves its own buffers bound

@@ -2,7 +2,7 @@
 // the meshes of the capitals' parts (cities.js says where they stand, and what of them is solid), each for near by and for a distance
 // ============================================================================
 import { Mesh, PI, TAU, cos, mix, rr, rseed, sin } from '../engine/math.js';
-import { AMBER, CONCRETE, COPPER, DARK, PLATE, SCREEN, STEEL } from './masonry.js';
+import { AMBER, CERAMIC, CONCRETE, COPPER, DARK, PLATE, SCREEN, STEEL } from './masonry.js';
 import { block, bolt, corrugated, gem, hoop, pipe, rod, turned } from './shapes.js';
 import { WALK } from './cities.js';
 
@@ -23,6 +23,21 @@ const wallBody = (m, far, hole) => {
   slits(m, -5, 5, 12.4, 3.95, 1, 2, 0.32, 0.5); for (const x of [-3, 3]) { B(m, x - 1.1, x + 1.1, 15.5, 16.2, 3.25, 3.95, STEEL); }
   pipe(m, [[-6, 4.6, -4.15], [6, 4.6, -4.15]], 0.16, COPPER, 7, 1);
 };
+// inside the keep: the rocket on its stand, piers, a gallery of light and the ribs of the vault
+function silo(m) {
+  turned(m, [0, -0.1, 0], [[0, 0], [8.2, 0], [8.2, 0.22], [6.6, 0.3], [6.4, 0.16], [0, 0.16]], (k) => (k === 2 ? AMBER : DARK), { sides: 32 });
+  turned(m, [0, 2.4, 0], [[2.6, -1.6], [3.4, -1.2], [2.2, 0], [4.4, 0.6], [4.4, 17], [3.7, 20.4], [2.2, 23.6], [0, 25.6]], (k) => (k < 2 ? DARK : k === 4 ? STEEL : k === 3 ? CERAMIC : COPPER), { sides: 28 });
+  for (const y of [6, 11.5, 17]) hoop(m, [0, y, 0], 4.45, 0.14, y === 11.5 ? AMBER : STEEL, { n: 28 });
+  for (let k = 0; k < 4; k++) { const a = k * PI / 2 + PI / 4; block(m, [5.1 * cos(a), 4.2, 5.1 * sin(a)], [1.3, 2.6, 0.16], STEEL, { yaw: -a, bev: 0.08 }); rod(m, [6.8 * cos(a), 0, 6.8 * sin(a)], [4.4 * cos(a), 9, 4.4 * sin(a)], 0.22, COPPER, { sides: 8 }); }
+  for (const x of [-15, 15]) for (const z of [-15, 15]) { B(m, x - 1.7, x + 1.7, -0.5, 30, z - 1.7, z + 1.7, CONCRETE, 0.25); for (const y of [2.2, 7, 14, 21]) { B(m, x - 1.85, x + 1.85, y - 0.12, y + 0.12, z - 1.85, z + 1.85, STEEL, 0.04); } for (const s of [-1, 1]) { B(m, x - 0.25, x + 0.25, 3.4, 5.6, z + s * 1.72 - 0.05, z + s * 1.72 + 0.05, AMBER, 0.02); B(m, x + s * 1.72 - 0.05, x + s * 1.72 + 0.05, 3.4, 5.6, z - 0.25, z + 0.25, AMBER, 0.02); } }
+  for (const s of [-1, 1]) for (const y of [9, 18]) { B(m, s * 23.9 - 0.15, s * 23.9 + 0.15, y, y + 0.35, -23, 23, AMBER, 0.03); B(m, -23, 23, y, y + 0.35, s * 23.9 - 0.15, s * 23.9 + 0.15, y > 10 || s < 0 ? AMBER : STEEL, 0.03); }
+  for (let k = -3; k <= 3; k++) { B(m, k * 7 - 0.4, k * 7 + 0.4, 29, 30, -24, 24, STEEL, 0.08); for (const s of [-1, 1]) { B(m, s * 23.6 - 0.4, s * 23.6 + 0.4, 0, 30, k * 7 - 0.4, k * 7 + 0.4, STEEL, 0.08); } }
+  for (const s of [-1, 1]) for (const [y, r] of [[4.4, 0.35], [5.4, 0.25]]) pipe(m, [[s * 23, y, -22], [s * 23, y, 22]], r, COPPER, 9, 1);
+  for (let i = -4; i <= 4; i++) { B(m, i * 5.3 - 0.05, i * 5.3 + 0.05, 0.05, 0.075, -24, 24, STEEL, 0.005); B(m, -24, 24, 0.05, 0.075, i * 5.3 - 0.05, i * 5.3 + 0.05, STEEL, 0.005); }
+}
+// a furnace, a breaker or a vent, as it is while it works and after
+const furnace = (m, far, hot) => { B(m, -2.6, 2.6, -1, 3.6, -2.6, 2.6, CONCRETE, 0.2); turned(m, [0, 3.6, 0], [[2.4, 0], [2, 1], [1, 1.6], [0.9, 7], [1.2, 7.3], [1.2, 8], [0.7, 8]], STEEL, { sides: far ? 8 : 18 }); B(m, -1.5, 1.5, 0.6, 2.9, 2.45, 2.75, STEEL, 0.06); B(m, -1.2, 1.2, 0.85, 2.6, 2.7, 2.8, hot ? AMBER : DARK, 0.02); if (far) return; for (let i = -2; i <= 2; i++) B(m, i * 0.5 - 0.05, i * 0.5 + 0.05, 0.8, 2.65, 2.78, 2.88, DARK, 0.01); for (const y of [0.2, 3.3]) B(m, -2.75, 2.75, y - 0.14, y + 0.14, -2.75, 2.75, STEEL, 0.05); hoop(m, [2, 1.7, 2.8], 0.36, 0.05, COPPER, { dir: [0, 0, 1], n: 16 }); rod(m, [2, 1.7, 2.6], [2, 1.7, 2.85], 0.08, COPPER, { sides: 8 }); };
+const breaker = (m, far, live) => { B(m, -1.3, 1.3, -1, 2.9, -0.6, 0.6, 0.2, 0.08); B(m, -1.1, 1.1, 0.4, 2.6, 0.56, 0.66, DARK, 0.03); for (const x of [-0.7, 0.7]) { B(m, x - 0.16, x + 0.16, 1.9, 2.3, 0.64, 0.74, live ? SCREEN : DARK, 0.02); turned(m, [x, 2.9, 0], [[0.12, 0], [0.2, 0.1], [0.12, 0.2], [0.2, 0.3], [0.12, 0.4], [0.2, 0.5], [0.06, 0.7]], live ? AMBER : CERAMIC, { sides: 10 }); } const y = live ? 1.75 : 0.75; rod(m, [0, 1.25, 0.66], [0, y, 1.1], 0.06, COPPER, { sides: 8 }); rod(m, [-0.25, y, 1.1], [0.25, y, 1.1], 0.07, live ? AMBER : STEEL, { sides: 8 }); };
 const MAKE = {
   slab(m, far) {
     if (far) { B(m, -12, 12, -1.2, 0.06, -12, 12, CONCRETE, 0.02); return; }
@@ -77,7 +92,9 @@ const MAKE = {
     B(m, -5.2, -0.3, 0, 7, 12.7, 13.2, DARK); pipe(m, [[20, 0, 13.6], [20, 9, 13.6], [16, 14.6, 8], [16, 16, -4]], 0.7, COPPER, 12, 4); for (const x of [-15, -9]) turned(m, [x, -1, 15], [[0, 0], [2, 0], [2, 7], [1.4, 8], [0, 8.4]], 0.2, { sides: 16 });
   },
   keep(m, far) { // the citadel, and the gantry over the silo
-    B(m, -30, 30, -3, 12, -30, 30, CONCRETE, 0.5); B(m, -28, 28, 12, 30, -28, 28, PLATE, 0.4); B(m, -30, 30, 29, 34, -30, 30, STEEL, 0.4); B(m, -14, 14, 34, 90, -14, 14, PLATE, 0.4); B(m, -16, 16, 58, 61, -16, 16, STEEL, 0.3); B(m, -16, 16, 88, 96, -16, 16, STEEL, 0.4); B(m, -9, 9, 96, 118, -9, 9, DARK, 0.3); B(m, -10, 10, 116, 120, -10, 10, STEEL, 0.3);
+    for (const [x0, x1, z0, z1] of [[-30, -24, -30, 30], [24, 30, -30, 30], [-24, 24, -30, -24], [-24, -5, 24, 30], [5, 24, 24, 30]]) { B(m, x0, x1, -3, 12, z0, z1, CONCRETE, 0.2); const e = (v) => Math.max(-28, Math.min(28, v)); B(m, e(x0), e(x1), 12, 30, e(z0), e(z1), PLATE, 0.2); }
+    B(m, -5, 5, 9, 12, 24, 30, CONCRETE, 0.1); B(m, -5, 5, 12, 30, 24, 28, PLATE, 0.1); for (const s of [-1, 1]) B(m, s * 5.6 - 0.6, s * 5.6 + 0.6, -0.5, 10, 29.6, 30.6, STEEL, 0.1); B(m, -6.2, 6.2, 9, 10.2, 29.6, 30.8, AMBER, 0.1);
+    if (!far) silo(m); B(m, -30, 30, 29, 34, -30, 30, STEEL, 0.4); B(m, -14, 14, 34, 90, -14, 14, PLATE, 0.4); B(m, -16, 16, 58, 61, -16, 16, STEEL, 0.3); B(m, -16, 16, 88, 96, -16, 16, STEEL, 0.4); B(m, -9, 9, 96, 118, -9, 9, DARK, 0.3); B(m, -10, 10, 116, 120, -10, 10, STEEL, 0.3);
     rod(m, [0, 120, 0], [0, 142, 0], 0.7, STEEL, { sides: 8, r1: 0.15 }); gem(m, [0, 143.5, 0], 1.6, 2.6, AMBER, { sides: 8 });
     for (let k = 0; k < 4; k++) { const a = k * PI / 2, c = cos(a), s = sin(a), L = (u, w) => [u * c + w * s, -u * s + w * c]; // on each side: buttresses, and light from within
       for (const u of [-24, -9, 9, 24]) { const [x, z] = L(u, 30.4); block(m, [x, 14, z], [1.6, 17, 1.8], STEEL, { yaw: a, bev: 0.3 }); }
@@ -101,10 +118,16 @@ const MAKE = {
   crates(m) { for (const [x, y, z, s] of [[-1, 0.55, 0, 0.55], [-1, 1.65, 0.05, 0.54], [1.2, 0.55, 0, 0.55]]) { block(m, [x, y, z], [s * 2, s, s * 1.8], 0.2, { bev: 0.04 }); for (const u of [-0.8, 0.8]) B(m, x + u - 0.08, x + u + 0.08, y - s - 0.01, y + s + 0.02, z - s * 1.84, z + s * 1.84, STEEL, 0.02); } },
   barrier(m) { block(m, [0, 0.6, 0], [2.4, 0.65, 0.42], CONCRETE, { bev: 0.12 }); B(m, -2.4, 2.4, -0.4, 0.3, -0.5, 0.5, CONCRETE, 0.08); for (let i = 0; i < 6; i++) B(m, -2.2 + i * 0.8, -1.8 + i * 0.8, 0.75, 0.95, -0.45, 0.45, i & 1 ? DARK : AMBER, 0.01); },
   beacon(m, far, aux = AMBER) { rod(m, [0, 0, 0], [0, 5, 0], 0.16, STEEL, { sides: 8 }); gem(m, [0, 5.9, 0], 0.8, 1.2, aux, { sides: 8 }); hoop(m, [0, 5.1, 0], 0.75, 0.08, STEEL, { n: 14 }); },
+  furnace: (m, far) => furnace(m, far, true), furnace_off: (m, far) => furnace(m, far, false), breaker: (m, far) => breaker(m, far, true), breaker_off: (m, far) => breaker(m, far, false),
+  vent(m) { B(m, -0.9, 0.9, -1, 0.9, -0.7, 0.7, STEEL, 0.06); pipe(m, [[-0.4, 0.9, 0], [-0.4, 2.2, 0], [-0.4, 2.5, 0.7]], 0.3, COPPER, 12, 4); hoop(m, [0.45, 1.45, 0.55], 0.36, 0.055, AMBER, { dir: [0, 0, 1], n: 18 }); for (const a of [0, PI / 2]) rod(m, [0.45 - 0.36 * cos(a), 1.45 - 0.36 * sin(a), 0.55], [0.45 + 0.36 * cos(a), 1.45 + 0.36 * sin(a), 0.55], 0.03, AMBER, { sides: 6 }); rod(m, [0.45, 1.45, 0.2], [0.45, 1.45, 0.6], 0.06, STEEL, { sides: 8 }); rod(m, [0.45, 0.8, 0.2], [0.45, 1.5, 0.2], 0.12, COPPER, { sides: 8 }); },
+  gun(m, far) { turned(m, [0, -0.5, 0], [[1.7, 0], [1.7, 1], [1.3, 1.5], [1.1, 1.9], [0, 2]], (k) => (k ? STEEL : CONCRETE), { sides: far ? 8 : 20 }); if (!far) for (let k = 0; k < 8; k++) { const a = k / 8 * TAU; bolt(m, [1.5 * cos(a), 0.55, 1.5 * sin(a)], [0, 1, 0], 0.09, COPPER); } },
+  barrel(m, far) { B(m, -0.7, 0.7, 0, 1.15, -0.9, 0.7, PLATE, 0.1); for (const s of [-1, 1]) { rod(m, [s * 0.28, 0.6, 0.6], [s * 0.28, 0.65, 3], 0.1, DARK, { sides: far ? 6 : 10 }); turned(m, [s * 0.28, 0.65, 2.9], [[0.1, 0], [0.16, 0.05], [0.16, 0.35], [0.08, 0.35]], STEEL, { sides: 10, dir: [0, 0, 1] }); B(m, s * 0.95 - 0.25, s * 0.95 + 0.25, 0.1, 0.8, -0.6, 0.2, 0.2, 0.04); } B(m, -1.1, 1.1, 0.0, 1.5, 0.66, 0.78, STEEL, 0.03); B(m, -0.12, 0.12, 1.15, 1.35, -0.2, 0.2, AMBER, 0.02); },
+  cooler(m, far) { turned(m, [0, -0.5, 0], [[11.5, 0], [11.5, 1.5], [9.6, 10], [8, 21], [7.9, 26], [8.6, 34], [8.1, 34], [7.4, 26], [7.4, 22]], (k) => (k < 1 ? STEEL : CONCRETE), { sides: far ? 14 : 36 }); hoop(m, [0, 33.6, 0], 8.7, 0.25, AMBER, { n: far ? 14 : 36, sides: 4 }); if (!far) for (let k = 0; k < 12; k++) { const a = k / 12 * TAU; block(m, [11.2 * cos(a), 1.6, 11.2 * sin(a)], [0.3, 2, 0.5], STEEL, { yaw: -a, bev: 0.06 }); } },
+  ladle(m, far) { for (const s of [-1, 1]) { B(m, s * 10.5 - 1.5, s * 10.5 + 1.5, -1, 19, -5, -3.4, STEEL, 0.1); B(m, s * 10.5 - 1.5, s * 10.5 + 1.5, -1, 19, 3.4, 5, STEEL, 0.1); for (const y of [4, 9, 14]) B(m, s * 10.5 - 0.6, s * 10.5 + 0.6, y - 0.4, y + 0.4, -3.6, 3.6, PLATE, 0.06); } B(m, -12, 12, 19, 21.6, -5, 5, PLATE, 0.2); B(m, -2, 2, 21.6, 23, -2, 2, AMBER, 0.1); turned(m, [0, -0.3, 0], [[0, 0], [3.4, 0], [4, 1], [4.6, 8.6], [4.9, 9], [4.4, 9.2], [4, 8.2], [0, 8.2]], (k) => (k > 5 ? AMBER : k > 2 ? STEEL : DARK), { sides: far ? 10 : 24 }); for (const s of [-1, 1]) rod(m, [s * 4.6, 8, 0], [s * 1.6, 19, 0], 0.16, STEEL, { sides: 6 }); },
   won(m, far) { MAKE.beacon(m, far, 0.935); }, // the same light once the ward is yours
 };
 export const CITY_KINDS = Object.keys(MAKE);
 export function meshCity(kind, far) { rseed(5100 + CITY_KINDS.indexOf(kind) * 17); rr(0, 1); const m = new Mesh(); MAKE[kind](m, far); return m; }
 // which mesh is drawn for a part at a distance d; fine: how far the near ones are used
-export const FINE = { slab: 46, desk: 60, winch: 60, bunk: 60 };
-export const SEEN = { slab: 760, desk: 60, winch: 80, bunk: 60, crates: 190, barrier: 190, lamp: 190, stair: 760, barrack: 760, command: 760, drain: 3100, wall: 3100 };
+export const FINE = { slab: 46, desk: 60, winch: 60, bunk: 60, vent: 60, breaker: 60 };
+export const SEEN = { furnace: 760, furnace_off: 760, gun: 300, barrel: 300, breaker: 190, breaker_off: 190, vent: 60, slab: 760, desk: 60, winch: 80, bunk: 60, crates: 190, barrier: 190, lamp: 190, stair: 760, barrack: 760, command: 760, drain: 3100, wall: 3100 };

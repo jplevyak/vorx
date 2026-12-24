@@ -12,6 +12,7 @@ export const HALF = 212, SKIRT = 90; // the level ground reaches this far from t
 export const WALL = 186, WALK = 14; // how far out the middle of the outer wall is; how high its walk
 export const FLOOR = 0.06; // the paving, over the levelled ground
 
+const COS = [1, 0, -1, 0], SIN = [0, 1, 0, -1];
 // the solid parts of each kind in its own frame: [x0, x1, y0, y1, z0, z1], and with a seventh a slope rising along z from the height y0 to y1. r: how far it reaches, for culling
 export const KINDS = {
   slab: { r: 17, solid: [] },
@@ -23,9 +24,18 @@ export const KINDS = {
   stair: { r: 18, solid: [[-2, 2, 0, WALK, -16, 12, 1], [-2, 2, -1, WALK, 11.6, 16]] },
   barrack: { r: 16, solid: [[-13, 13, -2, 6.4, -6, 6], [-13, 13, 6.4, 8, -3, 3]] },
   hall: { r: 34, solid: [[-22, 22, -2, 17, -13, 13], [13, 19, 17, 40, -10, -4]] },
-  keep: { r: 74, solid: [[-30, 30, -3, 34, -30, 30], [-14, 14, 34, 96, -14, 14], [-9, 9, 96, 128, -9, 9]] },
+  // the keep is hollow: the silo, with the rocket in the middle, four piers to hide behind, and one door
+  keep: { r: 74, solid: [[-30, -24, -3, 34, -30, 30], [24, 30, -3, 34, -30, 30], [-30, 30, -3, 34, -30, -24], [-30, -5, -3, 34, 24, 30], [5, 30, -3, 34, 24, 30], [-5, 5, 9, 34, 24, 30], [-30, 30, 30, 34, -30, 30], [-14, 14, 34, 96, -14, 14], [-9, 9, 96, 128, -9, 9],
+    [-4.2, 4.2, -1, 28, -4.2, 4.2], [-5.4, 5.4, -1, 28, -2.4, 2.4], [-2.4, 2.4, -1, 28, -5.4, 5.4], ...[[-15, -15], [15, -15], [-15, 15], [15, 15]].map(([x, z]) => [x - 1.7, x + 1.7, -1, 30, z - 1.7, z + 1.7])] },
+  furnace: { r: 6, solid: [[-2.6, 2.6, -1, 5, -2.6, 2.6]] },
+  breaker: { r: 3, solid: [[-1.3, 1.3, -1, 2.9, -0.6, 0.6]] },
+  vent: { r: 3, solid: [[-0.9, 0.9, -1, 2.6, -0.7, 0.7]] },
+  gun: { r: 4, solid: [[-1.5, 1.5, -1, 1.5, -1.5, 1.5]] },
+  barrel: { r: 4, solid: [] },
+  cooler: { r: 13, solid: [[-11, 11, -1, 34, -7, 7], [-7, 7, -1, 34, -11, 11], [-9.4, 9.4, -1, 34, -9.4, 9.4]] },
+  ladle: { r: 15, solid: [[-12, -9, -1, 22, -5, 5], [9, 12, -1, 22, -5, 5], [-4, 4, -1, 9, -4, 4], [-12, 12, 19, 22, -5, 5]] },
   command: { r: 15, solid: [[-11, 11, -1, 6, -8, -7.3], [-11, -10.3, -1, 6, -8, 8], [10.3, 11, -1, 6, -8, 8], [-11, -2, -1, 6, 7.3, 8], [2, 11, -1, 6, 7.3, 8], [-2, 2, 3.4, 6, 7.3, 8], [-11, 11, 5.4, 6, -8, 8]] },
-  desk: { r: 3, solid: [[-1.5, 1.5, -1, 1.15, -0.6, 0.6]] },
+  desk: { r: 3, solid: [[-1.5, 1.5, -1, 1.85, -0.6, 0.6]] },
   winch: { r: 2, solid: [[-0.8, 0.8, -1, 1.5, -0.6, 0.6]] },
   bunk: { r: 2, solid: [[-0.75, 0.75, -1, 0.55, -1.2, 1.2]] },
   lamp: { r: 7, solid: [[-0.25, 0.25, -1, 7, -0.25, 0.25]] },
@@ -36,7 +46,7 @@ export const KINDS = {
 
 // the fortress of the north, its gate to the south, whence you come. A part: [kind, u east, v south, quarter turns, id]. Turned 0 its front (z) is to the south, 1 east, 2 north, 3 west
 function ironhold() {
-  const P = [], put = (kind, u, v, turn = 0, id = null, up = 0) => P.push({ kind, u, v, turn, id, up });
+  const P = [], put = (kind, u, v, turn = 0, id = null, up = 0, more = {}) => P.push({ kind, u, v, turn, id, up, ...more });
   for (let i = -8; i <= 8; i++) for (let j = -8; j <= 8; j++) put('slab', i * 24, j * 24, (i * 3 + j * 5) & 3);
   for (let k = -15; k <= 15; k++) {
     const a = k * 12;
@@ -52,28 +62,48 @@ function ironhold() {
     const yard = (s > 0 && u < 94 && v > 90 && v < 150) || (s < 0 && u === 94 && v > 90 && v < 150) || (s < 0 && u === 126 && v === 142);
     if (!yard) put('barrack', s * u, v, v === 84 || v === 142 ? 2 : 0);
   }
-  put('command', 50, 123, 3); put('desk', 57, 123, 3, 'desk'); put('bunk', 56, 131.5, 1, 'bunk'); put('beacon', 50, 123, 0, 'beacon', 6);
-  put('winch', 11, 174.5, 2, 'winch');
+  const post = (u, v, turn, ward, tag = `${ward}-`) => { // a command post, its door to the front, with what is in it
+    const at = (x, z) => [u + COS[turn] * x + SIN[turn] * z, v - SIN[turn] * x + COS[turn] * z];
+    put('command', u, v, turn); put('desk', ...at(0, -7), turn, `${tag}desk`, 0, { ward }); put('bunk', ...at(8.5, -6), (turn + 2) & 3, `${tag}bunk`, 0, { ward }); put('beacon', u, v, 0, `${tag}beacon`, 6, { ward });
+  };
+  const gun = (u, v, ward, turn) => { put('gun', u, v, turn); put('barrel', u, v, turn, `${ward}-gun`, 1.5, { ward }); };
+  post(50, 123, 3, 'gate', ''); gun(0, 116, 'gate', 0);
+  put('winch', 11, 174.5, 2, 'winch', 0, { lifts: 'gate' }); put('winch', 11, 71.5, 0, 'inner-winch', 0, { lifts: 'inner', needs: 'gate' }); put('winch', -11, 48.5, 2, 'inner-winch2', 0, { lifts: 'inner' });
   for (const [u, v, t] of [[-88, 104, 0], [-99, 112, 1], [-92, 138, 0], [-104, 128, 1], [-126, 138, 0], [-150, 118, 1], [28, 104, 0], [32, 143, 0], [150, 96, 1], [158, 150, 0], [-160, 88, 1], [-160, 92, 0], [160, 120, 1]]) put('crates', u, v, t);
   for (const [u, v, t] of [[-5, 150, 0], [5, 128, 0], [-4, 106, 0], [5, 88, 0], [24, 116, 1], [24, 130, 1], [72, 112, 0], [-24, 118, 1], [-60, 128, 0], [90, 120, 1], [-140, 128, 1]]) put('barrier', u, v, t);
   for (const v of [76, 94, 114, 134, 152, 170]) for (const s of [-1, 1]) put('lamp', s * 11, v, 0);
   for (const u of [28, 78, 110, 145]) for (const s of [-1, 1]) put('lamp', s * u, 116.5, 0);
   // behind the second wall: the foundries to the west, the reactor's halls to the east, housing to the north, and in the middle the keep over the silo
   for (const [u, v] of [[-128, 24], [-128, -18], [-128, -60], [-70, 24]]) { put('hall', u, v, 0); put('hall', -u, v, 2); }
-  put('keep', 0, -52, 0);
-  for (const v of [-112, -132, -152]) for (const u of [18, 50, 82, 114, 146]) for (const s of [-1, 1]) put('barrack', s * u, v, 0);
+  put('keep', 0, -52, 0); put('bars', 0, -25, 0, 'silo');
+  post(-70, -18, 1, 'foundry'); post(70, -18, 3, 'reactor'); put('ladle', -72, -58, 0); put('cooler', 72, -58, 0);
+  [[-97, 3], [-97, -39], [-168, -20]].forEach(([u, v], i) => { put('furnace', u, v, i < 2 ? 1 : 0, `furnace${i + 1}`, 0, { ward: 'foundry' }); put('breaker', -u, v, i < 2 ? 3 : 0, `breaker${i + 1}`, 0, { ward: 'reactor' }); });
+  gun(-38, 30, 'foundry', 0); gun(38, 30, 'reactor', 0);
+  put('vent', -22.6, -52, 1, 'vent1', 0, { ward: 'silo' }); put('vent', 22.6, -52, 3, 'vent2', 0, { ward: 'silo' }); put('vent', 0, -74.6, 0, 'vent3', 0, { ward: 'silo' });
+  put('desk', 14, -73.6, 0, 'silo-desk', 0, { ward: 'silo' });
+  for (const [u, v, t] of [[-48, 46, 0], [48, 46, 0], [-160, 40, 1], [160, 40, 1], [-110, -84, 0], [110, -84, 0], [-46, -70, 1], [46, -70, 1], [-172, -50, 0], [172, -50, 0]]) put('crates', u, v, t);
+  for (const [u, v, t] of [[-46, 6, 1], [46, 6, 1], [-12, 6, 0], [12, 6, 0], [-88, -72, 0], [88, -72, 0]]) put('barrier', u, v, t);
+  for (const s of [-1, 1]) for (const [u, v] of [[16, 40], [38, -4], [38, -46], [38, -88], [96, 44], [98, -20], [98, -82], [160, 4], [160, -44]]) put('lamp', s * u, v, 0);  for (const v of [-112, -132, -152]) for (const u of [18, 50, 82, 114, 146]) for (const s of [-1, 1]) put('barrack', s * u, v, 0);
   return P;
 }
-// who holds a ward: { id, mob, u, v, stars, name }
-const GATE_WARD = {
-  id: 'gate', name: 'The Gate Ward', opens: 'gate', desk: 'desk', in: [-182, 182, 64, 182],
-  guard: [
-    ['captain', 'heavy_loader', 40, 123, 2, 'The Gate-Captain'], ['p1', 'arc_welder', 38, 110, 0], ['p2', 'scrap_jack', 38, 136, 0], ['p3', 'scrap_jack', 70, 123, 0],
-    ['g1', 'scrap_jack', -6, 166, 0], ['g2', 'scrap_jack', 6, 160, 0], ['a1', 'rivet_hound', 0, 138, 0], ['a2', 'rivet_hound', -3, 96, 0],
-    ['w1', 'mortar_crab', -70, 123, 0], ['w2', 'rivet_hound', -112, 124, 0], ['e1', 'mortar_crab', 110, 123, 0], ['e2', 'scrap_jack', 146, 106, 0],
-  ].map(([id, mob, u, v, stars, name]) => ({ id, mob, u, v, stars, name })),
-};
-const MADE = { north: { name: 'Ironhold', title: 'Capital of the Iron Dominion', way: [0, -1], mat: [18, 0.42], plan: ironhold, wards: [GATE_WARD] } };
+// who holds a ward: { id, mob, u, v, stars, name, still }. jobs: what in it has to be worked before it can fall, and what is so until then
+const men = (l) => l.map(([id, mob, u, v, stars = 0, name, still]) => ({ id, mob, u, v, stars, name, still }));
+const mirrored = (l) => l.map(([id, mob, u, ...m]) => [`r-${id}`, mob, -u, ...m]);
+const YARD = [['guard1', 'shield_trooper', -52, -28], ['guard2', 'shield_trooper', -52, -8], ['j1', 'scrap_jack', -101, 8], ['h1', 'rivet_hound', -100, 47], ['h2', 'rivet_hound', -40, 2], ['m1', 'mortar_crab', -168, 20], ['j2', 'scrap_jack', -164, -28]];
+const WARDS = [
+  { id: 'gate', name: 'The Gate Ward', opens: 'gate', desk: 'desk', bunk: 'bunk',
+    guard: men([['captain', 'heavy_loader', 40, 123, 1, 'The Gate-Captain'], ['p1', 'arc_welder', 38, 110], ['p2', 'scrap_jack', 38, 136], ['p3', 'scrap_jack', 70, 123],
+      ['g1', 'scrap_jack', -6, 166], ['g2', 'scrap_jack', 6, 160], ['a1', 'rivet_hound', 0, 138], ['a2', 'rivet_hound', -3, 96],
+      ['w1', 'mortar_crab', -70, 123], ['w2', 'rivet_hound', -112, 124], ['e1', 'mortar_crab', 110, 123], ['e2', 'shield_trooper', 146, 106], ['gunner', 'scrap_jack', 0, 113, 0, 'Gunner', true]]) },
+  { id: 'foundry', name: 'The Foundry', desk: 'foundry-desk', bunk: 'foundry-bunk', jobs: ['furnace1', 'furnace2', 'furnace3'], remakes: 35,
+    guard: men([['f-master', 'heavy_loader', -56, -18, 2, 'The Forge-Master'], ...YARD, ['f-mend', 'line_mender', -88, -18], ['f-husk', 'fission_husk', -97, -60], ['f-gunner', 'scrap_jack', -35, 32, 0, 'Gunner', true]]) },
+  { id: 'reactor', name: 'The Reactor', desk: 'reactor-desk', bunk: 'reactor-bunk', jobs: ['breaker1', 'breaker2', 'breaker3'], veils: 0.15,
+    guard: men([['r-warden', 'fission_husk', 56, -18, 2, 'The Reactor-Warden'], ...mirrored(YARD), ['r-mend', 'line_mender', 88, -18], ['r-husk', 'fission_husk', 97, -60], ['r-gunner', 'scrap_jack', 35, 32, 0, 'Gunner', true]]) },
+  { id: 'silo', name: 'The Silo', desk: 'silo-desk', guard: men([['marshal', 'iron_marshal', 0, -40], ['s1', 'shield_trooper', -13, -34], ['s2', 'shield_trooper', 13, -34]]) },
+];
+// gates: those with hp can be beaten down; the silo's opens by itself once its two keepers have lost their wards
+const GATES = { gate: { name: 'The Main Gate', hp: 2400 }, inner: { name: 'The Inner Gate', hp: 3200 }, silo: { name: 'The Silo Door', needs: ['foundry', 'reactor'] } };
+const MADE = { north: { name: 'Ironhold', title: 'Capital of the Iron Dominion', way: [0, -1], mat: [18, 0.42], plan: ironhold, wards: WARDS, gates: GATES } };
 
 // the levellest dry ground well inland, near the middle of that people's third ring, with nothing else standing there
 export function seat(civ) {
@@ -99,7 +129,7 @@ export function cityOf(civ) {
   if (built.has(civ)) return built.get(civ);
   built.set(civ, null); // while it is sought there is none
   const at = MADE[civ] && (SEATS[civ] || seat(civ)); if (!at) return null;
-  const c = { id: `city:${civ}`, civ, type: 'city', ring: 3, name: MADE[civ].name, title: MADE[civ].title, mat: MADE[civ].mat, wards: MADE[civ].wards, ...at };
+  const c = { id: `city:${civ}`, civ, type: 'city', ring: 3, name: MADE[civ].name, title: MADE[civ].title, mat: MADE[civ].mat, wards: MADE[civ].wards, gates: MADE[civ].gates, ...at };
   built.set(civ, c); return c;
 }
 const partsOfCity = new WeakMap();
@@ -129,7 +159,7 @@ export function levelLand(h, x, z) {
 // for groundMap(): 1 on a city's level ground, 7 thirty metres outside it, 99 further off
 export const fromCity = (x, z) => { const c = cityAt(x, z, 30); return c ? 1 + max(0, max(abs(x - c.x), abs(z - c.z)) - HALF) * 0.2 : 99; };
 
-const COS = [1, 0, -1, 0], SIN = [0, 1, 0, -1], CELL = 12;
+const CELL = 12;
 export const turnQ = (t) => [0, [0, Math.SQRT1_2, 1, Math.SQRT1_2][t], 0, [1, Math.SQRT1_2, 0, -Math.SQRT1_2][t]];
 export const outOf = (p, x, z) => [p.x + COS[p.turn] * x + SIN[p.turn] * z, p.z - SIN[p.turn] * x + COS[p.turn] * z];
 // the solids of a city by the cells they reach into
@@ -163,6 +193,12 @@ export function cityBars(c, ax, ay, az, bx, by, bz, open) {
   for (let k = 1; k < n; k++) { const t = k / n; if (cityD(c, mix(ax, bx, t), mix(ay, by, t), mix(az, bz, t), open) > 0) return true; }
   return false;
 }
+// where a shot from a to b strikes, in steps too short to pass through bars; null if it goes free
+export function cityStruck(c, ax, ay, az, bx, by, bz, open) {
+  const n = Math.max(1, Math.ceil(hypot(bx - ax, by - ay, bz - az) / 0.25));
+  for (let k = 1; k <= n; k++) { const t = k / n, x = mix(ax, bx, t), y = mix(ay, by, t), z = mix(az, bz, t); if (cityD(c, x, y, z, open) > 0) return [x, y, z]; }
+  return null;
+}
 // a step for one who walks in a city: along a wall that is in the way, or round its corner. m keeps which way it turned
 export function cityStep(c, m, ox, oz, r, open) {
   const free = (x, z) => cityD(c, x, c.y + 0.9, z, open) < -r;
@@ -174,8 +210,8 @@ export function cityStep(c, m, ox, oz, r, open) {
   }
   m.x = ox; m.z = oz; m.round = -side;
 }
-const ROOMS = { command: [-10.3, 10.3, -7.3, 7.3, 5.4], drain: [-1.5, 1.5, -4, 4, 2.6], gate: [-5, 5, -8, 8, 9] };
+const ROOMS = { command: [-10.3, 10.3, -7.3, 7.3, 5.4], drain: [-1.5, 1.5, -4, 4, 2.6], gate: [-5, 5, -8, 8, 9], keep: [-24, 24, -24, 30, 30] };
 // under a roof there?
 export function cityRoof(c, x, y, z) {
-  return cityParts(c).some((p) => { const R = ROOMS[p.kind]; if (!R || abs(p.x - x) > 14 || abs(p.z - z) > 14) return false; const dx = x - p.x, dz = z - p.z, u = COS[p.turn] * dx - SIN[p.turn] * dz, v = SIN[p.turn] * dx + COS[p.turn] * dz; return u > R[0] && u < R[1] && v > R[2] && v < R[3] && y - p.y < R[4]; });
+  return cityParts(c).some((p) => { const R = ROOMS[p.kind]; if (!R || abs(p.x - x) > 31 || abs(p.z - z) > 31) return false; const dx = x - p.x, dz = z - p.z, u = COS[p.turn] * dx - SIN[p.turn] * dz, v = SIN[p.turn] * dx + COS[p.turn] * dz; return u > R[0] && u < R[1] && v > R[2] && v < R[3] && y - p.y < R[4]; });
 }
