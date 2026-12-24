@@ -1677,7 +1677,8 @@ describe('the enemies of each ring', () => {
   });
   it('strike and shoot with a harm of their own, and the menders mend', () => {
     const kinds = { arc_welder: 'electric', mortar_crab: 'ballistic', fission_husk: 'fire', glass_mantis: 'slash', corona_drone: 'holy', hex_lantern: 'arcane', void_reaver: 'dark', bramble_lynx: 'bleed', choir_bloom: 'poison' };
-    let x = 0, z = 0; for (let i = 0; !x && i < 3600; i++) { const u = (i % 60) * 8 - 240, v = Math.floor(i / 60) * 8 - 240; if ([0, 8, -8].every((d) => landH(u + d, v) > 3 && landH(u, v + d) > 3) && Math.abs(landH(u + 6, v) - landH(u - 6, v)) < 2) { x = u; z = v; } } assert.ok(x);
+    // level for as far as any of them backs away, or the hill is hit in place of you
+    let x = 0, z = 0, best = 99; for (let i = 0; i < 14400; i++) { const u = (i % 120) * 16 - 960, v = Math.floor(i / 120) * 16 - 960, h = landH(u, v); if (h < 3) continue; let off = 0; for (let k = 0; k < 24 && off < best; k++) { const y = landH(u + Math.cos(k) * (k % 3 + 1) * 8, v + Math.sin(k) * (k % 3 + 1) * 8); off = Math.max(off, y < 1.5 ? 99 : Math.abs(y - h)); } if (off < best) { best = off; x = u; z = v; } } assert.ok(best < 4, String(best));
     for (const [id, type] of Object.entries(kinds)) {
       const got = [], player = { ...createPlayer(), takeDamage: (n, what, t) => { got.push(t); return n; } }, ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player, playSfx() {}, onDamageFlash() {} });
       const m = ai.spawnDynMob(id, x + 5, z, 2, null, 0); m.aggro = true;

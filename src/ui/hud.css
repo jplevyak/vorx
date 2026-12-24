@@ -513,7 +513,10 @@ p { margin: 0; }
 #dev-hint { font-size: 10.5px; color: #94a3b8; }
 #dev-quick, #dev-run, #dev-close { display: none; }
 .touch #dev-console { top: 8px; bottom: auto; left: 8px; box-sizing: border-box; width: min(640px, calc(100% - 16px)); }
-@media (pointer: coarse) { #m { place-content: safe center; overflow-y: auto; } #save-bar { grid-template-columns: repeat(5, 1fr); } }
+@media (pointer: coarse) { /* the menu is made to fit, not to scroll: Chrome on a phone cuts a scrolling box off wrongly when the page is drawn on its side */
+  #m { font-size: min(1em, 3.05vmin); gap: .9em; padding: .5em; } #m h1 { font-size: 2.6em; } #m .subtitle { margin-top: -.5em; }
+  #save-bar { grid-template-columns: repeat(5, 1fr); }
+}
 .touch #dev-log { max-height: 84px; }
 .touch #dev-in { min-width: 0; height: 36px; font-size: 16px; } /* any smaller and some phones zoom in on it */
 .touch #dev-quick { display: flex; flex-wrap: wrap; gap: 6px; }
