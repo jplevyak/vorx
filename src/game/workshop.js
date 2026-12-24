@@ -59,7 +59,7 @@ export function createForge(rnd = Math.random) {
   };
 }
 
-// e: { dt, t, boat: the one you sail or null, spec: its line in BOATS, speed, at: [x, y, z], wind: 0..1, power: 0..1 what the sails give, rowing, sea: 0..1, moored: [[x, y, z], ...] near by, tank: { at, speed } or null, bike: { at, speed, gas: 0..1, lit } or null }
+// e: { dt, t, boat: the one you sail or null, spec: its line in BOATS, speed, at: [x, y, z], wind: 0..1, power: 0..1 what the sails give, rowing, sea: 0..1, moored: [[x, y, z], ...] near by, tank: { at, speed } or null, bike: { at, speed, gas: 0..1, lit } or null, hover: the same }
 export function createHelm(rnd = Math.random) {
   const rr = (a, b) => a + (b - a) * rnd(); let creak = 1, flap = 0.5, idle = 2, phase = 0;
   return function step(e) {
@@ -75,6 +75,7 @@ export function createHelm(rnd = Math.random) {
     }
     if (e.tank) loops.engine = [0.6 + 0.6 * clamp(abs(e.tank.speed) / 10, 0, 1), e.tank.at, 0.9 + 0.7 * clamp(abs(e.tank.speed) / 10, 0, 1)];
     if (e.bike) loops.engine = [e.bike.lit ? 0.35 + 0.65 * e.bike.gas : 0, e.bike.at, 1.5 + 0.7 * e.bike.gas + 0.05 * abs(e.bike.speed)]; // one cylinder, turning faster
+    if (e.hover) loops.hover = [e.hover.lit ? 0.4 + 0.6 * e.hover.gas : 0, e.hover.at, 0.8 + 0.35 * e.hover.gas + 0.02 * abs(e.hover.speed)];
     if (e.moored.length && (idle -= dt) <= 0) { idle = rr(0.8, 3.2) / (0.7 + e.sea); const at = e.moored[floor(rnd() * e.moored.length)]; shots.push([rnd() < 0.7 ? 'lap' : 'timbers', 0.7, at]); }
     return { shots, loops };
   };

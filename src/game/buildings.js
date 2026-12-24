@@ -83,6 +83,7 @@ export const BUILD_PIECES = [
   { id: 'solar', name: 'Solar Array (+85W)', icon: '☀️', mat: 18, cost: { prism_panel: 3, copper_wire: 3, steel_plate: 2 }, alt: [{ prism_panel: 4, copper_wire: 6, sun_quartz: 2 }], snap: 'prop', cat: 'south', machine: true, desc: 'Solaris photovoltaic array rated +85 W at noon: more under a clear sky, far less under heavy cloud, none at night.' },
   { id: 'drone_hub', name: 'Drone Hub (-25W)', icon: '🛸', mat: 18, cost: { optic_chip: 2, prism_panel: 2, copper_wire: 4, mech_frame: 1 }, snap: 'prop', cat: 'south', machine: true, desc: 'Deploys an autonomous orbiting Solaris drone that zaps enemies, and predators hunting you or your animals, & gathers silicon/ore.' },
   { id: 'stardrive', name: 'Star-Drive Core', icon: '🌌', mat: 18, cost: { star_lens: 1, photonic_lattice: 6, mech_frame: 2, mana_core: 1 }, snap: 'prop', cat: 'south', machine: true, desc: 'South Capstone, built round the Star Lens kept at the summit of Meridian, the capital of the south: quantum interstellar navigation & warp core (pair with North Booster).' },
+  { id: 'hovercar', name: 'Hovercar', icon: '🛸', mat: 18, cost: { mech_frame: 1, prism_panel: 4, optic_chip: 2, copper_wire: 6 }, alt: [{ mech_frame: 2, sun_quartz: 2, silicon: 8, copper_wire: 12 }], snap: 'prop', cat: 'south', desc: 'Press [E] to ride: 72 km/h over land and shallow water, sliding wide in its turns. No good on steep ground or in a storm. Charges by itself beside a live power line, slowly in the sun, or from Photonic Cells in your pack.' },
   // Milestone 13: Magic Axis — West (Obsidian Conclave) & East (Verdant Communion)
   { id: 'alembic', name: 'Alchemical Alembic', icon: '⚗️', mat: 17, cost: { stone_brick: 3, mana_shard: 3, void_salt: 1, glass: 2 }, alt: [{ stone: 6, copper_ingot: 4, mana_shard: 3 }], snap: 'prop', cat: 'magic', machine: true, desc: 'West Alchemy: distils Clear Spirit from berries and essences from the plants of each region over a wood fire, brews potions & transmutes Mana Cores. Needs no power.' },
   { id: 'plan_gate', name: 'Planetary Gate', icon: '🌀', mat: 17, cost: { gate_keystone: 1, obsidian_slab: 6, void_alloy: 4, mana_core: 2, void_salt: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'West Capstone, built round the Gate Keystone kept in the vault under Gravendeep, the capital of the west: instant teleport between your placed Gates (pair with East Altar).' },
@@ -622,6 +623,8 @@ export function buildingPieceD(b, px, py, pz) {
       return boxD(lx, ly, lz, 0, 1.05, 0, 1.55, 1.05, 2.15);
     case 'motorbike':
       return RIDDEN.b === b ? -1e3 : boxD(lx, ly, lz, 0, 0.55, 0, 0.32, 0.55, 1.0);
+    case 'hovercar':
+      return RIDDEN.b === b ? -1e3 : boxD(lx, ly, lz, 0, 0.5, 0, 0.85, 0.45, 1.4);
     case 'booster':
       return boxD(lx, ly, lz, 0, 3.8, 0, 1.85, 3.8, 1.85);
     case 'solar':

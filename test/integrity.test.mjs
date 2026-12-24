@@ -2210,6 +2210,28 @@ describe('the motorbike', () => {
   });
 });
 
+describe('the hovercar', () => {
+  const flat = { floor: () => 5, water: () => 0, bar: () => false, cliff: () => false, ready: () => true, slope: () => 0, look: 0, turn: 0, fwd: 0, steady: 1, sun: 0, more: () => 0 };
+  const load = () => import('../src/game/hovercar.js');
+  const ride = (M, secs, e, was = 1) => { const b = { x: 0, y: 5, z: 0, rot: Math.PI, charge: was }, m = M.mountHover(b); for (let i = 0; i < secs * 60; i++) M.hoverStep(m, 1 / 60, { ...flat, ...e }); return [m, b]; };
+  it('goes at 20 m/s on the flat, less uphill and in a storm', async () => {
+    const M = await load(), top = (e) => ride(M, 12, { fwd: 1, gallop: true, ...e })[0].speed; assert.ok(Math.abs(top({}) - M.HOVER.run) < 0.3, `${top({})}`); assert.ok(top({ slope: () => 0.4 }) < 10);
+    assert.equal(M.steadiness(0, 1), 1); assert.ok(M.steadiness(1, 0) < 0.4 && M.steadiness(0, 2.3) < 0.4); assert.ok(top({ steady: M.steadiness(1, 0) }) < 8);
+  });
+  it('spends its charge, takes cells, and fills at a line faster than in the sun', async () => {
+    const M = await load(), [, b] = ride(M, 30, { fwd: 1, gallop: true }); assert.ok(b.charge > 0.78 && b.charge < 0.84, `${b.charge}`); const [, still] = ride(M, 30, {}); assert.ok(still.charge > 0.98);
+    let took = 0; const more = () => (took++, M.HOVER.cell); const [m, c] = ride(M, 14, { fwd: 1, gallop: true, more }, 0); assert.ok(m.speed > 18 && took >= 2 && took <= 3 && c.charge > 0, `${took}`); assert.ok(ride(M, 5, { fwd: 1, gallop: true }, 0)[0].speed <= M.HOVER.push); assert.ok(ITEMS.energy_cell);
+    const a = { charge: 0 }, d = { charge: 0 }; for (let i = 0; i < 120; i++) { M.fill(a, 0.5, true, 0); M.fill(d, 0.5, false, 1); } assert.ok(a.charge > 0.6 && d.charge > 0.05 && d.charge < 0.1); assert.equal(M.charge({ charge: NaN }), 0); assert.equal(M.charge({}), 0);
+  });
+  it('slides wide: its way follows its nose', async () => {
+    const M = await load(), [m] = ride(M, 8, { fwd: 1, gallop: true }); for (let i = 0; i < 30; i++) M.hoverStep(m, 1 / 60, { ...flat, fwd: 1, gallop: true, turn: 1 }); assert.ok(m.yaw < -0.7 && m.way > m.yaw + 0.25 && m.way < 0, `${m.yaw} ${m.way}`);
+    const [r] = ride(M, 5, { fwd: 1, look: 1 }); assert.ok(Math.abs(r.yaw - 1) < 0.05 && Math.abs(r.way - 1) < 0.1);
+  });
+  it('crosses shallow water, and is stopped by deep water and walls', async () => {
+    const M = await load(), at = (e) => ride(M, 6, { fwd: 1, gallop: true, ...e })[0].z; assert.ok(at({ water: () => 6 }) > 70); assert.ok(at({ water: (x, z) => (z > 30 ? 12 : 3) }) <= 30.1); assert.ok(at({ bar: (x, y, z) => z > 40 }) < 40.1);
+  });
+});
+
 describe('trained animals', () => {
   it('are not shot by turrets, drones or imps while wild and peaceful, or while you win them over', () => {
     const f = (o) => ({ kind: 'wolf', ai: { state: 'chase' }, ...o });

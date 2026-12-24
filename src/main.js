@@ -93,6 +93,7 @@ import { MIRROR, placesFor, viewOf } from './game/mirror.js';
 import { PACK, createPacks } from './game/packs.js';
 import { FAIR, NEAR as BRAWL, apart, maul, quarrel, spoils, yourShare } from './game/rivals.js';
 import { COATS, HORSE, MAX_HORSES, TREATS, createHorses, getDown, mountUp, paces, rideStep } from './game/horse.js';
+import { HOVER, charge, fill, hoverStep, mountHover, parkHover, steadiness } from './game/hovercar.js';
 import { BIKE, COALS, bikeStep, crashHurt, landHurt, loudness, lumps, mountBike, parkBike, ramHurt } from './game/motorbike.js';
 import { FOOD, MAX_PETS, TAME, canTame, createPets, hunting, posePet, quarry, turnOn, fairGame } from './game/pets.js';
 import { enclosure, natural } from './game/enclosure.js';
@@ -585,7 +586,7 @@ async function boot() {
     const x = F[CX], y = F[CY], z = F[CZ], at = (b) => [b.x, b.y + 0.3, b.z];
     const a = workshop({ dt, x, y, z, list: buildings, powered: (b) => (lastGrid.nodeGrid?.get(b.id)?.eff || 0) >= ENOUGH, spin: UB[128], wind: windStr, sun: lastGrid.daylight || 0 });
     const b = helm({ dt, t: F[TIME], boat: sailingRaft, spec: sailingRaft && BOATS[sailingRaft.type], speed: raftSpeed, at: sailingRaft && at(sailingRaft), wind: windStr, power: sailPowerPct, rowing: oars, sea: min(1, sea.k / SEA_MAX),
-      moored: buildings.filter((q) => BOATS[q.type] && q !== sailingRaft && hypot(q.x - x, q.z - z) < 30 && landH(q.x, q.z) < q.y).map(at), tank: drivingTank && { at: at(drivingTank), speed: tankSpeed }, bike: mount?.kind === 'bike' && { at: [mount.x, mount.y + 0.5, mount.z], speed: mount.speed, gas: mount.gas, lit: lumps(mount.b) > 0 } });
+      moored: buildings.filter((q) => BOATS[q.type] && q !== sailingRaft && hypot(q.x - x, q.z - z) < 30 && landH(q.x, q.z) < q.y).map(at), tank: drivingTank && { at: at(drivingTank), speed: tankSpeed }, bike: mount?.kind === 'bike' && { at: [mount.x, mount.y + 0.5, mount.z], speed: mount.speed, gas: mount.gas, lit: lumps(mount.b) > 0 }, hover: mount?.kind === 'hover' && { at: [mount.x, mount.y + 0.4, mount.z], speed: mount.speed, gas: mount.gas, lit: charge(mount.b) > 0 } });
     const c = hereCity && forge({ dt, x, y, z, parts: cityParts(hereCity), near: (p) => (p.kind === 'furnace' ? 1.5 * (cityLook(hereCity, p) === p.kind) : p.kind === 'ladle' ? +!warOf(hereCity).won.includes('foundry') : p.kind === 'cooler' ? 1.6 : 0.7) }) || { shots: [], loops: {} };
     for (const s of [...a.shots, ...b.shots, ...c.shots]) playSfx(...s);
     if ((holdT += dt) > 0.1) { holdT = 0; holdSounds({ ...c.loops, ...a.loops, ...b.loops }); }
@@ -697,7 +698,7 @@ async function boot() {
   // ---------------------------------------------------------------- night raids (game/raids.js)
   const startRaids = (saved) => createRaids(saved, { landH: footing, cardinalAt });
   let pets = createPets(); // trained animals (game/pets.js)
-  let mount = null; const offMount = () => { if (!mount) return; if (mount.kind === 'bike') { parkBike(mount); RIDDEN.b = null; updateBuildingGroupInPlace('motorbike'); } else getDown(mount); mount = null; }; // what you are riding: a horse (game/horse.js) or a motorbike (game/motorbike.js)
+  let mount = null; const offMount = () => { if (!mount) return; if (mount.b) { (mount.kind === 'bike' ? parkBike : parkHover)(mount); RIDDEN.b = null; updateBuildingGroupInPlace(mount.b.type); } else getDown(mount); mount = null; }; // what you are riding: a horse (game/horse.js), or, with b, what was built: a motorbike or a hovercar (game/motorbike.js, hovercar.js)
   const petHurt = (p, n) => { if (pets.hurt(p, n)) { player.showLoot(`🐾 ${p.name} is down! It will be up again at dawn`, 3.5); scheduleSave(); } };
   let raids = startRaids(), raiders = null, lastDay = null, news = null; // raiders: those in the field, when it is fought in earnest
   const baseWay = (p) => (hypot(p.x - F[CX], p.z - F[CZ]) < 60 ? 'here' : `to the ${wayTo(p.x - F[CX], p.z - F[CZ])}`);
@@ -965,7 +966,7 @@ async function boot() {
   const treatHeld = () => { const d = player.getSelectedDef(); return d && TREATS.has(d.id) && player.hasIngredients({ [d.id]: 1 }) ? d : null; };
   function frameHorses(dt) {
     horseFoes.length = 0; for (const m of dynMobs) if (!m.dead && (m.aggro || m.raid)) horseFoes.push(m); for (const [, f] of nearPreds) if (hunting(f)) horseFoes.push(f.ai);
-    horses.update(min(dt, 0.05), { x: F[CX], z: F[CZ], yaw: PI - F[YAW], v: mount && mount.kind !== 'bike' ? 2 : hypot(F[VX], F[VZ]), treat: !mount && !!treatHeld(), threat: !dev.fly && !dev.noclip, foes: horseFoes });
+    horses.update(min(dt, 0.05), { x: F[CX], z: F[CZ], yaw: PI - F[YAW], v: mount && !mount.b ? 2 : hypot(F[VX], F[VZ]), treat: !mount && !!treatHeld(), threat: !dev.fly && !dev.noclip, foes: horseFoes });
     for (const h of [...horses.mine, ...horses.wild]) { // hooves
       const v = abs(h.speed), n = v > 9 ? [0, 0.1, 0.5, 0.6] : [0, 0.25, 0.5, 0.75], k = n.findLastIndex((q) => h.phase % 1 >= q); if (v < 0.4 || h.air || h.beat === k) { h.beat = k; continue; }
       h.beat = k; const own = h === mount; if (!own && hypot(h.x - F[CX], h.z - F[CZ]) > 45) continue; playSfx('hoof', (own ? 0.5 : 0.9) * (0.5 + 0.04 * v), own ? undefined : [h.x, h.y, h.z]); if (own && k % 2 === 0) playSfx(underfoot(), 0.35);
@@ -995,13 +996,15 @@ async function boot() {
   let horseHp = 0, horseSaid = -1e9; // your health a moment ago, for what your horse takes of a blow; when what you ride last said why it will not go on
   // down beside it, on whichever side there is room
   function dismount() {
-    const h = mount; if (!h || h.air) return; const bike = h.kind === 'bike'; if (bike && abs(h.speed) > 4) { player.setStatus('Brake first', 1); return; } offMount(); // out of the saddle
+    const h = mount; if (!h || h.air) return; const bike = !!h.b; if (bike && abs(h.speed) > 4) { player.setStatus('Brake first', 1); return; } offMount(); let dry = false;
     for (const [side, back] of [[1, 0], [-1, 0], [0, -1.9], [0, 2.1]]) {
       const x = h.x + cos(h.yaw) * side * 1.25 + sin(h.yaw) * back, z = h.z - sin(h.yaw) * side * 1.25 + cos(h.yaw) * back, g = ground(x, h.y + 1.2, z, 5);
       if (abs(g - h.y) > 1.1 || rockD(x, g + 0.9, z) > -0.3 || rockD(x, g + EYE, z) > -0.3) continue;
-      F[CX] = x; F[CZ] = z; F[GND] = g; F[CY] = g + EYE; break;
+      F[CX] = x; F[CZ] = z; F[GND] = g; F[CY] = g + EYE; dry = true; break;
     }
-    F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; player.setStatus(bike ? '🏍️ On its stand' : `${h.name} waits here · ${mob ? 'Whistle' : '[Y]'} to call`, 1.6); scheduleSave();
+    F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1;
+    if (!dry && saddle.water(h.x, h.z, h.y) > 1.1) { F[CX] = h.x + cos(h.yaw) * 1.6; F[CZ] = h.z - sin(h.yaw) * 1.6; F[CY] = h.y - 0.25; F[WALK] = 0; playSfx('splash'); } // over the side
+    player.setStatus(h.kind === 'hover' ? '🛸 Left where it is' : bike ? '🏍️ On its stand' : `${h.name} waits here · ${mob ? 'Whistle' : '[Y]'} to call`, 1.6); scheduleSave();
   }
   function hurtHorse(h, n) {
     const at = [h.x, h.y + 1.4, h.z], r = horses.hurt(h, n); playSfx('neigh', r ? 1.3 : 0.9, at);
@@ -1035,22 +1038,58 @@ async function boot() {
     slope: (x, z, yaw) => (abs(landH(x, z) - mount.y) > 0.7 ? 0 : (landH(x + sin(yaw) * 0.7, z + cos(yaw) * 0.7) - landH(x - sin(yaw) * 0.7, z - cos(yaw) * 0.7)) / 1.4),
     more() { for (const id in COALS) if (dev.creative || player.consumeIngredients({ [id]: 1 })) { bikeSaid = false; hudUI.sync(); return COALS[id]; } if (!bikeSaid) { bikeSaid = true; player.setStatus('🏍️ Out of coal: you can only push it', 2.5); } return 0; },
   };
+  // what is before the wheel, or the bow, is run down. k: how hard, beside the motorbike
+  function runDown(m, dt, k) {
+    ramT = max(0, ramT - dt); const hit = ramT <= 0 && round(k * ramHurt(m.speed)); if (!hit) return; const yaw = m.way ?? m.yaw, front = m.kind === 'hover' ? 1.6 : 1.1, side = m.kind === 'hover' ? 0.9 : 0.45;
+    for (const d of dynMobs) {
+      if (d.dead || abs(d.y - m.y) > 2.5) continue; const dx = d.x - m.x, dz = d.z - m.z, on = dx * sin(yaw) + dz * cos(yaw), off = abs(dx * cos(yaw) - dz * sin(yaw)); if (on < 0 || on > front + (d.r || 0.5) || off > side + (d.r || 0.5)) continue;
+      const h = strike(d, hit, 'blunt'); d.hp = max(0, d.hp - h.dmg); d.aggro = true; shook(d, h.dmg, 1.5); playSfx(struckSound(d), 1.4, [d.x, d.y + 1, d.z]); m.speed *= (d.r || 0.5) > 0.9 ? 0.25 : 0.72; ramT = 0.6; // one with no life left is seen to in the main loop
+      if (d.hp > 0) player.setStatus(`${PIECE_MAP[m.b.type].icon} ${d.name}: -${round(h.dmg)} (${ceil(d.hp)}/${d.maxHp} HP)`, 1); return;
+    }
+  }
   function frameBike(dt, o) { // o: fwd, turn, look, gallop. Returns how far it turned you
     const m = mount; let turned = 0, crash = 0, landed = 0, why = '';
     if ((bikeT -= dt) <= 0) { bikeT = 0.2; bikeOn = underfoot(); bikeThick = false; for (const c of chunksNear(m.x, m.z)) for (const n of c.nodes || []) if (n.type === 'tree' && !n.dead && hypot(n.x - m.x, n.z - m.z) < 4.5) { bikeThick = true; break; } }
     for (let i = 0, n = ceil(max(1, abs(m.speed) * dt / 0.3)); i < n; i++) { const r = bikeStep(m, dt / n, { ...saddle, ...bikeRoad, ...o, ground: bikeOn, thick: bikeThick, pace: dev.speed }); turned += r.turned; if (r.stopped) why = r.stopped; crash = max(crash, r.crash); landed = max(landed, r.landed); }
     const hurt = crashHurt(crash) + landHurt(landed); if (crash > 3) playSfx('clunk', min(1.6, 0.5 + crash / 12), [m.x, m.y + 0.6, m.z]); else if (landed > 3) playSfx('land', 0.9);
     if (hurt) player.takeDamage(hurt, (n) => (crash > landed ? `You ran into it at ${round(crash * 3.6)} km/h! (-${n} HP)` : `A hard landing! (-${n} HP)`), 'blunt');
-    ramT = max(0, ramT - dt); const hit = ramT <= 0 && ramHurt(m.speed); // what is before the wheel
-    if (hit) for (const d of dynMobs) {
-      if (d.dead || abs(d.y - m.y) > 2.5) continue; const dx = d.x - m.x, dz = d.z - m.z, on = dx * sin(m.yaw) + dz * cos(m.yaw), off = abs(dx * cos(m.yaw) - dz * sin(m.yaw)); if (on < 0 || on > 1.1 + (d.r || 0.5) || off > 0.45 + (d.r || 0.5)) continue;
-      const h = strike(d, hit, 'blunt'); d.hp = max(0, d.hp - h.dmg); d.aggro = true; shook(d, h.dmg, 1.5); playSfx(struckSound(d), 1.4, [d.x, d.y + 1, d.z]); m.speed *= (d.r || 0.5) > 0.9 ? 0.25 : 0.72; ramT = 0.6; // one with no life left is seen to in the main loop
-      if (d.hp > 0) player.setStatus(`🏍️ ${d.name}: -${round(h.dmg)} (${ceil(d.hp)}/${d.maxHp} HP)`, 1); break;
-    }
+    runDown(m, dt, 1);
     if (why && o.fwd && performance.now() - horseSaid > 2500) { const said = cityAt(m.x + sin(m.yaw) * 2, m.z + cos(m.yaw) * 2, 1) ? 'No engines in there' : { deep: 'Too deep to ride through', steep: 'Too steep', drop: 'It is a long way down' }[why]; if (said) { horseSaid = performance.now(); player.setStatus(`🏍️ ${said}`, 1.6); } }
     updateBuildingGroupInPlace('motorbike'); return turned;
   }
-  const bikeLamp = () => { const m = mount; if (m?.kind !== 'bike' || !(lumps(m.b) > 0) || UB[63] > 0.6) return; for (const [d, k, r] of [[5, 0.9, 11], [15, 1.3, 18]]) { const x = m.x + sin(m.yaw) * d, z = m.z + cos(m.yaw) * d; fires.light(x, max(landH(x, z), m.y - 3) + 1.8, z, r, [2.2, 1.9, 1.3, 0.05], k * (1 - UB[63] / 0.6)); } }; // its headlamp, on the road ahead
+  // ---- the hovercar (game/hovercar.js)
+  let hoverT = 0;
+  function rideHover(b) {
+    mount = mountHover(b); RIDDEN.b = b; bikeSaid = false; F[YAW] = PI - mount.yaw; F[VX] = F[VY] = F[VZ] = 0; aimTarget = null; hudUI.setTarget(null); playSfx('glint');
+    player.setStatus(charge(b) > 0 || player.hasIngredients({ energy_cell: 1 }) ? (mob ? 'Riding · push the stick right up for full power' : 'Riding · it goes where you look · [SHIFT] full power') : '🛸 No charge: leave it beside a live power line, or bring Photonic Cells', 2.8);
+  }
+  const hoverRoad = {
+    floor(x, y, z) { const g = saddle.floor(x, y, z), l = boatLevel(x, z, F[TIME]); return landH(x, z) < l && (g === null || g < l) ? l : g; },
+    water: (x, z) => max(0, boatLevel(x, z) - landH(x, z)),
+    slope(x, z, yaw) { const h = (k) => max(landH(x + sin(yaw) * k, z + cos(yaw) * k), boatLevel(x + sin(yaw) * k, z + cos(yaw) * k)); return abs(landH(x, z) - mount.y) > 0.7 ? 0 : (h(1.1) - h(-1.1)) / 2.2; },
+    cliff(x, z, nx, nz, y) { if (y > landH(x, z) + 0.35) return landH(nx, nz) > y + 0.9; const d = hypot(nx - x, nz - z) || 1, k = 1.3 / d; return saddle.cliff(x, z, nx, nz, y) || (landH(x + (nx - x) * k, z + (nz - z) * k) - landH(x, z)) / 1.3 > HOVER.tilt; },
+    more() { if (dev.creative) return 1; if (player.consumeIngredients({ energy_cell: 1 })) { bikeSaid = false; hudUI.sync(); return HOVER.cell; } if (!bikeSaid) { bikeSaid = true; player.setStatus('🛸 Out of charge: you can only paddle it along', 2.5); } return 0; },
+  };
+  function frameHover(dt, o) {
+    const m = mount, w = weather.here, wet = landH(m.x, m.z) < 0 && !waterAt(m.x, m.z), steady = steadiness(w.storm, wet ? sea.k : 0); let turned = 0, crash = 0, landed = 0, why = '';
+    for (let i = 0, n = ceil(max(1, abs(m.speed) * dt / 0.3)); i < n; i++) { const r = hoverStep(m, dt / n, { ...saddle, ...hoverRoad, ...o, steady, sun: lastGrid.daylight || 0, pace: dev.speed }); turned += r.turned; if (r.stopped) why = r.stopped; crash = max(crash, r.crash); landed = max(landed, r.landed); }
+    const hurt = crashHurt(crash) + landHurt(landed); if (crash > 3) playSfx('clunk', min(1.4, 0.4 + crash / 14), [m.x, m.y + 0.6, m.z]);
+    if (hurt) player.takeDamage(hurt, (n) => (crash > landed ? `You ran into it at ${round(crash * 3.6)} km/h! (-${n} HP)` : `A hard landing! (-${n} HP)`), 'blunt');
+    runDown(m, dt, 0.7);
+    if (why && o.fwd && performance.now() - horseSaid > 2500) { const said = cityAt(m.x + sin(m.yaw) * 2, m.z + cos(m.yaw) * 2, 1) ? 'It is kept out of there' : { deep: 'The water is too deep: it has nothing to push against', steep: 'Too steep to climb', drop: 'It is a long way down' }[why]; if (said) { horseSaid = performance.now(); player.setStatus(`🛸 ${said}`, 1.8); } }
+    updateBuildingGroupInPlace('hovercar'); return turned;
+  }
+  // those left standing: they ride on the water, and charge
+  function parkedHovers(dt) {
+    if ((hoverT -= dt) > 0) return; hoverT = 0.5; let moved = false;
+    for (const b of buildings) {
+      if (b.type !== 'hovercar' || b === mount?.b) continue; const l = boatLevel(b.x, b.z); if (landH(b.x, b.z) < l && hypot(b.x - F[CX], b.z - F[CZ]) < 150) { b.y = l; moved = true; }
+      if (charge(b) < 1) fill(b, 0.5, buildings.some((q) => isPowerNode(q.type) && hypot(q.x - b.x, q.y - b.y, q.z - b.z) < HOVER.near && (lastGrid.nodeGrid?.get(q.id)?.eff || 0) >= ENOUGH), lastGrid.daylight || 0);
+    }
+    if (moved) updateBuildingGroupInPlace('hovercar');
+  }
+  // its headlamp, on the road ahead, and the glow under a hovercar
+  const bikeLamp = () => { const m = mount; if (!m?.b || !(m.kind === 'bike' ? lumps(m.b) > 0 : charge(m.b) > 0) || UB[63] > 0.6) return; if (m.kind === 'hover') fires.light(m.x, m.y + 0.25, m.z, 6, [0.4, 1.5, 2, 0.05], 0.9 * (1 - UB[63] / 0.6)); for (const [d, k, r] of [[5, 0.9, 11], [15, 1.3, 18]]) { const x = m.x + sin(m.yaw) * d, z = m.z + cos(m.yaw) * d; fires.light(x, max(landH(x, z), m.y - 3) + 1.8, z, r, [2.2, 1.9, 1.3, 0.05], k * (1 - UB[63] / 0.6)); } };
   const BALK = { deep: 'It will not swim', steep: 'Too steep for it', drop: 'It will not go over the edge' };
   // struck by hand or by a shot
   function hitCritter(q, dmg) {
@@ -1767,7 +1806,7 @@ async function boot() {
   const auxOf = (b) => (BOATS[b.type] ? packSail(b) : b.type === 'campfire' ? (b.out ? -1 : 0) : burnAux(b));
   const drawnAt = new WeakMap(); // building -> [its instance list, its place there]
   const paintBuilding = (b) => { const [g, i] = drawnAt.get(b) || []; if (g?.buf && i < g.n) Q.writeBuffer(g.buf, i * 48 + 44, new Float32Array([auxOf(b)])); };
-  const bikeQ = (b) => qMul(qAxis(0, 1, 0, b.rot), qMul(qAxis(1, 0, 0, b.nose || 0), qAxis(0, 0, 1, -(b.lean ?? -0.14)))); // its nose is at -z
+  const bikeQ = (b) => qMul(qAxis(0, 1, 0, b.rot), qMul(qAxis(1, 0, 0, b.nose || 0), qAxis(0, 0, 1, -(b.lean ?? (b.type === 'motorbike' ? -0.14 : 0))))); // its nose is at -z
   function updateBuildingGroupInPlace(type) {
     const def = PIECE_MAP[type];
     if (!def) return;
@@ -1779,7 +1818,7 @@ async function boot() {
       if (b.type !== type) continue;
       if (count >= 256) break;
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
-      const q = BOATS[b.type] ? boatQ(b) : b.type === 'motorbike' ? bikeQ(b) : qAxis(0, 1, 0, rot);
+      const q = BOATS[b.type] ? boatQ(b) : b.type === 'motorbike' || b.type === 'hovercar' ? bikeQ(b) : qAxis(0, 1, 0, rot);
       const auxW = auxOf(b);
       const mt = b.matTier ? BUILD_MAT_MAP[b.matTier] : null;
       const o = count * 12;
@@ -1809,7 +1848,7 @@ async function boot() {
         continue;
       }
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
-      const q = BOATS[b.type] ? boatQ(b) : b.type === 'motorbike' ? bikeQ(b) : qAxis(0, 1, 0, rot);
+      const q = BOATS[b.type] ? boatQ(b) : b.type === 'motorbike' || b.type === 'hovercar' ? bikeQ(b) : qAxis(0, 1, 0, rot);
       const auxW = auxOf(b);
       const matTierId = b.matTier || def.defaultMat || null;
       const mt = matTierId ? BUILD_MAT_MAP[matTierId] : null;
@@ -3653,7 +3692,7 @@ async function boot() {
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if ((sailingRaft && b === sailingRaft) || (drivingTank && b === drivingTank) || b === mount?.b) continue;
-      if (!isMachineType(b.type) && b.type !== 'scrying_dish' && b.type !== 'scrying_mirror' && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && !BOATS[b.type] && b.type !== 'tank' && b.type !== 'motorbike' && b.type !== 'door' && b.type !== 'bed' && b.type !== 'crude_bed') continue;
+      if (!isMachineType(b.type) && b.type !== 'scrying_dish' && b.type !== 'scrying_mirror' && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && !BOATS[b.type] && b.type !== 'tank' && b.type !== 'motorbike' && b.type !== 'hovercar' && b.type !== 'door' && b.type !== 'bed' && b.type !== 'crude_bed') continue;
       const bx = b.x - ox, bz = b.z - oz;
       const reach = maxDist + (BOATS[b.type]?.reach || 3) + (b.length || 0) * 0.6;
       if (bx * bx + bz * bz > reach * reach) continue;
@@ -3670,7 +3709,7 @@ async function boot() {
             b.type === 'hub' ? 'hub' :
             BOATS[b.type] ? 'boat' :
             b.type === 'tank' ? 'tank' :
-            b.type === 'motorbike' ? 'motorbike' :
+            b.type === 'motorbike' || b.type === 'hovercar' ? b.type :
             b.type === 'door' ? 'door' :
             (b.type === 'bed' || b.type === 'crude_bed') ? 'bed' :
             b.type === 'booster' ? 'booster' :
@@ -4817,6 +4856,7 @@ async function boot() {
           }
           if (!invOpen && canPick(aimTarget?.node)) { pickFruit(aimTarget.chunk, aimTarget.node); break; }
           if (!invOpen && aimTarget?.node?.type === 'motorbike') { rideBike(aimTarget.node.building); break; }
+          if (!invOpen && aimTarget?.node?.type === 'hovercar') { rideHover(aimTarget.node.building); break; }
           if (!invOpen && aimTarget?.node?.type === 'tank') {
             drivingTank = aimTarget.node.building;
             tankSpeed = 0;
@@ -5241,9 +5281,9 @@ async function boot() {
         vx = rfx * raftSpeed - rfz * raftDrift + (cur ? cur.vx * push : 0); vy = 0; vz = rfz * raftSpeed + rfx * raftDrift + (cur ? cur.vz * push : 0);
         F[WALK] = 1; F[GND] = sailingRaft.y + boat.deck;
         if (swamp > 14) { swamp = 0; sailingRaft = null; raftSpeed = 0; F[WALK] = 0; playSfx('splash'); player.showLoot('🌊 A wave tips you out of your canoe', 3); }
-      } else if (mount?.kind === 'bike') {
-        const m = mount; yaw += frameBike(dt, { fwd: kf - kb, turn: kr - kl, look: PI - yaw, gallop: fast });
-        x = m.x; y = m.y + BIKE.eye; z = m.z; vx = sin(m.yaw) * m.speed; vz = cos(m.yaw) * m.speed; vy = 0; F[WALK] = 1; F[GND] = m.y; wadeWas = 0;
+      } else if (mount?.b) {
+        const m = mount, H = m.kind === 'hover'; yaw += (H ? frameHover : frameBike)(dt, { fwd: kf - kb, turn: kr - kl, look: PI - yaw, gallop: fast });
+        x = m.x; y = m.y + (H ? HOVER.eye + HOVER.lift * m.lift + 0.02 * sin(F[TIME] * 2.1) * m.lift : BIKE.eye); z = m.z; vx = sin(m.way ?? m.yaw) * m.speed; vz = cos(m.way ?? m.yaw) * m.speed; vy = 0; F[WALK] = 1; F[GND] = m.y; wadeWas = 0;
       } else if (mount) {
         const h = mount, out = { turned: 0 }, n = ceil(max(1, abs(h.speed) * dt / 0.3)), lost = horseHp - player.state.health; horseHp = player.state.health;
         for (let i = 0; i < n; i++) { const o = rideStep(h, dt / n, { ...saddle, fwd: kf - kb, turn: kr - kl, look: PI - yaw, gallop: fast, jump: !!kj, pace: dev.speed }); yaw += o.turned; if (o.stopped) out.stopped = o.stopped; if (o.landed) out.landed = o.landed; }
@@ -5359,7 +5399,7 @@ async function boot() {
           sunFactor: sunFactor * skyYield(weather.here),
           windFactor: windYield(windStr),
         });
-        lastGrid.daylight = sunFactor; frameWorks(dt); lastGrid.windMph = round(5 + windStr * 17);
+        lastGrid.daylight = sunFactor; frameWorks(dt); parkedHovers(dt); lastGrid.windMph = round(5 + windStr * 17);
         tickFires(dt); tickBurns(dt); if ((mendT += dt) > 1) { regrow(buildings, mendT); mendT = 0; }
         uploadBeltItems(lastGrid.beltItems);
         hudUI.syncPower(lastGrid);
@@ -5912,6 +5952,8 @@ async function boot() {
           const ctrl = (sailingRaft.sail || 0) === 0 ? '[W/S] Row Fwd/Back · [SPACE] Raise Sail' : '[SPACE] Sail · [A/D] Steer';
           if (BOATS[sailingRaft.type].paddled) hudUI.syncActionHint(`🛶 CANOE · ${hypot(F[VX], F[VZ]).toFixed(1)} m/s · [W/S] Paddle · [A/D] Steer · [E] Get Out · [R] Pick Up`);
           else hudUI.syncActionHint(`${PIECE_MAP[sailingRaft.type].icon} ${sName} · ${abs(raftSpeed).toFixed(1)} m/s · 🌬 Wind ${wDir} (${sailWindLbl}) · ${ctrl} · [E] Disembark`);
+        } else if (mount?.kind === 'hover') {
+          hudUI.syncActionHint(`🛸 ${round(abs(mount.speed) * 3.6)} km/h · Charge ${round(charge(mount.b) * 100)}%${weather.here.storm > 0.3 ? ' · Storm' : ''} · ${mob ? '' : '[SHIFT] Full Power · '}[E] Get Out`);
         } else if (mount?.kind === 'bike') {
           hudUI.syncActionHint(`🏍️ ${round(abs(mount.speed) * 3.6)} km/h · Coal ${lumps(mount.b).toFixed(1)}${bikeThick ? ' · Undergrowth' : bikeOn === 'step_snow' ? ' · Snow' : bikeOn === 'step_sand' ? ' · Loose sand' : ''} · ${mob ? '' : '[SHIFT] Full Throttle · '}[E] Get Off`);
         } else if (mount) {

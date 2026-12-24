@@ -64,7 +64,7 @@ export function clearGrass(g, ci, cj, buildings) {
   const f = new Float32Array(g.data.buffer), i8 = new Int8Array(g.data.buffer), X0 = ci * CHK, Z0 = cj * CHK, R = 5;
   const bare = new Set();
   for (const b of buildings) {
-    if (BOATS[b.type] || b.type === 'tank' || b.type === 'motorbike') continue; // vehicles move
+    if (BOATS[b.type] || b.type === 'tank' || b.type === 'motorbike' || b.type === 'hovercar') continue; // vehicles move
     for (const p of b.type === 'conveyor' && b.segs?.length ? b.segs : [b]) {
       if (p.x < X0 - R || p.x > X0 + CHK + R || p.z < Z0 - R || p.z > Z0 + CHK + R) continue;
       const c0 = max(0, floor((p.x - R - X0) / GCELLW)), c1 = min(GCELLS - 1, floor((p.x + R - X0) / GCELLW));

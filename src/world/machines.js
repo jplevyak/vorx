@@ -357,6 +357,28 @@ const MADE = {
     gauge(m, [0, 1.05, -0.47], [0, 0.8, 0.6], 0.05); block(m, [0, 0.615, 1.005], [0.035, 0.022, 0.018], AMBER, { bev: 0.006 });
     rod(m, [-0.06, 0.27, 0.14], [-0.3, 0.01, 0.2], 0.012, STEEL, { sides: 6 }); // its stand
   },
+  hovercar(m) { // its nose at -z
+    const hull = [[-1.42, 0.5], [-1.2, 0.34], [1.05, 0.32], [1.34, 0.46], [1.3, 0.72], [0.95, 0.8], [-0.75, 0.74], [-1.32, 0.6]];
+    plate(m, hull, 0.62, (a, b, t) => [t, b, a], CERAMIC, 0.9); plate(m, hull.map(([z, y]) => [z * 0.94, 0.42 + (y - 0.5) * 0.34]), 0.66, (a, b, t) => [t, b, a], PLATE, 0.96);
+    sides((s) => {
+      // a pod fore and aft on each side, a ring of light beneath
+      for (const z of [-0.88, 0.86]) {
+        turned(m, [s * 0.76, 0.2, z], [[0.22, 0], [0.26, 0.05], [0.26, 0.2], [0.18, 0.3], [0, 0.33]], (k) => (k < 1 ? DARK : CERAMIC), { sides: 22, smooth: false }); hoop(m, [s * 0.76, 0.19, z], 0.19, 0.022, GLOW, { n: 24, sides: 6 }); hoop(m, [s * 0.76, 0.42, z], 0.235, 0.012, COPPER, { n: 24, sides: 5 });
+        pipe(m, [[s * 0.76, 0.46, z], [s * 0.7, 0.6, z * 0.96], [s * 0.52, 0.64, z * 0.86]], 0.06, PLATE, 9, 6); rod(m, [s * 0.52, 0.4, z * 0.8], [s * 0.7, 0.36, z * 0.93], 0.03, STEEL, { sides: 8 });
+        block(m, [s * 0.76, 0.09, z], [0.05, 0.09, 0.05], STEEL, { bev: 0.015 }); block(m, [s * 0.76, 0.012, z], [0.1, 0.012, 0.13], STEEL, { bev: 0.006 }); // its feet
+      }
+      plate(m, [[-0.62, 0.5], [0.62, 0.5], [0.56, 0.62], [-0.56, 0.62]], 0.05, (a, b, t) => [s * 0.69 + t, b, a], CERAMIC); board(m, [s * 0.745, 0.56, 0], [0.006, 0.014, 0.5], GLOW);
+      plate(m, [[-0.55, 0.74], [0.5, 0.78], [0.62, 0.98], [0.3, 0.92], [-0.45, 0.86]], 0.035, (a, b, t) => [s * 0.52 + t, b, a], CERAMIC); // the sides of the cockpit
+      plate(m, [[0.85, 0.72], [1.36, 0.78], [1.5, 1.2], [1.32, 1.2]], 0.022, (a, b, t) => [s * 0.46 + t, b, a], CERAMIC); // fins
+      turned(m, [s * 0.42, 0.58, -1.3], [[0.055, 0], [0.07, 0.03], [0.06, 0.05], [0, 0.055]], (k) => (k > 1 ? AMBER : STEEL), { sides: 14, dir: [0, 0, -1] });
+      block(m, [s * 0.25, 0.55, 1.3], [0.12, 0.03, 0.05], GLOW, { bev: 0.01 }); pipe(m, [[s * 0.5, 0.95, -0.52], [s * 0.42, 1.16, -0.68], [0, 1.22, -0.76]], 0.012, COPPER, 7, 6);
+    });
+    block(m, [0, 1.2, 1.4], [0.48, 0.016, 0.1], CERAMIC, { bev: 0.008 }); for (let i = 0; i < 3; i++) for (let k = 0; k < 2; k++) block(m, [(i - 1) * 0.3, 0.795 + k * 0.012, 0.72 + k * 0.3], [0.135, 0.008, 0.13], CELL, { tilt: 0.12, bev: 0.004 }); // what drinks the sun
+    for (let i = 0; i < 3; i++) block(m, [(i - 1) * 0.3, 0.71 - 0.0 * i, -0.98], [0.135, 0.008, 0.16], CELL, { tilt: -0.24, bev: 0.004 });
+    // the seat, and what is before it
+    block(m, [0, 0.8, 0.12], [0.24, 0.05, 0.22], DARK, { bev: 0.03 }); block(m, [0, 1.02, 0.36], [0.23, 0.22, 0.045], DARK, { tilt: 0.2, bev: 0.03 });
+    block(m, [0, 0.88, -0.6], [0.46, 0.09, 0.12], PLATE, { tilt: 0.35, bev: 0.03 }); board(m, [0, 0.965, -0.52], [0.2, 0.05, 0.006], SCREEN, { tilt: -0.75 }); hoop(m, [0, 0.99, -0.36], 0.13, 0.014, DARK, { dir: [0, 0.7, 0.7], n: 22, from: 0.5, to: PI * 2 - 0.5 }); rod(m, [0, 0.9, -0.5], [0, 0.99, -0.36], 0.018, STEEL, { sides: 8 });
+  },
 };
 // a standing stone, rough and leaning a little, moss at its foot
 function monolith(m, x, z, w, h, d, yaw, k, cut = true) {
