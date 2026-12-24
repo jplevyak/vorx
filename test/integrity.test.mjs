@@ -85,7 +85,7 @@ import { GROW, createPlanting, seedKind } from '../src/world/planting.js';
 import { makeLeafAtlas, LEAF_ATLAS, LEAF_STRIDE, CELLS } from '../src/world/foliage.js';
 import { loopYaw } from '../src/game/prey.js';
 import { MAX_FALLING, createFelling, fallWay, restAngle } from '../src/world/felling.js';
-import { CARCASS, DYING, carcassAt, carcassMatrix, layBody, layCarcass, stepBody } from '../src/game/bodies.js';
+import { CARCASS, DYING, carcassAt, carcassMatrix, layBody, layCarcass, comeDown, stepBody } from '../src/game/bodies.js';
 
 describe('Item, recipe, building, and drop reference integrity', () => {
   const assertItemExists = (id, where) => {
@@ -2429,10 +2429,14 @@ describe('Trees that fall and the bodies of the dead', () => {
     const nose = put(h, 1, 0.6, 0).map((v, i) => v - base[i]), foot = put(h, 0, -1, 0).map((v, i) => v - base[i]);
     assert.ok(Math.abs(nose[1] / Math.hypot(...nose) - 0.514) < 0.12, 'it keeps to the slope'); assert.ok(Math.abs(foot[1] - (0.6 * foot[0] + 0.5 * foot[2])) < 0.45, `legs along the ground: ${foot}`);
     for (const land of [(x, z) => 0.6 * x + 0.5 * z, (x, z) => 0.8 * Math.abs(z), (x, z) => -0.8 * Math.abs(z)]) for (const kind of ['leopard', 'deer', 'coconutCrab']) for (const sd of [0.2, 0.7]) {
-      const b = layCarcass({ kind, sz: 1, sd }, [0, 0, 0], 0.4, -1e9, land); b.t = 1.5; const mid = put(carcassMatrix(b, carcassAt(b)).m, 0, kind === 'coconutCrab' ? 0.25 : 0.55, 0), over = mid[1] - land(mid[0], mid[2]);
+      const b = layCarcass({ kind, sz: 1, sd }, [0, 0, 0], 0.4, -1e9, land); b.t = 1.5; const mid = put(carcassMatrix(b, carcassAt(b)).m, 0, kind === 'coconutCrab' ? 0.125 : 0.55, 0), over = mid[1] - land(mid[0], mid[2]);
       assert.ok(over > 0.1 && over < 0.75, `${kind} lies ${over} above the ground`);
     }
     c.t = 60; assert.equal(carcassAt(c), null);
+    // a big coconut crab, killed in mid-leap: on its back, its shell (0.24 high) on the ground and not in the air above it
+    const crab = layCarcass({ kind: 'coconutCrab', sz: 2.4, sd: 0.3 }, [5, 8, 5], 1, -1e9, () => 8), row = Float32Array.of(5, 3, 5, -1.5, 1, 0.9, 2.4, 0.3), out = new Float32Array(8);
+    assert.ok(Math.abs(comeDown(crab, row, out)[3] + 1.5) < 1e-6 && Math.abs(out[5] - 0.9) < 1e-6); crab.t = 1.5; comeDown(crab, row, out); assert.equal(out[3], -1); assert.equal(out[5], 0); assert.equal(out[6], row[6]);
+    const shell = put(carcassMatrix(crab, carcassAt(crab)).m, 5, 8 + 0.24 * 2.4, 5)[1]; assert.ok(shell > 7.8 && shell < 8.15, `its shell is at ${shell}`);
     const s = layCarcass({ kind: 'reefShark', sz: 1, sd: 0.2 }, [0, -5, 0], 0, -6); s.t = 5; assert.ok(Math.abs(carcassAt(s).dy + 0.7) < 1e-6, 'it comes to rest on the sea floor');
   });
 });

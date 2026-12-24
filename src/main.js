@@ -56,7 +56,7 @@ import { meshHand } from './world/hand.js';
 import { MAX_FIRES, createFires, flicker } from './world/fire.js';
 import { createBurning } from './world/burning.js';
 import { FALL_FAR, createFelling, reachOf } from './world/felling.js';
-import { CARCASS, MAX_CARCASSES, carcassAt, carcassMatrix, layCarcass, matMul, wreckFire } from './game/bodies.js';
+import { CARCASS, MAX_CARCASSES, carcassAt, carcassMatrix, layCarcass, comeDown, matMul, wreckFire } from './game/bodies.js';
 import { burnAux, cleanFire, createBlaze, refundPart } from './world/blaze.js';
 import { FIRE_FLOATS, SMOKE_PUFFS, SPARKS, W_FIRE } from './shaders/fire.js';
 import { LEAF_ATLAS, LEAF_HIGH, LEAF_STRIDE, makeLeafAtlas } from './world/foliage.js';
@@ -2856,17 +2856,17 @@ async function boot() {
   }
   let raftBumpCd = 0, swamp = 0; // swamp: seconds of water shipped by a canoe on a rough sea
 
-  function rockD(px, py, pz) {
+  // how deep a point is in the ground alone: no trees, buildings or animals
+  function groundD(px, py, pz) {
     const x = px / VS, y = (py - OY) / VS, z = pz / VS;
     const ix = floor(x), iy = floor(y), iz = floor(z), u = x - ix, v = y - iy;
     const a = cv(ix, iy, iz), b = cv(ix, iy + 1, iz), c = cv(ix, iy, iz + 1), d = cv(ix, iy + 1, iz + 1);
     const p = a + (cv(ix + 1, iy, iz) - a) * u, q = b + (cv(ix + 1, iy + 1, iz) - b) * u;
     const r = c + (cv(ix + 1, iy, iz + 1) - c) * u, s = d + (cv(ix + 1, iy + 1, iz + 1) - d) * u;
     const e = p + (q - p) * v;
-    const td = (e + (r + (s - r) * v - e) * (z - iz)) / 127;
-    const pd = propD(px, py, pz);
-    return pd > td ? pd : td;
+    return (e + (r + (s - r) * v - e) * (z - iz)) / 127;
   }
+  const rockD = (px, py, pz) => max(groundD(px, py, pz), propD(px, py, pz)); // and in anything solid
   const sd = (j) => { CS[j] = rockD(F[CX] + CE[j * 3], F[CY] + CE[j * 3 + 1], F[CZ] + CE[j * 3 + 2]); };
   function ground(x, y0, z, range) {
     if (rockD(x, y0, z) > 0) return 1e9;
@@ -3202,16 +3202,16 @@ async function boot() {
     const [x, y, z] = faunaPos(f, F[TIME]); if (hypot(x - F[CX], z - F[CZ]) > 90) return;
     const yaw = f.ai?.yaw ?? loopYaw(f, x, z), used = new Set(carcasses.map((c) => c.slot));
     if (carcasses.length >= MAX_CARCASSES) used.delete(carcasses.shift().slot);
-    const c = layCarcass(f, [x, C.sea ? y : landH(x, z), z], yaw, C.sea ? seabedUnder(x, y, z) ?? -1e9 : -1e9, C.sea ? null : (x, z) => { const h = landH(x, z); if (rockD(x, h + 0.05, z) <= 0) return h; let y = h; while (y < h + 2 && rockD(x, y, z) > 0) y += 0.1; return y; }); // rough rock stands a little above the lie of the land
+    const c = layCarcass(f, [x, C.sea ? y : landH(x, z), z], yaw, C.sea ? seabedUnder(x, y, z) ?? -1e9 : -1e9, C.sea ? null : (x, z) => { const h = landH(x, z); if (groundD(x, h + 0.05, z) <= 0) return h; let y = h; while (y < h + 2 && groundD(x, y, z) > 0) y += 0.1; return y; }); // rough rock stands a little above the lie of the land; not rockD, in which the animal is still solid itself
     c.slot = carcassSlot.findIndex((_, i) => !used.has(i)); c.time = F[TIME]; carcasses.push(c);
-    Q.writeBuffer(carcassBuf, c.slot * 32, list.data, f.instIdx * 8, 8);
+    c.row = list.data.slice(f.instIdx * 8, f.instIdx * 8 + 8);
   }
   function frameCarcasses(dt) {
     for (let i = carcasses.length - 1; i >= 0; i--) {
       const c = carcasses[i], at = carcassAt(c); c.t += dt; if (!at) { carcasses.splice(i, 1); continue; }
       const { m, q } = carcassMatrix(c, at), U = carcassU; U.set(UB); matMul(UB, m, U);
       U[35] = c.time; U.set(qRot([-q[0], -q[1], -q[2], q[3]], UB[48], UB[49], UB[50]), 48); // the sun, as the turned body sees it
-      Q.writeBuffer(carcassSlot[c.slot].u, 0, U);
+      Q.writeBuffer(carcassSlot[c.slot].u, 0, U); if (!c.still) { c.still = c.t > 0.4; Q.writeBuffer(carcassBuf, c.slot * 32, comeDown(c, c.row, PRED_INST)); }
     }
   }
   function drawCarcasses(r) {

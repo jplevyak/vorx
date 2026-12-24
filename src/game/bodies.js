@@ -46,7 +46,7 @@ export const wreckFire = (b) => (b.fam === 'construct' || b.fam === 'drone' ? mi
 // it turned over (carcassMatrix). half: from its middle to its side, tall: its height, both for size 1; roll: how far it turns
 export const CARCASS = {
   rabbit: { half: 0.10, roll: 1.5 }, lizard: { half: 0.08, roll: 3, tall: 0.16 }, turkey: { half: 0.2, roll: 1.45 }, deer: { half: 0.2, roll: 1.5 }, wolf: { half: 0.16, roll: 1.5 }, leopard: { half: 0.17, roll: 1.5 },
-  shoreCrab: { half: 0.1, roll: 3.05, tall: 0.2 }, coconutCrab: { half: 0.2, roll: 3.05, tall: 0.5 },
+  shoreCrab: { half: 0.1, roll: 3.05, tall: 0.2 }, coconutCrab: { half: 0.2, roll: 3.05, tall: 0.25 },
   reefShark: { sea: 0.3 }, greatWhite: { sea: 0.7 }, barracuda: { sea: 0.1 }, chevron: { sea: 0.1 }, moray: { sea: 0.1 }, octopus: { sea: 0.15 }, cuttlefish: { sea: 0.1 },
 };
 const LIE = 2, DRIFT = 5.5;
@@ -74,6 +74,13 @@ export function carcassAt(c) {
   const D = 0.55; if (t > D + LIE + SINK) return null;
   const u = min(1, t / D), a = (C.roll + c.lean) * u * u * (1.6 - 0.6 * u) - (t > D && t < D + 0.2 ? 0.07 * sin((t - D) / 0.2 * PI) : 0), k = max(0, t - D - LIE) / SINK;
   return { a: c.side * a, dy: c.rise * u * u + (C.half * min(1, abs(a) / 1.4) + (C.tall || 0) * (1 - cos(a)) / 2 - k * k * (C.tall || 2 * C.half) * 1.3) * c.sz, size: 1 };
+}
+// killed in mid-leap or rearing up, it comes down as it dies. row: its place in the herd's list as it was, -1 - how far through a lunge at 3; out: as it is t seconds after
+export function comeDown(c, row, out) {
+  const k = max(0, 1 - c.t / 0.3); out.set(row);
+  if (row[3] < -1) out[3] = -1 + (row[3] + 1) * k;
+  if (c.kind === 'coconutCrab' && row[3] < 0) out[5] = row[5] * k;
+  return out;
 }
 // the 4 x 4 matrix (by columns) that turns the living animal into the dead one, and the turn alone as a quaternion
 export function carcassMatrix(c, at) {
