@@ -3,7 +3,7 @@
 // ============================================================================
 import { PI, TAU, abs, atan2, cos, hypot, max, min, sin } from '../engine/math.js';
 
-export const LEOPARD = { see: 34, lose: 46, roam: 68, leap: 7.5, coil: 0.55, air: 0.5, dmg: 34, swipe: 18, tries: 3, shy: 60 };
+export const LEOPARD = { see: 34, lose: 46, roam: 68, leap: 7.5, coil: 0.55, air: 0.5, tries: 3, shy: 60 };
 const EYED = 5; // seconds of being looked at before it gives up
 export const lame = (f) => f.hp <= f.maxHp * 0.5; // slow enough then to be caught up with: finished, or fed
 

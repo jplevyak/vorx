@@ -3055,3 +3055,54 @@ describe('Who fights whom, and how a leopard hunts', async () => {
     const shot = (by) => hunt(4, { at: (t, f) => { if (t > 1 && !f.shot) { f.shot = 1; f.hp -= by; } } }).a, well = shot(20), lame = shot(80), far = (a) => Math.hypot(a.x, a.z); assert.ok(far(well) > far(lame) + 8 && lame.gait < 1);
   });
 });
+
+describe('Ways of hunting, and the coats of the wild', async () => {
+  const { PACK, createPacks } = await import('../src/game/packs.js'), { FOLLOWERS, GUARD, ROAM, STYLE, stepGuard, stroll, styleOf } = await import('../src/game/styles.js');
+  const { CATS, WOLVES, breedOf, catOf, coatSeed, wolvesOf } = await import('../src/game/breeds.js'), { TAME } = await import('../src/game/pets.js');
+  const you = { x: 0, z: 0, fx: 1, fz: 0 }, rnd = ((k) => () => (k = (k * 16807) % 2147483647) / 2147483647)(5);
+  // a pack that goes where it is told, and bites from 1.5 m
+  const chase = (n, secs, each) => {
+    const P = createPacks(), all = Array.from({ length: n }, (_, i) => ({ m: { hp: 50, maxHp: 50, leader: i === 0 }, x: 14 + i, z: i * 2 })), bites = []; let ring = 0, seen = 0, out = 0, k = 0;
+    for (let t = 0; t < secs; t += 0.05, k++) {
+      P.tick(0.05); each?.(t, all); const live = all.filter((q) => q.m.hp > 0), broke = P.step('a', live, live, you, 0.05); if (broke) return { broke: t, all };
+      for (const q of live) {
+        const o = q.m.order, tx = o.go === 'round' ? o.x : 0, tz = o.go === 'round' ? o.z : 0, d = Math.hypot(tx - q.x, tz - q.z), s = Math.min(d, 7 * 0.05); if (d > 0.01) { q.x += (tx - q.x) / d * s; q.z += (tz - q.z) / d * s; }
+        const near = Math.hypot(q.x, q.z); if (o.go === 'dart' && near < 1.5) { q.m.landed = true; bites.push({ back: q.x < 0, by: q.m }); } if (t > 6) { seen++; if (near > 4) ring++; if (o.go === 'dart') out++; }
+      }
+    }
+    return { bites, ring: ring / seen, out: out / (k - 120), all };
+  };
+
+  it('has a pack stand round you while one or two dart in, each in turn, and mostly from behind', () => {
+    for (const n of [3, 4, 5]) { const { bites, ring, out } = chase(n, 60); assert.ok(bites.length > 12 && bites.length < 80, `${n}: ${bites.length}`); assert.ok(ring > 0.55, `${n}: ${ring}`); assert.ok(out <= (n > 3 ? 2 : 1), String(out)); assert.equal(new Set(bites.map((b) => b.by)).size, n); assert.ok(bites.filter((b) => b.back).length > bites.length / 2, 'behind'); }
+    const { bites } = chase(1, 10); assert.ok(bites.length > 5); // alone, it simply comes
+  });
+  it('breaks a pack when its leader falls, or half of it', () => {
+    const lead = chase(5, 20, (t, all) => { if (t > 5) all[0].m.hp = 0; }); assert.ok(lead.broke < 5.2 && lead.all.slice(1).every((q) => q.m.order.go === 'flee' && q.m.cowed === PACK.cowed));
+    assert.equal(chase(4, 8, (t, all) => { if (t > 5) all[3].m.hp = 0; }).broke, undefined); assert.ok(chase(4, 8, (t, all) => { if (t > 5) all[2].m.hp = all[3].m.hp = 0; }).broke < 5.2);
+  });
+  it('keeps a guard to its post, and mends it there, but lets it answer a blow', () => {
+    const g = { x: 0, z: 0, hp: 100, maxHp: 100, aggro: true }; stepGuard(g, 0.1, 20); g.x = GUARD.leash + 1; stepGuard(g, 0.1, 20); assert.ok(!g.aggro && g.homing); assert.deepEqual(stroll(g, 'guard', 0.1, () => true).slice(0, 2), [0, 0]);
+    g.aggro = true; g.homing = false; g.hp = 60; stepGuard(g, 0.1, 20); assert.ok(g.aggro && g.sore > 0); g.x = GUARD.far + 1; stepGuard(g, 0.1, 40); assert.ok(!g.aggro); g.x = 0; for (let t = 0; t < 40; t++) stepGuard(g, 1, 90); assert.equal(g.hp, 100); assert.equal(stroll(g, 'guard', 0.1, () => true), null);
+    g.foe = { x: 40, z: 0 }; g.x = GUARD.leash + 1; stepGuard(g, 0.1, 90); assert.ok(g.homing && !g.foe, 'drawn off by a rival');
+  });
+  it('sends a roamer about its country, over dry ground, and never stuck', () => {
+    const m = { x: 100, z: 50 }; let far = 0, gone = 0; for (let t = 0; t < 600; t += 0.1) { const w = stroll(m, 'roamer', 0.1, (x) => x > 90, rnd); if (w) { const d = Math.hypot(w[0] - m.x, w[1] - m.z); m.x += (w[0] - m.x) / d * 0.15; m.z += (w[1] - m.z) / d * 0.15; gone += 0.15; } far = Math.max(far, Math.hypot(m.x - 100, m.z - 50)); assert.ok(m.x > 89); } assert.ok(gone > 300 && far > ROAM.least && far <= ROAM.most + 1, `${gone} ${far}`);
+    const held = { x: 0, z: 0 }; let ways = new Set(); for (let t = 0; t < 60; t += 0.1) { stroll(held, 'roamer', 0.1, () => true, rnd); if (held.way) ways.add(held.way[0]); } assert.ok(ways.size > 10); // against a wall, it thinks of somewhere else
+  });
+  it('has wolves and cats the right way out, back lit from above', async () => {
+    const { meshLeopard, meshWolf } = await import('../src/world/meshes.js');
+    for (const mesh of [meshWolf, meshLeopard]) { const m = mesh(); let up = 0, all = 0; for (let t = 0; t < m.i.length; t += 3) { const [a, b, c] = [0, 1, 2].map((k) => m.p.slice(m.i[t + k] * 3, m.i[t + k] * 3 + 3)), x = (a[0] + b[0] + c[0]) / 3, y = (a[1] + b[1] + c[1]) / 3; if (Math.abs(x) < 0.3 && y > 0.7) { all++; if ((b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0) up++; } } assert.ok(all > 10 && up === all, `${up}/${all}`); }
+  });
+  it('names real enemies, and leaves raids, dungeons and capitals alone', () => {
+    for (const k of [...Object.keys(STYLE), ...Object.keys(FOLLOWERS)]) assert.ok(MOB_DEFS[k], k); assert.equal(styleOf({ mobId: 'heavy_loader', spawnerId: 'spw:1:1:0' }), 'guard');
+    for (const o of [{ raid: {} }, { spawnerId: 'sg:1:0' }, { spawnerId: 'ironhold:x' }, { apart: true }]) assert.equal(styleOf({ mobId: 'heavy_loader', ...o }), null);
+  });
+  it('gives each country its own wolves and cats, more than one coat in each, and the giants only beyond the first ring', () => {
+    for (const dominant of ['north', 'south', 'east', 'west', 'warzone']) for (const ring of [1, 2, 3]) {
+      const w = new Set(), c = new Set(); for (let r = 0.005; r < 1; r += 0.01) { w.add(wolvesOf({ dominant, ring }, r).id); c.add(catOf({ dominant, ring }, r).id); }
+      if (dominant !== 'warzone') assert.ok(w.size > 1 && w.size + c.size > 2, dominant + ring); if (ring === 1) for (const big of ['dire', 'tiger', 'lion']) assert.ok(!w.has(big) && !c.has(big)); else assert.ok(w.has('dire'));
+    }
+    for (const b of [...WOLVES, ...CATS]) { assert.ok(TAME[b.kind]); for (const r of [0, 0.5, 0.9999]) assert.equal(breedOf(b.kind, coatSeed(b, r)), b); } assert.ok(coatSeed(WOLVES[4], 0) >= 4.45);
+  });
+});

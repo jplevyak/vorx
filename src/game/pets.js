@@ -2,6 +2,7 @@
 // Trained animals: a wolf or snow leopard worn down and then fed comes over to you. It follows, or guards a place, and fights what comes for you
 // ============================================================================
 import { atan2, clamp, cos, hypot, max, min, PI, sin, TAU } from '../engine/math.js';
+import { breedOf } from './breeds.js';
 
 export const TAME = {
   // need: helpings of raw meat to win one over; hp, dmg, cd, speed: as it fights for you
@@ -21,11 +22,12 @@ export const offerText = (f) => (!TAME[f.kind] ? '' : canTame(f) ? `[E] Offer Ra
 export const hunting = (f) => !f.dead && !!f.ai && !(f.calm > 0) && f.ai.state !== 'return' && f.ai.state !== 'flee';
 // what turrets, drones and Ash-Imps may fire at: one that is hunting, unless you have begun to win it over. A blow from you undoes that, and it is fair game again
 export const fairGame = (f) => !!TAME[f.kind] && hunting(f) && !(f.trust > 0);
+const strong = (p) => { const b = breedOf(p.kind, p.sd), was = breedOf(p.kind, 0); return b ? b.hp / was.hp : 1; }; // beside the commonest of its kind
 export const might = (p) => min(MOST, 1 + p.kills * LEARN);
 // what an animal of yours has bitten often turns on it, for a while
 export const turnOn = (m, p, secs, rnd = Math.random) => { if (rnd() < 0.6) { m.foe = p; m.foeT = secs; m.foeR = 0; } };
 export const quarry = (m, x, z, dt, far) => (m.foe && !m.foe.down && !m.foe.gone && !m.foe.dead && (m.foeT -= dt) > 0 && hypot(m.foe.x - x, m.foe.z - z) < (m.foeR || far) ? m.foe : null);
-const top = (p) => Math.round(TAME[p.kind].hp * might(p));
+const top = (p) => Math.round(TAME[p.kind].hp * might(p) * strong(p));
 
 const NAMES = ['Ash', 'Bramble', 'Flint', 'Juno', 'Moss', 'Rook', 'Sable', 'Thistle', 'Wren', 'Ember', 'Koda', 'Nettle'];
 export function createPets(saved, rnd = Math.random) {
@@ -58,7 +60,7 @@ export function createPets(saved, rnd = Math.random) {
     pass(secs) { for (const p of list) { p.fed = max(0, p.fed - secs); if (p.fed > 0 && !p.down) p.hp = min(p.maxHp, p.hp + secs * 0.5); } }, // time slept through
     // those on guard at a base, for a raid fought without you
     guards: (x, z, r) => list.filter((p) => p.mode === 'guard' && !p.down && p.fed > 0 && hypot(p.x - x, p.z - z) < r + 12),
-    strength: (ps) => ps.reduce((s, p) => s + TAME[p.kind].dmg * might(p) / TAME[p.kind].cd * GUARD_SECS, 0),
+    strength: (ps) => ps.reduce((s, p) => s + TAME[p.kind].dmg * might(p) * min(1.6, strong(p)) / TAME[p.kind].cd * GUARD_SECS, 0),
     export: () => list.filter((p) => p.mode !== 'leave').map(({ id, kind, name, x, y, z, yaw, sz, sd, hp, kills, fed, mode, post, down }) => ({ id, kind, name, x, y, z, yaw, sz, sd, hp, kills, fed, mode, post, down })),
 
     // e: dt; x, z: you; ashore: whether you are on land; foes: what is after you or yours [{ x, z, r, dead }]; dry(x, z): ground to stand on; ground(x, z): its height;
@@ -86,7 +88,7 @@ export function createPets(saved, rnd = Math.random) {
         const shut = walled(p.x, p.z, tx, tz), by = shut ? way(p.x, p.z, tx, tz) : null; if (by) { [tx, tz] = by; gap = 0.2; }
         const dx = tx - p.x, dz = tz - p.z, d = hypot(dx, dz) || 1e-3;
         if (p.foe || d > gap) { const by = ((atan2(dz, dx) - p.yaw) % TAU + TAU + PI) % TAU - PI; p.yaw += clamp(by, -9 * dt, 9 * dt); }
-        if (p.foe && !shut && d < REACH + (p.foe.r || 0.5) && p.cd <= 0) { p.cd = T.cd; p.lunge = 1; p.calm = 0; e.bite(p.foe, Math.round(T.dmg * might(p)), p); }
+        if (p.foe && !shut && d < REACH + (p.foe.r || 0.5) && p.cd <= 0) { p.cd = T.cd; p.lunge = 1; p.calm = 0; e.bite(p.foe, Math.round(T.dmg * might(p) * min(1.6, strong(p))), p); }
         if (d <= gap) { p.stuck = 0; continue; }
         const go = min(speed * dt, d - gap); let went = 0;
         for (const s of [0, 0.7, -0.7, 1.4, -1.4]) {

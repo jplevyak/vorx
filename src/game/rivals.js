@@ -10,8 +10,9 @@ export const sideOf = (kind) => BY_KIND[kind] || BY_FAMILY[MOB_DEFS[kind]?.fam] 
 
 // Raiders, a capital's and a dungeon's own, wardens, those who bear a part and those on the wing keep out of it
 export const apart = (m) => !!(m.raid || m.part || m.apart || m.role === 'swoop' || (m.spawnerId && !/^(spw|sol):/.test(m.spawnerId)));
-export const rivals = (a, b) => { const p = sideOf(a.kind), q = sideOf(b.kind); return !!p && !!q && p !== q && !apart(a) && !apart(b); };
-export const allies = (a, b) => sideOf(a.kind) === sideOf(b.kind) || !!(a.raid && b.raid); // whom a healer mends
+const side = (m) => m.side || sideOf(m.kind); // a breed may keep to itself (breeds.js)
+export const rivals = (a, b) => { const p = side(a), q = side(b); return !!p && !!q && p !== q && !apart(a) && !apart(b); };
+export const allies = (a, b) => side(a) === side(b) || !!(a.raid && b.raid); // whom a healer mends
 
 export const NEAR = 45;  // m from you: farther off they let each other be
 const NOTICE = 14, TOUCH = 6, HOLD = 20; // m: once one of them is roused; when neither is; and how far one goes after what it fights
@@ -43,7 +44,7 @@ export function quarrel(list, dt) {
     if (m.foe && !mine && m.foeT > 0 && live(m.foe)) continue; // busy with an animal of yours
     if (m.grudge > 0 || a.dP > NEAR) { if (mine) m.foe = null; continue; }
     const hurt = m.maulT > 0 ? m.mauler : null;
-    if (m.kind === 'leopard' && !hurt) { if (mine) m.foe = null; continue; } // it starts no brawls
+    if (m.kind === 'leopard' && !m.pack && !hurt) { if (mine) m.foe = null; continue; } // it starts no brawls
     let best = null, near = 1e9;
     for (const b of list) {
       if (b === a || b.dP > NEAR || b.m.dead || b.m.hp <= 0 || !rivals(m, b.m)) continue;

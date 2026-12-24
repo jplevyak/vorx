@@ -2604,6 +2604,7 @@ fn crawlLand(i: VI, K: i32, x: vec2f, T0: vec2f, sz: f32, w: Crawl) -> VS {
   }
   return landShade(i, alb, gl);
 }
+fn maneAt(p: vec3f) -> f32 { return ss(.34, .48, p.x) * ss(.78, .68, p.x) * ss(.42, .56, p.y); }
 @vertex fn vsPredator(i: VI) -> VS {
   var o: VS;
   let t = g.cam.w; let R = i.a.w; let ph = i.b.x; let spd = i.b.y; let sz = i.b.z; let sd = i.b.w;
@@ -2640,6 +2641,7 @@ fn crawlLand(i: VI, K: i32, x: vec2f, T0: vec2f, sz: f32, w: Crawl) -> VS {
   let S = normalize(cross(vec3f(0., 1., 0.), T));
   let Up = cross(T, S);
   var l = i.p; let aux = i.n.w;
+  if (sd >= 4. && sd < 4.45 && aux > -.01 && aux < .2) { l += i.n.xyz * maneAt(l) * vec3f(.05, .13, .12); } // a lion's (coatSeed in game/breeds.js)
   if (crouch > .5) {
     // coiled pre-pounce crouch telegraph (forequarters & head drop low)
     let fW = ss(-.2, .55, l.x);
@@ -2680,12 +2682,19 @@ fn crawlLand(i: VI, K: i32, x: vec2f, T0: vec2f, sz: f32, w: Crawl) -> VS {
   let hue = fract(i.sd * 4.1);
   var coat = mix(vec3f(.28, .27, .26), vec3f(.44, .40, .35), hue);
   if (hue > .72) { coat = vec3f(.16, .16, .18); } // dark timber wolf
+  // the breeds, in the order of WOLVES in game/breeds.js
+  let c = i32(floor(i.sd)); var pale = vec3f(.76, .74, .70); var eye = vec3f(.95, .72, .15); var saddle = .65;
+  if (c == 1) { coat = mix(vec3f(.78, .79, .80), vec3f(.88, .86, .81), hue); pale = vec3f(.93); saddle = .22; eye = vec3f(.45, .70, .85); }
+  else if (c == 2) { coat = mix(vec3f(.52, .25, .10), vec3f(.62, .36, .17), hue); pale = vec3f(.80, .68, .52); saddle = .75; }
+  else if (c == 3) { coat = vec3f(.075, .07, .072); pale = vec3f(.19, .12, .09); saddle = .3; eye = vec3f(1., .22, .04); }
+  else if (c == 4) { coat = mix(vec3f(.24, .20, .17), vec3f(.31, .27, .24), hue); pale = vec3f(.55, .50, .44); saddle = .85; eye = vec3f(.95, .55, .08); }
+  else if (c == 5) { coat = mix(vec3f(.34, .25, .15), vec3f(.42, .33, .19), hue); coat *= 1. - .62 * ss(.42, .62, sin(i.op.x * 46. + sin(i.op.y * 17. + i.sd * 9.) * 1.7) * .5 + .5 * fur); pale = vec3f(.62, .56, .42); saddle = .4; eye = vec3f(.62, .80, .22); }
   var alb = coat * (.72 + .46 * fur);
   // darker back saddle & pale silver belly
-  alb = mix(alb, coat * .45, ss(.18, .02, abs(i.op.z)) * ss(.62, .80, i.op.y) * .65);
-  alb = mix(alb, vec3f(.76, .74, .70), ss(.05, -.45, normalize(i.n).y) * .7);
+  alb = mix(alb, coat * .45, ss(.18, .02, abs(i.op.z)) * ss(.62, .80, i.op.y) * saddle);
+  alb = mix(alb, pale, ss(.05, -.45, normalize(i.n).y) * .7);
   // glowing amber eyes (tip ~ -0.92), black nose (tip < -0.97)
-  if (i.tip < -.85 && i.tip > -.96) { alb = vec3f(.95, .72, .15); }
+  if (i.tip < -.85 && i.tip > -.96) { alb = eye; }
   else if (i.tip <= -.96) { alb = vec3f(.02); }
   return landShade(i, alb, select(.14, .9, i.tip < -.85));
 }
@@ -2696,9 +2705,19 @@ fn crawlLand(i: VI, K: i32, x: vec2f, T0: vec2f, sz: f32, w: Crawl) -> VS {
   let v = vor(vec2f(i.op.x, i.op.z + i.op.y * .65) * 10.5 + i.sd * 13.);
   let ring = ss(.30, .23, v.x) * ss(.10, .17, v.x);
   let dotS = ss(.20, .13, v.x) * step(.45, i.op.x); // smaller solid spots on head/legs
-  alb = mix(alb, vec3f(.12, .13, .15), max(ring, dotS) * .85 * ss(-.35, .15, normalize(i.n).y));
-  alb = mix(alb, vec3f(.94, .93, .91), ss(.05, -.45, normalize(i.n).y) * .75);
-  if (i.tip < -.85 && i.tip > -.96) { alb = vec3f(.75, .88, .72); }
+  // the breeds, in the order of CATS in game/breeds.js
+  let c = i32(floor(i.sd)); let under = ss(.05, -.45, normalize(i.n).y);
+  var ink = vec3f(.12, .13, .15); var mark = max(ring, dotS) * .85; var pale = vec3f(.94, .93, .91); var eye = vec3f(.75, .88, .72); let shade = .82 + .36 * fur;
+  if (c == 1) { alb = vec3f(.70, .45, .18) * shade; ink = vec3f(.07, .045, .03); mark = max(mark, ss(.10, .05, v.x) * .3); pale = vec3f(.88, .80, .66); eye = vec3f(.85, .75, .25); }
+  else if (c == 2) { alb = vec3f(.042, .038, .042) * shade; ink = vec3f(.012); mark *= .8; pale = vec3f(.07, .06, .06); eye = vec3f(.80, .95, .20); }
+  else if (c == 3) { alb = vec3f(.80, .34, .06) * shade; ink = vec3f(.03, .025, .02); pale = vec3f(.92, .88, .80); eye = vec3f(.95, .78, .20);
+    let w = sin(i.op.x * 34. + sin(i.op.y * 13. + i.sd * 5.) * 1.5 + sign(i.op.z) * .7) + .35 * sin(i.op.x * 71. + i.op.y * 21.); mark = ss(.55, .80, w) * .95 * ss(.06, .20, i.op.y); }
+  else if (c == 4) { alb = vec3f(.64, .45, .23) * shade; mark = 0.; pale = vec3f(.82, .72, .54); eye = vec3f(.90, .62, .15);
+    if (i.sd < 4.45) { let mn = maneAt(i.op) * step(-.01, i.tip); alb = mix(alb, mix(vec3f(.30, .15, .06), vec3f(.13, .07, .04), ss(.62, .48, i.op.y)) * (.6 + .8 * fur), mn); pale = mix(pale, alb, mn); } }
+  else if (c == 5) { alb = vec3f(.56, .48, .34) * shade; let b = vor(vec2f(i.op.x, i.op.z + i.op.y * .65) * 6. + i.sd * 7.); mark = max(ss(.42, .34, b.x) * ss(.24, .31, b.x) * .9, ss(.34, .20, b.x) * .35); ink = vec3f(.08, .07, .06); pale = vec3f(.85, .81, .72); eye = vec3f(.80, .72, .35); }
+  alb = mix(alb, ink, mark * ss(-.35, .15, normalize(i.n).y));
+  alb = mix(alb, pale, under * .75);
+  if (i.tip < -.85 && i.tip > -.96) { alb = eye; }
   else if (i.tip <= -.96) { alb = vec3f(.03); }
   return landShade(i, alb, select(.16, .9, i.tip < -.85));
 }

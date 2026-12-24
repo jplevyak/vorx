@@ -83,6 +83,8 @@ import { SWIM } from './game/skills.js';
 import { useBed, wakeIn, wakeText } from './game/beds.js';
 import { DUSK, FIGHT_IN, LEAVE_AT, createRaids, crossed, reckon, report, undaunted } from './game/raids.js';
 import { LEOPARD as AMBUSH, stepAmbush } from './game/ambush.js';
+import { breedOf } from './game/breeds.js';
+import { PACK, createPacks } from './game/packs.js';
 import { FAIR, NEAR as BRAWL, apart, maul, quarrel, spoils, yourShare } from './game/rivals.js';
 import { FOOD, MAX_PETS, TAME, canTame, createPets, hunting, posePet, quarry, turnOn, fairGame } from './game/pets.js';
 import { enclosure, natural } from './game/enclosure.js';
@@ -1465,6 +1467,7 @@ async function boot() {
   const TIER_KEYS = ['wood', 'steel', 'solaris', 'obsidian', 'heartwood'].flatMap((k) => TIERED.map((t) => k + '_' + t));
   const tierBufs = Object.fromEntries(TIER_KEYS.map((t) => [t, { n: 0, buf: null }]));
   const wilds = []; let quarrelT = 0, brawlT = 0; // the wolves, leopards and crabs about, as foes; when they next look about them, and when a brawl was last told of
+  const packs = createPacks(), packBreaks = (m, at) => { playSfx('yelp', 1.2, at); player.setStatus(`🐾 The pack breaks, and runs!`, 2.2); };
   // an animal of yours, or one of another side (rivals.js), is hurt by an enemy
   function foeHurt(p, n, by, type) {
     playSfx('bite', 1.2, [p.x, (p.y ?? 0) + 0.5, p.z]);
@@ -1475,7 +1478,7 @@ async function boot() {
   const combatAI = createCombatAI({
     device, queue: Q, BU, player, playSfx,
     onDamageFlash: (v) => { player.state.damagePulse = max(player.state.damagePulse || 0, v); },
-    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who), onPet: (p, n, by, type) => foeHurt(p, n, by, type), wilds, gates: (c) => gatesOf(c),
+    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who), onPet: (p, n, by, type) => foeHurt(p, n, by, type), wilds, packs, onBreak: (m) => packBreaks(m, [m.x, m.y + 1, m.z]), gates: (c) => gatesOf(c),
   });
   const { dynMobs, enemyBolts, dynMobBufs, spawnDynMob, spawnDevSpawner } = combatAI;
   const beltSegBuf = { n: 0, buf: null };
@@ -3129,7 +3132,7 @@ async function boot() {
     if (f.trust < T.need) { player.setStatus(`🍖 It eats, watching you (${f.trust}/${T.need})`, 2); hudUI.sync(); return; }
     const [x, , z] = faunaPos(f, F[TIME]), p = pets.add(f, x, landH(x, z), z);
     removeNodeFromChunk(ch, f); hurting.delete(f); aimTarget = null; hudUI.setTarget(null);
-    player.gainSkillXp('combat', 30); player.showLoot(`🐾 ${p.name} the ${T.name} is yours! It follows you now`, 4); playSfx('yelp', 0.6); hudUI.sync(); scheduleSave();
+    player.gainSkillXp('combat', 30); player.showLoot(`🐾 ${p.name} the ${breedOf(f.kind, f.sd)?.name || T.name} is yours! It follows you now`, 4); playSfx('yelp', 0.6); hudUI.sync(); scheduleSave();
   }
   function petOrder(p) {
     if (p.down) { player.setStatus(`${p.name} needs rest until dawn`, 1.6); return; }
@@ -5310,7 +5313,7 @@ async function boot() {
         const ciP = floor(F[CX] / CHK), cjP = floor(F[CZ] / CHK);
         const isNightPred = dayTime < 0.25 || dayTime > 0.73;
         // Dynamic Spawners, Solitary Roamers, Mob Subtype AI & Enemy Bolts
-        combatAI.tick({ dt, tNow, px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], shaded, canAggro, ciP, cjP, chunks, ckey,
+        combatAI.tick({ dt, tNow, px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], shaded, canAggro, fx: F[FX], fz: F[FZ], ciP, cjP, chunks, ckey,
           dark: isNightPred, lit: torchAt.on, lures: [...lightOrbs, ...buildings.filter((b) => b.type === 'campfire' && !b.out)] });
         frameCity(dt); frameRaids();
         frameHunters(dt, !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.noclip && !dev.god && F[CY] - EYE < -0.9 && !waterAt(F[CX], F[CZ]));
@@ -5324,6 +5327,11 @@ async function boot() {
             if (f.dead || unseen(f)) continue;
             if (f.kind === 'wolf' || f.kind === 'leopard' || (f.kind === 'coconutCrab' && isNightPred)) nearPreds.push([ch, f]);
           }
+        }
+        packs.tick(dt); { // wolves and lions: whose turn it is
+          const by = new Map(), l = hypot(F[FX], F[FZ]) || 1;
+          for (const [ch, f] of nearPreds) { if (f.cowed > 0) f.cowed -= dt; if (!f.pack || f.hp <= 0) continue; if (!by.has(f.pack)) by.set(f.pack, []); const p = f.ai || f; by.get(f.pack).push({ m: f, ch, x: p.x ?? f.ax, z: p.z ?? f.az }); }
+          for (const [k, all] of by) { const after = all.filter(({ m }) => hunting(m) && !(m.foe && m.foeT > 0)); if (after.length && packs.step(k, all, after, { x: F[CX], z: F[CZ], fx: F[FX] / l, fz: F[FZ] / l }, dt)) { packBreaks(all[0].m, [all[0].x, F[CY], all[0].z]); for (const { m } of all) if (m.ai && !(m.calm > 0)) m.ai.state = 'return'; } }
         }
         const startAggro = (f, state = 'chase') => {
           if (f.ai) { f.ai.state = state; return; }
@@ -5359,30 +5367,30 @@ async function boot() {
         for (const [ch, f] of nearPreds) {
           if (f.dead) continue;
           const dt = time * paceOf(f);
-          if (f.kind === 'leopard' && f.shy > 0) f.shy -= dt;
+          const lone = f.kind === 'leopard' && !f.pack; if (lone && f.shy > 0) f.shy -= dt;
           if (f.calm > 0 && f.ai) { f.calm -= dt; f.ai.state = f.calm > 0 ? 'calm' : 'chase'; f.ai.gait = 0; f.ai.lungeT = 0; } // busy with what you gave it
           let px, pz;
           if (f.ai) {
             px = f.ai.x; pz = f.ai.z;
           } else {
             const ax = f.ax - F[CX], az = f.az - F[CZ];
-            const maxA = (f.hp < f.maxHp ? 42 : f.kind === 'leopard' ? AMBUSH.see : 22) + (f.R || 0) + 2;
+            const maxA = (f.hp < f.maxHp ? 42 : lone ? AMBUSH.see : 22) + (f.R || 0) + 2;
             if (ax * ax + az * az > maxA * maxA) continue;
             const p = faunaPos(f, tNow);
             px = p[0]; pz = p[2];
           }
           const dPlayer = hypot(F[CX] - px, F[CZ] - pz);
           const aggroR = f.hp < f.maxHp ? 42 : 22;
-          if (!f.ai && f.kind === 'leopard') { // alone: ambush.js
+          if (!f.ai && lone) { // alone: ambush.js
             const hurt = f.hp < (f.atRest ?? f.maxHp); f.atRest = f.hp;
             if (canAggro && (hurt || (dPlayer < AMBUSH.see && !(f.shy > 0)))) startAggro(f, hurt ? 'flee' : 'stalk'); else continue;
           }
           if (!f.ai) {
-            if (canAggro && dPlayer < aggroR) {
+            if (canAggro && dPlayer < aggroR && !(f.cowed > 0)) {
               startAggro(f);
               // Pack alert: nearby packmates within 18 m join the hunt
               for (const [, ally] of nearPreds) {
-                if (ally !== f && !ally.ai && ally.kind === f.kind) {
+                if (ally !== f && !ally.ai && ally.kind === f.kind && ally.pack === f.pack && !(ally.cowed > 0)) {
                   const ap = faunaPos(ally, tNow);
                   if (hypot(ap[0] - px, ap[2] - pz) < 18) startAggro(ally);
                 }
@@ -5392,7 +5400,7 @@ async function boot() {
           }
           const ai = f.ai;
           const dHome = hypot(ai.x - f.ax, ai.z - f.az);
-          const runSpd = f.kind === 'leopard' ? 8.2 : f.kind === 'coconutCrab' ? 5.4 : 6.8;
+          const breed = breedOf(f.kind, f.sd), runSpd = f.kind === 'leopard' ? 8.2 : f.kind === 'coconutCrab' ? 5.4 : 6.8;
           const steerToward = (tx, tz, sp, turnRate = 6.5) => {
             const want = atan2(tz - ai.z, tx - ai.x);
             let diff = ((want - ai.yaw + PI * 3) % TAU) - PI;
@@ -5406,18 +5414,20 @@ async function boot() {
           const wasX = ai.x, wasZ = ai.z;
           const prey = quarry(f, ai.x, ai.z, dt, 14), qx = prey ? prey.x : F[CX], qz = prey ? prey.z : F[CZ], keen = !!prey || canAggro; // you, or the animal of yours that bit it
           const dPrey = prey ? hypot(qx - ai.x, qz - ai.z) : dPlayer;
-          if (f.kind === 'leopard' && prey && !['chase', 'telegraph', 'lunge', 'recover'].includes(ai.state)) ai.state = 'chase';
-          if (f.kind === 'leopard' && !prey) {
+          if (lone && prey && !['chase', 'telegraph', 'lunge', 'recover'].includes(ai.state)) ai.state = 'chase';
+          if (lone && !prey) {
             const did = stepAmbush(f, ai, { dt, x: F[CX], z: F[CZ], fx: F[FX], fz: F[FZ], vx: F[VX], vz: F[VZ], bold: canAggro, level: abs(F[CY] - EYE - ai.y) < 3.5, home: dHome, rnd: Math.random,
               shut: () => between(buildings, ai.x, ai.y + 0.8, ai.z, F[CX], F[CY] - 0.3, F[CZ]) || mazeStruck(ai.x, ai.y + 0.8, ai.z, F[CX], F[CY] - 0.3, F[CZ]) !== null,
               steer: (x, z, sp, turn) => steerToward(x ?? f.ax, z ?? f.az, sp, turn), leap: (m) => { const nx = ai.x + cos(ai.yaw) * m, nz = ai.z + sin(ai.yaw) * m, h = footing(nx, nz); if (h > -0.35) { [ai.x, ai.z] = stopAt(buildings, ai.x, ai.y, ai.z, nx, nz, 0.45); ai.y = h; } } });
             if (did === 'growl') playSfx('growl', 1.4, [ai.x, ai.y + 0.6, ai.z]);
-            else if (did === 'hit') { player.takeDamage(ai.swipe ? AMBUSH.swipe : AMBUSH.dmg, (n) => `${f.name} ${ai.swipe ? 'clawed' : 'sprang on'} you! (-${n} HP)`, FAUNA.leopard.atk); playSfx('bite', 1.3, [ai.x, ai.y + 0.6, ai.z]); playSfx('hurt'); }
+            else if (did === 'hit') { player.takeDamage(ai.swipe ? breed.swipe : breed.dmg, (n) => `${f.name} ${ai.swipe ? 'clawed' : 'sprang on'} you! (-${n} HP)`, FAUNA.leopard.atk); playSfx('bite', 1.3, [ai.x, ai.y + 0.6, ai.z]); playSfx('hurt'); }
             else if (did === 'home') { f.shy = AMBUSH.shy; f.atRest = f.hp; goHome(ch, f); continue; }
           } else if (ai.state === 'chase') {
             ai.lungeT = 0; ai.gait = 2.2; if (prey || dPlayer < aggroR) ai.brawl = ai.brawl && !!prey;
             if (!keen || dPrey > 48 || dHome > 68 || (ai.brawl && !prey)) { // or it was only the other it was after
               ai.state = 'return';
+            } else if (!prey && f.pack && f.order?.go === 'round') { // it is another's turn: round you
+              const d = hypot(f.order.x - ai.x, f.order.z - ai.z); ai.gait = d > 2 ? 1.8 : 0.9; if (d > 0.5) steerToward(f.order.x, f.order.z, min(runSpd, 1.5 + d * 1.6), 7); else ai.gait = 0;
             } else if (dPrey <= 3.8) {
               ai.state = 'telegraph';
               ai.timer = 0.35;
@@ -5446,26 +5456,28 @@ async function boot() {
             if (landH(nx, nz) > -0.35) [ai.x, ai.z] = stopAt(buildings, ai.x, ai.y, ai.z, nx, nz, 0.45);
             if (!ai.didHit && ai.lungeT >= 0.35 && keen && hypot(qx - ai.x, qz - ai.z) < 2.8 && !between(buildings, ai.x, ai.y + 0.8, ai.z, qx, prey ? prey.y + 0.6 : F[CY] - 0.3, qz)) {
               ai.didHit = true;
-              const dmg = f.kind === 'leopard' ? 18 : 12;
+              const dmg = breed?.swipe || breed?.dmg || 12; f.landed = true;
               if (prey) foeHurt(prey, dmg, f.asFoe, FAUNA[f.kind].atk); else player.takeDamage(dmg, (n) => `${f.name} lunged! (-${n} HP)`, FAUNA[f.kind].atk);
               if (!prey) playSfx('hurt');
             }
             if (ai.timer <= 0) {
               ai.state = 'recover';
               ai.timer = 0.95;
-              ai.lungeT = 0;
+              ai.lungeT = 0; f.landed = true;
             }
           } else if (ai.state === 'recover') {
             ai.lungeT = 0; ai.gait = 1.0;
             ai.timer -= dt;
             // Brief circling recovery before next chase/lunge
-            const sideA = atan2(qz - ai.z, qx - ai.x) + (f.sd > 0.5 ? 1.15 : -1.15);
+            const sideA = atan2(qz - ai.z, qx - ai.x) + (f.sd % 1 > 0.5 ? 1.15 : -1.15);
             steerToward(ai.x + cos(sideA) * 4, ai.z + sin(sideA) * 4, 3.0, 5.0);
             if (!keen) ai.state = 'return';
             else if (ai.timer <= 0) ai.state = 'chase';
           } else if (ai.state === 'return') {
             ai.lungeT = 0; ai.gait = 1.1;
-            if (canAggro && dPlayer < 16 && dHome < 42) {
+            if (f.cowed > PACK.cowed - PACK.runs && dPlayer < 45) { // away from you first, and only then home
+              const lame = f.hp <= f.maxHp * 0.5; ai.gait = lame ? 1.1 : 2.2; steerToward(ai.x * 2 - F[CX], ai.z * 2 - F[CZ], lame ? 4 : 7.5, 7);
+            } else if (canAggro && dPlayer < 16 && dHome < 42 && !(f.cowed > 0)) {
               ai.state = 'chase';
             } else if (dHome < 4.5) {
               // Seamlessly restore GPU patrol loop

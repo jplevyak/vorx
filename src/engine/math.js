@@ -316,6 +316,18 @@ export class Mesh {
     }
     if (capEnd) { const e = pts[pts.length - 1], c = this.v(e[0], e[1], e[2], auxFn ? auxFn(pts.length - 1) : 1); const r = rings[rings.length - 1]; for (let s = 0; s < sides; s++) this.tri(r[s], r[(s + 1) % sides], c); }
   }
+  // turns the right way out every separate part that was wound inside out, whose light would come from below
+  outward() {
+    const { p: P, i: I } = this, of = Array.from({ length: P.length / 3 }, (_, k) => k), root = (a) => { while (of[a] !== a) a = of[a] = of[of[a]]; return a; }, parts = new Map();
+    for (let t = 0; t < I.length; t += 3) { of[root(I[t])] = root(I[t + 1]); of[root(I[t + 1])] = root(I[t + 2]); }
+    for (let t = 0; t < I.length; t += 3) { const r = root(I[t]); if (!parts.has(r)) parts.set(r, []); parts.get(r).push(t); }
+    for (const [r, list] of parts) {
+      let vol = 0; const at = (k, c) => P[k * 3 + c] - P[r * 3 + c]; // six times what it holds, less than nothing when inside out
+      for (const t of list) { const a = I[t], b = I[t + 1], d = I[t + 2]; vol += at(a, 0) * (at(b, 1) * at(d, 2) - at(b, 2) * at(d, 1)) - at(a, 1) * (at(b, 0) * at(d, 2) - at(b, 2) * at(d, 0)) + at(a, 2) * (at(b, 0) * at(d, 1) - at(b, 1) * at(d, 0)); }
+      if (vol < 0) for (const t of list) [I[t + 1], I[t + 2]] = [I[t + 2], I[t + 1]];
+    }
+    return this;
+  }
   build(nrmFn) {
     const n = this.p.length / 3, P = this.p, I = this.i, N = new Float32Array(n * 3);
     for (let t = 0; t < I.length; t += 3) {

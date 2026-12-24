@@ -17,6 +17,8 @@ import { mazeStep, mazeStruck, mazeWay } from '../world/dungeons.js';
 import { quarry } from './pets.js';
 import { target } from './raids.js';
 import { allies, rivals } from './rivals.js';
+import { PACK } from './packs.js';
+import { FOLLOWERS, GUARD, LESSER, stepGuard, stroll, styleOf } from './styles.js';
 import { DMG_TYPE_META } from './damage.js';
 import { has, paceOf } from './status.js';
 import { SPAWNER_DEFS, MOB_DEFS, nestlings, rollStars, starStats } from './encounters.js';
@@ -34,7 +36,7 @@ export function walkTo(m, x, z) {
   const [cx, cz] = upCliff(m.x, m.z, x, z); [m.x, m.z] = roundRocks(m.x, m.z, cx, cz, m);
 }
 
-export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {}, wilds = [], gates = () => () => false }) { // onPet(foe, damage, by, type): one of yours, or a rival, is hurt; wilds: the beasts about, as foes; gates(city): which of its bars are up
+export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {}, onBreak = () => {}, wilds = [], packs = null, gates = () => () => false }) { // onPet(foe, damage, by, type): one of yours, or a rival, is hurt; wilds: the beasts about, as foes; packs: packs.js; gates(city): which of its bars are up
   const dynMobs = [];
   const enemyBolts = [];
   const bodies = []; // of those killed a moment ago (bodies.js)
@@ -187,7 +189,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     for (const dm of dynMobs) if (!dm.dead && dm.spawnerId === spawnerId) dm.aggro = true;
   }
 
-  function tick({ shaded = () => false, dt: time, tNow, px, py, pz, vx, vz, canAggro, ciP, cjP, chunks, ckey, dark = true, lit = false, lures = [] }) {
+  function tick({ shaded = () => false, dt: time, tNow, px, py, pz, vx, vz, canAggro, fx = 1, fz = 0, ciP, cjP, chunks, ckey, dark = true, lit = false, lures = [] }) {
     // 1) Spawner wave ticks & Solitary Roamer activation in nearby chunks
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       const ch = chunks.get(ckey(ciP + di, cjP + dj));
@@ -198,6 +200,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           if (hypot(ss.x - px, ss.z - pz) < 68 && dynMobs.length < 28) {
             ss.spawned = true;
             const m = spawnDynMob(ss.mobId, ss.x, ss.z, ss.ring || 1, ss.id);
+            if (m && FOLLOWERS[ss.mobId]) { m.leader = true; for (let k = 0; k < LESSER.n; k++) { const q = spawnDynMob(ss.mobId, ss.x + 3 * (k ? 1 : -1), ss.z + 2, ss.ring || 1, ss.id, 0); if (q) { q.maxHp = q.hp = round(q.hp * LESSER.hp); q.dmg = round(q.dmg * LESSER.dmg); q.scale *= LESSER.scale; Object.assign(q, FOLLOWERS[ss.mobId], { drops: { ...FOLLOWERS[ss.mobId].drops } }); } } }
             if (m && (MOB_DEFS[ss.mobId].nocturnal || ss.part)) m.nest = ss; // goes at dawn, and is back the next night; or left behind, and there again when the player returns
             if (m && ss.part) { m.part = ss.part; m.drops[ss.part] = 1; m.name += ` · bears the ${ITEMS[ss.part].name}`; } // others of its kind roam about, without one
           }
@@ -232,6 +235,13 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       }
     }
 
+    // those that hunt together: whose turn it is
+    if (packs) {
+      const by = new Map(), l = hypot(fx, fz) || 1;
+      for (const m of dynMobs) if (!m.dead && m.hp > 0 && styleOf(m) === 'pack' && m.spawnerId) { const k = m.spawnerId + m.mobId; if (!by.has(k)) by.set(k, []); by.get(k).push({ m, x: m.x, z: m.z }); }
+      for (const [k, all] of by) { const after = all.filter((q) => q.m.aggro && !(q.m.cowed > 0) && !(q.m.foe && q.m.foeT > 0)); if (after.length && packs.step(k, all, after, { x: px, z: pz, fx: fx / l, fz: fz / l }, time)) onBreak(all[0].m); }
+    }
+
     // 2) Update all living dynamic mobs & pack GPU instance buffers
     for (const k of DYN_MOB_KEYS) dynMobBufs[k].n = 0; motes.length = 0;
     for (let i = dynMobs.length - 1; i >= 0; i--) {
@@ -246,7 +256,8 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       const dxP = px - m.x, dzP = pz - m.z;
       const dP = hypot(dxP, dzP);
       if (dP > 125) { if (m.nest) m.nest.spawned = false; m.left = true; if (m.call) drop(m); dynMobs.splice(i, 1); continue; }
-      if (canAggro && !m.aggro && dP < m.aggroR && !barred(m.x, m.y + 1.4, m.z, px, py, pz)) m.aggro = true;
+      const style = styleOf(m); if (m.cowed > 0) { m.cowed -= time; m.aggro = false; } if (style === 'guard') stepGuard(m, time, dP);
+      if (canAggro && !m.aggro && !(m.cowed > 0) && !m.homing && dP < m.aggroR * (style === 'guard' ? GUARD.sees : 1) && !barred(m.x, m.y + 1.4, m.z, px, py, pz)) m.aggro = true;
       if (!canAggro || (m.raid && dP > m.aggroR * 1.6)) m.aggro = false; // raiders go back to what they came for
       if (m.atkT > 0) m.atkT = max(0, m.atkT - dt);
       if (m.swingT > 0) m.swingT = max(0, m.swingT - dt);
@@ -339,6 +350,9 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             }
             m.atkT = m.cd;
           }
+        } else if (style === 'pack' && m.order?.go === 'round') { // it is another's turn
+          const ex = m.order.x - m.x, ez = m.order.z - m.z, d = hypot(ex, ez) || 1;
+          if (d > 0.6) go(m, m.x + ex / d * min(m.speed, 1.5 + d * 1.5) * dt, m.z + ez / d * min(m.speed, 1.5 + d * 1.5) * dt);
         } else {
           if (dP > 7.5 && dP < 24 && m.sprintCd <= 0) {
             m.sprintT = 1.45;
@@ -378,7 +392,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
               onDamageFlash(1.0); playSfx('hit');
             }
             m.atkT = m.cd;
-            if (!shut) m.swingT = m.swingDur = 0.42;
+            if (!shut) m.swingT = m.swingDur = 0.42; m.landed = true;
           }
         }
       }
@@ -390,6 +404,10 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           if (d > 1.3) go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt);
           if (m.atkT <= 0 && (m.stopped || d < 2.4)) bash(m, m.stopped || b);
         }
+      }
+      if (style && !m.aggro && !m.raid && !m.still && !m.part && !(m.foe && m.foeT > 0)) { // going about its own business
+        const run = m.cowed > PACK.cowed - PACK.runs, w = run ? [m.x + (m.x - px), m.z + (m.z - pz), 1] : stroll(m, style, dt, (x, z) => landH(x, z) > 0.6);
+        if (w) { const ex = w[0] - m.x, ez = w[1] - m.z, d = hypot(ex, ez) || 1; m.yaw = turnTo(m.yaw, atan2(ex, ez), 3 * dt); go(m, m.x + ex / d * m.speed * w[2] * dt, m.z + ez / d * m.speed * w[2] * dt); }
       }
       if (m.special === 'shield') m.guard = shieldOf(m.yaw, px - m.x, pz - m.z, m.swingT > 0);
       const moved = hypot(m.x - oxM, m.z - ozM) > 0.005;

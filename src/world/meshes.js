@@ -1212,7 +1212,7 @@ export function meshWolf() {
     // hind legs (aux = 0.48..1.0)
     m.tube([[-0.38, 0.58, s * 0.115], [-0.36, 0.36, s * 0.115], [-0.46, 0.16, s * 0.110], [-0.41, 0.00, s * 0.110]], (k) => [0.078, 0.048, 0.034, 0.036][k], 7, true, (k) => 0.48 + 0.17 * k);
   }
-  return m;
+  return m.outward();
 }
 
 // snow leopard (feet at y = 0, nose at +x): lithe feline body, rounded broad head, very long thick balance tail
@@ -1285,7 +1285,7 @@ export function meshLeopard() {
     m.tube([[0.38, 0.50, s * 0.12], [0.39, 0.28, s * 0.12], [0.41, 0.07, s * 0.118], [0.45, 0.00, s * 0.118]], (k) => [0.072, 0.052, 0.042, 0.048][k], 7, true, (k) => 0.48 + 0.17 * k);
     m.tube([[-0.44, 0.52, s * 0.125], [-0.42, 0.32, s * 0.125], [-0.52, 0.14, s * 0.120], [-0.46, 0.00, s * 0.120]], (k) => [0.084, 0.056, 0.042, 0.048][k], 7, true, (k) => 0.48 + 0.17 * k);
   }
-  return m;
+  return m.outward();
 }
 
 // First-person held tool / weapon viewmodel parts (grip at origin, +Y up shaft, -Z forward toward crosshair)

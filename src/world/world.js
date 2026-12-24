@@ -23,6 +23,7 @@ import { pickLoreForLocation, CASTAWAY_JOURNALS } from '../game/lore.js';
 import { SPAWNER_DEFS, pickSpawnerKind, pickSolitaryMob } from '../game/encounters.js';
 import { buildDungeonInChunk, isInsideDungeon } from './dungeons.js';
 import { GIANT, LANDMARKS, bellOf, onPlace, placesNear } from './places.js';
+import { LEADER, catOf, coatSeed, wolvesOf } from '../game/breeds.js';
 import { packGrass } from './grass.js';
 import { HERBS } from './herbs.js';
 import { FLOWERS, FLOWER_FAR, FLOWER_MESHES, bloomOdds, bloomsAt, meshIndex, pickBloom, seedOf } from './flowers.js';
@@ -1340,10 +1341,10 @@ export function* makeChunk(D, T, ci, cj) {
   const turkeys = [];
   const fauna = [...hunters]; // huntable & solid fauna metadata
   const chunkStarter = isStarterZone(X0 + CHK * 0.5, Z0 + CHK * 0.5);
-  // of neighbouring chunks high enough for a leopard, one has it
-  const leopardLand = (i, j) => {
+  // of neighbouring chunks a cat could live in, one has it
+  const leopardLand = (i, j, { low, high: top }) => {
     const claim = (a, b) => (Math.imul(Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ 0x5bd1e995, 1274126177) >>> 8) + ((a & 1023) * 1024 + (b & 1023)) * 1e-7;
-    const high = (a, b) => [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].filter(([u, v]) => { const h = landH((a + u) * CHK, (b + v) * CHK); return h > 19 && h < 40; }).length > 2;
+    const high = (a, b) => [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].filter(([u, v]) => { const h = landH((a + u) * CHK, (b + v) * CHK); return h > low + 1 && h < top - 2; }).length > 2;
     const own = claim(i, j);
     return ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => claim(i + a, j + b) > own && high(i + a, j + b));
   };
@@ -1526,13 +1527,15 @@ export function* makeChunk(D, T, ci, cj) {
       }
     }
 
-    // 5) Mountain & Pine-Ridge Timber Wolf Packs (10.5..26.5 m, outer worlds)
+    const wildCard = cardinalAt(X0 + CHK / 2, Z0 + CHK / 2);
+    // 5) Mountain & Pine-Ridge Wolf Packs (10.5..26.5 m, outer worlds)
     const packs = []; // where they are, killed or not
     if (!chunkStarter && maxLandY > 10.5) {
       for (let p = 0; p < 2; p++) {
         const cx = X0 + rr(20, CHK - 20), cz = Z0 + rr(20, CHK - 20);
         const R = rr(9, 16);
         if (!landLoopOk(cx, cz, R + 2, 0.75, 10.5, 26.5, true)) continue;
+        const breed = wolvesOf(wildCard, hash2u(ci, cj, 71 + p));
         packs.push([cx, cz]);
         const dir = rnd() < 0.5 ? 1 : -1;
         const spd = dir * rr(0.08, 0.13) / (R / 10);
@@ -1541,36 +1544,39 @@ export function* makeChunk(D, T, ci, cj) {
           const id = `wf:${ci}:${cj}:${seqWf++}`;
           if (isHarvested(id)) continue;
           const ox = cx + rr(-3.0, 3.0), oz = cz + rr(-3.0, 3.0);
-          const r = R * rr(0.9, 1.1), ph = ph0 + rr(-0.32, 0.32), sz = rr(0.92, 1.15), sd = rnd();
-          const instIdx = wolves.length / 8;
+          const r = R * rr(0.9, 1.1), ph = ph0 + rr(-0.32, 0.32), first = i === 0, sz = rr(0.92, 1.15) * breed.size * (first ? LEADER.size : 1), sd = coatSeed(breed, rnd());
+          if (i >= (breed.most || 9)) continue;
+          const instIdx = wolves.length / 8, hp = round(breed.hp * (first ? LEADER.hp : 1)), k = breed.size > 1.4 ? 2 : 1;
           wolves.push(ox, 0, oz, r, ph, spd, sz, sd);
           fauna.push({
-            id, name: 'Timber Wolf', type: 'fauna', kind: 'wolf', variant: 0, instIdx,
+            id, name: first ? `${breed.name} · leads the pack` : breed.name, type: 'fauna', kind: 'wolf', breed: breed.id, pack: `wf:${ci}:${cj}:${p}`, leader: first, variant: 0, instIdx,
             ax: ox, az: oz, R: r, ph, spd, sz, sd,
-            hp: 85, maxHp: 85, drops: { raw_meat: 3, hide: 3, sinew: 2, bone: 2 }, dead: false,
+            hp, maxHp: hp, drops: { raw_meat: 3 * k, hide: 3 * k, sinew: 2 * k, bone: 2 * k }, dead: false,
           });
         }
       }
     }
 
-    // 6) Alpine Peaks & High Crags: Solitary Snow Leopards (18..42 m, outer worlds): one to a territory, and away from the packs
-    if (!chunkStarter && maxLandY > 18.0) {
+    // 6) The great cats (outer worlds): one to a territory, or a pride of lions, and away from the packs
+    const catBreed = catOf(wildCard, hash2u(ci, cj, 77));
+    if (!chunkStarter && maxLandY > catBreed.low && (catBreed.low > 15 || hash2u(ci, cj, 78) < 0.5) && leopardLand(ci, cj, catBreed)) {
       for (let t = 0; t < 12 && seqLp < 1; t++) {
         const cx = X0 + rr(22, CHK - 22), cz = Z0 + rr(22, CHK - 22);
         const R = rr(10, 18);
-        if (packs.some(([x, z]) => hypot(x - cx, z - cz) < 40) || !landLoopOk(cx, cz, R + 2, 0.75, 18.0, 42.0, true)) continue;
-        if (!leopardLand(ci, cj)) break;
-        const id = `lp:${ci}:${cj}:${seqLp++}`;
+        if (packs.some(([x, z]) => hypot(x - cx, z - cz) < 40) || !landLoopOk(cx, cz, R + 2, 0.75, catBreed.low, catBreed.high, true)) continue;
+        const dir = rnd() < 0.5 ? 1 : -1, ph0 = rnd() * TAU, pride = catBreed.pride || 1, spd = dir * rr(0.07, 0.11) / (R / 10);
+        for (let i = 0; i < pride; i++) {
+        const id = `lp:${ci}:${cj}:${seqLp++}`, first = pride > 1 && i === 0; // the lion, and then his lionesses
+        const ph = ph0 + i * 0.35, r = R - i * 1.2, sz = rr(1.0, 1.22) * catBreed.size * (pride > 1 && !first ? 0.88 : 1), sd = coatSeed(catBreed, pride > 1 ? (first ? 0.4 : 0.5) * rnd() + (first ? 0 : 0.5) : rnd());
         if (isHarvested(id)) continue;
-        const dir = rnd() < 0.5 ? 1 : -1;
-        const ph = rnd() * TAU, spd = dir * rr(0.07, 0.11) / (R / 10), sz = rr(1.0, 1.22), sd = rnd();
-        const instIdx = leopards.length / 8;
-        leopards.push(cx, 0, cz, R, ph, spd, sz, sd);
+        const instIdx = leopards.length / 8, hp = round(catBreed.hp * (first ? LEADER.hp : pride > 1 ? 0.75 : 1));
+        leopards.push(cx, 0, cz, r, ph, spd, sz, sd);
         fauna.push({
-          id, name: 'Snow Leopard', type: 'fauna', kind: 'leopard', variant: 0, instIdx,
-          ax: cx, az: cz, R, ph, spd, sz, sd,
-          hp: 130, maxHp: 130, drops: { raw_meat: 4, hide: 4, sinew: 3, bone: 3 }, dead: false,
+          id, name: pride > 1 && !first ? 'Lioness' : catBreed.name, type: 'fauna', kind: 'leopard', breed: catBreed.id, side: catBreed.side, pack: pride > 1 ? `lp:${ci}:${cj}` : null, leader: first, variant: 0, instIdx,
+          ax: cx, az: cz, R: r, ph, spd, sz, sd,
+          hp, maxHp: hp, drops: { raw_meat: 4, hide: catBreed.size > 1.2 ? 6 : 4, sinew: 3, bone: 3 }, dead: false,
         });
+        }
       }
     }
   }

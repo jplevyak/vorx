@@ -54,7 +54,7 @@ const LIE = 2, DRIFT = 5.5;
 // land(x, z): height of the ground. It turns about its own length, its legs come to lie along the slope, and it rests on whatever is under it there
 export function layCarcass(f, [x, y, z], yaw, bed = -1e9, land = null) {
   const e = 0.6, gx = land ? (land(x + e, z) - land(x - e, z)) / (2 * e) : 0, gz = land ? (land(x, z + e) - land(x, z - e)) / (2 * e) : 0;
-  const fx = cos(yaw), fz = sin(yaw), side = f.sd > 0.5 ? 1 : -1, fy = gx * fx + gz * fz;
+  const fx = cos(yaw), fz = sin(yaw), side = f.sd % 1 > 0.5 ? 1 : -1, fy = gx * fx + gz * fz;
   const c = { kind: f.kind, variant: f.variant || 0, sz: f.sz, x, y, z, fx, fy, fz, side, lean: CARCASS[f.kind].roll < 2 ? max(-0.7, min(0.7, atan2((gx * fz - gz * fx) * side, 1))) : 0, t: 1.5, bed, rise: 0 };
   const C = CARCASS[f.kind];
   if (land && !C.sea) {
