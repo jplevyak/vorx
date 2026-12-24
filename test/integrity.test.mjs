@@ -1,3 +1,5 @@
+import { RATE, SOUNDS, endSound, hear, peak, render, setSound, struckSound } from '../src/engine/foley.js';
+import { createSteps, surfaceOf } from '../src/game/steps.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -2431,5 +2433,57 @@ describe('Trees that fall and the bodies of the dead', () => {
     }
     c.t = 60; assert.equal(carcassAt(c), null);
     const s = layCarcass({ kind: 'reefShark', sz: 1, sd: 0.2 }, [0, -5, 0], 0, -6); s.t = 5; assert.ok(Math.abs(carcassAt(s).dy + 0.7) < 1e-6, 'it comes to rest on the sea floor');
+  });
+});
+
+describe('The sounds of doing things', () => {
+  const { abs } = Math;
+  it('has a sound for every one the game asks for', () => {
+    const asked = new Set(), audio = readFileSync(new URL('../src/engine/audio.js', import.meta.url), 'utf8');
+    const tones = new Set([...audio.matchAll(/kind === '(\w+)'/g)].map((m) => m[1]));
+    for (const f of ['main.js', 'game/combatAI.js', 'game/moth.js']) for (const line of readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8').split('\n')) {
+      for (const m of line.matchAll(/(?:playSfx|\bsfx)\(((?:[^()]|\([^()]*\))*)/g)) for (const q of m[1].split(', [')[0].replace(/[!=]== '\w+'/g, '').matchAll(/'(\w+)'/g)) asked.add(q[1]);
+    }
+    assert.ok(asked.size > 30, `${asked.size} found`);
+    for (const k of asked) if (k !== 'wood' && k !== 'stone' && k !== 'steel') assert.ok(SOUNDS[k] || tones.has(k), `no sound "${k}"`);
+    for (const n of [{ type: 'tree' }, { type: 'rock' }, { type: 'crystal' }, { type: 'fauna' }, { type: 'dynMob', fam: 'drone' }, { type: 'spawner' }]) { assert.ok(SOUNDS[struckSound(n)]); assert.ok(n.type === 'tree' || SOUNDS[endSound(n)]); }
+    for (const m of BUILD_MATERIALS) assert.ok(SOUNDS[setSound(m.id)]);
+  });
+  it('makes each clean, even in loudness, starting at once and ending in silence, and no two alike', () => {
+    for (const [k, { secs, n, gain }] of Object.entries(SOUNDS)) {
+      assert.ok(n > 1 && gain > 0.2 && gain < 1.6, k);
+      const all = Array.from({ length: n }, (_, i) => render(k, i));
+      for (const d of all) {
+        assert.ok(d.every(Number.isFinite) && peak(d) < 1 && peak(d) > 0.2, `${k} peaks at ${peak(d)}`);
+        assert.ok(abs(d.length / RATE - secs) < 0.01 && peak(d.subarray(-40)) < 0.03, `${k} is cut off: ${peak(d.subarray(-40))}`);
+        assert.ok(peak(d.subarray(0, 0.12 * RATE)) > 0.08, `${k} comes late`);
+      }
+      assert.ok(all[0].some((v, i) => abs(v - all[1][i]) > 0.05), `${k} is always the same`);
+      assert.deepEqual(render(k, 0), all[0]);
+    }
+  });
+  it('hears things from where they are', () => {
+    const ear = [0, 0, 0], near = hear(ear, 0, [3, 0, 0]), far = hear(ear, 0, [40, 0, 0]);
+    assert.ok(near.pan > 0.5 && hear(ear, 0, [-3, 0, 0]).pan < -0.5 && abs(hear(ear, 0, [0, 0, -5]).pan) < 0.01, 'facing north, east is to the right');
+    assert.ok(hear(ear, Math.PI, [3, 0, 0]).pan < -0.5, 'and to the left when you turn round');
+    assert.ok(near.loud > far.loud * 5 && near.cut > far.cut && far.loud > 0); assert.equal(hear(ear, 0, [900, 0, 0]).loud, 0);
+    assert.ok(hear(ear, 0, [0, 0, 0]).loud > 0.9);
+  });
+  it('steps in time with your stride, lands from a fall, and is silent when you are set down elsewhere', () => {
+    const walk = (v, secs, more = {}) => { const s = createSteps(), out = []; for (let t = 0; t < secs; t += 1 / 60) { const o = s(1 / 60, { x: v * t, y: 5, z: 0, up: 0, mode: 'walk', ...more }); if (o) out.push(o); } return out; };
+    const slow = walk(4.4, 5), run = walk(9.2, 5);
+    assert.ok(slow.length >= 10 && slow.length <= 14 && run.length > slow.length + 3 && run[0].loud > slow[0].loud, `${slow.length} ${run.length}`);
+    assert.equal(walk(0, 5).length, 0); assert.equal(walk(4, 5, { mode: null }).length, 0); assert.equal(walk(4, 5, { up: 2 }).length, 0);
+    assert.ok(walk(3, 5, { mode: 'swim' }).every((o) => o.what === 'stroke') && walk(3, 5, { mode: 'swim', under: true })[0].what === 'swish');
+    const s = createSteps(), e = { x: 0, y: 5, z: 0, up: 0, mode: 'walk' }; s(1 / 60, e);
+    for (let i = 1; i < 10; i++) s(1 / 60, { ...e, y: 5 - i * 0.1, up: 1 });
+    const d = s(1 / 60, { ...e, y: 4 }); assert.equal(d.what, 'land'); assert.ok(d.loud > 0.5);
+    assert.equal(s(1 / 60, { ...e, x: 500 }), null);
+  });
+  it('knows sand from grass, snow, rock, planks and shallow water', () => {
+    const g = { built: null, over: 0, wet: -5, snow: false, cave: false, rock: false, y: 8, steep: 0.1, civ: 'neutral' }, is = (o, k) => assert.equal(surfaceOf({ ...g, ...o }), `step_${k}`);
+    is({}, 'grass'); is({ y: 1.5 }, 'sand'); is({ wet: 0.3 }, 'wet'); is({ snow: true }, 'snow'); is({ y: 25 }, 'rock'); is({ steep: 1.2 }, 'rock'); is({ over: 1 }, 'rock'); is({ cave: true, y: -2 }, 'rock');
+    is({ built: 'wood', over: 1 }, 'wood'); is({ built: 'stone' }, 'rock'); is({ built: 'steel' }, 'metal'); is({ civ: 'south' }, 'sand'); is({ civ: 'west' }, 'gravel');
+    for (const k of ['sand', 'grass', 'gravel', 'rock', 'wood', 'metal', 'snow', 'wet']) assert.ok(SOUNDS[`step_${k}`]);
   });
 });

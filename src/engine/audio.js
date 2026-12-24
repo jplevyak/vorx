@@ -2,15 +2,18 @@
 // procedural Web Audio ambience (no sample files)
 // ============================================================================
 import { keep } from './quality.js';
+import { RATE, SOUNDS, hear, render } from './foley.js';
 import { clamp, exp, hypot, max, min, pow, rnd, round, rr, sin } from './math.js';
 
 let AC = null;
 let OUT = null;
 let muted = false;
-let getPos = () => [0, 0, 0];
+let getPos = () => [0, 0, 0, 0]; // where you are, and which way you face
+let BUS = null; // every one-shot sound goes through here: muffled under water, echoing in a cave
+let voices = 0;
 let roll = null;
-// set by the game every frame: rain and wind 0..1, sea state, roof 1 under shelter, under = under water
-export const weatherSound = { rain: 0, wind: 0, sea: 1, roof: 0, under: false, fire: 0, firePan: 0 };
+// set by the game every frame: cave = inside one, rain and wind 0..1, sea state, roof 1 under shelter, under = under water
+export const weatherSound = { rain: 0, wind: 0, sea: 1, roof: 0, under: false, cave: false, fire: 0, firePan: 0 };
 // thunder from a strike dist metres away, heard when the sound gets here. pan -1 left .. 1 right
 export const thunder = (dist, pan, crack) => { if (roll && !muted && AC?.state === 'running') roll(dist, pan, crack); };
 
@@ -54,6 +57,7 @@ function mkSound(ac) {
   const lim = N(DynamicsCompressorNode, { threshold: -6, knee: 6, ratio: 20, attack: 0.003, release: 0.3 }, ac.destination);
   const out = (OUT = G(0, lim));
   const wet = N(ConvolverNode, { buffer: ir }, out);
+  const busF = BQ('lowpass', 16000, 0.3, out), echo = G(0, wet); busF.connect(echo); BUS = G(1, busF);
   const src = (playbackRate, ...to) => N(AudioBufferSourceNode, { buffer: nb, loop: true, playbackRate }, ...to);
 
   const rum = G(0.28, out);
@@ -135,6 +139,7 @@ function mkSound(ac) {
     g.setTargetAtTime(0, t + att, (dur - att) / 5);
   };
 
+  const due = Object.entries(SOUNDS).flatMap(([k, { n }]) => Array.from({ length: n }, (_, i) => [k, i])).sort((a, b) => a[1] - b[1]); // made ready one at a time, so that no first blow costs a frame
   const NOTES = [0, 2, 5, 7, 9, 12, 14, 17, 19];
   let lt = ac.currentTime, tB = lt + 1.5, tC = lt + 6;
   let [lx, ly, lz] = getPos();
@@ -143,6 +148,7 @@ function mkSound(ac) {
   return () => {
     const now = ac.currentTime, t = now + 0.05, dt = now - lt;
     if (dt <= 0) return;
+    if (due.length) take(...due.shift());
     const [cx, cy, cz] = getPos();
     let v = hypot(cx - lx, cy - ly, cz - lz) / dt;
     if (v > 60) v = 0;
@@ -155,6 +161,7 @@ function mkSound(ac) {
     // gusts: slow swells that never quite repeat
     const gust = 0.72 + 0.28 * sin(now * 0.53) * sin(now * 0.23 + 1) + 0.18 * sin(now * 1.37 + 2);
     skyF.frequency.setTargetAtTime(W.under ? 260 : W.roof ? 1100 : 9000, t, 0.25);
+    busF.frequency.setTargetAtTime(W.under ? 520 : 16000, t, 0.08); echo.gain.setTargetAtTime(W.cave ? 0.5 : 0, t, 0.3);
     hiss.gain.setTargetAtTime(0.15 * pow(W.rain, 1.3) * in_ * k, t, 0.4);
     patter.gain.setTargetAtTime(0.24 * W.rain * in_ * k, t, 0.4);
     drum.gain.setTargetAtTime(0.42 * W.rain * W.roof * k, t, 0.3);
@@ -214,55 +221,53 @@ export function mute() {
   OUT.gain.setTargetAtTime(level(), AC.currentTime, 0.08);
 }
 
-// Procedural one-shot SFX for harvesting, breaking, crafting & mana pulses
-export function playSfx(kind, loud = 1) {
+const made = new Map(), last = {};
+function take(kind, i) { // one version of a sound, worked out the first time it is wanted
+  const key = kind + i; let b = made.get(key);
+  if (!b) { const d = render(kind, i); b = new AudioBuffer({ length: d.length, sampleRate: RATE }); b.copyToChannel(d, 0); made.set(key, b); }
+  return b;
+}
+
+// One-shot sounds. at: where in the world, [x, y, z]; without it, it is your own and has no direction.
+// What is struck, stepped on or broken is in foley.js; magic, signals and beasts are tones, below
+export function playSfx(kind, loud = 1, at = null) {
   if (muted) return;
   sound();
-  if (!AC || !OUT) return;
+  if (!AC || !BUS || AC.state !== 'running') return; // nothing piles up to be heard later
   const now = AC.currentTime;
-  const v = 0.28 * level() * loud;
+  let to = BUS, v = 1.3 * loud; // well clear of the wind and the sea
+  if (at) {
+    const [x, y, z, yaw] = getPos(), h = hear([x, y, z], yaw, at);
+    if ((v *= h.loud) < 0.002) return;
+    to = new BiquadFilterNode(AC, { type: 'lowpass', frequency: h.cut, Q: 0.3 }); to.connect(new StereoPannerNode(AC, { pan: h.pan })).connect(BUS);
+  }
   if (v <= 0.001) return;
+
+  const S = SOUNDS[kind];
+  if (S) {
+    if (voices >= 28 || now - (last[kind]?.t ?? -1) < 0.025) return; // enough is enough
+    const i = (((last[kind]?.i ?? 0) + 1 + rnd() * (S.n - 1)) | 0) % S.n; last[kind] = { t: now, i }; // never the same one twice running
+    const s = new AudioBufferSourceNode(AC, { buffer: take(kind, i), playbackRate: rr(0.94, 1.06) });
+    s.connect(new GainNode(AC, { gain: v * S.gain * rr(0.85, 1.12) })).connect(to); s.start(now); voices++; s.onended = () => { voices--; to !== BUS && to.disconnect(); };
+    return;
+  }
 
   const tone = (type, f0, f1, dur, gainAmt, delay = 0) => {
     const o = new OscillatorNode(AC, { type, frequency: f0 });
     const g = new GainNode(AC, { gain: 0 });
-    o.connect(g); g.connect(OUT);
+    o.connect(g); g.connect(to);
     const t = now + delay;
     o.frequency.setValueAtTime(f0, t);
     o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(gainAmt * v, t + 0.008);
+    g.gain.linearRampToValueAtTime(gainAmt * v * 0.6, t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.start(t); o.stop(t + dur + 0.02);
   };
 
-  if (kind === 'douse') { // steam
-    const n = (AC.sampleRate * 1.6) | 0, b = new AudioBuffer({ length: n, sampleRate: AC.sampleRate }), d = b.getChannelData(0);
-    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.min(1, i / 900) * Math.exp(-i / n * 4.5);
-    const s = new AudioBufferSourceNode(AC, { buffer: b }), f = new BiquadFilterNode(AC, { type: 'highpass', frequency: 2600 }), g = new GainNode(AC, { gain: 0.9 * v });
-    s.connect(f); f.connect(g); g.connect(OUT); s.start(now);
-  } else if (kind === 'chop') {
-    tone('triangle', 175, 58, 0.11, 1.1);
-    tone('square', 95, 42, 0.07, 0.35);
-  } else if (kind === 'creak') { // a trunk giving way
-    [0, 0.13, 0.24, 0.42, 0.5].forEach((d, i) => tone('sawtooth', 210 - i * 14 + Math.random() * 30, 120 - i * 8, 0.09 + 0.03 * i, 0.22, d));
-    tone('square', 78, 52, 0.5, 0.12, 0.2);
-  } else if (kind === 'timber') { // and coming down
-    const n = (AC.sampleRate * 0.9) | 0, b = new AudioBuffer({ length: n, sampleRate: AC.sampleRate }), d = b.getChannelData(0);
-    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.min(1, i / 500) * Math.exp(-i / n * 6);
-    const s = new AudioBufferSourceNode(AC, { buffer: b }), f = new BiquadFilterNode(AC, { type: 'bandpass', frequency: 900, Q: 0.4 }), g = new GainNode(AC, { gain: 1.1 * v });
-    s.connect(f); f.connect(g); g.connect(OUT); s.start(now); // leaves and twigs
-    tone('sine', 88, 30, 0.42, 1.5);
-    tone('triangle', 130, 44, 0.2, 0.7, 0.02);
-  } else if (kind === 'mine') {
-    tone('triangle', 920, 420, 0.12, 0.7);
-    tone('sine', 1650, 1180, 0.09, 0.45);
-  } else if (kind === 'crystal') {
+  if (kind === 'crystal') {
     tone('sine', 880, 1320, 0.24, 0.55);
     tone('triangle', 1320, 1760, 0.22, 0.35, 0.03);
-  } else if (kind === 'break') {
-    tone('triangle', 220, 48, 0.22, 1.0);
-    tone('sine', 520, 780, 0.18, 0.45, 0.05);
   } else if (kind === 'craft') {
     tone('sine', 523.25, 523.25, 0.14, 0.5);
     tone('sine', 659.25, 659.25, 0.16, 0.5, 0.07);
@@ -273,16 +278,6 @@ export function playSfx(kind, loud = 1) {
   } else if (kind === 'bolt') {
     tone('sawtooth', 740, 260, 0.18, 0.45);
     tone('sine', 1120, 480, 0.22, 0.4, 0.02);
-  } else if (kind === 'hurt') {
-    tone('sawtooth', 145, 52, 0.24, 0.9);
-    tone('square', 92, 38, 0.16, 0.5, 0.03);
-  } else if (kind === 'splash') {
-    tone('triangle', 260, 110, 0.20, 0.6);
-    tone('sine', 420, 190, 0.24, 0.35, 0.04);
-  } else if (kind === 'cannon') {
-    tone('sawtooth', 140, 34, 0.26, 1.15);
-    tone('square', 90, 28, 0.20, 0.65, 0.02);
-    tone('triangle', 320, 65, 0.14, 0.45, 0.01);
   } else if (kind === 'laser') {
     tone('sine', 1950, 480, 0.15, 0.55);
     tone('triangle', 2600, 920, 0.12, 0.35, 0.01);
@@ -298,8 +293,5 @@ export function playSfx(kind, loud = 1) {
   } else if (kind === 'wingthrum') {
     tone('sine', 74, 38, 0.24, 0.55);
     tone('triangle', 112, 52, 0.16, 0.20, 0.03);
-  } else if (kind === 'bite') {
-    tone('sawtooth', 260, 74, 0.14, 0.95);
-    tone('square', 165, 48, 0.10, 0.55, 0.02);
   }
 }

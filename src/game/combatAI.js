@@ -45,7 +45,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     const ox = m.x, oz = m.z; walkTo(m, x, z); m.stopped = null;
     const list = buildings(); if (list.length) [m.x, m.z, m.stopped] = stopAt(list, ox, m.y, oz, m.x, m.z, min(0.8, m.r * 0.7));
   }
-  const bash = (m, b) => { onBatter(b, m.dmg * (m.role === 'brute' || m.special ? SIEGE : 1), m.atk, m.name); playSfx('chop'); m.atkT = m.cd; m.swingT = m.swingDur = 0.42; };
+  const bash = (m, b) => { onBatter(b, m.dmg * (m.role === 'brute' || m.special ? SIEGE : 1), m.atk, m.name); playSfx('build', 1.6, [m.x, m.y + 1, m.z]); m.atkT = m.cd; m.swingT = m.swingDur = 0.42; };
   const shelter = (m, px, py, pz) => { const list = buildings(); return list.length ? between(list, m.x, m.y + 1.2, m.z, px, py - 0.3, pz) : null; };
 
   function spawnDynMob(mobId, x, z, ring = 1, spawnerId = null, forceStars = -1) {
@@ -190,7 +190,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         if (did === 'gone') { m.nest.spawned = false; dynMobs.splice(i, 1); continue; }
         if (did === 'hit' && !shelter(m, px, py, pz)) {
           hit(m.dmg, m.atk, `${m.name} swept down on you!`);
-          onDamageFlash(1.0); playSfx('bite');
+          onDamageFlash(1.0); playSfx('hurt');
         }
       } else if (quarry(m, m.x, m.z, dt, 7)) { // turned on the animal that bit it (pets.js)
         const ex = m.foe.x - m.x, ez = m.foe.z - m.z, d = hypot(ex, ez) || 1; m.yaw = atan2(ex, ez);

@@ -26,7 +26,7 @@ import { DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
 import { biomeAt, biomeSpec, cardinalAt, isleAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
 import { learn } from './world/memo.js';
 import { inOutcrop } from './world/outcrops.js';
-import { STEEP, upCliff } from './world/relief.js';
+import { steepness, STEEP, upCliff } from './world/relief.js';
 import { current, footing, groundMap, isWet, waterAt, waterSurface } from './world/water.js';
 import {
   W_DENS, W_DETAIL, W_BLIT, W_WATER, W_SOLID, W_LEAF, W_ANIM, W_BIRD,
@@ -60,6 +60,8 @@ import { CARCASS, MAX_CARCASSES, carcassAt, carcassMatrix, layCarcass, matMul, w
 import { burnAux, cleanFire, createBlaze, refundPart } from './world/blaze.js';
 import { FIRE_FLOATS, SMOKE_PUFFS, SPARKS, W_FIRE } from './shaders/fire.js';
 import { LEAF_ATLAS, LEAF_HIGH, LEAF_STRIDE, makeLeafAtlas } from './world/foliage.js';
+import { endSound, setSound, struckSound } from './engine/foley.js';
+import { createSteps, surfaceOf } from './game/steps.js';
 import { initAudio, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
 import { FED } from './game/hunger.js';
@@ -526,7 +528,22 @@ async function boot() {
     weatherSound.wind = windStr * (snowy ? 0.85 : 1); weatherSound.sea = sea.k; weatherSound.under = F[CY] < 0 && !UB[59];
     if ((roofT -= dt) > 0) return;
     roofT = 0.3;
-    weatherSound.roof = +(roofOver(F[CX], F[CY], F[CZ]) || inCave(F[CX], F[CY], F[CZ]));
+    weatherSound.cave = inCave(F[CX], F[CY], F[CZ]); weatherSound.roof = +(weatherSound.cave || roofOver(F[CX], F[CY], F[CZ]));
+  }
+  // your footsteps, and your strokes in the water (steps.js)
+  const steps = createSteps();
+  function underfoot() {
+    const x = F[CX], z = F[CZ], y = F[CY] - EYE, land = landH(x, z), w = waterAt(x, z), snowy = y > UB[106] + 1 && UB[115] > 0.3;
+    let on = null; for (const b of buildings) if (abs(b.x - x) < 4 && abs(b.z - z) < 4 && buildingPieceD(b, x, y - 0.12, z) > -0.08) { on = b; break; }
+    return surfaceOf({
+      built: on && (matOf(on)?.id || { 15: 'wood', 16: 'stone' }[PIECE_MAP[on.type]?.mat] || 'steel'), over: y - land, y, snow: snowy, cave: inCave(x, y + 1, z), rock: inOutcrop(x, z, 0.3),
+      wet: (w ? w.level : swellY(x, z, F[TIME])) - y, steep: steepness(x, z), civ: cardinalAt(x, z).dominant,
+    });
+  }
+  function frameSteps(dt) {
+    const s = steps(dt, { x: F[CX], y: F[CY], z: F[CZ], up: F[CY] - EYE - F[GND], under: F[CY] < swellY(F[CX], F[CZ], F[TIME]) - 0.2, mode: menu || dev.fly || sailingRaft || drivingTank ? null : F[WALK] ? 'walk' : 'swim' });
+    if (!s) return;
+    if (s.what === 'step') playSfx(underfoot(), s.loud); else if (s.what === 'land') { playSfx('land', s.loud); playSfx(underfoot(), s.loud); } else playSfx(s.what, s.loud);
   }
   const roofOver = (x, y, z) => buildings.some((b) => ROOFS.has(b.type) && b.y > y - 0.2 && b.y < y + 14 && abs(b.x - x) < 1.7 && abs(b.z - z) < 1.7);
   // rain on a campfire out in the open puts it out, in about a quarter of a minute when it is heavy; snow does not
@@ -557,7 +574,7 @@ async function boot() {
   const startOrchard = (saved) => createOrchard((c, nd) => { if (!nd.dead) setTree(c, nd, 10, [+nd.ripe]); }, saved);
   let orchard = startOrchard(), orchardT = 0;
   // trees that have just been cut through (felling.js)
-  const thud = (nd, x, z) => playSfx('timber', max(0, 1 - hypot(x - F[CX], z - F[CZ]) / FALL_FAR) * clamp(nd.h / 7, 0.35, 1.3));
+  const thud = (nd, x, z) => playSfx('timber', 2 * clamp(nd.h / 7, 0.35, 1.3), [x, nd.y, z]);
   const felling = createFelling({
     ground: (x, z) => landH(x, z), blocked: (x, y, z) => buildingsD(buildings, x, y, z) > -0.3, loaded: (c) => chunks.get(c.key) === c, landed: thud,
     show: (c, nd, inst) => { setTree(c, nd, 0, inst); patchShadow(nd.id, nd.x, nd.y, nd.z, reachOf(nd)); },
@@ -599,7 +616,7 @@ async function boot() {
       if (machOpen === b) toggleMach(null);
       rebuildBuildingBuffers(); scheduleSave();
       steam(b.x, b.y + 0.8, b.z, 5);
-      if (hypot(b.x - F[CX], b.z - F[CZ]) < 60) { playSfx('break'); player.setStatus(`🔥 ${PIECE_MAP[b.type].name} burnt down`, 2.2); }
+      if (hypot(b.x - F[CX], b.z - F[CZ]) < 60) { playSfx('collapse', 2, [b.x, b.y + 1, b.z]); player.setStatus(`🔥 ${PIECE_MAP[b.type].name} burnt down`, 2.2); }
     },
   });
   const puffs = [];
@@ -614,7 +631,7 @@ async function boot() {
     buildings.splice(buildings.indexOf(b), 1);
     if (raiders && raids.plan) raids.plan.broken++;
     if (machOpen === b) toggleMach(null);
-    rebuildBuildingBuffers(); scheduleSave(); steam(b.x, b.y + 0.8, b.z, 3); playSfx('break');
+    rebuildBuildingBuffers(); scheduleSave(); steam(b.x, b.y + 0.8, b.z, 3); playSfx('collapse', 2, [b.x, b.y + 1, b.z]);
     player.showLoot(`💥 ${who} broke down your ${name}`, 3);
   }
   // ---------------------------------------------------------------- night raids (game/raids.js)
@@ -680,7 +697,7 @@ async function boot() {
   function repairAimed() { // true if there was something to mend
     const b = aimedPiece(), cost = b && repairCost(b); if (!cost) return false;
     if (!player.consumeIngredients(cost)) { player.setStatus(`Repairs need ${priceOf(cost)}`, 1.6); return true; }
-    b.hp = matOf(b).hp; triggerVmSwing(player.getSelectedDef(), true); playSfx('chop');
+    b.hp = matOf(b).hp; triggerVmSwing(player.getSelectedDef(), true); playSfx(setSound(matOf(b).id));
     player.gainSkillXp('construction', 4); player.setStatus(`🔨 ${matOf(b).name} ${PIECE_MAP[b.type].name} repaired`, 1.6); scheduleSave();
     return true;
   }
@@ -718,7 +735,7 @@ async function boot() {
     b.vy -= b.grav * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.life -= dt;
     const onTree = burning.live.some((t) => !t.out && hypot(t.nd.x - b.x, t.nd.z - b.z) < 0.9 * t.s && b.y < t.nd.y + 6 * t.s);
     if (b.life > 0 && b.y > 0 && !onTree && rockD(b.x, b.y, b.z) <= 0 && buildingsD(buildings, b.x, b.y, b.z) <= 0) return false;
-    if (blaze.douse(buildings, b.x, b.y, b.z)) { steam(b.x, b.y, b.z); if (Math.random() < 0.4) playSfx('douse'); }
+    if (blaze.douse(buildings, b.x, b.y, b.z)) { steam(b.x, b.y, b.z); if (Math.random() < 0.4) playSfx('douse', 1, [b.x, b.y, b.z]); }
     for (const c of buildings) if (c.type === 'campfire' && !c.out && hypot(c.x - b.x, c.y - b.y, c.z - b.z) < 1) { c.soak = (c.soak || 0) + 0.3; }
     return true;
   }
@@ -793,7 +810,7 @@ async function boot() {
   }
   function openLoot(c) {
     const got = loot.take(c, (id, n) => player.addItem(id, n)).map(([id, n]) => `+${n} ${ITEMS[id].icon} ${ITEMS[id].name}`), rest = Object.keys(c.items).length > 0;
-    playSfx(got.length ? 'crystal' : 'chop'); player.showLoot(`${got.join(' · ')}${rest ? `${got.length ? ' · ' : ''}No room for the rest` : ''}`, 3);
+    playSfx(got.length ? 'crystal' : 'rummage'); player.showLoot(`${got.join(' · ')}${rest ? `${got.length ? ' · ' : ''}No room for the rest` : ''}`, 3);
     aimTarget = null; hudUI.setTarget(null); scheduleSave(); hudUI.sync();
   }
   let flotsam = startFlotsam();
@@ -815,7 +832,7 @@ async function boot() {
   function searchFlotsam(f) {
     const { map, items } = flotsam.take(f), parts = [], from = f.box ? 'Strongbox' : f.whole ? 'Crate' : 'Broken Crate';
     const piece = map && mapPiece({ x: f.x, z: f.z, landH, cell: FOG_CELL, known: (i, j) => fogAllRevealed || explored.has(`${i},${j}`), rnd: Math.random });
-    playSfx(map ? 'crystal' : 'chop');
+    playSfx(map ? 'crystal' : 'rummage');
     for (const [id, n] of map && !piece ? [...items, ['pulped_book', 1]] : items) { const left = player.addItem(id, n); if (n > left) parts.push(`+${n - left} ${ITEMS[id].icon} ${ITEMS[id].name}`); }
     if (piece) {
       for (const k of piece.cells) explored.add(k);
@@ -836,7 +853,7 @@ async function boot() {
     const { w } = hit.bird, parts = [];
     for (const [id, n] of [['feather', w.f], ['raw_meat', w.m]]) { const got = n - player.addItem(id, n); if (got > 0) parts.push(`+${got} ${ITEMS[id].icon} ${ITEMS[id].name}`); }
     flocks.take(hit, [F[CX], F[CY], F[CZ]]);
-    player.gainSkillXp('combat', 6); playSfx('break');
+    player.gainSkillXp('combat', 6); playSfx('drop', 0.6);
     player.showLoot(parts.length ? `🪶 Hunted ${w.name}: ${parts.join(' · ')}` : 'Inventory full!');
     hudUI.sync(); scheduleSave();
   }
@@ -868,7 +885,7 @@ async function boot() {
       b.out = true; b.soak = 0;
       updateBuildingGroupInPlace('campfire');
       if (machOpen === b) toggleMach(null);
-      if (hypot(b.x - F[CX], b.y - F[CY], b.z - F[CZ]) < 40) { playSfx('douse'); player.setStatus('🌧 Rain put out your campfire', 2.4); }
+      if (hypot(b.x - F[CX], b.y - F[CY], b.z - F[CZ]) < 40) { playSfx('douse', 1.5, [b.x, b.y, b.z]); player.setStatus('🌧 Rain put out your campfire', 2.4); }
       scheduleSave();
     }
   }
@@ -1038,7 +1055,7 @@ async function boot() {
   const combatAI = createCombatAI({
     device, queue: Q, BU, player, playSfx,
     onDamageFlash: (v) => { player.state.damagePulse = max(player.state.damagePulse || 0, v); },
-    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who), onPet: (p, n) => { petHurt(p, n); playSfx('bite'); },
+    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who), onPet: (p, n) => { petHurt(p, n); playSfx('bite', 1.2, [p.x, p.y + 0.5, p.z]); },
   });
   const { dynMobs, enemyBolts, dynMobBufs, spawnDynMob, spawnDevSpawner } = combatAI;
   const beltSegBuf = { n: 0, buf: null };
@@ -1620,7 +1637,7 @@ async function boot() {
         else { player.state.bag[id] = rem; anyFull = true; }
       }
       if (moved > 0) {
-        playSfx('craft');
+        playSfx('rummage');
         player.showLoot(anyFull ? `📦 Quick-stacked ${moved} materials (crates full)` : `📦 Quick-stacked ${moved} materials into nearby Storage`, 1.8);
         scheduleSave();
       } else if (anyFull) {
@@ -1630,7 +1647,7 @@ async function boot() {
       }
     },
   });
-  initAudio(() => [F[CX], F[CY], F[CZ]], $('vs'), $('vn'));
+  initAudio(() => [F[CX], F[CY], F[CZ], F[YAW]], $('vs'), $('vn'));
 
   // ---------------------------------------------------------------- procedural meshes
   await say('Building procedural geometry…', 0.14, 900);
@@ -2675,7 +2692,7 @@ async function boot() {
     const T = TAME[f.kind];
     if (pets.list.length >= MAX_PETS) { player.setStatus(`You can keep ${MAX_PETS} animals`, 1.8); return; }
     if (!player.consumeIngredients({ [FOOD]: 1 })) { player.setStatus('It would take raw meat', 1.8); return; }
-    f.trust = (f.trust || 0) + 1; f.calm = 9; playSfx('chop');
+    f.trust = (f.trust || 0) + 1; f.calm = 9; playSfx('eat');
     if (f.trust < T.need) { player.setStatus(`🍖 It eats, watching you (${f.trust}/${T.need})`, 2); hudUI.sync(); return; }
     const [x, , z] = faunaPos(f, F[TIME]), p = pets.add(f, x, landH(x, z), z);
     removeNodeFromChunk(ch, f); hurting.delete(f); aimTarget = null; hudUI.setTarget(null);
@@ -2683,7 +2700,7 @@ async function boot() {
   }
   function petOrder(p) {
     if (p.down) { player.setStatus(`${p.name} needs rest until dawn`, 1.6); return; }
-    if (pets.wants(p) && player.consumeIngredients({ [FOOD]: 1 })) { pets.feed(p); playSfx('chop'); player.setStatus(`🍖 ${p.name} eats`, 1.6); hudUI.sync(); }
+    if (pets.wants(p) && player.consumeIngredients({ [FOOD]: 1 })) { pets.feed(p); playSfx('eat', 1.2, [p.x, p.y + 0.5, p.z]); player.setStatus(`🍖 ${p.name} eats`, 1.6); hudUI.sync(); }
     else player.setStatus(pets.order(p) === 'guard' ? `🛡️ ${p.name} will guard this place` : `🐾 ${p.name} follows you`, 1.8);
     scheduleSave();
   }
@@ -3054,7 +3071,7 @@ async function boot() {
   // by hand, whatever is held; the tree stays, and bears again in time
   function pickFruit(ch, nd) {
     const n = orchard.pick(ch, nd), { item } = nd.fruit, got = n - player.addItem(item, n);
-    playSfx('chop'); player.state.hitPulse = 1;
+    playSfx('pick'); player.state.hitPulse = 1;
     const [sap, m] = (n && nd.fruit.sap) || [], bled = sap ? m - player.addItem(sap, m) : 0;
     player.showLoot([[got, item], [bled, sap]].filter(([k]) => k > 0).map(([k, id]) => `+${k} ${ITEMS[id].icon} ${ITEMS[id].name}`).join(' · ') || 'Inventory full!');
     hudUI.setTarget(null); hudUI.sync(); scheduleSave();
@@ -3087,7 +3104,7 @@ async function boot() {
     const f = FRUITS[s.k];
     if (!player.consumeIngredients({ [f.id]: 1 })) return true;
     planting.plant(s.k, s.x, s.y, s.z);
-    triggerVmSwing(ITEMS[f.id], true); playSfx('chop');
+    triggerVmSwing(ITEMS[f.id], true); playSfx('dig');
     player.showLoot(`🌱 Planted: ${f.name}. It bears fruit in three days`, 2.4);
     hudUI.sync(); scheduleSave();
     return true;
@@ -3121,7 +3138,7 @@ async function boot() {
     const tree = nd.type === 'tree' && nd.hp <= 0 && TREE_LIST[nd.bufKind]?.(ch, nd.variant);
     if (tree?.buf && hypot(nd.x - F[CX], nd.z - F[CZ]) < FALL_FAR) {
       const o = (nd.finalIdx ?? nd.instIdx) * 12, inst = tree.data.slice(o, o + 12); if (nd.bufKind === 'fruitTrees') inst[10] = 0; // its fruit is in the bag
-      felling.fell(ch, nd, inst, F[CX], F[CZ]); playSfx('creak'); return;
+      felling.fell(ch, nd, inst, F[CX], F[CZ]); playSfx('creak', 1.5, [nd.x, nd.y + 1, nd.z]); return;
     }
     let gpuBuf = null;
     if (nd.bufKind === 'palms') gpuBuf = ch.palms.buf;
@@ -3179,7 +3196,7 @@ async function boot() {
   function pickShell(s) { // more will have washed up by the time you return
     if (player.addItem(s.item, 1)) { player.showLoot('Inventory full!'); return; }
     s.list.data[s.at + 3] = 0; Q.writeBuffer(s.list.buf, s.at * 4, ZERO_INST);
-    player.state.actionCooldown = 0.16; player.state.hitPulse = 1; playSfx('chop');
+    player.state.actionCooldown = 0.16; player.state.hitPulse = 1; playSfx('pick');
     player.showLoot(`+1 ${ITEMS[s.item].icon} ${ITEMS[s.item].name}`);
     aimTarget = null; hudUI.setTarget(null); hudUI.sync(); scheduleSave();
   }
@@ -3387,7 +3404,7 @@ async function boot() {
       player.showLoot(`Dismantled ${def.name} (${parts.join(' ')})`);
     }
     rebuildBuildingBuffers();
-    playSfx('break');
+    playSfx('collapse', 0.8);
     scheduleSave();
     hudUI.sync();
   }
@@ -3502,7 +3519,7 @@ async function boot() {
             buildingId: buildPreview.startPort?.building?.id || null,
             label: buildPreview.startPort?.label || 'Ground',
           };
-          playSfx('mine');
+          playSfx('setmetal');
           player.setStatus(`Belt anchored at ${beltStart.label} — click where it should end`, 1.6);
           hudUI.sync();
           return;
@@ -3540,7 +3557,7 @@ async function boot() {
         player.showLoot(`Connected ➡ Belt (${beltStart.label} → ${dstLbl})`);
         beltStart = null;
         rebuildBuildingBuffers();
-        playSfx('chop');
+        playSfx('setmetal');
         scheduleSave();
         hudUI.sync();
         return;
@@ -3581,7 +3598,7 @@ async function boot() {
       buildLocked = false;
       rebuildBuildingBuffers();
       triggerVmSwing(def, true);
-      playSfx('chop');
+      playSfx(setSound(matOf(newB)?.id || { 15: 'wood', 16: 'stone' }[buildPreview.piece.mat] || 'steel'));
       player.gainSkillXp('construction', 10);
       if (buildPreview.piece.machine) player.gainSkillXp('industry', 5);
       const pieceLabel = matObj ? `${matObj.icon} ${matObj.name} ${buildPreview.piece.name}` : `${buildPreview.piece.icon} ${buildPreview.piece.name}`;
@@ -3595,7 +3612,7 @@ async function boot() {
       return;
     }
     if (def.kind === 'food' || def.kind === 'oil' || def.kind === 'coat') {
-      if (player.useSelected()) { playSfx('craft'); scheduleSave(); hudUI.sync(); }
+      if (player.useSelected()) { playSfx(def.kind === 'food' ? 'eat' : 'drink'); scheduleSave(); hudUI.sync(); }
       return;
     }
     if (def.ammoType || def.kind === 'gun' || def.kind === 'laser') {
@@ -3663,7 +3680,7 @@ async function boot() {
           mat: ammo.mat || (isLaser ? 17 : ammoType === 'stone' ? 16 : 18),
         });
       }
-      playSfx(isLaser ? 'laser' : isGun ? 'cannon' : 'hit');
+      playSfx(isLaser ? 'laser' : isGun ? 'cannon' : isBow || def.wclass === 'crossbow' ? 'bow' : 'throw');
       if (crit > 1) player.setStatus(`🌙 Whisperwind Crit! (${shotDmg} dmg)`, 1.0);
       else if (def.axis !== 'neutral' && player.state.resonance.interference > 0.2) player.setStatus(`⚠ Tech/Magic Interference (${round(axisEff * 100)}% power)`, 1.4);
       hudUI.sync();
@@ -3764,7 +3781,7 @@ async function boot() {
         if (def.id === 'hands' && handTips > 0) { handTips--; player.setStatus('✊ Bare hands barely hurt it — a Sling needs only 5 Fiber, and throws Stones', 2.6); }
       }
       player.gainSkillXp(node.type === 'tree' ? 'woodcutting' : node.type === 'fauna' ? 'combat' : 'mining', 4);
-      playSfx(node.type === 'tree' || node.type === 'fauna' ? 'chop' : node.type === 'crystal' ? 'crystal' : 'mine');
+      playSfx(struckSound(node));
       if (node.hp <= 0) {
         removeNodeFromChunk(chunk, node);
         player.gainSkillXp(node.type === 'tree' ? 'woodcutting' : node.type === 'fauna' ? 'combat' : 'mining', 12);
@@ -3777,7 +3794,7 @@ async function boot() {
           const got = totalQty - left;
           if (got > 0 && ITEMS[itemId]) parts.push(`+${got} ${ITEMS[itemId].icon} ${ITEMS[itemId].name}`);
         }
-        playSfx('break'); noRoom(node);
+        if (endSound(node)) playSfx(endSound(node)); noRoom(node);
         player.showLoot(parts.length ? parts.join(' · ') : 'Inventory full!');
         aimTarget = null;
         hudUI.setTarget(null);
@@ -4053,7 +4070,7 @@ async function boot() {
           }
           if (drivingTank) {
             drivingTank = null; tankSpeed = 0;
-            playSfx('mine');
+            playSfx('setmetal');
             player.setStatus('Exited Armored Tank', 1.3);
             break;
           }
@@ -4062,14 +4079,14 @@ async function boot() {
             const on = buildings.find((b) => BOATS[b.type] && hypot(b.x - F[CX], b.z - F[CZ]) < BOATS[b.type].len && abs(F[GND] - b.y) < 0.8); // the boat you stand in
             if (on) { board(on); break; }
             const w = aimWater();
-            if (w === 'fresh') { if (player.drinkFresh()) { playSfx('splash'); scheduleSave(); } hudUI.sync(); break; }
+            if (w === 'fresh') { if (player.drinkFresh()) { playSfx('drink'); scheduleSave(); } hudUI.sync(); break; }
             if (w === 'salt' && player.state.wet < WET.full * 0.6) { player.setStatus('🌊 Salt water. It would only make you thirstier', 1.8); break; }
           }
           if (!invOpen && canPick(aimTarget?.node)) { pickFruit(aimTarget.chunk, aimTarget.node); break; }
           if (!invOpen && aimTarget?.node?.type === 'tank') {
             drivingTank = aimTarget.node.building;
             tankSpeed = 0;
-            playSfx('cannon');
+            playSfx('setmetal');
             player.setStatus('Driving Armored Tank · W/S Drive · A/D Steer · LMB Cannon · E Exit', 2.2);
             break;
           }
@@ -4077,7 +4094,7 @@ async function boot() {
             const db = aimTarget.node.building;
             db.open = !db.open;
             rebuildBuildingBuffers();
-            playSfx('chop');
+            playSfx(db.open ? 'dooropen' : 'doorshut');
             player.setStatus(db.open ? '🚪 Door Opened' : '🚪 Door Closed', 1.1);
             scheduleSave();
             hudUI.sync();
@@ -4145,7 +4162,7 @@ async function boot() {
             toggleMach({ id: 'codex', type: 'codex' });
             break;
           }
-          if (!invOpen && aimTarget?.node?.type === 'harbor') { const p = placeById(aimTarget.node.id); player.discoverPlace(p); playSfx('mine'); toggleMach(aimTarget.node); break; }
+          if (!invOpen && aimTarget?.node?.type === 'harbor') { const p = placeById(aimTarget.node.id); player.discoverPlace(p); playSfx('build'); toggleMach(aimTarget.node); break; }
           if (!invOpen && aimTarget?.node?.type === 'landmark') {
             const nd = aimTarget.node; if (nd.scanned || isHarvested(nd.id)) { nd.scanned = true; player.setStatus('You have surveyed the land from here', 1.6); break; }
             nd.scanned = true; markHarvested(nd.id); player.discoverPlace(placeById(nd.id)); revealFogAt(nd.x, nd.z, 1500); mapHud?.markDirty?.();
@@ -4166,7 +4183,7 @@ async function boot() {
         if (v && !e.repeat && sailingRaft) {
           sailingRaft.sail = ((sailingRaft.sail || 0) + 1) % 4;
           const lbl = SAILS[sailingRaft.sail];
-          playSfx('splash');
+          playSfx('sail');
           player.setStatus(`⛵ ${lbl}${sailingRaft.sail === 1 ? ` · ${BOATS[sailingRaft.type].say}` : ''}`, sailingRaft.sail === 1 ? 3.5 : 1.4);
           break;
         }
@@ -4241,7 +4258,7 @@ async function boot() {
           else if (e.code === 'KeyR' && sailingRaft) {
             sailingRaft.sail = ((sailingRaft.sail || 0) + 1) % 4;
             const lbl = SAILS[sailingRaft.sail];
-            playSfx('splash');
+            playSfx('sail');
             player.setStatus(`⛵ ${lbl}${sailingRaft.sail === 1 ? ` · ${BOATS[sailingRaft.type].say}` : ''}`, sailingRaft.sail === 1 ? 3.5 : 1.4);
           }
           else if (e.code === 'KeyR' && player.getSelectedDef()?.kind === 'mana') {
@@ -4582,14 +4599,14 @@ async function boot() {
           dm.dead = true;
           const near = hypot(dm.x - F[CX], dm.y - F[CY], dm.z - F[CZ]) <= AT_HAND, said = reward(dm.drops, dm.x, dm.y, dm.z);
           player.gainSkillXp('combat', 14);
-          playSfx('break'); if (near) noRoom(dm);
+          playSfx(endSound(dm), 1.3, [dm.x, dm.y, dm.z]); if (near) noRoom(dm);
           player.showLoot(said ? `${dm.name}: ${said}` : `${dm.name} defeated!`);
           scheduleSave();
         };
         const killFauna = (ch, f) => {
           const [x, y, z] = faunaPos(f, F[TIME]); removeNodeFromChunk(ch, f);
           const said = reward(f.drops, x, y, z);
-          playSfx('break');
+          playSfx('drop', 1.3, [x, y, z]);
           player.showLoot(said ? `${f.name}: ${said}` : 'Inventory full!');
           scheduleSave();
         };
@@ -4621,7 +4638,7 @@ async function boot() {
                 dm.hp = max(0, dm.hp - h.dmg);
                 dm.aggro = true;
                 if (b.siphonHp > 0 && h.dmg > 0) player.state.health = min(player.state.maxHealth, player.state.health + b.siphonHp);
-                playSfx('crystal');
+                playSfx(struckSound(dm), 1.5, [b.x, b.y, b.z]);
                 if (dm.hp <= 0) killDynMob(dm);
                 else { const said = hitText(h, bType, h.note); if (said) player.setStatus(`${said} (${ceil(dm.hp)}/${dm.maxHp} HP)`, 1.0); }
                 break;
@@ -4646,7 +4663,7 @@ async function boot() {
                     if (said) player.setStatus(said, 1.0);
                     if (f.hp > 0) struck(ch, f);
                     if (b.siphonHp > 0) player.state.health = min(player.state.maxHealth, player.state.health + b.siphonHp);
-                    playSfx('crystal');
+                    playSfx('flesh', 1.5, [b.x, b.y, b.z]);
                     if (f.hp <= 0) {
                       killFauna(ch, f);
                     }
@@ -4663,11 +4680,11 @@ async function boot() {
                     const h = strike(nd, b.dmg, bType), said = hitText(h, bType);
                     nd.hp = max(0, nd.hp - h.dmg);
                     if (said) player.setStatus(said, 1.0);
-                    playSfx('crystal');
+                    playSfx('mine', 1.5, [b.x, b.y, b.z]);
                     if (nd.hp <= 0) {
                       removeNodeFromChunk(ch, nd);
                       const said = reward(nd.drops, nd.x, nd.y, nd.z);
-                      playSfx('break');
+                      playSfx('crumble', 1.5, [nd.x, nd.y + 1, nd.z]);
                       player.showLoot(said ? `${nd.name} destroyed: ${said}` : `${nd.name} destroyed!`);
                       scheduleSave();
                     }
@@ -4706,7 +4723,7 @@ async function boot() {
                       const gm = bl.m - player.addItem('raw_meat', bl.m);
                       if (gm > 0) parts.push(`+${gm} ${ITEMS.raw_meat.icon} ${ITEMS.raw_meat.name}`);
                       player.gainSkillXp('combat', 6);
-                      playSfx('break');
+                      playSfx('drop', 0.6);
                       player.showLoot(`🪶 Hunted ${bl.name}: ${parts.join(' · ')}`);
                       scheduleSave();
                       break;
@@ -4783,7 +4800,7 @@ async function boot() {
             const gotId = (bi & 1) ? 'ore_copper' : 'silicon';
             dhSt.outBuf[gotId] = min(99, (dhSt.outBuf[gotId] || 0) + 1);
           }
-          if (powered && !(dhSt.cd > 0) && fireAt(dx, dy, dz, 34, 0, 80, { life: 0.7, dmg: 55, dmgType: 'electric', mat: 17 })) { playSfx('laser'); dhSt.cd = 0.9; }
+          if (powered && !(dhSt.cd > 0) && fireAt(dx, dy, dz, 34, 0, 80, { life: 0.7, dmg: 55, dmgType: 'electric', mat: 17 })) { playSfx('laser', 1.5, [dx, dy, dz]); dhSt.cd = 0.9; }
         }
         if (droneCount > 0) Q.writeBuffer(droneBuf, 0, droneData.subarray(0, droneCount * 12));
 
@@ -4795,7 +4812,7 @@ async function boot() {
           if (tbSt.cd > 0) tbSt.cd = max(0, tbSt.cd - dt);
           if (tbSt.cd > 0) continue;
           if ((lastGrid.nodeGrid?.get(tb.id)?.eff || 0) < ENOUGH) continue;
-          if (fireAt(tb.x, tb.y + 1.65, tb.z, 28, 1.6, 48, { life: 1.0, dmg: 45, dmgType: 'ballistic', mat: 18 })) { playSfx('cannon'); tbSt.cd = 1.1; }
+          if (fireAt(tb.x, tb.y + 1.65, tb.z, 28, 1.6, 48, { life: 1.0, dmg: 45, dmgType: 'ballistic', mat: 18 })) { playSfx('cannon', 2, [tb.x, tb.y + 1.6, tb.z]); tbSt.cd = 1.1; }
         }
 
         // Bound Western Ash-Imps orbiting the player & hurling firebolts at enemies, and predators on the hunt
@@ -4816,7 +4833,7 @@ async function boot() {
           impData[o + 4] = q[0]; impData[o + 5] = q[1]; impData[o + 6] = q[2]; impData[o + 7] = q[3];
           impData[o + 8] = 18; impData[o + 9] = 0.5; impData[o + 10] = 1; impData[o + 11] = 0;
           impCount++;
-          if (im.cd <= 0 && fireAt(ix, iy, iz, 26, 0, 38, { life: 1.0, dmg: 38, dmgType: 'fire', mat: 18 })) { playSfx('bolt'); im.cd = 1.1; }
+          if (im.cd <= 0 && fireAt(ix, iy, iz, 26, 0, 38, { life: 1.0, dmg: 38, dmgType: 'fire', mat: 18 })) { playSfx('bolt', 1.2, [ix, iy, iz]); im.cd = 1.1; }
         }
         if (impCount > 0) Q.writeBuffer(impBuf, 0, impData.subarray(0, impCount * 12));
 
@@ -4856,10 +4873,10 @@ async function boot() {
           const p = faunaPos(f, tNow);
           const ang = atan2(F[CZ] - p[2], F[CX] - p[0]);
           f.ai = { state: 'chase', x: p[0], y: p[1] - midY(f), z: p[2], yaw: ang, timer: 0, lungeT: 0, didHit: false, gait: 2.2, walked: 0, rear: 0 };
-          if (predAtkCd <= 0) { playSfx('growl'); predAtkCd = 0.65; }
+          if (predAtkCd <= 0) { playSfx('growl', 2, p); predAtkCd = 0.65; }
         };
         framePets(dt, (foe, n, p) => {
-          const f = foe.wild, m = f || foe; m.hp = max(0, m.hp - strike(m, n, FAUNA[p.kind].atk).dmg); playSfx('bite');
+          const f = foe.wild, m = f || foe; m.hp = max(0, m.hp - strike(m, n, FAUNA[p.kind].atk).dmg); playSfx('bite', 1.2, [p.x, p.y + 0.5, p.z]);
           if (f) { turnOn(f, p, 5); if (m.fx) hurting.set(f, foe.ch); if (m.hp <= 0) killFauna(foe.ch, f); } else { m.aggro ||= !m.raid; turnOn(m, p, 3); if (m.hp <= 0) killDynMob(m); }
           if (m.hp <= 0) { foe.dead = true; pets.won(p); }
         });
@@ -4930,7 +4947,7 @@ async function boot() {
               ai.state = 'lunge';
               ai.timer = 0.42;
               ai.didHit = false;
-              playSfx('bite');
+              playSfx('bite', 1.3, [ai.x, ai.y + 0.6, ai.z]);
             }
           } else if (ai.state === 'lunge') {
             ai.timer -= dt;
@@ -5063,6 +5080,7 @@ async function boot() {
             F[GND] = lhSafe;
           }
         }
+        frameSteps(dt);
         const submerged = !F[WALK] && !sailingRaft && !dev.fly && F[CY] <= swellY(F[CX], F[CZ], F[TIME]) + 0.05;
         if (wadeWas > 0.25 || F[CY] < 1) cure(player.state, ['burn']); // water puts you out
         player.tick(dt, {
