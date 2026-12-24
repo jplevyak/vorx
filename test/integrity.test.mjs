@@ -54,7 +54,7 @@ import { CHANCES, GOOD, JUNK, MAX_FLOTSAM, TIDE, createFlotsam, mapPiece, meshCr
 import { isMachine, meshMachine, meshRuin, meshSanctumForge } from '../src/world/machines.js';
 import { caveCuts, caveD, cavesNear, inCave } from '../src/world/caves.js';
 import { STEEP, upCliff } from '../src/world/relief.js';
-import { allDungeonChests, unevenness, buildDungeonInChunk, partHolders, getDungeonSites, isInsideDungeon } from '../src/world/dungeons.js';
+import { mazeOf, mazeStep, mazeStruck, mazeWay, allDungeonChests, unevenness, buildDungeonInChunk, partHolders, getDungeonSites, isInsideDungeon } from '../src/world/dungeons.js';
 import { BUILD_PAGES } from '../src/ui/hud.js';
 import { GIANT, LANDMARKS, allPlaces, ashore, berth, chestsNear, fromPlace, partNearest, mastOf as isleMast, onPlace, placeById, placeD, placesNear } from '../src/world/places.js';
 import { PLACE_MESHES } from '../src/world/placemesh.js';
@@ -2901,5 +2901,33 @@ describe('the third ring between the shore and the capitals', async () => {
       const f = createFlotsam({ landH, clear: () => false, wrecks: chestsNear }); f.update([s.x, box.box.y, s.z]); const got = f.take(f.all.get(box.id)); assert.equal(got.chart, s.civ); assert.ok(cityOf(got.chart)); assert.ok(!got.map); for (const [id, n] of got.items) assert.ok(ITEMS[id] && n > 0, id);
       const has = Object.fromEntries(got.items); if (s.civ === 'south') for (const [id, n] of Object.entries(Q.FEED)) assert.ok(has[id] >= n * 2); if (s.civ === 'east') assert.ok(has.spirit_dew >= Q.WATER.dew * 2); if (s.civ === 'west') assert.ok(has.mana_shard >= 8);
     }
+  });
+});
+
+describe('the walls of a dungeon', () => {
+  const sites = getDungeonSites(), mids = (s) => { const M = mazeOf(s), l = []; for (let j = 0; j < M.N; j++) for (let i = 0; i < M.N; i++) l.push([M.ox + (i + 0.5) * M.cs, M.oz + (j + 0.5) * M.cs]); return l; };
+  it('stand where they are drawn, and stop a body and a shot, but not what goes over them', () => {
+    for (const s of sites.filter((_, k) => k % 5 === 0)) {
+      const out = { dungeonWalls: [], dungeonPillars: [], sanctumForges: [[], [], [], []], nodes: [], solitarySpawns: [], addBox() {} }; buildDungeonInChunk({ X0: s.x - 5, Z0: s.z - 5, X1: s.x + 5, Z1: s.z + 5, ...out }); assert.ok(out.dungeonWalls.length > 100);
+      for (let k = 0; k < out.dungeonWalls.length; k += 12) {
+        const [x, wy, z] = out.dungeonWalls.slice(k), turned = Math.abs(out.dungeonWalls[k + 5]) > 0.5, a = turned ? [x - 1.2, z] : [x, z - 1.2], b = turned ? [x + 1.2, z] : [x, z + 1.2], y = wy + 2;
+        assert.ok(mazeStruck(a[0], y, a[1], b[0], y, b[1]) !== null, s.siteId); assert.equal(mazeStruck(a[0], wy + 4, a[1], b[0], wy + 4, b[1]), null);
+        let p = a; for (let q = 0; q < 40; q++) p = mazeStep(p[0], p[1], p[0] + (turned ? 0.3 : 0), p[1] + (turned ? 0 : 0.3), 0.6); assert.ok(turned ? p[0] < x - 0.9 : p[1] < z - 0.9, 'walked through');
+      }
+    }
+    assert.equal(mazeStruck(0, 9, 0, 5, 9, 5), null); assert.deepEqual(mazeStep(0, 0, 1, 1, 0.6), [1, 1]); assert.equal(mazeWay(0, 0, 9, 9), null);
+  });
+  it('can be gone round: from every cell to the middle, and from outside to every cell', () => {
+    for (const s of sites) {
+      const half = s.gridN * 2, walk = (from, to) => { let p = [...from]; for (let k = 0; k < 2500; k++) { const w = mazeWay(...p, ...to); if (!w) return true; const dx = w[0] - p[0], dz = w[1] - p[1], d = Math.hypot(dx, dz) || 1; p = mazeStep(...p, p[0] + dx / d * 0.2, p[1] + dz / d * 0.2, 0.75); } return false; };
+      const cells = mids(s); for (const [k, c] of cells.entries()) if (k % 3 === 0 || k === cells.length - 1) { assert.ok(walk(c, [s.x, s.z]), `${s.siteId} from cell ${k}`); assert.ok(walk([s.x + 2, s.z + half + 9], c), `${s.siteId} to cell ${k}`); }
+    }
+  });
+  it('hide you from its keepers, who come round for you once roused', () => {
+    const s = sites.find((q) => q.ring === 3 && q.civ === 'north'), M = mazeOf(s), got = [], player = { ...createPlayer(), takeDamage: (n) => { got.push(n); return n; } }, y = (x, z) => landH(x, z) + 1.7;
+    const [px, pz] = mids(s).find(([x, z]) => mazeStruck(x, y(x, z), z, s.x + 3, y(s.x + 3, s.z), s.z) !== null && Math.hypot(x - s.x, z - s.z) > 9 && Math.hypot(x - s.x, z - s.z) < 16);
+    const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player, playSfx() {}, onDamageFlash() {} }), m = ai.spawnDynMob('scrap_jack', s.x + 3, s.z, 3, null, 0); let t = 0;
+    const run = (secs, until = () => false) => { for (let k = 0; k < secs * 30 && !until(); k++) { t += 1 / 30; const was = [m.x, m.z]; ai.tick({ dt: 1 / 30, tNow: t, px, py: y(px, pz), pz, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (i, j) => `${i},${j}` }); assert.equal(mazeStruck(was[0], y(...was), was[1], m.x, y(m.x, m.z), m.z), null, 'through a wall'); } };
+    run(1); assert.ok(!m.aggro && !got.length, 'it saw through the wall'); m.aggro = true; run(40, () => got.length > 0); assert.ok(got.length > 0, 'it never came'); assert.ok(M.ways.size > 0);
   });
 });

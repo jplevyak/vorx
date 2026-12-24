@@ -1,7 +1,7 @@
 // ============================================================================
 // Procedural Civilization-Tier Dungeons, Building Complexes & Mazes
 // ============================================================================
-import { abs, cos, floor, hypot, max, mix, PI, qAxis, round, sin } from '../engine/math.js';
+import { abs, cos, floor, hypot, max, min, mix, PI, qAxis, round, sin } from '../engine/math.js';
 import { cityAt } from './cities.js';
 import { rawH as landH, WORLD_SEED } from './terrain.js';
 import { RING_R } from './rings.js';
@@ -151,6 +151,110 @@ export function isInsideDungeon(x, z, pad = 3.0) {
   return onPlace(x, z, pad) || !!cityAt(x, z, pad); // nor where a harbour, a landmark or a capital stands
 }
 
+// The maze of a complex: hWalls[row][col] on the north side of a cell, vWalls[row][col] on its west side, 1 where one stands
+export function mazeOf(site) {
+  if (site.maze) return site.maze;
+  const N = site.gridN, mid = floor(N / 2);
+  // 1) Recursive backtracker maze on N x N grid (horizontal & vertical walls)
+  const hWalls = Array.from({ length: N + 1 }, () => new Uint8Array(N).fill(1));
+  const vWalls = Array.from({ length: N }, () => new Uint8Array(N + 1).fill(1));
+  const vis = Array.from({ length: N }, () => new Uint8Array(N));
+  const rng = makeRng((site.x * 73856093 ^ site.z * 19349663 ^ site.ring * 83492791) | 0);
+
+  const stack = [[mid, 0]]; // Start carving from the south entrance so path to center is always guaranteed
+  vis[0][mid] = 1;
+  while (stack.length) {
+    const [cx, cz] = stack[stack.length - 1];
+    const dirs = [];
+    if (cx > 0 && !vis[cz][cx - 1]) dirs.push([-1, 0]);
+    if (cx < N - 1 && !vis[cz][cx + 1]) dirs.push([1, 0]);
+    if (cz > 0 && !vis[cz - 1][cx]) dirs.push([0, -1]);
+    if (cz < N - 1 && !vis[cz + 1][cx]) dirs.push([0, 1]);
+    if (!dirs.length) { stack.pop(); continue; }
+    const [dx, dz] = dirs[floor(rng() * dirs.length)];
+    const nx = cx + dx, nz = cz + dz;
+    if (dx === 1) vWalls[cz][cx + 1] = 0;
+    else if (dx === -1) vWalls[cz][cx] = 0;
+    else if (dz === 1) hWalls[cz + 1][cx] = 0;
+    else if (dz === -1) hWalls[cz][cx] = 0;
+    vis[nz][nx] = 1;
+    stack.push([nx, nz]);
+  }
+
+  // Open entrance gate on perimeter (south side center) and clear central 3x3 (or 1x1 for R1) Sanctum Room
+  hWalls[0][mid] = 0;
+  const roomR = site.ring >= 2 ? 1 : 0;
+  for (let rz = mid - roomR; rz <= mid + roomR; rz++) {
+    for (let rx = mid - roomR; rx <= mid + roomR; rx++) {
+      if (rx < mid + roomR) vWalls[rz][rx + 1] = 0;
+      if (rz < mid + roomR) hWalls[rz + 1][rx] = 0;
+    }
+  }
+  // Add 2 extra loops in Ring 2–3 complexes so combat movement inside has flanking paths
+  for (let k = 0; k < site.ring + 1; k++) {
+    const rx = 1 + floor(rng() * max(1, N - 2));
+    const rz = 1 + floor(rng() * max(1, N - 2));
+    if (rng() < 0.5) hWalls[rz][rx] = 0; else vWalls[rz][rx] = 0;
+  }
+  return (site.maze = { hWalls, vWalls, N, cs: site.cellSize, ox: site.x - N * site.cellSize / 2, oz: site.z - N * site.cellSize / 2, tops: new Map(), ways: new Map() });
+}
+
+// ---------------------------------------------------------------- its walls, for those who walk, look and shoot in it
+const THICK = 0.34, TALL = 2.85; // half of a wall's thickness, and how far it stands above the ground at its middle
+// the complex that a line from a to b may cross
+function mazeBy(ax, az, bx, bz) {
+  const mx = (ax + bx) / 2, mz = (az + bz) / 2, d = hypot(bx - ax, bz - az) / 2;
+  for (const s of getDungeonSites()) { const half = s.gridN * s.cellSize / 2 + 1.5; if (abs(mx - s.x) < half + d && abs(mz - s.z) < half + d) return mazeOf(s); }
+  return null;
+}
+function topOf(M, vert, row, col) {
+  const k = (vert ? 1000 : 0) + row * 20 + col; let y = M.tops.get(k);
+  if (y === undefined) M.tops.set(k, y = landH(M.ox + (vert ? col : col + 0.5) * M.cs, M.oz + (vert ? row + 0.5 : row) * M.cs) + TALL);
+  return y;
+}
+function inWall(M, x, y, z) {
+  const u = (x - M.ox) / M.cs, v = (z - M.oz) / M.cs, i = floor(u), j = floor(v), a = round(u), b = round(v), e = THICK / M.cs;
+  if (abs(u - a) < e && a >= 0 && a <= M.N && j >= 0 && j < M.N && M.vWalls[j][a] && y < topOf(M, true, j, a)) return true;
+  return abs(v - b) < e && b >= 0 && b <= M.N && i >= 0 && i < M.N && !!M.hWalls[b][i] && y < topOf(M, false, b, i);
+}
+// how far along the way from a to b, 0 to 1, a wall stands; null if none does
+export function mazeStruck(ax, ay, az, bx, by, bz) {
+  const M = mazeBy(ax, az, bx, bz); if (!M) return null; const n = max(1, Math.ceil(hypot(bx - ax, by - ay, bz - az) / 0.2));
+  for (let k = 1; k <= n; k++) { const t = k / n; if (inWall(M, mix(ax, bx, t), mix(ay, by, t), mix(az, bz, t))) return t; }
+  return null;
+}
+// a step from ox, oz for one of radius r: it slides along the walls. Returns [x, z]
+export function mazeStep(ox, oz, x, z, r) {
+  const M = mazeBy(ox, oz, x, z); if (!M) return [x, z]; const { cs } = M;
+  for (let pass = 0; pass < 2; pass++) {
+    const u = (x - M.ox) / cs, v = (z - M.oz) / cs, a = round(u), b = round(v), walls = [];
+    for (const j of [floor(v) - 1, floor(v), floor(v) + 1]) if (a >= 0 && a <= M.N && j >= 0 && j < M.N && M.vWalls[j][a]) walls.push([M.ox + a * cs, M.oz + (j + 0.5) * cs, THICK, cs / 2]);
+    for (const i of [floor(u) - 1, floor(u), floor(u) + 1]) if (b >= 0 && b <= M.N && i >= 0 && i < M.N && M.hWalls[b][i]) walls.push([M.ox + (i + 0.5) * cs, M.oz + b * cs, cs / 2, THICK]);
+    for (const [cx, cz, hx, hz] of walls) {
+      const dx = x - cx, dz = z - cz, qx = max(-hx, min(hx, dx)), qz = max(-hz, min(hz, dz)), ex = dx - qx, ez = dz - qz, d = hypot(ex, ez);
+      if (d >= r) continue;
+      if (d > 1e-6) { x = cx + qx + ex / d * r; z = cz + qz + ez / d * r; } else if (hx < hz) x = cx + (ox < cx ? -1 : 1) * (hx + r); else z = cz + (oz < cz ? -1 : 1) * (hz + r); // out on the side it came from
+    }
+  }
+  return [x, z];
+}
+// Where to go next from x, z to reach tx, tz when a wall is in between: through the next opening on the shortest way, round the outside if need be.
+// null when both are in one cell, or no complex is there
+export function mazeWay(x, z, tx, tz) {
+  const M = mazeBy(x, z, tx, tz); if (!M) return null; const { N, cs } = M, W = N + 2; // the cells, with a ring of open ground about them
+  const cell = (px, pz) => [max(-1, min(N, floor((px - M.ox) / cs))), max(-1, min(N, floor((pz - M.oz) / cs)))], id = (i, j) => (j + 1) * W + i + 1;
+  const open = (i, j, di, dj) => { const n = i + di, m = j + dj; if (n < -1 || m < -1 || n > N || m > N) return false; return di ? j < 0 || j >= N || !M.vWalls[j][max(i, n)] : i < 0 || i >= N || !M.hWalls[max(j, m)][i]; };
+  const [ti, tj] = cell(tx, tz), [i, j] = cell(x, z), to = id(ti, tj); if (to === id(i, j)) return null;
+  let far = M.ways.get(to); // steps to there from every cell
+  if (!far) {
+    M.ways.set(to, far = new Int16Array(W * W).fill(-1)); far[to] = 0;
+    for (let q = [[ti, tj]], k = 0; k < q.length; k++) { const [a, b] = q[k]; for (const [di, dj] of STEPS) if (open(a, b, di, dj) && far[id(a + di, b + dj)] < 0) { far[id(a + di, b + dj)] = far[id(a, b)] + 1; q.push([a + di, b + dj]); } }
+  }
+  const here = far[id(i, j)], way = STEPS.find(([di, dj]) => open(i, j, di, dj) && far[id(i + di, j + dj)] === here - 1); if (here < 0 || !way) return null;
+  const mx = M.ox + (i + 0.5 + way[0] * 0.7) * cs, mz = M.oz + (j + 0.5 + way[1] * 0.7) * cs; return [mx, mz]; // a little past the middle of the opening
+}
+const STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
 // Generate a deterministic maze + central sanctum chamber for any dungeon site overlapping this chunk
 export function buildDungeonInChunk({
   X0, Z0, X1, Z1, dungeonWalls, dungeonPillars, sanctumForges, nodes, solitarySpawns, addBox,
@@ -170,47 +274,7 @@ export function buildDungeonInChunk({
     const wallMat = site.civ === 'north' || site.civ === 'south' ? 18 : 17;
     const wallSeed = site.civ === 'south' || site.civ === 'east' ? 0.88 : 0.42;
 
-    // 1) Recursive backtracker maze on N x N grid (horizontal & vertical walls)
-    const hWalls = Array.from({ length: N + 1 }, () => new Uint8Array(N).fill(1));
-    const vWalls = Array.from({ length: N }, () => new Uint8Array(N + 1).fill(1));
-    const vis = Array.from({ length: N }, () => new Uint8Array(N));
-    const rng = makeRng((site.x * 73856093 ^ site.z * 19349663 ^ site.ring * 83492791) | 0);
-
-    const stack = [[mid, 0]]; // Start carving from the south entrance so path to center is always guaranteed
-    vis[0][mid] = 1;
-    while (stack.length) {
-      const [cx, cz] = stack[stack.length - 1];
-      const dirs = [];
-      if (cx > 0 && !vis[cz][cx - 1]) dirs.push([-1, 0]);
-      if (cx < N - 1 && !vis[cz][cx + 1]) dirs.push([1, 0]);
-      if (cz > 0 && !vis[cz - 1][cx]) dirs.push([0, -1]);
-      if (cz < N - 1 && !vis[cz + 1][cx]) dirs.push([0, 1]);
-      if (!dirs.length) { stack.pop(); continue; }
-      const [dx, dz] = dirs[floor(rng() * dirs.length)];
-      const nx = cx + dx, nz = cz + dz;
-      if (dx === 1) vWalls[cz][cx + 1] = 0;
-      else if (dx === -1) vWalls[cz][cx] = 0;
-      else if (dz === 1) hWalls[cz + 1][cx] = 0;
-      else if (dz === -1) hWalls[cz][cx] = 0;
-      vis[nz][nx] = 1;
-      stack.push([nx, nz]);
-    }
-
-    // Open entrance gate on perimeter (south side center) and clear central 3x3 (or 1x1 for R1) Sanctum Room
-    hWalls[0][mid] = 0;
-    const roomR = site.ring >= 2 ? 1 : 0;
-    for (let rz = mid - roomR; rz <= mid + roomR; rz++) {
-      for (let rx = mid - roomR; rx <= mid + roomR; rx++) {
-        if (rx < mid + roomR) vWalls[rz][rx + 1] = 0;
-        if (rz < mid + roomR) hWalls[rz + 1][rx] = 0;
-      }
-    }
-    // Add 2 extra loops in Ring 2–3 complexes so combat movement inside has flanking paths
-    for (let k = 0; k < site.ring + 1; k++) {
-      const rx = 1 + floor(rng() * max(1, N - 2));
-      const rz = 1 + floor(rng() * max(1, N - 2));
-      if (rng() < 0.5) hWalls[rz][rx] = 0; else vWalls[rz][rx] = 0;
-    }
+    const { hWalls, vWalls } = mazeOf(site);
 
     // Helper to place a wall segment adapted to local terrain height + solid box collider
     const qX = qAxis(0, 1, 0, 0);
@@ -300,4 +364,4 @@ export function buildDungeonInChunk({
     if (site.ring === 3) HALLS[site.civ].forEach((mobId, k) => { const [u, v] = [[-3, -3], [3, -2], [-2, 3]][k]; solitarySpawns.push({ id: `sg:${site.siteId}:${k + 2}`, mobId, x: fx + u * cs, z: fz + v * cs, ring: 3, spawned: false }); });
   }
 }
-const HALLS = { north: ['fission_husk', 'arc_welder', 'mortar_crab'], south: ['glass_mantis', 'corona_drone', 'aegis_drone'], west: ['grave_caller', 'void_reaver', 'hex_lantern'], east: ['burst_pod', 'choir_bloom', 'bramble_lynx'] };
+const HALLS = { north: ['fission_husk', 'arc_welder', 'boiler_ram'], south: ['glass_mantis', 'corona_drone', 'beam_lancer'], west: ['grave_caller', 'void_reaver', 'hex_lantern'], east: ['burst_pod', 'choir_bloom', 'bramble_lynx'] };

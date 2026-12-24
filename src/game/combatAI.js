@@ -13,6 +13,7 @@ import { ITEMS } from './items.js';
 import { SHIELD, shieldOf, turnTo, unveiled } from './conquest.js';
 import { SIEGE, between, stopAt } from './siege.js';
 import { cityAt, cityBars, cityStep } from '../world/cities.js';
+import { mazeStep, mazeStruck, mazeWay } from '../world/dungeons.js';
 import { quarry } from './pets.js';
 import { target } from './raids.js';
 import { DMG_TYPE_META } from './damage.js';
@@ -47,10 +48,16 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
   function go(m, x, z) {
     const ox = m.x, oz = m.z; if (m.still) return; walkTo(m, x, z); m.stopped = null;
     const c = cityAt(ox, oz, 2); if (c) cityStep(c, m, ox, oz, min(0.75, m.r * 0.7), gates(c));
+    [m.x, m.z] = mazeStep(ox, oz, m.x, m.z, min(0.75, m.r * 0.7));
     const list = buildings(); if (list.length) [m.x, m.z, m.stopped] = stopAt(list, ox, m.y, oz, m.x, m.z, min(0.8, m.r * 0.7));
   }
-  // the walls of a capital: nobody sees, strikes or shoots through them, nor beats them down
-  const barred = (ax, ay, az, bx, by, bz) => { const c = cityAt(ax, az, 2) || cityAt(bx, bz, 2); return !!c && cityBars(c, ax, ay, az, bx, by, bz, gates(c)); };
+  // round by the passages of a dungeon, when its walls stand between it and there: true if it went
+  function roundTo(m, x, y, z, dt) {
+    if (mazeStruck(m.x, m.y + 1.2, m.z, x, y, z) === null) return false; const w = mazeWay(m.x, m.z, x, z); if (!w) return false;
+    const ex = w[0] - m.x, ez = w[1] - m.z, d = hypot(ex, ez) || 1; m.yaw = atan2(ex, ez); go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt); return true;
+  }
+  // the walls of a capital or a dungeon: nobody sees, strikes or shoots through them, nor beats them down
+  const barred = (ax, ay, az, bx, by, bz) => { const c = cityAt(ax, az, 2) || cityAt(bx, bz, 2); return (!!c && cityBars(c, ax, ay, az, bx, by, bz, gates(c))) || mazeStruck(ax, ay, az, bx, by, bz) !== null; };
   const bash = (m, b) => { if (m.special === 'bursts') { onBatter(b, m.dmg * SIEGE * 2, 'acid', m.name); m.fuse = 0; return; } onBatter(b, m.dmg * (m.role === 'brute' || m.special ? SIEGE : 1), m.atk, m.name); playSfx('build', 1.6, [m.x, m.y + 1, m.z]); m.atkT = m.cd; m.swingT = m.swingDur = 0.42; };
   const shelter = (m, px, py, pz) => { const list = buildings(); return list.length ? between(list, m.x, m.y + 1.2, m.z, px, py - 0.3, pz) : null; };
 
@@ -255,10 +262,11 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           onDamageFlash(1.0); playSfx('hurt');
         }
       } else if (quarry(m, m.x, m.z, dt, 7)) { // turned on the animal that bit it (pets.js)
-        const ex = m.foe.x - m.x, ez = m.foe.z - m.z, d = hypot(ex, ez) || 1; m.yaw = atan2(ex, ez);
-        if (d > 1.6) go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt);
-        if (m.atkT <= 0 && d < 2.8) { onPet(m.foe, m.dmg, m); m.atkT = m.cd; m.swingT = m.swingDur = 0.42; }
+        const ex = m.foe.x - m.x, ez = m.foe.z - m.z, d = hypot(ex, ez) || 1, about = roundTo(m, m.foe.x, m.y + 0.8, m.foe.z, dt); if (!about) m.yaw = atan2(ex, ez);
+        if (d > 1.6 && !about) go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt);
+        if (m.atkT <= 0 && d < 2.8 && !about) { onPet(m.foe, m.dmg, m); m.atkT = m.cd; m.swingT = m.swingDur = 0.42; }
       } else if (m.special && !(m.stun > 0) && trick(m, dt, px, py, pz, canAggro, tNow)) { // busy with it
+      } else if (m.aggro && dP > 0.1 && roundTo(m, px, py, pz, dt)) { // it comes round by the passages
       } else if (m.aggro && dP > 0.1) {
         const nx = dxP / dP, nz = dzP / dP;
         const tx = -nz * (m.strafeDir || 1), tz = nx * (m.strafeDir || 1);
@@ -364,7 +372,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       if (m.raid && !m.aggro && !(m.foeT > 0) && m.role !== 'swoop') { // raids.js: at the nearest of the walls
         if ((m.seekT = (m.seekT || 0) - dt) <= 0 || !buildings().includes(m.prey)) { m.seekT = 2; m.prey = target(buildings(), m.raid, m.x, m.z); }
         const b = m.prey, ex = b ? b.x - m.x : 0, ez = b ? b.z - m.z : 0, d = hypot(ex, ez) || 1;
-        if (b) {
+        if (b && !roundTo(m, b.x, m.y + 1.2, b.z, dt)) {
           m.yaw = atan2(ex, ez); m.stopped = null;
           if (d > 1.3) go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt);
           if (m.atkT <= 0 && (m.stopped || d < 2.4)) bash(m, m.stopped || b);

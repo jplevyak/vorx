@@ -89,7 +89,7 @@ import { oilHit } from './game/oils.js';
 import { cure, paceOf, strike, tickStatus } from './game/status.js';
 import { ITEMS, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
 import { MOB_DEFS, SPAWNER_DEFS } from './game/encounters.js';
-import { getDungeonSites, findNearestDungeon } from './world/dungeons.js';
+import { getDungeonSites, findNearestDungeon, mazeStruck } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectHome, insectMood } from './world/insects.js';
 import { BOATS, SAILS, boatQ, boomAt, driveBoat, packSail, hullPoints, onBoat, stepBoat } from './game/boats.js';
@@ -3350,6 +3350,7 @@ async function boot() {
     }
     const stone = cityAim(ox, oy, oz, dx, dy, dz, min(bestT, maxDist)); // nothing is reached through a city's walls
     if (stone) { bestT = stone.t; best = stone.part ? { chunk: null, node: cityNode(hereCity, stone.part), dist: stone.t } : null; }
+    { const far = min(bestT, faunaDist), k = mazeStruck(ox, oy, oz, ox + dx * far, oy + dy * far, oz + dz * far); if (k !== null && k * far < bestT - 0.1) { bestT = k * far; best = null; } } // nor through a dungeon's
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if ((sailingRaft && b === sailingRaft) || (drivingTank && b === drivingTank)) continue;
@@ -4981,7 +4982,7 @@ async function boot() {
           const bird = flocks.onLine([b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt], [b.x, b.y, b.z], 0.34);
           if (bird) { shotBird(bird); bolts.splice(i, 1); continue; }
           const struck = hereCity && cityStruck(hereCity, b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt, b.x, b.y, b.z, gatesOf(hereCity)); if (struck) [b.x, b.y, b.z] = struck;
-          let hit = !!struck || b.life <= 0 || rockD(b.x, b.y, b.z) > 0;
+          let hit = !!struck || mazeStruck(b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt, b.x, b.y, b.z) !== null || b.life <= 0 || rockD(b.x, b.y, b.z) > 0;
           if (hit) flocks.startle(b.x, b.y, b.z, 5);
           if (struck) hitGate(cityPartAt(b.x, b.y, b.z), b.dmg, b.dmgType || 'pierce');
           const bType = b.dmgType || 'pierce';
