@@ -22,7 +22,7 @@ import { NIP, PREY, alarm, hurtPrey, loopYaw, newPrey, noise, posePrey, preyDama
 import { FAR as SIGHT, GIANT, MAST, allMasts, ashore, berth, chestsNear, partNearest, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
 import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
 import { BEAM_Y, inLight, standsAt, trace } from './world/beams.js';
-import { HALF as CITY_HALF, KINDS as CITY_PARTS, cityAt, cityBars, cityD, cityStruck, cityOf, cityParts, cityRoof, citiesNear, isBelow, outOf, partOf } from './world/cities.js';
+import { HALF as CITY_HALF, KINDS as CITY_PARTS, cityAt, cityBars, cityD, cityStep, cityStruck, cityOf, cityParts, cityRoof, citiesNear, isBelow, outOf, partOf } from './world/cities.js';
 import { createCityDraw, sphereSeen } from './world/citydraw.js';
 import { BURNS_ROOT, CORD, ELDER, HEALED, ROOTS, WATER as DRAWN, burrow, chorus, cutKnot, stepElder, DARK, FLAME, LAMPS, LORDS, MISCALLED, SPOILS, freshWar, getsUp, inLamp, known, ringAt, shroud, speakName, stepKeeper, turnRing, wardOf, holds, FEED, SUN as GLASS, VENT, batterGate, sear, shieldOf, stepHeliarch, sunStrikes, isOpen, scald, standGuard, stepMarshal, takeWard, turnTo, undone } from './game/conquest.js';
 import { lightAt } from './world/sunlight.js';
@@ -89,7 +89,7 @@ import { oilHit } from './game/oils.js';
 import { cure, paceOf, strike, tickStatus } from './game/status.js';
 import { ITEMS, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
 import { MOB_DEFS, SPAWNER_DEFS } from './game/encounters.js';
-import { getDungeonSites, findNearestDungeon, mazeStruck } from './world/dungeons.js';
+import { getDungeonSites, findNearestDungeon, mazeStep, mazeStruck, mazeWay } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectHome, insectMood } from './world/insects.js';
 import { BOATS, SAILS, boatQ, boomAt, driveBoat, packSail, hullPoints, onBoat, stepBoat } from './game/boats.js';
@@ -3060,7 +3060,8 @@ async function boot() {
     for (const m of dynMobs) if (!m.dead && (m.aggro || m.raid) && m.role !== 'swoop') petFoes.push(m);
     for (const [ch, f] of nearPreds) if (hunting(f)) { const w = (f.asFoe ||= { r: 0.6, wild: f }); w.x = f.ai.x; w.z = f.ai.z; w.dead = f.dead; w.ch = ch; petFoes.push(w); }
     pets.step({ dt: min(dt, 0.05), x: F[CX], z: F[CZ], ashore: !!F[WALK] && !sailingRaft && footing(F[CX], F[CZ]) > 0.2, foes: petFoes, dry: petDry, ground: footing, bite,
-      stop: (x, y, z, nx, nz) => stopAt(buildings, x, y, z, nx, nz, 0.45) });
+      walled: (x, z, tx, tz) => mazeStruck(x, footing(x, z) + 0.8, z, tx, footing(tx, tz) + 0.8, tz) !== null, way: mazeWay,
+      stop: (x, y, z, nx, nz, p) => { const c = cityAt(x, z, 2), at = { x: nx, z: nz, round: p.round }; if (c) { cityStep(c, at, x, z, 0.45, gatesOf(c)); p.round = at.round; } return stopAt(buildings, x, y, z, ...mazeStep(x, z, at.x, at.z, 0.45), 0.45); } });
     for (const [i, p] of pets.list.entries()) posePet(p, petRows, i * 8);
     Q.writeBuffer(petBuf, 0, petRows, 0, pets.list.length * 8);
   }

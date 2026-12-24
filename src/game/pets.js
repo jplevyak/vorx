@@ -62,13 +62,14 @@ export function createPets(saved, rnd = Math.random) {
     export: () => list.filter((p) => p.mode !== 'leave').map(({ id, kind, name, x, y, z, yaw, sz, sd, hp, kills, fed, mode, post, down }) => ({ id, kind, name, x, y, z, yaw, sz, sd, hp, kills, fed, mode, post, down })),
 
     // e: dt; x, z: you; ashore: whether you are on land; foes: what is after you or yours [{ x, z, r, dead }]; dry(x, z): ground to stand on; ground(x, z): its height;
-    // stop(x, y, z, nx, nz): how far walls let it go, as [x, z]; bite(foe, damage, pet)
+    // stop(x, y, z, nx, nz, pet): how far walls let it go, as [x, z]; walled(x, z, tx, tz): whether one stands between; way(x, z, tx, tz): where to go first to get round it, or null; bite(foe, damage, pet)
     step(e) {
+      const { walled = () => false, way = () => null } = e;
       for (const [i, p] of list.entries()) {
         const T = TAME[p.kind], { dt } = e; p.fed = max(0, p.fed - dt);
         const dYou = hypot(e.x - p.x, e.z - p.z), heel = p.mode === 'follow';
         if (heel && e.ashore && !p.down && (dYou > 45 || p.stuck > 3)) { // it finds its own way round
-          for (let k = 0; k < 8; k++) { const a = i * 2 + k * TAU / 8, x = e.x + cos(a) * 3, z = e.z + sin(a) * 3; if (e.dry(x, z)) { p.x = x; p.z = z; p.foe = null; p.stuck = 0; break; } }
+          for (let k = 0; k < 8; k++) { const a = i * 2 + k * TAU / 8, x = e.x + cos(a) * 3, z = e.z + sin(a) * 3; if (e.dry(x, z) && !walled(e.x, e.z, x, z)) { p.x = x; p.z = z; p.foe = null; p.stuck = 0; break; } }
         }
         if (dYou > 130) { p.gone = p.mode === 'leave'; continue; } // out of sight it only waits
         p.cd = max(0, p.cd - dt); p.lunge = max(0, p.lunge - dt * 2.4); p.calm += dt; p.gait = 0; p.y = e.ground(p.x, p.z);
@@ -82,17 +83,18 @@ export function createPets(saved, rnd = Math.random) {
         if (p.foe) { tx = p.foe.x; tz = p.foe.z; gap = REACH * 0.7 + (p.foe.r || 0.5) * 0.5; speed = T.speed; }
         else if (away) speed = 6;
         else if (heel) { gap = 3 + i * 0.9; speed = dYou > 12 ? 11 : dYou > 6 ? 6.5 : 4; }
+        const shut = walled(p.x, p.z, tx, tz), by = shut ? way(p.x, p.z, tx, tz) : null; if (by) { [tx, tz] = by; gap = 0.2; }
         const dx = tx - p.x, dz = tz - p.z, d = hypot(dx, dz) || 1e-3;
         if (p.foe || d > gap) { const by = ((atan2(dz, dx) - p.yaw) % TAU + TAU + PI) % TAU - PI; p.yaw += clamp(by, -9 * dt, 9 * dt); }
-        if (p.foe && d < REACH + (p.foe.r || 0.5) && p.cd <= 0) { p.cd = T.cd; p.lunge = 1; p.calm = 0; e.bite(p.foe, Math.round(T.dmg * might(p)), p); }
+        if (p.foe && !shut && d < REACH + (p.foe.r || 0.5) && p.cd <= 0) { p.cd = T.cd; p.lunge = 1; p.calm = 0; e.bite(p.foe, Math.round(T.dmg * might(p)), p); }
         if (d <= gap) { p.stuck = 0; continue; }
         const go = min(speed * dt, d - gap); let went = 0;
         for (const s of [0, 0.7, -0.7, 1.4, -1.4]) {
           const a = atan2(dz, dx) + s, nx = p.x + cos(a) * go, nz = p.z + sin(a) * go; if (!e.dry(nx, nz)) continue;
-          const [sx, sz] = e.stop(p.x, p.y, p.z, nx, nz); went = hypot(sx - p.x, sz - p.z); p.x = sx; p.z = sz; if (went > go * 0.4) break;
+          const [sx, sz] = e.stop(p.x, p.y, p.z, nx, nz, p); went = hypot(sx - p.x, sz - p.z); p.x = sx; p.z = sz; if (went > go * 0.4) break;
         }
         p.gait = went > go * 0.2 ? (speed > 5 ? 2.2 : 1.1) : 0; p.y = e.ground(p.x, p.z);
-        p.stuck = heel && d > 6 && went < go * 0.4 ? p.stuck + dt : max(0, p.stuck - dt);
+        p.stuck = heel && dYou > 6 && went < go * 0.4 ? p.stuck + dt : max(0, p.stuck - dt);
       }
       if (list.some((p) => p.gone)) list = list.filter((p) => !p.gone);
     },

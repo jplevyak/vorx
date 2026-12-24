@@ -2930,4 +2930,13 @@ describe('the walls of a dungeon', () => {
     const run = (secs, until = () => false) => { for (let k = 0; k < secs * 30 && !until(); k++) { t += 1 / 30; const was = [m.x, m.z]; ai.tick({ dt: 1 / 30, tNow: t, px, py: y(px, pz), pz, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (i, j) => `${i},${j}` }); assert.equal(mazeStruck(was[0], y(...was), was[1], m.x, y(m.x, m.z), m.z), null, 'through a wall'); } };
     run(1); assert.ok(!m.aggro && !got.length, 'it saw through the wall'); m.aggro = true; run(40, () => got.length > 0); assert.ok(got.length > 0, 'it never came'); assert.ok(M.ways.size > 0);
   });
+  it('stop your animals too, cats included, who come round to you and bite nobody through them', () => {
+    const s = sites.find((q) => q.ring === 3 && q.civ === 'west'), y = (x, z) => landH(x, z) + 0.8, walled = (x, z, u, v) => mazeStruck(x, y(x, z), z, u, y(u, v), v) !== null, cells = mids(s);
+    for (const kind of ['wolf', 'leopard']) {
+      const pets = createPets(), p = pets.add({ id: kind, kind, hp: 20, maxHp: 85, ai: { yaw: 0 }, sz: 1, sd: 0.4 }, s.x + 3, landH(s.x + 3, s.z), s.z), you = cells.find(([x, z]) => walled(x, z, p.x, p.z) && Math.hypot(x - p.x, z - p.z) > 8), bit = [];
+      const step = (o) => pets.step({ dt: 1 / 30, x: you[0], z: you[1], ashore: true, foes: [], dry: () => true, ground: landH, walled, way: mazeWay, stop: (x, _, z, nx, nz) => mazeStep(x, z, nx, nz, 0.45), bite: () => bit.push(1), ...o });
+      let k = 0; for (; k < 1800 && (walled(p.x, p.z, ...you) || Math.hypot(p.x - you[0], p.z - you[1]) > 4); k++) { const was = [p.x, p.z]; step({}); assert.ok(!walled(...was, p.x, p.z), 'through a wall'); } assert.ok(k < 1800, `${kind} never came`);
+      const M = mazeOf(s); let foe; for (let j = 1; j < M.N && !foe; j++) for (let i = 0; i < M.N && !foe; i++) if (M.hWalls[j][i]) { const x = M.ox + (i + 0.5) * M.cs, z = M.oz + j * M.cs; p.x = x; p.z = z - 0.9; foe = { x, z: z + 0.9, r: 0.6, dead: false }; } p.fed = 500; p.foe = null; p.cd = 0; step({ foes: [foe], x: p.x, z: p.z }); assert.equal(p.foe, foe); assert.equal(bit.length, 0);
+    }
+  });
 });
