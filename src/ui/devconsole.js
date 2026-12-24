@@ -15,7 +15,7 @@ const CARDINALS = {
 
 const COMMANDS = [
   'help', 'tp', 'fly', 'noclip', 'speed', 'creative', 'god', 'heal',
-  'give', 'clearinv', 'time', 'wind', 'weather', 'lightning', 'burn', 'grow', 'birds', 'research', 'upgrade', 'augment', 'skill', 'reveal', 'capstones', 'resonance',
+  'give', 'clearinv', 'time', 'wind', 'weather', 'lightning', 'burn', 'grow', 'birds', 'critter', 'research', 'upgrade', 'augment', 'skill', 'reveal', 'capstones', 'resonance',
   'debug', 'inspect', 'biome', 'spawn', 'raid', 'save', 'clearbuildings', 'resetworld', 'clear',
 ];
 
@@ -68,7 +68,7 @@ export function createDevConsole(api) {
         case 'help':
           print('Movement: tp <x> <z> [y] | tp <N|S|E|W|NE|NW|SE|SW> [0..3] | fly | noclip | speed <mult>');
           print('Creative: creative | god | heal | hunger <0..100> | thirst <0..100> | give <item|mats|all> [qty] | clearinv [all]');
-          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | raid | weather [clear|fair|cloudy|overcast|rain|snow|storm|drystorm|fog|auto] | lightning [tree] | burn | grow [days] | birds <name> [metres] | crate [broken|find] | wreck | save | clearbuildings | resetworld [seed]');
+          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | raid | weather [clear|fair|cloudy|overcast|rain|snow|storm|drystorm|fog|auto] | lightning [tree] | burn | grow [days] | birds <name> [metres] | critter <fox|fennec|rat|frog|owl> [metres] | crate [broken|find] | wreck | save | clearbuildings | resetworld [seed]');
           print('Progress: research <all|t1..t4|reset> | upgrade <all|tunic|satchel|amulet|glider|reset>');
           print('Debug:    debug [on|off] | inspect | biome | spawn <mob|spawner> [0..2] | clear');
           break;
@@ -218,6 +218,12 @@ export function createDevConsole(api) {
         case 'burn':
           print(api.burn() || 'Look at a tree or a wooden building within 12 m.', 'ok');
           break;
+
+        case 'critter': {
+          const n = api.critter(args[0] || 'fox', Math.max(1, Number(args[1]) || 10));
+          if (n) print(`${n} ahead of you.`, 'ok'); else print('Usage: critter <fox|fennec|rat|frog|owl> [metres ahead]  (needs clear ground there; an owl needs a pine near by)', 'err');
+          break;
+        }
 
         case 'birds': {
           const n = api.birds(args[0] || 'gull', Math.max(2, Number(args[1]) || 14));

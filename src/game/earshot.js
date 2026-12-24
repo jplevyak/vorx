@@ -45,7 +45,7 @@ export const FRIGHT = { deer: 'snort', turkey: 'gobble' };
 export const HUNT = { wolf: 'growl', leopard: 'snarl', coconutCrab: 'chitter' };
 
 // step(dt, s) gives [[sound, loudness, [x, y, z]], ...]. s: { day: daylight 0..1, dawn, fair: 0 in rain and storm..1, cold: 0..1, indoors: under water or in a cave,
-// tree(), bird(), beast(kind, metres), frogs(): someone to do it, picked at random, or null; mobs: [{ fam, x, y, z, aggro, ... }] near by }
+// tree(), owl(), fox(), bird(), beast(kind, metres), frogs(): someone to do it, picked at random, or null; mobs: [{ fam, x, y, z, aggro, ... }] near by }
 export function createCallers(rnd = Math.random) {
   const rr = (a, b) => a + (b - a) * rnd(), due = {}, known = new WeakMap(); let reply = 0, hush = 0;
   const every = (what, dt, lo, hi) => { due[what] = (due[what] ?? rr(0, hi)) - dt; if (due[what] > 0) return false; due[what] = rr(lo, hi); return true; };
@@ -64,7 +64,8 @@ export function createCallers(rnd = Math.random) {
     if (day && every('cry', dt, 2.5, 8)) { const b = s.bird(); if (b) say(CRY[b.kind], 1, b.at); }
     if (day && every('gobble', dt, 12, 35)) say('gobble', 0.8, s.beast('turkey', 70));
     if (day && every('bleat', dt, 25, 70)) say('bleat', 0.6, s.beast('deer', 60));
-    if (dark && every('owl', dt, 18, 50)) say('owl', 1, s.tree());
+    if (dark && every('owl', dt, 18, 50)) say('owl', 1, s.owl());
+    if (dark && every('fox', dt, 30, 80)) say('foxbark', 1, s.fox());
     if (dark && s.cold < 0.5 && every('frog', dt, 0.4, 2.2)) say('frog', 1, s.frogs());
     if (dark && every('howl', dt, 35, 90)) { const at = s.beast('wolf', 230); say('howl', 1, at); reply = at && rnd() < 0.7 ? rr(1.6, 4.2) : 0; }
     if (reply > 0 && (reply -= dt) <= 0) say('howl', 0.8, s.beast('wolf', 260));

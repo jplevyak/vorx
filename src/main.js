@@ -49,10 +49,11 @@ import { meshBeltSeg, meshRuin, meshSanctumForge } from './world/machines.js';
 import { meshDungeon } from './world/masonry.js';
 import { meshCrawler } from './world/crawlers.js';
 import { meshReef } from './world/reefmesh.js';
-import { CREATURES, NESTS, meshCreature } from './world/creatures.js';
+import { CREATURES, CRITTERS, NESTS, meshCreature } from './world/creatures.js';
 import { meshSwimmer, FISH as FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA as TUNA_K, BARRACUDA, CHEVRON, SHARK as SHARK_K, DOLPHIN as DOLPHIN_K, GREAT_WHITE } from './world/fish.js';
 import { BIRDS, meshBird, meshTurkey } from './world/birds.js';
 import { createFlocks } from './world/flocks.js';
+import { MAX_CRITTERS, createCritters } from './game/critters.js';
 import { wreckD, wrecksNear } from './world/wrecks.js';
 import { cavesNear, inCave } from './world/caves.js';
 import { createFlotsam, mapPiece, meshCrate, wayTo } from './world/flotsam.js';
@@ -89,7 +90,7 @@ import { oilHit } from './game/oils.js';
 import { cure, paceOf, strike, tickStatus } from './game/status.js';
 import { ITEMS, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
 import { MOB_DEFS, SPAWNER_DEFS } from './game/encounters.js';
-import { getDungeonSites, findNearestDungeon, mazeStep, mazeStruck, mazeWay } from './world/dungeons.js';
+import { getDungeonSites, findNearestDungeon, mazeOf, mazeStep, mazeStruck, mazeWay } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectHome, insectMood } from './world/insects.js';
 import { BOATS, SAILS, boatQ, boomAt, driveBoat, packSail, hullPoints, onBoat, stepBoat } from './game/boats.js';
@@ -548,7 +549,8 @@ async function boot() {
       return any(l);
     },
     beast(kind, far) { const l = []; for (const ch of chunks.values()) for (const f of ch.fauna || []) if (f.kind === kind && !f.dead && !unseen(f) && hypot(f.ax - F[CX], f.az - F[CZ]) < far) l.push(f); const f = any(l), p = f && !(f.ai && HUNT[kind]) && faunaPos(f, F[TIME]); return p ? [p[0], p[1] + 0.4, p[2]] : null; },
-    frogs() { const p = ears?.pond; return p && [p[0] + (Math.random() - 0.5) * 9, p[1], p[2] + (Math.random() - 0.5) * 9]; },
+    frogs() { const q = critters.voice('frog', 45); if (q) return q; const p = ears?.pond; return p && [p[0] + (Math.random() - 0.5) * 9, p[1], p[2] + (Math.random() - 0.5) * 9]; },
+    owl() { return critters.voice('owl', 70) || this.tree(); }, fox() { return critters.voice('fox', 70); },
     mobs: callMobs,
   };
   let ears = null;
@@ -836,6 +838,51 @@ async function boot() {
   // birds that come down to feed. A spot is clear if nothing stands there
   const flocks = createFlocks({ landH, clear: (x, y, z) => !!chunkAt(x, z) && !isWet(x, z, 0.3) && standClear(x, y + 0.45, z) && !onPlace(x, z, 1) });
   const flockBuf = device.createBuffer({ size: flocks.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
+  // foxes, rats, frogs and owls (critters.js), and what they know of the country
+  const TIP = [11.9, 10.6, 8.7]; // how high the top of each pine is, at scale 1
+  const critters = createCritters({
+    say: (kind, loud, at) => playSfx(kind, loud, at), ready: (x, z) => !!chunkAt(x, z),
+    ground(x, z, q) {
+      if (q.fall) return groundUnder(x, z);
+      if (!chunkAt(x, z)) return null;
+      if (q.base !== null && q.base !== undefined) return wallD(x, q.base + 0.22, z) < -0.1 && wallD(x, q.base - 0.2, z) > 0 ? q.base : null; // on a storey of a capital
+      if (hereCity && cityAt(x, z)) return null;
+      const y = q.frog ? (standClear(x, landH(x, z) + 0.4, z) ? landH(x, z) : null) : preyGround(x, z);
+      return y === null || y < 0.4 || (q.x !== undefined && mazeStruck(q.x, q.y + 0.3, q.z, x, y + 0.3, z) !== null) ? null : y;
+    },
+    shore(x, z) { const w = waterAt(x, z, 2); return w && { level: w.level, o: w.o, still: hypot(w.vx, w.vz) < 0.4 }; },
+    perches(x, z, r) { const l = []; for (const c of chunksNear(x, z)) for (const n of c.nodes || []) if (n.bufKind === 'pines' && !n.dead && n.h > 5 && hypot(n.x - x, n.z - z) < r) l.push([n.x, n.y + TIP[n.variant] * n.h / 7.5, n.z]); return l; },
+    haunts(x, z, r) {
+      const l = [];
+      if (hereCity && cityAt(x, z)) { // about you, on the storey you are on
+        const i = floor(x / 26), j = floor(z / 26); let y = null; for (let d = 0; d < 4 && y === null; d += 0.04) if (wallD(x, F[CY] - EYE + 0.2 - d, z) > 0) y = F[CY] - EYE + 0.22 - d; if (y === null) return l;
+        for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) l.push({ key: `c${a},${b},${round(y / 4)}`, x: (a + 0.5) * 26, z: (b + 0.5) * 26, y, r: 8 }); return l;
+      }
+      for (const c of chunksNear(x, z)) for (const n of c.nodes || []) if (n.type === 'ruin' && hypot(n.x - x, n.z - z) < r) l.push({ key: n.id, x: n.x, z: n.z, r0: n.r * 0.8, r: n.r + 3.5, hole: [n.x, n.z, n.r * 0.75] });
+      for (const s of getDungeonSites()) if (hypot(s.x - x, s.z - z) < r + s.gridN * s.cellSize) { const { cs, ox, oz, N } = mazeOf(s); for (let j = 0; j < N; j++) for (let i = (j % 2); i < N; i += 2) { const px = ox + (i + 0.5) * cs, pz = oz + (j + 0.5) * cs; if (hypot(px - x, pz - z) < r) l.push({ key: `${s.siteId}:${i},${j}`, x: px, z: pz, r: cs * 0.35 }); } }
+      return l;
+    },
+    quarry(x, z, r, only) {
+      let best = null, far = r; for (const c of chunksNear(x, z)) for (const f of c.fauna || []) { if (f.kind !== 'rabbit' || f.dead || (only && f !== only) || unseen(f)) continue; const p = faunaPos(f, F[TIME]), d = hypot(p[0] - x, p[2] - z); if (d < far) { far = d; best = { f, x: p[0], z: p[2] }; } }
+      return best;
+    },
+    scare(f, q) { alarm(f, wake(f)); f.hunter = q; f.hunted = F[TIME] + 0.5; },
+    caught(f) { const p = faunaPos(f, F[TIME]), at = [p[0], p[1], p[2]], c = chunkAt(f.ax, f.az); if (!c?.fauna?.includes(f)) return; playSfx(PAIN.rabbit, 0.9, at); f.hp = 0; f.taken = true; removeNodeFromChunk(c, f); }, // another will be there when you come back
+  });
+  const critterBuf = device.createBuffer({ size: MAX_CRITTERS * 48, usage: BU.VERTEX | BU.COPY_DST });
+  const groundUnder = (x, z) => { let y = landH(x, z); if (hereCity) for (let d = 0; d < 12; d += 0.2) if (wallD(x, y + 6 - d, z) > 0) return y + 6.2 - d; return y; };
+  const critterSees = (x, y, z) => mazeStruck(F[CX], F[CY], F[CZ], x, y, z) === null && !(hereCity && cityStruck(hereCity, F[CX], F[CY], F[CZ], x, y + 0.15, z, gatesOf(hereCity)));
+  function frameCritters(dt) {
+    const { here } = weather, v = hypot(F[VX], F[VZ]);
+    critters.update(min(dt, 0.1), [F[CX], F[CY], F[CZ]], { t: F[TIME], day: dayTime, fair: here.storm < 0.5, cold: here.cold, threat: !dev.fly && !dev.noclip, loud: v < 1 ? 0.6 : v < 5.5 ? 1 : 1.5, sees: critterSees });
+    if (critters.pack()) Q.writeBuffer(critterBuf, 0, critters.data, 0, critters.count * 12);
+  }
+  // struck by hand or by a shot
+  function hitCritter(q, dmg) {
+    const at = [q.x, q.y + 0.2, q.z]; playSfx('flesh', 1, at); if (!critters.hurt(q, dmg, [F[CX], F[CY], F[CZ]])) { if (q.kind !== 'owl') playSfx(q.w.r > 0.2 ? 'yelp' : 'squeak', 0.9, at); player.setStatus(`${q.w.name}: ${ceil(q.hp)}/${q.w.hp} HP`, 1); return; }
+    const got = reward(q.w.drops, q.x, q.y, q.z); player.gainSkillXp('combat', 4); playSfx('drop', 0.6);
+    player.showLoot(got ? (got[0] === '✨' ? got : `Hunted ${q.w.name}: ${got}`) : 'Inventory full!'); hudUI.sync(); scheduleSave();
+  }
   const grazing = createGrazing((x, z) => chunksNear(x, z), (c, from, to) => Q.writeBuffer(c.grass.buf, from * GRASS_STRIDE, c.grass.data, from * GRASS_STRIDE, (to - from) * GRASS_STRIDE));
   // what the sea has left on the beaches
   const startFlotsam = (saved) => createFlotsam({ landH, saved, wrecks: (x, z, r) => [...wrecksNear(x, z, r), ...cavesNear(x, z, r), ...chestsNear(x, z, r), ...allMasts().filter((p) => hypot(p.x - x, p.z - z) <= r)], clear: (x, y, z) => (chunkAt(x, z) ? standClear(x, y, z) : null) });
@@ -1174,7 +1221,7 @@ async function boot() {
   function frameFlocks(dt) {
     const eye = [F[CX], F[CY], F[CZ]], { here } = weather, quiet = F[CY] > 0 ? hypot(F[VX], F[VZ]) : 0;
     flocks.update(min(dt, 0.1), F[TIME], eye, UB[63] > 0.2 && here.storm < 0.5 && here.rain < 0.6, quiet > 6.5 ? 1.5 : quiet > 0.5 ? 1 : 0.75);
-    grazing.update(dt, flocks.grounds());
+    grazing.update(dt, [...flocks.grounds(), ...critters.grounds()]);
     if (flocks.pack(eye, (LV > 1 ? 10 : 22) / det)) Q.writeBuffer(flockBuf, 0, flocks.data, 0, flocks.count * 8);
   }
   // where a bird on the wing is: number i of kind sp in a chunk's list; null if it has been shot
@@ -1818,6 +1865,7 @@ async function boot() {
       }
       return null;
     },
+    critter: (kind, d) => critters.call(kind, F[CX] + sin(F[YAW]) * d, F[CZ] - cos(F[YAW]) * d),
     birds: (name, d) => flocks.call(name, F[CX] + sin(F[YAW]) * d, F[CZ] - cos(F[YAW]) * d, d * 0.3),
     caves: () => cavesNear(F[CX], F[CZ], 1500).map((w) => ({ ...w, d: hypot(w.mouth[0] - F[CX], w.mouth[1] - F[CZ]), way: wayTo(w.mouth[0] - F[CX], w.mouth[1] - F[CZ]) })).sort((a, b) => a.d - b.d),
     wrecks: () => wrecksNear(F[CX], F[CZ], 1500).map((w) => ({ ...w, d: hypot(w.x - F[CX], w.z - F[CZ]), way: wayTo(w.x - F[CX], w.z - F[CZ]) })).sort((a, b) => a.d - b.d),
@@ -2073,6 +2121,7 @@ async function boot() {
     moth: (() => { const mm = meshMob('moth').build(); meshes.push(mm); return mm; })(),
     ...Object.fromEntries(CREATURES.map((k) => { const mm = meshCreature(k).build(); meshes.push(mm); return [k, mm]; })),
   };
+  const CRITTER_M = Object.fromEntries(CRITTERS.map((k) => { const cm = meshCreature(k).build(); meshes.push(cm); return [k, cm]; }));
   const BIRD_EXTRA = [3, 4, 5, 6, 7, 8, 9, 10, 11].map((k) => { const bm = meshBird(k).build(); meshes.push(bm); return bm; });
   const far = (m) => { const b = m.build(); meshes.push(b); return b; }; // the same animals for a distance
   const FAR = new Map([FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA_K, BARRACUDA, CHEVRON, SHARK_K, DOLPHIN_K].map((k) => [k, far(meshSwimmer(k, true))]));
@@ -2644,7 +2693,7 @@ async function boot() {
     for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16.gpu); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
     clouds.update(e, cloudFrame, weather, UB, 80);
     const wdt = min(F[TIME] - rainT, 0.1); rainT = F[TIME];
-    raining = frameRain(e, wdt); striking = frameStorm(wdt); frameSound(wdt); frameEars(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameFlotsam();
+    raining = frameRain(e, wdt); striking = frameStorm(wdt); frameSound(wdt); frameEars(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameCritters(wdt); frameFlotsam();
     Q.writeBuffer(ubo, 0, UB); frameCarcasses(wdt);
 
     flora.gather(vis.filter((c) => c.dist < 110 * 110), { x: cx, y: cy, z: cz, f: [fx, fy, fz], r: [rx, 0, rz], u: [ux, uy, uz], tx: TANH * asp, ty: TANH, det });
@@ -2697,6 +2746,7 @@ async function boot() {
     for (const c of vis) if (c.dungeonWalls?.n) { const dm = DUNGEON_M[c.dungeonOf][0]; r.setVertexBuffer(1, c.dungeonWalls.buf); r.drawIndexed(dm.ib.length, c.dungeonWalls.n, dm.i0, dm.v0, 0); }
     for (const c of vis) if (c.dungeonPillars?.n) { const dm = DUNGEON_M[c.dungeonOf][1]; r.setVertexBuffer(1, c.dungeonPillars.buf); r.drawIndexed(dm.ib.length, c.dungeonPillars.n, dm.i0, dm.v0, 0); }
     for (let k = 0; k < 4; k++) for (const c of vis) if (c.sanctumForges?.[k]?.n) { r.setVertexBuffer(1, c.sanctumForges[k].buf); r.drawIndexed(SANCTUM_M[k].ib.length, c.sanctumForges[k].n, SANCTUM_M[k].i0, SANCTUM_M[k].v0, 0); }
+    if (critters.count) { r.setVertexBuffer(1, critterBuf); for (const [k, first, n] of critters.draws) { const cm = CRITTER_M[k]; r.drawIndexed(cm.ib.length, n, cm.i0, cm.v0, first); } }
     for (const k of DYN_MOB_KEYS) if (dynMobBufs[k].n > 0) { const dm = DYN_MOB_M[k]; r.setVertexBuffer(1, dynMobBufs[k].buf); r.drawIndexed(dm.ib.length, dynMobBufs[k].n, dm.i0, dm.v0, 0); }
     for (let k = 0; k < NB_PIECES; k++) if (bBufs[k].n) { r.setVertexBuffer(1, bBufs[k].buf); r.drawIndexed(BMESH[k].ib.length, bBufs[k].n, BMESH[k].i0, BMESH[k].v0, 0); }
     for (const t of TIER_KEYS) if (tierBufs[t].n) { const lm = TIER_MESH[t]; r.setVertexBuffer(1, tierBufs[t].buf); r.drawIndexed(lm.ib.length, tierBufs[t].n, lm.i0, lm.v0, 0); }
@@ -2952,12 +3002,13 @@ async function boot() {
   const preyGround = (x, z) => { const c = chunkAt(x, z); if (!c || isWet(x, z, 0.3) || inOutcrop(x, z, 0.5) || hypot(landH(x + 0.5, z) - landH(x - 0.5, z), landH(x, z + 0.5) - landH(x, z - 0.5)) > STEEP) return null; const y = landH(x, z); return y < 0.4 || propDChunk(c, x, y + 0.5, z) > -0.12 || buildingsD(buildings, x, y + 0.5, z) > -0.2 ? null : y; };
   const HOME = [0, 0], preyEnv = { ground: preyGround, home: HOME, rnd: Math.random };
   function framePrey(dt, threat, bold) {
-    const e = preyEnv; e.px = F[CX]; e.pz = F[CZ]; e.pv = hypot(F[VX], F[VZ]); e.threat = threat; e.bold = bold;
+    const e = preyEnv, pv = hypot(F[VX], F[VZ]);
     for (const ch of chunksNear(F[CX], F[CZ])) for (const f of ch.fauna || []) {
       const P = PREY[f.kind]; if (!P || f.dead || unseen(f)) continue;
+      const fox = f.hunted > F[TIME] ? f.hunter : null; e.px = fox ? fox.x : F[CX]; e.pz = fox ? fox.z : F[CZ]; e.pv = fox ? 6 : pv; e.threat = threat || !!fox; e.bold = bold && !fox; // it runs from the fox, not from you
       e.dt = min(dt, 0.05) * paceOf(f);
       if (!f.ai) {
-        const lim = P.see * 1.25 + f.R; if (!threat || (f.ax - e.px) ** 2 + (f.az - e.pz) ** 2 > lim * lim) continue;
+        const lim = P.see * 1.25 + f.R; if (!e.threat || (f.ax - e.px) ** 2 + (f.az - e.pz) ** 2 > lim * lim) continue;
         const p = faunaPos(f, F[TIME]); if (hypot(p[0] - e.px, p[2] - e.pz) > P.see * noise(e.pv)) continue;
         wake(f);
       }
@@ -3313,6 +3364,10 @@ async function boot() {
       if (f) { bestT = f.at * far; best = { chunk: null, dist: bestT, node: { id: `bird${f.bird.seed}`, type: 'bird', name: f.bird.w.name, hp: 1, maxHp: 1, bird: f } }; }
     }
     {
+      const far = min(bestT, faunaDist), f = critters.onLine([ox, oy, oz], [ox + dx * far, oy + dy * far, oz + dz * far], 0.05);
+      if (f) { bestT = f.at * far; best = { chunk: null, dist: bestT, node: { id: `critter${f.q.seed}`, type: 'critter', name: f.q.w.name, hp: ceil(f.q.hp), maxHp: f.q.w.hp, critter: f.q } }; }
+    }
+    {
       const l = loot.onRay([ox, oy, oz], [dx, dy, dz], min(bestT, 4.5));
       if (l) { bestT = l.dist; best = { chunk: null, dist: l.dist, node: { id: l.c.id, type: 'loot', name: 'Glowing Chest', hp: 1, maxHp: 1, loot: l.c, hint: `[E] Take · fades in ${timeLeft(l.c)}` } }; }
     }
@@ -3462,7 +3517,7 @@ async function boot() {
     nd.dead = true;
     if (nd.type === 'dynMob') return;
     if (nd.type === 'tree') dropClimbers(ch, nd.id);
-    if (!planting.forget(nd.id) && nd.type !== 'coconut' && nd.type !== 'herb' && !(HUNTERS[nd.kind] || REEFLIFE[nd.kind])?.back) markHarvested(nd.id); // these have grown back by the time you return
+    if (!planting.forget(nd.id) && !nd.taken && nd.type !== 'coconut' && nd.type !== 'herb' && !(HUNTERS[nd.kind] || REEFLIFE[nd.kind])?.back) markHarvested(nd.id); // these have grown back by the time you return
     burning.forget(nd.id); orchard.forget(nd.id);
     if (nd.type === 'fauna') {
       const sea = (HUNTERS[nd.kind] || REEFLIFE[nd.kind]) && hunterList(ch, nd); if (sea) sea.data[nd.instIdx * 8 + 6] = 0;
@@ -4041,6 +4096,10 @@ async function boot() {
     if (aimTarget?.node.type === 'fish') { catchFish(aimTarget.node, def); return; }
     if (aimTarget?.node.type === 'city' && ['bars', 'knot', 'cord'].includes(aimTarget.node.part.kind) && !def.ammoType && def.kind !== 'wand') {
       if (player.consumeSwing(def.staCost ?? 7, def.atkSpeed ?? 0.30)) { triggerVmSwing(def, true); if (def.id === 'hands') player.setStatus('Your fists do nothing to it', 1.4); else hitGate(aimTarget.node.part, def.huntDmg || 14, def.dmgType || 'blunt'); }
+      hudUI.sync(); return;
+    }
+    if (aimTarget?.node.type === 'critter' && def.kind !== 'wand') {
+      if (player.consumeSwing(def.staCost ?? 7, def.atkSpeed ?? 0.30)) { triggerVmSwing(def, true); hitCritter(aimTarget.node.critter, def.huntDmg || 14); aimTarget = null; hudUI.setTarget(null); }
       hudUI.sync(); return;
     }
     if (aimTarget?.node.type === 'bird' && def.kind !== 'wand') {
@@ -4982,9 +5041,11 @@ async function boot() {
           b.life -= dt;
           const bird = flocks.onLine([b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt], [b.x, b.y, b.z], 0.34);
           if (bird) { shotBird(bird); bolts.splice(i, 1); continue; }
+          const small = critters.onLine([b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt], [b.x, b.y, b.z], 0.12);
+          if (small) { hitCritter(small.q, b.dmg); bolts.splice(i, 1); continue; }
           const struck = hereCity && cityStruck(hereCity, b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt, b.x, b.y, b.z, gatesOf(hereCity)); if (struck) [b.x, b.y, b.z] = struck;
           let hit = !!struck || mazeStruck(b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt, b.x, b.y, b.z) !== null || b.life <= 0 || rockD(b.x, b.y, b.z) > 0;
-          if (hit) flocks.startle(b.x, b.y, b.z, 5);
+          if (hit) { flocks.startle(b.x, b.y, b.z, 5); critters.startle(b.x, b.y, b.z, 5); }
           if (struck) hitGate(cityPartAt(b.x, b.y, b.z), b.dmg, b.dmgType || 'pierce');
           const bType = b.dmgType || 'pierce';
           // 1) Dynamic Mobs (Ring 1–3 raiders, giants, serpents, dragons, bosses)

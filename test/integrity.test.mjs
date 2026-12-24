@@ -2499,7 +2499,7 @@ describe('The sounds of doing things', () => {
 });
 
 describe('The living world to the ear', () => {
-  const quiet = { day: 1, dawn: false, fair: 1, cold: 0, indoors: false, mobs: [], tree: () => [5, 5, 5], bird: () => ({ kind: 0, at: [9, 9, 9] }), beast: (k) => [k === 'wolf' ? 80 : 20, 0, 0], frogs: () => [3, 0, 3] };
+  const quiet = { day: 1, dawn: false, fair: 1, cold: 0, indoors: false, mobs: [], tree: () => [5, 5, 5], bird: () => ({ kind: 0, at: [9, 9, 9] }), beast: (k) => [k === 'wolf' ? 80 : 20, 0, 0], frogs: () => [3, 0, 3], owl: () => [5, 9, 5], fox: () => [20, 0, 9] };
   const listen = (more, secs = 600) => { let q = 7; const step = createCallers(() => (q = (q * 16807) % 2147483647) / 2147483647), n = {}; for (let t = 0; t < secs; t += 0.1) for (const [k, loud, at] of step(0.1, { ...quiet, ...more })) { assert.ok(SOUNDS[k] && loud > 0 && at.length === 3, k); n[k] = (n[k] || 0) + 1; } return n; };
   it('has birds by day, frogs, owls and wolves by night, and few of either in the rain or in a cave', () => {
     const day = listen({}), dawn = listen({ dawn: true }), night = listen({ day: 0 });
@@ -2938,5 +2938,48 @@ describe('the walls of a dungeon', () => {
       let k = 0; for (; k < 1800 && (walled(p.x, p.z, ...you) || Math.hypot(p.x - you[0], p.z - you[1]) > 4); k++) { const was = [p.x, p.z]; step({}); assert.ok(!walled(...was, p.x, p.z), 'through a wall'); } assert.ok(k < 1800, `${kind} never came`);
       const M = mazeOf(s); let foe; for (let j = 1; j < M.N && !foe; j++) for (let i = 0; i < M.N && !foe; i++) if (M.hWalls[j][i]) { const x = M.ox + (i + 0.5) * M.cs, z = M.oz + j * M.cs; p.x = x; p.z = z - 0.9; foe = { x, z: z + 0.9, r: 0.6, dead: false }; } p.fed = 500; p.foe = null; p.cd = 0; step({ foes: [foe], x: p.x, z: p.z }); assert.equal(p.foe, foe); assert.equal(bit.length, 0);
     }
+  });
+});
+
+describe('the small animals of a place and an hour', () => {
+  const gen = (k) => () => (k = (k * 16807) % 2147483647) / 2147483647;
+  const world = (more = {}) => ({ ground: () => 5, ready: () => true, shore: () => null, perches: () => [], haunts: () => [], quarry: () => null, scare() {}, caught() {}, rnd: gen(77), ...more });
+  const S = { t: 0, day: 0, fair: true, cold: 0, threat: true, loud: 1, sees: () => true };
+  const run = (C, secs, eye, s = {}, each) => { for (let t = 0; t < secs; t += 0.05) { C.update(0.05, eye, { ...S, ...s }); C.pack(); each?.(t); } };
+
+  it('have bodies the shader knows, loot that exists, and keep to their hours', async () => {
+    const { CRITTERS, ODDS, phaseOf } = await import('../src/game/critters.js'), { KINDS } = await import('../src/world/creatures.js');
+    for (const [k, w] of Object.entries(CRITTERS)) { assert.ok(KINDS.includes(k)); for (const id in w.drops) assert.ok(ITEMS[id], id); assert.ok(w.run > w.walk); }
+    assert.ok(KINDS.includes('owlwing') && KINDS.length <= 128); assert.deepEqual([0, 0.25, 0.5, 0.75, 0.95].map(phaseOf), ['night', 'dim', 'day', 'dim', 'night']); assert.equal(ODDS.owl.day + ODDS.fox.day, 0);
+  });
+  it('run from you: a fox over open ground, rats down their hole, frogs into the water', async () => {
+    const { createCritters } = await import('../src/game/critters.js');
+    let C = createCritters(world()); assert.equal(C.call('fox', 0, 0), 1); const f = C.all[0]; run(C, 3, [f.x + 6, 6, f.z]); assert.equal(f.state, 'flee'); assert.ok(Math.hypot(f.x, f.z) > 14); assert.ok(C.data.every(Number.isFinite));
+    run(C, 5, [f.x + 40, 6, f.z], { threat: false }); assert.notEqual(f.state, 'flee');
+    C = createCritters(world({ haunts: () => [{ key: 'r', x: 0, z: 0, r0: 2, r: 5, hole: [0, 0, 1.5] }] })); for (let i = 0; i < 30 && !C.all.length; i++) run(C, 1, [20, 6, 0], { t: i * 900 }); const n = C.all.length; assert.ok(n >= 2 && C.all.every((q) => q.kind === 'rat')); assert.equal(C.grounds().length, 1);
+    run(C, 6, [6, 6, 0]); assert.equal(C.all.length, 0, 'all gone to ground');
+    const pond = (x, z) => { const o = Math.hypot(x, z) - 5; return o < 2 ? { level: 4.8, o, still: true } : null; }, heard = [];
+    C = createCritters(world({ shore: pond, say: (k) => heard.push(k) })); assert.ok(C.call('frog', 5.6, 0) > 0); for (const q of C.all) { const l = Math.hypot(q.x, q.z), k = 5.6 / l; q.x *= k; q.z *= k; }
+    run(C, 12, [6.6, 6, 0]); assert.equal(C.all.filter((q) => q.key.startsWith('call')).length, 0); assert.ok(heard.includes('plop'));
+  });
+  it('hunt: a fox catches some rabbits and loses others', async () => {
+    const { createCritters } = await import('../src/game/critters.js'), P = await import('../src/game/prey.js'); let won = 0, runs = 0;
+    for (let k = 1; k <= 60; k++) {
+      const rnd = gen(k * 991), r = { kind: 'rabbit', sz: 1, sd: rnd(), hp: 25, maxHp: 25, ax: 14, az: 0, spd: 1 }; let hunter = null, got = false; r.ai = P.newPrey(r, 14, 5, 0, 0);
+      const C = createCritters(world({ rnd, quarry: (x, z, far, only) => (!got && (!only || only === r) && Math.hypot(r.ai.x - x, r.ai.z - z) < far ? { f: r, x: r.ai.x, z: r.ai.z } : null), scare(_, q) { P.alarm(r, r.ai); hunter = q; }, caught() { got = true; } }));
+      C.call('fox', 0, 0); let chased = false; run(C, 40, [0, 6, 50], { threat: false }, () => { if (hunter) { chased = true; P.stepPrey(r, r.ai, { dt: 0.05, px: hunter.x, pz: hunter.z, pv: 6, threat: true, bold: false, ground: () => 5, home: [14, 0], rnd }); } }); runs += chased; won += got;
+    }
+    assert.ok(runs > 45, `${runs} hunts`); assert.ok(won / runs > 0.2 && won / runs < 0.75, `${won} of ${runs}`);
+  });
+  it('watch you: an owl turns its head after you, flies off without falling, and is gone by day', async () => {
+    const { createCritters, headCode } = await import('../src/game/critters.js'), tops = [[0, 15, 0], [30, 17, 0], [0, 16, 34]];
+    const C = createCritters(world({ perches: (x, z, r) => tops.filter((p) => Math.hypot(p[0] - x, p[2] - z) < r) })); assert.equal(C.call('owl', 0, 0), 1); const q = C.all[0]; q.yaw = 0; q.kept = false;
+    run(C, 3, [14, 6, 14]); assert.ok(Math.abs(q.head - Math.PI / 4) < 0.05); run(C, 3, [14, 6, -14]); assert.ok(q.head > 2.2); for (const a of [-9, 0, 9]) assert.ok(headCode(a) <= -4 && headCode(a) > -4.51);
+    run(C, 1, [1, 8, 1]); assert.ok(q.air); run(C, 12, [0, 6, 0], {}, () => assert.ok(q.y > 8)); assert.ok(!q.air && tops.some((p) => p[0] === q.x && p[2] === q.z));
+    run(C, 30, [15, 6, 15], { day: 0.5 }); assert.equal(C.all.length, 0);
+  });
+  it('can be hit, fall and lie, and are then let go', async () => {
+    const { createCritters } = await import('../src/game/critters.js'), C = createCritters(world()); C.call('fox', 0, 0); const q = C.all[0], hit = C.onLine([q.x, 5.3, q.z - 2], [q.x, 5.3, q.z + 2], 0.05); assert.equal(hit?.q, q); assert.equal(C.onLine([q.x, 8, q.z - 2], [q.x, 8, q.z + 2], 0.05), null);
+    assert.equal(C.hurt(q, 10, [0, 6, 0]), false); assert.equal(q.state, 'flee'); assert.equal(C.hurt(q, 99, [0, 6, 0]), true); C.pack(); assert.ok(C.data[11] <= -6); assert.equal(C.onLine([q.x, 5.3, q.z - 2], [q.x, 5.3, q.z + 2], 0.05), null); run(C, 26, [0, 6, 20]); assert.equal(C.all.length, 0);
   });
 });
