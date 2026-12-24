@@ -115,9 +115,13 @@ export function getDungeonSites() {
 
 // In the second ring the parts of the peoples' tools (TOOLS in factory.js) lie in the middle room of every other complex, in a strongbox beside the forge
 const PART2 = { east: 'part_gang', north: 'part_roller', south: 'part_disc', west: 'part_wire' };
+// and in the third, in those whose master carries no part: a chart to that people's capital, and what is of use there. Eyes are lit with chips and wire,
+// lamps with shards, and thorns part for the dew (conquest.js); the gates of the north ask for nothing but force
+const FOR_CITY = { north: [['tungsten_plate', 2], ['iron_slug', 40], ['tonic_resin', 3]], south: [['optic_chip', 4], ['copper_wire', 12], ['prism_panel', 2]], west: [['mana_shard', 12], ['obsidian_slab', 4], ['void_alloy', 1]], east: [['spirit_dew', 6], ['laminate', 2], ['resin', 6]] };
 export function dungeonChest(s) {
-  if (s.ring !== 2 || s.idx % 2) return null;
+  if (s.ring === 3 ? !(s.idx % 2) : s.ring !== 2 || s.idx % 2) return null;
   const x = s.x + 4.3, z = s.z + 4.3;
+  if (s.ring === 3) return (s.chest ||= { id: `dungeon:${s.siteId}`, name: s.name, x: s.x, z: s.z, ring: 3, goods: FOR_CITY[s.civ], chart: s.civ, box: { x, y: landH(x, z), z, yaw: PI * 0.75 } });
   return (s.chest ||= { id: `dungeon:${s.siteId}`, name: s.name, x: s.x, z: s.z, ring: 2, part: PART2[s.civ], box: { x, y: landH(x, z), z, yaw: PI * 0.75 } });
 }
 // In the third the master of every other complex carries the part, and gives it up when beaten. guard: who that is
@@ -292,5 +296,8 @@ export function buildDungeonInChunk({
         spawned: false,
       });
     }
+    // and in the third, more of its people about the maze
+    if (site.ring === 3) HALLS[site.civ].forEach((mobId, k) => { const [u, v] = [[-3, -3], [3, -2], [-2, 3]][k]; solitarySpawns.push({ id: `sg:${site.siteId}:${k + 2}`, mobId, x: fx + u * cs, z: fz + v * cs, ring: 3, spawned: false }); });
   }
 }
+const HALLS = { north: ['fission_husk', 'arc_welder', 'mortar_crab'], south: ['glass_mantis', 'corona_drone', 'aegis_drone'], west: ['grave_caller', 'void_reaver', 'hex_lantern'], east: ['burst_pod', 'choir_bloom', 'bramble_lynx'] };

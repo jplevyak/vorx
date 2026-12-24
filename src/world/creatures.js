@@ -9,20 +9,20 @@ import { block, gem, hoop, rod, turned } from './shapes.js';
 
 const FIRST = ['wolf', 'hound', 'stag', 'hulk', 'beetle', 'scarab', 'wasp', 'scorpion', 'spider', 'goblin', 'slinger', 'stalker', 'rootling', 'spitter', 'rivet', 'brute', 'golem', 'briar', 'cinder', 'shaman', 'jack', 'loader', 'siege', 'strider', 'skimmer', 'aegis', 'node', 'sentinel', 'viper', 'adder', 'cobra', 'basilisk', 'wyvern', 'dragon', 'griffin', 'chimera', 'colossus', 'archon', 'gatekeeper', 'elder'];
 // those of the outer rings, numbered after the nests: the shader knows the others by their numbers
-const LATER = ['welder', 'mortar', 'husk', 'mantis', 'corona', 'lantern', 'reaver', 'lynx', 'choir', 'trooper', 'mender', 'marshal', 'sentry', 'veil', 'heliarch', 'tombguard', 'wraith', 'gatelord', 'singer', 'strangler', 'hollow'];
+const LATER = ['welder', 'mortar', 'husk', 'mantis', 'corona', 'lantern', 'reaver', 'lynx', 'choir', 'trooper', 'mender', 'marshal', 'sentry', 'veil', 'heliarch', 'tombguard', 'wraith', 'gatelord', 'singer', 'strangler', 'hollow', 'ram', 'lancer', 'caller', 'pod'];
 export const CREATURES = [...FIRST, ...LATER];
 // the nests the mobs come from, drawn the same way (not mobs: no buffers of their own in combatAI). KINDS: every body the shader knows, in order
 export const NESTS = ['totem', 'brazier', 'mound', 'hatch', 'relay', 'hive'];
 export const KINDS = [...FIRST, ...NESTS, ...LATER];
 // those of metal: the shader paints their plate, alloy and stripes by other rules than hide and bark
-export const MACHINES = ['jack', 'loader', 'siege', 'strider', 'skimmer', 'aegis', 'node', 'sentinel', 'colossus', 'archon', 'hatch', 'relay', 'welder', 'mortar', 'husk', 'mantis', 'corona', 'trooper', 'mender', 'marshal', 'sentry', 'veil', 'heliarch'];
+export const MACHINES = ['jack', 'loader', 'siege', 'strider', 'skimmer', 'aegis', 'node', 'sentinel', 'colossus', 'archon', 'hatch', 'relay', 'welder', 'mortar', 'husk', 'mantis', 'corona', 'trooper', 'mender', 'marshal', 'sentry', 'veil', 'heliarch', 'ram', 'lancer'];
 // how fast each walks (gait radians a second) and how much its body bobs as it goes
 export const GAIT = { wolf: [10.5, 0.03], hound: [12, 0.035], stag: [8.5, 0.035], hulk: [7.5, 0.04], beetle: [15, 0.012], scarab: [11, 0.015], wasp: [0, 0], scorpion: [13, 0.012], spider: [9.5, 0.02],
   goblin: [9.5, 0.04], slinger: [9.5, 0.04], stalker: [8, 0.035], rootling: [10, 0.035], spitter: [9, 0.03], rivet: [11.5, 0.03], brute: [6.5, 0.05], golem: [5, 0.05], briar: [5.5, 0.04], cinder: [0, 0], shaman: [0, 0],
   jack: [9, 0.03], loader: [6.5, 0.04], siege: [5, 0.06], strider: [4.5, 0.05], skimmer: [0, 0], aegis: [0, 0], node: [0, 0], sentinel: [0, 0],
   viper: [9, 0], adder: [9, 0], cobra: [7, 0], basilisk: [5, 0.01], wyvern: [0, 0], dragon: [0, 0], griffin: [0, 0], chimera: [7.5, 0.045],
   colossus: [4.5, 0.06], archon: [0, 0], gatekeeper: [4.5, 0.06], elder: [3.5, 0.03], totem: [0, 0], brazier: [0, 0], mound: [0, 0], hatch: [0, 0], relay: [0, 0], hive: [0, 0],
-  welder: [8, 0.035], mortar: [8.5, 0.02], husk: [6, 0.05], mantis: [11, 0.02], corona: [0, 0], lantern: [0, 0], reaver: [6, 0.03], lynx: [11.5, 0.035], choir: [6, 0.025], trooper: [7, 0.035], mender: [9, 0.015], marshal: [4.2, 0.05], sentry: [8, 0.025], veil: [0, 0], heliarch: [0, 0], tombguard: [6.5, 0.035], wraith: [0, 0], gatelord: [4.2, 0.05], singer: [6.5, 0.02], strangler: [7, 0.03], hollow: [3.8, 0.05] };
+  welder: [8, 0.035], mortar: [8.5, 0.02], husk: [6, 0.05], mantis: [11, 0.02], corona: [0, 0], lantern: [0, 0], reaver: [6, 0.03], lynx: [11.5, 0.035], choir: [6, 0.025], trooper: [7, 0.035], mender: [9, 0.015], marshal: [4.2, 0.05], sentry: [8, 0.025], veil: [0, 0], heliarch: [0, 0], tombguard: [6.5, 0.035], wraith: [0, 0], gatelord: [4.2, 0.05], singer: [6.5, 0.02], strangler: [7, 0.03], hollow: [3.8, 0.05], ram: [8.5, 0.03], lancer: [6.5, 0.03], caller: [5.5, 0.025], pod: [11, 0.05] };
 // what a bone's surface is
 export const S = { HIDE: 0, BELLY: 1, EYE: 2, DARK: 3, IVORY: 4, ANTLER: 5, MOSS: 6, CHITIN: 7, SHELL: 8, WING: 9, GLOW: 10, PLATE: 11, MANE: 12, SPINE: 13, CLOTH: 14, WOOD: 15, ROCK: 16, LEAF: 17, ALLOY: 18, MIRROR: 19, HAZARD: 20, GLASS: 21, SCALE: 22, TONGUE: 23, FEATHER: 24, BEAK: 25 };
 // mode 4: the bone turns on and on, rate radians a second (rotors, saws, rings)
@@ -1726,13 +1726,77 @@ function choir() {
   return R;
 }
 
+// the Boiler-Ram: a locomotive's boiler on four iron legs, a wedge of a prow before it, the fire showing through the door behind
+function ram() {
+  const R = new Rig(), P = 0.88, M = (b) => on(R, b);
+  const body = R.bone(-1, [0, P, 0], { surf: S.PLATE, idle: 0.015, rate: 2.4, atk: -0.12 }), dark = R.bone(body, [0, P, 0], { surf: S.DARK }), hz = R.bone(body, [0, P, 0], { surf: S.HAZARD });
+  turned(M(body), [0, P, -0.62], [[0, 0], [0.33, 0], [0.37, 0.05], [0.37, 1.1], [0.32, 1.2], [0, 1.24]], 0, { dir: [0, 0, 1], sides: 20 });
+  for (const z of [-0.5, -0.15, 0.2, 0.48]) hoop(M(dark), [0, P, z], 0.375, 0.022, 0, { dir: [0, 0, 1], n: 24 });
+  R.sides(() => { for (let k = 0; k < 9; k++) R.ell(dark, [0.376 * cos(0.5 + (k % 3) * 0.3), P + 0.376 * sin(0.5 + (k % 3) * 0.3), -0.32 + floor(k / 3) * 0.34], [0.018, 0.018, 0.018], { n: 6, rows: 4 }); rod(M(dark), [0.4, P - 0.1, -0.5], [0.4, P - 0.1, 0.5], 0.035, 0); });
+  const fire = R.bone(body, [0, P, -0.6], { surf: S.GLOW }); turned(M(fire), [0, P - 0.02, -0.6], [[0, 0], [0.22, 0], [0.2, 0.05], [0, 0.05]], 0, { dir: [0, 0, -1], sides: 14 }); for (let k = -2; k <= 2; k++) rod(M(dark), [k * 0.075, P - 0.24, -0.67], [k * 0.075, P + 0.2, -0.67], 0.014, 0); hoop(M(dark), [0, P - 0.02, -0.65], 0.24, 0.03, 0, { dir: [0, 0, 1], n: 18 });
+  turned(M(dark), [0, P + 0.32, 0.26], [[0.09, 0], [0.09, 0.3], [0.15, 0.4], [0.15, 0.46], [0.1, 0.46], [0.09, 0.32], [0, 0.32]], 0, { sides: 14 }); turned(M(hz), [0, P + 0.32, -0.16], [[0.13, 0], [0.13, 0.08], [0.09, 0.16], [0, 0.19]], 0, { sides: 14 });
+  const neck = R.bone(body, [0, P, 0.55], { surf: S.DARK, atk: 0.3, idle: 0.03, rate: 1.2 }); R.sides(() => rod(M(neck), [0.17, P, 0.5], [0.2, P - 0.06, 0.92], 0.06, 0));
+  const prow = R.bone(neck, [0, P - 0.05, 0.95], { surf: S.PLATE }); block(M(prow), [0, P - 0.1, 1.0], [0.52, 0.36, 0.13], 0, { bev: 0.03, warp: (x, y, z) => [x * (1 - 0.12 * (y > 0)), y, z + 0.26 * (1 - abs(x) / 0.52) - 0.1 * (y > 0)] });
+  const edge = R.bone(prow, [0, P, 1], { surf: S.HAZARD }); block(M(edge), [0, P - 0.42, 1.02], [0.54, 0.05, 0.15], 0, { bev: 0.015, warp: (x, y, z) => [x, y, z + 0.28 * (1 - abs(x) / 0.54)] });
+  R.sides(() => { for (let k = 0; k < 2; k++) R.tube(R.bone(prow, [0.3, P + 0.2, 1], { surf: S.IVORY }), [[0.2 + k * 0.2, P + 0.14 - k * 0.16, 1.12 - k * 0.1], [0.25 + k * 0.23, P + 0.2 - k * 0.16, 1.32 - k * 0.1], [0.24 + k * 0.22, P + 0.32 - k * 0.14, 1.46 - k * 0.1]], [0.05, 0.035, 0.003], { sides: 7 }); });
+  const eye = R.bone(neck, [0, P + 0.2, 0.72], { surf: S.GLOW }); block(M(neck), [0, P + 0.2, 0.66], [0.17, 0.09, 0.12], 0, { bev: 0.03 }); R.sides(() => R.ell(eye, [0.09, P + 0.22, 0.785], [0.04, 0.03, 0.02], { n: 8, rows: 5 }));
+  R.sides((s) => { for (const [z, ph] of [[0.36, 0], [-0.42, PI]]) { leg2(R, body, [0.36, P - 0.12, z], [0.46, 0.45, z + 0.12], [0.45, 0.12, z - 0.04], [0.1, 0.08, 0.06], [[0.45, 0.06, z + 0.03], [0.12, 0.06, 0.16]], { ph: ph + (s > 0 ? 0 : PI), sw: 0.42, lift: 0.8, surf: S.DARK }); } });
+  return R;
+}
+
+// the Beam-Lancer: a slim walker of alloy, for a head a long lens in a gimbal that it sights along
+function lancer() {
+  const R = new Rig(), P = 1.02, M = (b) => on(R, b);
+  const pelvis = R.bone(-1, [0, P, 0], { surf: S.ALLOY, idle: 0.02, rate: 1.1 }); R.ell(pelvis, [0, P, 0], [0.17, 0.11, 0.14], { n: 14, rows: 8 });
+  const torso = R.bone(pelvis, [0, P + 0.06, 0], { surf: S.ALLOY, axis: [0, 1, 0], idle: 0.06, rate: 0.7 }); turned(M(torso), [0, P + 0.06, 0], [[0.07, 0], [0.09, 0.12], [0.2, 0.28], [0.19, 0.4], [0.08, 0.47], [0, 0.47]], 0, { sides: 14 });
+  hoop(M(R.bone(torso, [0, P + 0.3, 0], { surf: S.GLOW })), [0, P + 0.33, 0], 0.202, 0.012, 0, { n: 24 });
+  const wing = R.bone(torso, [0, P + 0.4, -0.12], { surf: S.GLASS }); R.sides(() => R.sheet(wing, [0.12, P + 0.4, -0.16], [[0, 0], [0.1, 0.5], [0.42, 0.62], [0.5, 0.2], [0.26, -0.18]], unit([1, 0, -0.35]), [0, 1, 0], 0.012));
+  const fork = R.bone(torso, [0, P + 0.48, 0], { surf: S.DARK, axis: [0, 1, 0], idle: 0.1, rate: 0.6 }); R.sides(() => R.tube(fork, [[0, P + 0.46, 0], [0.16, P + 0.5, 0], [0.17, P + 0.66, 0]], [0.035, 0.03, 0.03], { sides: 7 }));
+  const gun = R.bone(fork, [0, P + 0.64, 0], { surf: S.ALLOY, atk: -0.18 }); turned(M(gun), [0, P + 0.64, -0.34], [[0, 0], [0.08, 0], [0.12, 0.06], [0.12, 0.42], [0.075, 0.5], [0.06, 1.0], [0.1, 1.06], [0.1, 1.13], [0.05, 1.13], [0, 1.08]], 0, { dir: [0, 0, 1], sides: 14 });
+  for (const z of [0.3, 0.46, 0.62]) hoop(M(R.bone(gun, [0, P + 0.64, z], { surf: S.MIRROR, axis: [0, 0, 1], rate: 1.6, mode: SPIN })), [0, P + 0.64, z], 0.13 - 0.05 * (z - 0.3), 0.013, 0, { dir: [0, 0, 1], n: 20 });
+  R.ell(R.bone(gun, [0, P + 0.64, 0.78], { surf: S.GLOW }), [0, P + 0.64, 0.775], [0.05, 0.05, 0.03], { n: 12, rows: 7 }); R.ell(R.bone(gun, [0, P + 0.8, 0], { surf: S.GLOW }), [0, P + 0.775, 0.06], [0.035, 0.03, 0.05], { n: 9, rows: 6 });
+  R.sides((s) => { leg2(R, pelvis, [0.13, P - 0.03, 0], [0.19, P - 0.42, -0.14], [0.18, 0.14, 0.08], [0.065, 0.045, 0.032], [[0.18, 0.05, 0.12], [0.06, 0.05, 0.16]], { ph: s > 0 ? 0 : PI, sw: 0.42, surf: S.ALLOY }); arm2(R, torso, [0.2, P + 0.36, 0.02], [0.3, P + 0.12, 0.06], [0.24, P + 0.02, 0.26], [0.04, 0.032, 0.022], { ph: s > 0 ? PI : 0, sw: 0.2, bend: -0.2, surf: S.DARK }); });
+  return R;
+}
+
+// the Grave-Caller: bent under a cope of bones, a stag's skull for a face, and a staff hung with a lamp that burns green
+function caller() {
+  const R = new Rig(), P = 1.0, M = (b) => on(R, b);
+  const body = R.bone(-1, [0, P, 0], { surf: S.CLOTH, idle: 0.03, rate: 0.9, atk: -0.18 });
+  R.tube(body, [[0, P + 0.56, 0.16], [0, P + 0.4, 0.02], [0, P, -0.06], [0, P - 0.4, -0.04]], [0.14, 0.23, 0.2, 0.25], { sides: 16 });
+  for (let k = 0; k < 9; k++) { const a = (k / 9) * TAU, x = sin(a), z = cos(a), b = R.bone(body, [x * 0.2, P - 0.3, z * 0.2 - 0.04], { surf: S.CLOTH, axis: [z, 0, -x], ph: a * 2, sw: 0.16, idle: 0.05, rate: 1.3 }); R.tube(b, [[x * 0.19, P - 0.25, z * 0.19 - 0.04], [x * 0.26, P - 0.62, z * 0.26 - 0.05], [x * 0.31, 0.012 + 0.09 * (k % 2), z * 0.31 - 0.07]], [0.1, 0.095, 0.012], { sides: 6 }); }
+  const rib = R.bone(body, [0, P + 0.4, 0], { surf: S.IVORY }); R.sides(() => { for (let k = 0; k < 4; k++) R.tube(rib, [[0.03, P + 0.56 - k * 0.1, -0.2 - 0.02 * k], [0.24 - k * 0.012, P + 0.5 - k * 0.1, -0.04], [0.15, P + 0.43 - k * 0.1, 0.2]], [0.02, 0.022, 0.008], { sides: 6 }); });
+  for (let k = 0; k < 6; k++) R.ell(rib, [0, P + 0.62 - k * 0.1, -0.2 - 0.03 * sin(k)], [0.035, 0.035, 0.045], { n: 7, rows: 5 });
+  const head = R.bone(body, [0, P + 0.56, 0.18], { surf: S.IVORY, idle: 0.08, rate: 0.6, atk: -0.35 }); R.ell(R.bone(head, [0, P + 0.66, 0.16], { surf: S.CLOTH }), [0, P + 0.66, 0.13], [0.16, 0.17, 0.15], { n: 14, rows: 8 });
+  R.tube(head, [[0, P + 0.72, 0.18], [0, P + 0.68, 0.3], [0, P + 0.58, 0.44], [0, P + 0.53, 0.52]], [0.1, 0.09, 0.05, 0.03], { sides: 12 });
+  const eyes = R.bone(head, [0, P + 0.7, 0.28], { surf: S.GLOW }); R.sides(() => { R.ell(eyes, [0.07, P + 0.7, 0.295], [0.022, 0.024, 0.024], { n: 8, rows: 5 }); const an = R.bone(head, [0.07, P + 0.8, 0.18], { surf: S.ANTLER }), T = [[0.06, P + 0.78, 0.18], [0.2, P + 0.98, 0.1], [0.3, P + 1.2, 0.12], [0.26, P + 1.42, 0.2]]; R.tube(an, T, [0.026, 0.022, 0.017, 0.003], { sides: 7 }); for (const [p, q] of [[1, [0.3, P + 1.02, 0.28]], [2, [0.46, P + 1.32, 0.08]]]) R.tube(an, [T[p], q], [0.017, 0.002], { sides: 6, smooth: 1 }); });
+  R.s = -1; const [, lf] = arm2(R, body, [0.2, P + 0.48, 0.06], [0.34, P + 0.2, 0.18], [0.28, P + 0.24, 0.46], [0.07, 0.065, 0.07], { sw: 0.08, ph: 0, bend: 0, atk: -0.9, mode: 2, idle: 0.08, surf: S.CLOTH }); hand(R, R.bone(lf, [0.28, P + 0.24, 0.48], { surf: S.IVORY }), [0.28, P + 0.24, 0.52], 1.2, 0.3, 1);
+  R.s = 1; const [, rf] = arm2(R, body, [0.2, P + 0.48, 0.06], [0.36, P + 0.24, 0.12], [0.36, P + 0.26, 0.38], [0.07, 0.065, 0.07], { sw: 0.06, ph: PI, bend: 0, atk: -0.35, mode: 2, surf: S.CLOTH }); hand(R, R.bone(rf, [0.36, P + 0.26, 0.4], { surf: S.IVORY }), [0.36, P + 0.25, 0.43], 1.2, 1.2, 1);
+  const st = R.bone(rf, [0.36, P + 0.22, 0.43], { surf: S.WOOD }); R.tube(st, [[0.38, 0.02, 0.4], [0.35, P + 0.2, 0.43], [0.37, P + 0.95, 0.4], [0.3, P + 1.16, 0.46], [0.2, P + 1.1, 0.56]], [0.022, 0.026, 0.024, 0.02, 0.008], { sides: 7 });
+  const lamp = R.bone(st, [0.2, P + 1.1, 0.56], { surf: S.DARK, idle: 0.2, rate: 1.4 }); rod(M(lamp), [0.2, P + 1.1, 0.56], [0.2, P + 0.98, 0.56], 0.006, 0); for (const y of [0.97, 0.76]) turned(M(lamp), [0.2, P + y, 0.56], [[0, 0], [0.07, 0], [0.05, 0.03], [0, 0.04]], 0, { sides: 6, flat: true }); for (let k = 0; k < 4; k++) { const a = k * PI / 2; rod(M(lamp), [0.2 + sin(a) * 0.055, P + 0.77, 0.56 + cos(a) * 0.055], [0.2 + sin(a) * 0.055, P + 0.97, 0.56 + cos(a) * 0.055], 0.006, 0); }
+  gem(M(R.bone(lamp, [0.2, P + 0.87, 0.56], { surf: S.GLOW, axis: [0, 1, 0], rate: 1.5, mode: SPIN })), [0.2, P + 0.875, 0.56], 0.036, 0.07, 0, {});
+  return R;
+}
+
+// the Burst-Pod: a swollen puffball at a trot on five roots, its seams glowing with what is inside
+function pod() {
+  const R = new Rig(), P = 0.72;
+  const body = R.bone(-1, [0, P, 0], { surf: S.LEAF, idle: 0.05, rate: 2.2 }); R.ell(body, [0, P, 0], [0.44, 0.4, 0.44], { n: 22, rows: 14 });
+  const seam = R.bone(body, [0, P, 0], { surf: S.GLOW }), skin = R.bone(body, [0, P, 0], { surf: S.WOOD });
+  for (let k = 0; k < 7; k++) { const a = (k / 7) * TAU, at = (la, r) => [sin(a) * cos(la) * 0.44 * r, P + sin(la) * 0.4 * r, cos(a) * cos(la) * 0.44 * r]; R.tube(seam, [at(-0.7, 1), at(0, 1.005), at(0.7, 1), at(1.25, 1)], [0.006, 0.028, 0.024, 0.008], { sides: 6 }); for (let q = 0; q < 3; q++) { const b = a + 0.45, la = -0.4 + q * 0.5, c = [sin(b) * cos(la) * 0.43, P + sin(la) * 0.39, cos(b) * cos(la) * 0.43]; R.ell(skin, c, [0.055, 0.05, 0.055], { n: 8, rows: 5 }); } }
+  const cap = R.bone(body, [0, P + 0.36, 0], { surf: S.WOOD, idle: 0.08, rate: 1.7 }); for (let k = 0; k < 6; k++) { const a = (k / 6) * TAU, x = sin(a), z = cos(a); R.tube(cap, [[x * 0.07, P + 0.37, z * 0.07], [x * 0.13, P + 0.5, z * 0.13], [x * 0.24, P + 0.56, z * 0.24]], [0.035, 0.026, 0.003], { sides: 6 }); } R.ell(R.bone(cap, [0, P + 0.4, 0], { surf: S.GLOW }), [0, P + 0.4, 0], [0.07, 0.05, 0.07], { n: 10, rows: 6 });
+  const face = R.bone(body, [0, P, 0.4], { surf: S.DARK }); R.sides(() => R.ell(face, [0.13, P + 0.08, 0.405], [0.05, 0.035, 0.03], { n: 9, rows: 6 })); R.ell(face, [0, P - 0.1, 0.425], [0.09, 0.03, 0.025], { n: 10, rows: 5 });
+  for (let k = 0; k < 5; k++) { const a = (k / 5) * TAU + 0.63, x = sin(a), z = cos(a), kn = [x * 0.4, 0.42, z * 0.4], th = R.bone(body, [x * 0.2, P - 0.3, z * 0.2], { axis: [0, 1, 0], ph: k * 2.51, sw: 0.4, surf: S.WOOD }); R.tube(th, [[x * 0.16, P - 0.28, z * 0.16], kn], [0.075, 0.055], { sides: 8, smooth: 1 }); const sh = R.bone(th, kn, { axis: [-z, 0, x], ph: k * 2.51, lift: 0.5, surf: S.WOOD }); R.ell(sh, kn, [0.056, 0.056, 0.056], { n: 8, rows: 5 }); R.tube(sh, [kn, [x * 0.5, 0.18, z * 0.5], [x * 0.58, 0.0, z * 0.58]], [0.05, 0.036, 0.008], { sides: 7 }); }
+  return R;
+}
+
 const BUILD = { wolf: () => canine({ leg: 1, lean: 1, snout: 1, ear: 1, earBack: 0, mane: true }), hound: () => canine({ leg: 1.14, lean: 0.78, snout: 1.35, ear: 1.3, earBack: 1, spines: true, whip: true, tuck: 0.7 }),
   stag, hulk, beetle: () => beetle(false), scarab: () => beetle(true), wasp, scorpion, spider,
   goblin: () => goblin(false), slinger: () => goblin(true), stalker, rootling: () => rootling(false), spitter: () => rootling(true), rivet, brute, golem, briar, cinder, shaman, jack, loader, siege, strider, skimmer, aegis, node, sentinel,
   viper: () => serpent({ len: 2.4, r: 0.1, rear: 0.12, horns: 1, rattle: 1, head: 1.15 }), adder: () => serpent({ len: 2.4, r: 0.1, rear: 0.14, head: 1.15 }),
   cobra: () => serpent({ len: 2.6, r: 0.1, rear: 0.75, hood: 1, head: 1.2 }), basilisk: () => serpent({ len: 2.5, r: 0.15, rear: 0.6, crown: 1, head: 1.7 }),
   wyvern: () => dragon(false), dragon: () => dragon(true), griffin, chimera, colossus, archon, gatekeeper, elder, totem, brazier, mound, hatch, relay, hive,
-  welder, mortar, husk, mantis, corona, lantern, reaver, lynx, choir, trooper, mender, marshal, sentry, veil, heliarch, tombguard, wraith, gatelord, singer, strangler, hollow };
+  welder, mortar, husk, mantis, corona, lantern, reaver, lynx, choir, trooper, mender, marshal, sentry, veil, heliarch, tombguard, wraith, gatelord, singer, strangler, hollow, ram, lancer, caller, pod };
 const made = new Map();
 const rigOf = (kind) => { if (!made.has(kind)) made.set(kind, BUILD[kind]()); return made.get(kind); };
 export const meshCreature = (kind) => rigOf(kind).m;

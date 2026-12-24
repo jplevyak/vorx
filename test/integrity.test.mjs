@@ -2846,3 +2846,60 @@ describe('the capital of the east, in its trees', async () => {
     m.hp = 300; assert.equal(W.stepElder(m, 0.1, 0), 'roots'); assert.equal(PIECE_MAP.planar_altar.cost.world_seed, 1); for (const k of KINDS) for (const r of [0, 0.5, 1]) assert.equal(Math.floor(Math.fround(creatureSeed(k, r)) * 128), KINDS.indexOf(k)); assert.ok(KINDS.length <= 128);
   });
 });
+
+describe('the third ring between the shore and the capitals', async () => {
+  const X = await import('../src/game/foes.js'), { MACHINES, KINDS, meshCreature } = await import('../src/world/creatures.js'), { dungeonChest } = await import('../src/world/dungeons.js'), { cityOf } = await import('../src/world/cities.js'), Q = await import('../src/game/conquest.js');
+  const OWN = { north: 'boiler_ram', south: 'beam_lancer', west: 'grave_caller', east: 'burst_pod' };
+  let gx = 0, gz = 0; for (let i = 0; !gx && i < 3600; i++) { const u = (i % 60) * 8 - 240, v = Math.floor(i / 60) * 8 - 240; if ([0, 8, -8, 16, -16].every((d) => landH(u + d, v) > 3 && landH(u, v + d) > 3) && Math.abs(landH(u + 12, v) - landH(u - 12, v)) < 3) { gx = u; gz = v; } }
+  const world = (chunks = new Map()) => {
+    const got = [], player = { ...createPlayer(), takeDamage: (n, what, t) => { got.push([n, t]); return n; } }, ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player, playSfx() {}, onDamageFlash() {} }), at = { x: gx, z: gz }; let t = 0;
+    const run = (s, each = () => {}) => { for (let k = 0; k < s * 30; k++) { t += 1 / 30; ai.tick({ dt: 1 / 30, tNow: t, px: at.x, py: landH(at.x, at.z) + 1.7, pz: at.z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks, ckey: (i, j) => `${i},${j}` }); if (each() === false) break; } };
+    return { ai, got, at, run };
+  };
+  it('has one more enemy for each people, met only there, with a body and colours of its own', () => {
+    for (const [civ, id] of Object.entries(OWN)) {
+      const d = MOB_DEFS[id], out = (ring) => { const s = new Set(); for (let r = 0; r < 1; r += 0.01) { const k = pickSpawnerKind({ dominant: civ, ring }, 'forest', r); if (k >= 0) nestlings(SPAWNER_DEFS[k], ring).forEach((q) => s.add(q)); } return s; };
+      assert.ok(out(3).has(id) && !out(2).has(id) && !out(1).has(id), id); assert.ok(KINDS.includes(d.mesh)); assert.equal(MACHINES.includes(d.mesh), ['construct', 'drone'].includes(d.fam)); assert.ok(meshCreature(d.mesh).p.length > 3000); for (const k of Object.keys(d.drops)) assert.ok(ITEMS[k], k);
+      const crcol = readFileSync(new URL('../src/shaders/wgsl.js', import.meta.url), 'utf8').split('\n').find((l) => l.includes('const CRCOL')); assert.ok(crcol.includes(`${d.mesh}: [[`), `${d.mesh} would be black`);
+    }
+  });
+  it('gives warning of a ram, which misses one who steps aside and is stunned by what it hits', () => {
+    const m = { aggro: true, guard: 1 }; assert.equal(X.stepRam(m, 2, 0, 12, true), 'winds'); assert.equal(X.stepRam(m, 0.5, 0, 12, true), 'hold'); for (let k = 0; k < 9; k++) if (X.stepRam(m, 0.1, 12, 0.1, true) === 'runs') break; assert.ok(m.run.left > 0);
+    assert.ok(!X.crashed(m, m.run.x * 0.5, m.run.z * 0.5, 0.5)); assert.ok(X.crashed(m, 0, 0, 0.5) && m.stun > 0 && m.guard > 1 && !m.run); assert.equal(X.stepRam({ aggro: true, runCd: 0 }, 0.1, 0, 12, false), null);
+    for (const aside of [false, true]) { const w = world(), r = w.ai.spawnDynMob('boiler_ram', gx + 13, gz, 3, null, 0); r.aggro = true; r.runCd = 0; w.run(3.2, () => { if (aside && r.run?.left > 0) w.at.z = gz + 7; return !(r.runCd > 1); }); assert.equal(w.got.length > 0, !aside, `aside ${aside}: ${w.got}`); }
+  });
+  it('gives warning of a beam, which burns only what is on the line', () => {
+    for (const aside of [false, true]) { const w = world(), l = w.ai.spawnDynMob('beam_lancer', gx + 14, gz, 3, null, 0); l.aggro = true; l.atkT = 0; let seen = 0; w.run(3, () => { seen = Math.max(seen, w.ai.motes.length); if (aside && l.aim?.t < X.RAY.locks) w.at.z = gz + 3; return !l.shone; }); assert.ok(seen >= 12, 'a line to be seen'); assert.equal(w.got.length, aside ? 0 : 1); assert.ok(aside || w.got[0][1] === 'fire'); assert.equal(w.ai.enemyBolts.length, 0); }
+    assert.ok(X.onRay([0, 0, 0], { x: 1, y: 0, z: 0 }, [9, 0.5, 0]) && !X.onRay([0, 0, 0], { x: 1, y: 0, z: 0 }, [-9, 0, 0]) && !X.onRay([0, 0, 0], { x: 1, y: 0, z: 0 }, [9, 1, 0]));
+  });
+  it('has callers that raise the fallen once, unless a blow stops them', () => {
+    for (const struck of [false, true]) {
+      const w = world(), c = w.ai.spawnDynMob('grave_caller', gx + 12, gz, 3, null, 0), f = w.ai.spawnDynMob('ash_stalker', gx + 14, gz + 3, 3, null, 0); c.aggro = true; c.callCd = 0; f.hp = 0; f.dead = true; const risen = () => w.ai.dynMobs.filter((m) => m.raised);
+      w.run(X.CALL.lasts + 1, () => { if (struck && c.call) c.hp -= 5; return !risen().length; }); assert.equal(risen().length, struck ? 0 : 1); if (struck) continue;
+      const [r] = risen(); assert.ok(r.name.startsWith('Risen') && r.hp === Math.round(r.maxHp * X.CALL.hp) && !Object.keys(r.drops).length); r.hp = 0; r.dead = true; c.callCd = 0; w.run(4); assert.equal(risen().length, 0, 'not twice');
+    }
+    const c = { call: null }, b = { held: true }; c.call = { b }; X.drop(c); assert.ok(!b.held && !c.call); for (const id of ['abyssal_gatekeeper', 'burst_pod', 'grave_caller']) assert.ok(!X.callable({ m: MOB_DEFS[id] }), id);
+  });
+  it('has pods that burst over friend and foe, and when they are killed', () => {
+    const w = world(), p = w.ai.spawnDynMob('burst_pod', gx + 2, gz, 3, null, 0), q = w.ai.spawnDynMob('rootling', gx + 3, gz + 1, 3, null, 0), hp = q.hp; p.aggro = true; w.run(1.5, () => !p.dead); assert.ok(p.dead && w.got.some((g) => g[1] === 'poison')); assert.ok(q.hp < hp);
+    const v = world(), far = v.ai.spawnDynMob('burst_pod', gx + 12, gz, 3, null, 0), by = v.ai.spawnDynMob('rootling', gx + 13, gz, 3, null, 0), was = by.hp; far.hp = 0; far.dead = true; v.run(0.1); assert.ok(by.hp < was); assert.equal(v.got.length, 0); assert.equal(v.ai.bodies.filter((b) => b.m === far).length, 0);
+  });
+  it('keeps its nests behind a warden, and fills them better', () => {
+    const nest = (ring) => ({ id: 'spw:t', type: 'spawner', kind: 'thorn_mound', spawnerKind: 2, ring, x: gx + 12, z: gz, y: 0, hp: 500, maxHp: 500, spawnTimer: 99 });
+    for (const ring of [2, 3]) {
+      const nd = nest(ring), w = world(new Map([['0,0', { nodes: [nd] }]])); w.run(0.2); assert.equal(!!nd.warden, ring === 3); if (ring === 2) { assert.equal(nd.guard, undefined); continue; }
+      assert.ok(nd.warden.name.includes('Nest-Warden') && nd.warden.stars === 1); const h = strike(nd, 100, 'slash'); assert.ok(h.note.includes('warden')); nd.warden.hp = 0; nd.warden.dead = true; w.run(0.2); assert.ok(nd.fell && nd.guard === 1); assert.ok(strike(nd, 100, 'slash').dmg > h.dmg * 4); w.run(1); assert.ok(!nd.warden);
+    }
+    const nd = nest(3), w = world(new Map([['0,0', { nodes: [nd] }]])); w.run(0.2); const first = nd.warden; w.at.x += 200; w.run(0.2); w.at.x -= 200; w.run(0.2); assert.ok(first.left && nd.warden && nd.warden !== first && !nd.fell, 'left behind, it is there again');
+    for (const d of SPAWNER_DEFS) for (const id of Object.keys(d.rich || {})) assert.ok(ITEMS[id], id);
+  });
+  it('has something in every dungeon: a part on its master, or a box with a chart and what the capital asks for', () => {
+    for (const s of getDungeonSites().filter((q) => q.ring === 3)) {
+      const box = dungeonChest(s), holder = partHolders().some((p) => p.id === `guard:${s.siteId}`); assert.ok(!!box !== holder, s.siteId); const out = { dungeonWalls: [], dungeonPillars: [], sanctumForges: [[], [], [], []], nodes: [], solitarySpawns: [], addBox() {} }; buildDungeonInChunk({ X0: s.x - 5, Z0: s.z - 5, X1: s.x + 5, Z1: s.z + 5, ...out });
+      assert.equal(out.solitarySpawns.length, 5); assert.equal(new Set(out.solitarySpawns.map((g) => g.id)).size, 5); for (const g of out.solitarySpawns) assert.ok(MOB_DEFS[g.mobId] && Math.max(Math.abs(g.x - s.x), Math.abs(g.z - s.z)) < 17, g.id); if (!box) continue;
+      assert.ok(Math.abs(landH(box.box.x, box.box.z) - box.box.y) < 0.05 && box.box.y > 0.5, `${s.siteId} ${box.box.y}`); assert.equal(waterAt(box.box.x, box.box.z), null, s.siteId);
+      const f = createFlotsam({ landH, clear: () => false, wrecks: chestsNear }); f.update([s.x, box.box.y, s.z]); const got = f.take(f.all.get(box.id)); assert.equal(got.chart, s.civ); assert.ok(cityOf(got.chart)); assert.ok(!got.map); for (const [id, n] of got.items) assert.ok(ITEMS[id] && n > 0, id);
+      const has = Object.fromEntries(got.items); if (s.civ === 'south') for (const [id, n] of Object.entries(Q.FEED)) assert.ok(has[id] >= n * 2); if (s.civ === 'east') assert.ok(has.spirit_dew >= Q.WATER.dew * 2); if (s.civ === 'west') assert.ok(has.mana_shard >= 8);
+    }
+  });
+});

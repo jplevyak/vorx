@@ -18,10 +18,11 @@ import { target } from './raids.js';
 import { DMG_TYPE_META } from './damage.js';
 import { has, paceOf } from './status.js';
 import { SPAWNER_DEFS, MOB_DEFS, nestlings, rollStars, starStats } from './encounters.js';
+import { BURST, CALL, RAM, RAY, WARDED, burstDmg, crashed, drop, onRay, stepCall, stepPod, stepRam, stepRay } from './foes.js';
 
 export const DYN_MOB_KEYS = ['moth', ...CREATURES];
-const BIG = { colossus: 1.2, gatekeeper: 1.25, elder: 1.0, archon: 0.9, basilisk: 0.9, wyvern: 1.2, griffin: 1, chimera: 1.1, golem: 1.15, brute: 1.05, siege: 1.3, strider: 1.2, heliarch: 0.95, tombguard: 0.8, gatelord: 1.05, hollow: 1.1, strangler: 0.85, loader: 1.1, briar: 1.1, walker: 1.15, dragon: 1.15, stag: 1, hulk: 1.1, scorpion: 1, spider: 1.1, mortar: 1, choir: 0.8 }; // how far round them they block, at scale 1
-const UPRIGHT = new Set(['husk', 'reaver']); // tall ones lean only a little with the slope
+const BIG = { ram: 1.0, colossus: 1.2, gatekeeper: 1.25, elder: 1.0, archon: 0.9, basilisk: 0.9, wyvern: 1.2, griffin: 1, chimera: 1.1, golem: 1.15, brute: 1.05, siege: 1.3, strider: 1.2, heliarch: 0.95, tombguard: 0.8, gatelord: 1.05, hollow: 1.1, strangler: 0.85, loader: 1.1, briar: 1.1, walker: 1.15, dragon: 1.15, stag: 1, hulk: 1.1, scorpion: 1, spider: 1.1, mortar: 1, choir: 0.8 }; // how far round them they block, at scale 1
+const UPRIGHT = new Set(['husk', 'reaver', 'lancer', 'caller']); // tall ones lean only a little with the slope
 export const MAX_DYN_MOBS = 24;
 
 // a step of an enemy's: those on foot keep out of the sea, and go round cliffs and outcrops
@@ -50,8 +51,57 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
   }
   // the walls of a capital: nobody sees, strikes or shoots through them, nor beats them down
   const barred = (ax, ay, az, bx, by, bz) => { const c = cityAt(ax, az, 2) || cityAt(bx, bz, 2); return !!c && cityBars(c, ax, ay, az, bx, by, bz, gates(c)); };
-  const bash = (m, b) => { onBatter(b, m.dmg * (m.role === 'brute' || m.special ? SIEGE : 1), m.atk, m.name); playSfx('build', 1.6, [m.x, m.y + 1, m.z]); m.atkT = m.cd; m.swingT = m.swingDur = 0.42; };
+  const bash = (m, b) => { if (m.special === 'bursts') { onBatter(b, m.dmg * SIEGE * 2, 'acid', m.name); m.fuse = 0; return; } onBatter(b, m.dmg * (m.role === 'brute' || m.special ? SIEGE : 1), m.atk, m.name); playSfx('build', 1.6, [m.x, m.y + 1, m.z]); m.atkT = m.cd; m.swingT = m.swingDur = 0.42; };
   const shelter = (m, px, py, pz) => { const list = buildings(); return list.length ? between(list, m.x, m.y + 1.2, m.z, px, py - 0.3, pz) : null; };
+
+  // ---- the tricks of the third ring's own (foes.js). True: that is all it does this step
+  const motes = [], puffs = []; // points of light to draw: { x, y, z, sz, mat }; and what burst a moment ago
+  const lens = (m) => [m.x + sin(m.yaw) * 0.75 * m.scale, m.y + 1.62 * m.scale, m.z + cos(m.yaw) * 0.75 * m.scale];
+  const line = (from, a, long, n, sz, run = 0) => { for (let k = 0; k < n; k++) { const s = (k + 1 - run) / n * long; motes.push({ x: from[0] + a.x * s, y: from[1] + a.y * s, z: from[2] + a.z * s, sz, mat: 20 }); } };
+  function burst(m, px, py, pz, canAggro) {
+    m.hp = 0; m.dead = true; m.gone = true; puffs.push({ x: m.x, y: m.y + 0.6, z: m.z, t: 0 }); playSfx('erupt', 1.5, [m.x, m.y + 0.5, m.z]);
+    const d = burstDmg(m.dmg, hypot(px - m.x, py - 0.9 - m.y, pz - m.z)); if (d > 0 && canAggro && !shelter(m, px, py, pz) && !barred(m.x, m.y + 0.8, m.z, px, py, pz)) { hit(round(d), m.atk, `${m.name} burst over you!`); onDamageFlash(1); }
+    for (const q of dynMobs) if (!q.dead && q !== m) { const e = burstDmg(m.dmg, hypot(q.x - m.x, q.y - m.y, q.z - m.z)) * BURST.friends; if (e <= 0) continue; if (q.special === 'bursts') q.fuse = min(q.fuse ?? 9, 0.2); else if ((q.hp -= e * (q.guard ?? 1)) <= 0) { q.hp = q.part ? 1 : 0; q.dead = !q.part; } }
+  }
+  function trick(m, dt, px, py, pz, canAggro, tNow) {
+    const dx = px - m.x, dz = pz - m.z, d = hypot(dx, dz), at = [m.x, m.y + 1, m.z], sees = () => !barred(m.x, m.y + 1.4, m.z, px, py, pz);
+    if (m.special === 'charges') {
+      const did = stepRam(m, dt, dx, dz, abs(py - 1.7 - m.y) < 4 && sees()); if (!did) return false;
+      if (did === 'winds') { m.swingT = m.swingDur = RAM.wind; playSfx('steam', 1.2, at); } else if (did === 'runs') playSfx('grind', 1.4, at);
+      if (m.run?.left > 0 && did === 'hold') {
+        const step = RAM.speed * dt, x = m.x, z = m.z, r = m.run; go(m, x + r.x * step, z + r.z * step); const by = m.stopped;
+        if (!r.hit && d < RAM.hits + m.r * 0.5 && abs(py - 1.7 - m.y) < 2.2 && canAggro) { r.hit = true; hit(round(m.dmg * RAM.hurt), m.atk, `${m.name} ran you down!`); onDamageFlash(1); playSfx('hurt'); }
+        if (crashed(m, m.x - x, m.z - z, step)) { if (by) onBatter(by, m.dmg * SIEGE * 2, m.atk, m.name); playSfx('hammer', 1.6, at); }
+      }
+      return true;
+    }
+    if (m.special === 'ray') {
+      const eye = [px, py - 0.3, pz], from = lens(m), did = stepRay(m, dt, from, eye, sees()); if (!did) return false;
+      if (did === 'aims') playSfx('glint', 1.1, at);
+      if (did === 'fires') {
+        const a = m.shone, far = hypot(px - from[0], py - from[1], pz - from[2]), wall = buildings().length ? between(buildings(), ...from, from[0] + a.x * min(far, RAY.long), from[1] + a.y * min(far, RAY.long), from[2] + a.z * min(far, RAY.long)) : null; m.swingT = m.swingDur = 0.32; playSfx('bolt', 1.4, from);
+        if (wall) onBatter(wall, m.dmg, m.atk, m.name); else if (canAggro && sees() && (onRay(from, a, eye) || onRay(from, a, [px, py - 1, pz]))) { hit(m.dmg, m.atk, `${m.name} burned you!`); onDamageFlash(1); playSfx('hurt'); }
+      } else { const a = m.aim, still = a.t <= RAY.locks; line(from, a, min(d + 2, RAY.long), still ? 34 : 26, still ? 0.1 : 0.055, still ? 0 : (tNow * 1.5) % 1); }
+      return true;
+    }
+    if (m.special === 'raises') {
+      const did = stepCall(m, dt, bodies); if (!did) return false;
+      if (did === 'calls') { m.swingT = m.swingDur = CALL.lasts; playSfx('whisper', 1.4, at); }
+      else if (did === 'broken') { m.swingT = 0; playSfx('moan', 1, at); }
+      else if (did === 'hold') { const b = m.call.b.m; for (let k = 0; k < 6; k++) { const a = k * 1.047 + tNow * 3, r = 0.9 - 0.12 * m.call.t; motes.push({ x: b.x + cos(a) * r, y: landY(b) + 0.2 + (1 - m.call.t / CALL.lasts) * 1.6, z: b.z + sin(a) * r, sz: 0.3, mat: 17 }); } }
+      else {
+        const b = did.m, n = spawnDynMob(b.mobId, b.x, b.z, 3, b.spawnerId, 0); playSfx('dirge', 1, [b.x, b.y + 1, b.z]);
+        if (n) { if (b.base !== undefined) { n.base = b.base; n.y = b.base + n.hoverY; } Object.assign(n, { raised: true, maxHp: b.maxHp, hp: round(b.maxHp * CALL.hp), dmg: b.dmg, scale: b.scale, name: `Risen ${b.name.replace(/^\W+/, '')}`, drops: {}, aggro: true, yaw: b.yaw }); }
+      }
+      return true;
+    }
+    if (m.special === 'bursts') {
+      const did = stepPod(m, dt, hypot(dx, py - 0.9 - m.y, dz)); if (!did) return false;
+      if (did === 'swells') playSfx('hiss', 1.4, at); else if (did === 'bursts') burst(m, px, py, pz, canAggro); return true;
+    }
+    return false;
+  }
+  const landY = (m) => m.base ?? landH(m.x, m.z);
 
   function spawnDynMob(mobId, x, z, ring = 1, spawnerId = null, forceStars = -1) {
     const def = MOB_DEFS[mobId];
@@ -86,7 +136,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       hoverY: def.hoverY || 0,
       r: (BIG[def.mesh] || 0.72) * st.scale,
       creature: CREATURES.includes(def.mesh), cseed: creatureSeed(def.mesh, Math.random()),
-      h: (['golem', 'brute', 'briar', 'siege', 'strider', 'loader', 'dragon', 'wyvern', 'chimera', 'colossus', 'archon', 'gatekeeper', 'elder', 'husk', 'reaver', 'heliarch', 'wraith', 'gatelord', 'hollow'].includes(def.mesh) ? 2.4 : 1.5) * st.scale,
+      h: (['golem', 'brute', 'briar', 'siege', 'strider', 'loader', 'dragon', 'wyvern', 'chimera', 'colossus', 'archon', 'gatekeeper', 'elder', 'husk', 'reaver', 'lancer', 'caller', 'heliarch', 'wraith', 'gatelord', 'hollow'].includes(def.mesh) ? 2.4 : 1.5) * st.scale,
       drops,
       stars,
       spawnerId,
@@ -140,12 +190,17 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         if (nd.dead || nd.type !== 'spawner') continue;
         const dSp = hypot(nd.x - px, nd.z - pz);
         if (dSp > 48) continue;
+        if (nd.ring >= WARDED.ring && !nd.fell) { // its warden stands before it; left behind, it is there again when you return
+          const w = nd.warden; if (w?.dead && !w.left && w.hp <= 0) { nd.fell = true; nd.warden = null; }
+          else if (!w || w.left) { const def = SPAWNER_DEFS[nd.spawnerKind], a = atan2(px - nd.x, pz - nd.z); nd.warden = spawnDynMob(def.subtypes[def.subtypes.length - 1], nd.x + sin(a) * 3.4, nd.z + cos(a) * 3.4, nd.ring, nd.id, WARDED.stars); if (nd.warden) nd.warden.name = `Nest-Warden · ${nd.warden.name}`; }
+          nd.guard = nd.warden ? WARDED.guard : 1;
+        }
         nd.spawnTimer = (nd.spawnTimer ?? 4) - time;
         if (nd.spawnTimer <= 0) {
           const sdef = SPAWNER_DEFS[nd.spawnerKind] || SPAWNER_DEFS[0];
           let aliveCnt = 0;
           for (const m of dynMobs) if (!m.dead && m.spawnerId === nd.id) aliveCnt++;
-          if (aliveCnt < sdef.maxActive && dynMobs.length < 28) {
+          if (aliveCnt < sdef.maxActive + (nd.ring >= WARDED.ring ? WARDED.more : 0) && dynMobs.length < 28) {
             const out = nestlings(sdef, nd.ring || 1), subId = out[floor(Math.random() * out.length)];
             const ang = Math.random() * TAU, rad = 3.2 + Math.random() * 3.0;
             const sx = nd.x + cos(ang) * rad, sz = nd.z + sin(ang) * rad;
@@ -160,18 +215,19 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     }
 
     // 2) Update all living dynamic mobs & pack GPU instance buffers
-    for (const k of DYN_MOB_KEYS) dynMobBufs[k].n = 0;
+    for (const k of DYN_MOB_KEYS) dynMobBufs[k].n = 0; motes.length = 0;
     for (let i = dynMobs.length - 1; i >= 0; i--) {
       const m = dynMobs[i];
       if (m.dead) {
-        dynMobs.splice(i, 1); if (m.hp <= 0) { bodies.push(layBody(m, MOB_DEFS[m.mobId]?.fam)); if (bodies.length > MAX_BODIES) bodies.shift(); } // those with life left have only gone away
+        if (m.call) drop(m); if (m.special === 'bursts' && m.hp <= 0 && !m.gone) burst(m, px, py, pz, canAggro); // killed: it goes off all the same
+        dynMobs.splice(i, 1); if (m.hp <= 0 && !m.gone) { bodies.push(layBody(m, MOB_DEFS[m.mobId]?.fam)); if (bodies.length > MAX_BODIES) bodies.shift(); } // those with life left have only gone away
         continue;
       }
       if (m.stun > 0) { m.stun = max(0, m.stun - time); m.atkT = max(m.atkT, 0.3); m.rangedCd = max(m.rangedCd || 0, 0.3); }
       const dt = m.stun > 0 ? 0 : time * paceOf(m); // for one chilled or shocked, time goes slowly
       const dxP = px - m.x, dzP = pz - m.z;
       const dP = hypot(dxP, dzP);
-      if (dP > 125) { if (m.nest) m.nest.spawned = false; m.left = true; dynMobs.splice(i, 1); continue; }
+      if (dP > 125) { if (m.nest) m.nest.spawned = false; m.left = true; if (m.call) drop(m); dynMobs.splice(i, 1); continue; }
       if (canAggro && !m.aggro && dP < m.aggroR && !barred(m.x, m.y + 1.4, m.z, px, py, pz)) m.aggro = true;
       if (!canAggro || (m.raid && dP > m.aggroR * 1.6)) m.aggro = false; // raiders go back to what they came for
       if (m.atkT > 0) m.atkT = max(0, m.atkT - dt);
@@ -202,6 +258,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         const ex = m.foe.x - m.x, ez = m.foe.z - m.z, d = hypot(ex, ez) || 1; m.yaw = atan2(ex, ez);
         if (d > 1.6) go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt);
         if (m.atkT <= 0 && d < 2.8) { onPet(m.foe, m.dmg, m); m.atkT = m.cd; m.swingT = m.swingDur = 0.42; }
+      } else if (m.special && !(m.stun > 0) && trick(m, dt, px, py, pz, canAggro, tNow)) { // busy with it
       } else if (m.aggro && dP > 0.1) {
         const nx = dxP / dP, nz = dzP / dP;
         const tx = -nz * (m.strafeDir || 1), tz = nx * (m.strafeDir || 1);
@@ -251,7 +308,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           const nxP = m.x + (nx * radMove + tx * 0.72) * m.speed * dt;
           const nzP = m.z + (nz * radMove + tz * 0.72) * m.speed * dt;
           go(m, nxP, nzP);
-          if (dP <= m.atkRange && m.atkT <= 0) {
+          if (dP <= m.atkRange && m.atkT <= 0 && m.special !== 'ray') {
             if (m.special === 'tribeam5') {
               for (const ang of [-0.22, -0.11, 0, 0.11, 0.22]) fireBolt(28, 0.72, ang);
             } else if (m.special === 'tribeam') {
@@ -270,7 +327,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             m.jumpVy = m.role === 'melee' ? 7.0 : 5.8;
             m.jumpCd = 5.5 + Math.random() * 3.5;
           }
-          if (dP >= 9.0 && dP <= 32.0 && m.rangedCd <= 0 && m.special !== 'shield' && m.special !== 'rises' && m.special !== 'shade' && m.special !== 'burrows' && m.mobId !== 'hollow_elder') {
+          if (dP >= 9.0 && dP <= 32.0 && m.rangedCd <= 0 && m.special !== 'shield' && m.special !== 'rises' && m.special !== 'shade' && m.special !== 'burrows' && m.special !== 'charges' && m.special !== 'bursts' && m.mobId !== 'hollow_elder') {
             if (m.special === 'barrage5' || m.special === 'regen5') {
               for (const ang of [-0.24, -0.12, 0, 0.12, 0.24]) fireBolt(24, 0.65, ang);
               m.rangedCd = 3.8;
@@ -316,6 +373,8 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       if (m.special === 'shield') m.guard = shieldOf(m.yaw, px - m.x, pz - m.z, m.swingT > 0);
       const moved = hypot(m.x - oxM, m.z - ozM) > 0.005;
       if (m.role !== 'swoop') m.y = (m.base ?? landH(m.x, m.z)) + m.hoverY + (m.jumpY || 0) + (m.hoverY > 0 ? sin(tNow * 2.6 + i) * 0.18 : 0);
+      if (m.bare > 0 && (m.bare -= time) <= 0) m.guard = 1; // its firebox is shut again
+      if (m.shone && (m.shone.t -= time) > 0) line(m.shone.from, m.shone, RAY.long, 60, 0.4 * m.shone.t / RAY.shows); else m.shone = null;
       if (m.exposed > 0) m.exposed = max(0, m.exposed - time);
       m.hidden = m.special === 'veil' ? !unveiled(m, tNow, time) : m.special === 'shade' ? shaded(m, tNow) : !!m.under;
       const bSlot = dynMobBufs[m.mesh];
@@ -325,14 +384,15 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         if (m.role === 'swoop') q = qMul(q, qMul(qAxis(0, 0, 1, m.bank), qAxis(1, 0, 0, m.tilt)));
         else if (m.creature && !m.hoverY) { const e = 0.8 * m.scale, k = UPRIGHT.has(m.mesh) ? 0.35 : 1, gx = (landH(m.x + e, m.z) - landH(m.x - e, m.z)) / (2 * e) * k, gz = (landH(m.x, m.z + e) - landH(m.x, m.z - e)) / (2 * e) * k, l = hypot(gx, 1, gz); q = qMul(qFromY(-gx / l, 1 / l, -gz / l), q); } // stands along the slope
         const animCode = m.role === 'swoop' ? -2 - m.pose : (m.swingT || 0) > 0 ? -4 - min(0.98, 1 - m.swingT / (m.swingDur || 0.42)) : (moved ? -3.0 : -2.0);
-        bSlot.data[o] = m.x; bSlot.data[o + 1] = m.y; bSlot.data[o + 2] = m.z; bSlot.data[o + 3] = m.scale;
+        bSlot.data[o] = m.x; bSlot.data[o + 1] = m.y; bSlot.data[o + 2] = m.z; bSlot.data[o + 3] = m.scale * (m.swell || 1);
         bSlot.data[o + 4] = q[0]; bSlot.data[o + 5] = q[1]; bSlot.data[o + 6] = q[2]; bSlot.data[o + 7] = q[3];
         bSlot.data[o + 8] = m.creature ? 28 : m.mat; bSlot.data[o + 9] = m.creature ? m.cseed : m.seed; bSlot.data[o + 10] = m.mat === 21 || m.creature ? m.scale : 1; bSlot.data[o + 11] = animCode;
         bSlot.n++;
       }
     }
     for (let i = bodies.length - 1; i >= 0; i--) {
-      const b = bodies[i], { m } = b, at = stepBody(b, time, m.base === undefined ? landH : () => m.base), slot = dynMobBufs[m.mesh];
+      const b = bodies[i], { m } = b; if (b.gone) { bodies.splice(i, 1); continue; } if (b.held) b.t = min(b.t, b.dur + 0.3); // called: it does not sink
+      const at = stepBody(b, time, m.base === undefined ? landH : () => m.base), slot = dynMobBufs[m.mesh];
       if (!at) { bodies.splice(i, 1); continue; }
       b.at = at; if (!slot || slot.n >= MAX_DYN_MOBS) continue;
       slot.data.set([at.x, at.y, at.z, m.scale, ...at.q, m.creature ? 28 : m.mat, m.creature ? m.cseed : m.seed, m.mat === 21 || m.creature ? m.scale : 1, at.code], slot.n++ * 12);
@@ -340,6 +400,8 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     for (const k of DYN_MOB_KEYS) {
       if (dynMobBufs[k].n > 0) queue.writeBuffer(dynMobBufs[k].buf, 0, dynMobBufs[k].data.subarray(0, dynMobBufs[k].n * 12));
     }
+
+    for (let i = puffs.length - 1; i >= 0; i--) { const p = puffs[i]; p.t += time; if (p.t > 0.7) { puffs.splice(i, 1); continue; } const r = BURST.reach * (1 - (1 - p.t / 0.7) ** 3); for (let k = 0; k < 14; k++) { const a = k * 2.4, u = ((k * 0.37) % 1) * 0.8; motes.push({ x: p.x + cos(a) * r * (1 - u * 0.4), y: p.y + u * r * 0.6, z: p.z + sin(a) * r * (1 - u * 0.4), sz: 0.7 * (1 - p.t / 0.7), mat: 17 }); } }
 
     // 3) Advance visible enemy projectiles
     for (let i = enemyBolts.length - 1; i >= 0; i--) {
@@ -364,6 +426,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
   return {
     dynMobs,
     enemyBolts,
+    motes,
     bodies,
     dynMobBufs,
     spawnDynMob,

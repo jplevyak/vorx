@@ -2,7 +2,7 @@
 // Destroyable Spawner Structures, Group Mob Subtypes, Solitary Giants & Elites
 // ============================================================================
 
-// later: who joins them from the second ring on, and from the third
+// later: who joins them from the second ring on, and from the third. rich: what more there is in one of the third
 export const SPAWNER_DEFS = [
   {
     kind: 0, id: 'junk_totem', name: 'Junk Totem', icon: '💀',
@@ -13,31 +13,31 @@ export const SPAWNER_DEFS = [
   {
     kind: 1, id: 'rift_brazier', name: 'Summoning Brazier', icon: '🔥',
     mat: 17, seed: 0.42, hp: 240, weakTo: 'blunt', fam: 'ember', maxActive: 3, interval: 20,
-    subtypes: ['cinder_imp', 'cinder_imp', 'ash_stalker', 'brimstone_shaman'], later: { 2: ['hex_lantern'], 3: ['void_reaver'] },
+    subtypes: ['cinder_imp', 'cinder_imp', 'ash_stalker', 'brimstone_shaman'], later: { 2: ['hex_lantern'], 3: ['void_reaver', 'grave_caller'] }, rich: { obsidian: 5, mana_core: 1 },
     drops: { void_salt: 3, mana_shard: 5, stone_brick: 3 },
   },
   {
     kind: 2, id: 'thorn_mound', name: 'Thorn Mound', icon: '🌿',
     mat: 17, seed: 0.88, hp: 220, weakTo: 'slash', fam: 'plant', maxActive: 3, interval: 20,
-    subtypes: ['rootling', 'rootling', 'spore_spitter', 'briar_brute'], later: { 2: ['bramble_lynx'], 3: ['choir_bloom'] },
+    subtypes: ['rootling', 'rootling', 'spore_spitter', 'briar_brute'], later: { 2: ['bramble_lynx'], 3: ['choir_bloom', 'burst_pod'] }, rich: { spirit_dew: 3, root_heart: 1 },
     drops: { spirit_dew: 3, resin: 4, wood: 6, fiber: 6 },
   },
   {
     kind: 3, id: 'auto_hatch', name: 'Automaton Hatch', icon: '⚙️',
     mat: 18, seed: 0.42, hp: 340, weakTo: 'blunt', fam: 'construct', maxActive: 3, interval: 22,
-    subtypes: ['rivet_hound', 'scrap_jack', 'heavy_loader'], later: { 2: ['arc_welder', 'mortar_crab'], 3: ['fission_husk'] },
+    subtypes: ['rivet_hound', 'scrap_jack', 'heavy_loader'], later: { 2: ['arc_welder', 'mortar_crab'], 3: ['fission_husk', 'boiler_ram'] }, rich: { ore_tungsten: 4, uranium_rod: 1 },
     drops: { steel_plate: 3, coal: 5, copper_wire: 3 },
   },
   {
     kind: 4, id: 'drone_pod', name: 'Drone Relay Pod', icon: '🛸',
     mat: 18, seed: 0.88, hp: 320, weakTo: 'blunt', fam: 'drone', maxActive: 3, interval: 22,
-    subtypes: ['scout_skimmer', 'aegis_drone', 'sniper_node'], later: { 2: ['glass_mantis'], 3: ['corona_drone'] },
+    subtypes: ['scout_skimmer', 'aegis_drone', 'sniper_node'], later: { 2: ['glass_mantis'], 3: ['corona_drone', 'beam_lancer'] }, rich: { prism_panel: 2, optic_chip: 2 },
     drops: { silicon: 4, optic_chip: 2, copper_wire: 3 },
   },
   {
     kind: 5, id: 'brood_hive', name: 'Chitin Brood Hive', icon: '🦂',
     mat: 15, seed: 0.25, hp: 230, weakTo: 'blunt', fam: 'insect', maxActive: 3, interval: 19,
-    subtypes: ['acid_beetle', 'swarm_wasp', 'horned_scarab'],
+    subtypes: ['acid_beetle', 'swarm_wasp', 'horned_scarab'], rich: { hide: 4, mana_shard: 4 },
     drops: { hide: 4, sinew: 3, resin: 4, bone: 3 },
   },
 ];
@@ -82,6 +82,12 @@ export const MOB_DEFS = {
   void_reaver:      { name: 'Void-Reaver',       role: 'melee',    mesh: 'reaver',  mat: 17, seed: 0.42, scale: 1.05, hp: 170, dmg: 26, speed: 6.2, atkRange: 3.1, aggroR: 32, cd: 1.6, weakTo: 'slash', fam: 'shadow', atk: 'dark', drops: { void_salt: 3, mana_shard: 3, obsidian: 1 } },
   bramble_lynx:     { name: 'Bramble-Lynx',      role: 'melee',    mesh: 'lynx',    mat: 17, seed: 0.88, scale: 1.05, hp: 95,  dmg: 16, speed: 8.0, atkRange: 2.5, aggroR: 32, cd: 1.1, weakTo: 'slash', fam: 'plant', atk: 'bleed', drops: { resin: 2, hide: 1, fiber: 3 } },
   choir_bloom:      { name: 'Choir-Bloom',       role: 'healer',   mesh: 'choir',   mat: 17, seed: 0.88, scale: 1.10, hp: 150, dmg: 15, speed: 4.4, atkRange: 17,  aggroR: 30, cd: 2.6, weakTo: 'slash', fam: 'plant', atk: 'poison', drops: { spirit_dew: 3, resin: 3 } },
+
+  // the third ring's own, with a trick each (foes.js)
+  boiler_ram:       { name: 'Boiler-Ram',        role: 'brute',    special: 'charges', mesh: 'ram',    mat: 18, seed: 0.42, scale: 1.10, hp: 230, dmg: 27, speed: 4.6, atkRange: 2.9, aggroR: 34, cd: 2.0, weakTo: 'blunt', fam: 'construct', atk: 'blunt', drops: { steel_plate: 2, ore_tungsten: 1, coal: 3 } },
+  beam_lancer:      { name: 'Beam-Lancer',       role: 'ranged',   special: 'ray',     mesh: 'lancer', mat: 18, seed: 0.88, scale: 1.10, hp: 125, dmg: 27, speed: 4.8, atkRange: 30,  aggroR: 38, cd: 2.4, weakTo: 'blunt', fam: 'drone', atk: 'fire', drops: { optic_chip: 1, prism_panel: 1, silicon: 2 } },
+  grave_caller:     { name: 'Grave-Caller',      role: 'ranged',   special: 'raises',  mesh: 'caller', mat: 17, seed: 0.42, scale: 1.08, hp: 140, dmg: 18, speed: 4.6, atkRange: 18,  aggroR: 32, cd: 2.6, weakTo: 'holy', fam: 'shadow', atk: 'dark', drops: { void_salt: 3, bone: 3, mana_shard: 2 } },
+  burst_pod:        { name: 'Burst-Pod',         role: 'melee',    special: 'bursts',  mesh: 'pod',    mat: 17, seed: 0.88, scale: 1.00, hp: 60,  dmg: 30, speed: 6.4, atkRange: 2.4, aggroR: 30, cd: 1.5, weakTo: 'pierce', fam: 'plant', atk: 'poison', drops: { resin: 2, fiber: 3, spirit_dew: 1 } },
 
   // Ring 1 Solitary Roamers (Sub-Biome-Specific Predators & Guardians)
   scrap_hulk:       { name: 'Ironhide Scrap-Hulk', role: 'solitary', mesh: 'hulk',   mat: 18, seed: 0.42, scale: 1.15, hp: 165, dmg: 19, speed: 5.6, atkRange: 3.1, aggroR: 30, cd: 1.8, weakTo: 'pierce', fam: 'construct', atk: 'blunt', drops: { coal: 3, ore_copper: 3, hide: 2, bone: 2 } },

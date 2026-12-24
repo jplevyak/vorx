@@ -1154,7 +1154,7 @@ async function boot() {
   // the pack was too full for the part a master carried
   function noRoom(m) { if (m.part && !player.countItem(m.part)) player.setStatus(`No room for the ${ITEMS[m.part].name}! Make some, go a good way off, and its keeper will be back`, 12); }
   function searchFlotsam(f) {
-    const { map, items } = flotsam.take(f), parts = [], from = f.box ? 'Strongbox' : f.whole ? 'Crate' : 'Broken Crate';
+    const { map, items, chart } = flotsam.take(f), parts = [], from = f.box ? 'Strongbox' : f.whole ? 'Crate' : 'Broken Crate';
     const piece = map && mapPiece({ x: f.x, z: f.z, landH, cell: FOG_CELL, known: (i, j) => fogAllRevealed || explored.has(`${i},${j}`), rnd: Math.random });
     playSfx(map ? 'crystal' : 'rummage');
     for (const [id, n] of map && !piece ? [...items, ['pulped_book', 1]] : items) { const left = player.addItem(id, n); if (n > left) parts.push(`+${n - left} ${ITEMS[id].icon} ${ITEMS[id].name}`); }
@@ -1164,6 +1164,10 @@ async function boot() {
       player.showLoot(`🗺️ Piece of a Map! It shows country ${round(hypot(piece.x - f.x, piece.z - f.z) / 10) * 10} m to the ${wayTo(piece.x - f.x, piece.z - f.z)}${parts.length ? ` · ${parts.join(' · ')}` : ''}`, 4);
     } else {
       player.showLoot(parts.length ? `${from}: ${parts.join(' · ')}` : `${from}: nothing but wet sand`, 2.4);
+    }
+    const c = chart && cityOf(chart); if (c) { // where that people's capital lies
+      if (!player.state.cities[c.civ]) { player.state.cities[c.civ] = freshWar(); mapHud?.markDirty?.(); }
+      const d = hypot(c.x - f.x, c.z - f.z); player.setStatus(`📜 A chart: ${c.name}, ${c.title}, lies ${(d / 1000).toFixed(1)} km to the ${wayTo(c.x - f.x, c.z - f.z)}. These things will serve you there`, 9);
     }
     aimTarget = null; hudUI.setTarget(null); scheduleSave(); hudUI.sync();
   }
@@ -1426,7 +1430,7 @@ async function boot() {
   let devOpen = false;
   const bolts = [];
   const lightOrbs = [];
-  const MAX_ORBS = 24;
+  const MAX_ORBS = 160;
   const orbData = new Float32Array(MAX_ORBS * 12);
   const orbBuf = device.createBuffer({ size: MAX_ORBS * 48, usage: BU.VERTEX | BU.COPY_DST });
   let orbCount = 0;
@@ -5100,7 +5104,7 @@ async function boot() {
           lightOrbs[i].life -= dt;
           if (lightOrbs[i].life <= 0) lightOrbs.splice(i, 1);
         }
-        orbCount = min(MAX_ORBS, bolts.length + lightOrbs.length + enemyBolts.length);
+        orbCount = min(MAX_ORBS, bolts.length + lightOrbs.length + enemyBolts.length + combatAI.motes.length);
         if (orbCount > 0) {
           let k = 0;
           for (let i = 0; i < bolts.length && k < MAX_ORBS; i++, k++) {
@@ -5121,6 +5125,7 @@ async function boot() {
             orbData[o + 4] = 0; orbData[o + 5] = 0; orbData[o + 6] = 0; orbData[o + 7] = 1;
             orbData[o + 8] = 17; orbData[o + 9] = 0.5; orbData[o + 10] = 1; orbData[o + 11] = 0;
           }
+          for (let i = 0; i < combatAI.motes.length && k < MAX_ORBS; i++, k++) { const p = combatAI.motes[i]; orbData.set([p.x, p.y, p.z, p.sz, 0, 0, 0, 1, p.mat, 0.5, 1, 0], k * 12); } // signs of what is coming (foes.js)
           Q.writeBuffer(orbBuf, 0, orbData.subarray(0, orbCount * 12));
         }
 
