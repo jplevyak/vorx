@@ -123,10 +123,14 @@ fn dens(p: vec3f, cut: vec2f) -> f32 {
       d = smax(d, oc, .7);
     }
   }
-  if (u.c.z > 0u && p.y < 12.) { // sea caves (see caves.js): spheres strung together, with flat floors and rough walls
+  if (u.c.z > 0u && (p.y < 12. || P[(u.c.x + u.c.y) * 2u + 1u].w < 0.)) { // sea caves (see caves.js): spheres strung together, with flat floors and rough walls; or the halls under a city (cities.js): boxes
     var cav = -1e3; var k = (u.c.x + u.c.y) * 2u; var low = 0.;
     for (var i = 0u; i < u.c.z; i++) {
       let a = P[k]; let b = P[k + 1u]; k += 2u;
+      if (b.w < 0.) {
+        let o = vec3f(a.w, b.x, b.y) - abs(p - a.xyz); let fl = select(1., ss(3.4, 1.4, p.y - a.y + b.x), b.w < -1.5); let e = min(o.x, min(o.y, o.z)) - 1.6 * (1. - fl); // rough rock only ever stands out into the hall
+        if (e > cav) { cav = e; low = fl; } continue;
+      }
       let ba = b.xyz - a.xyz; let h = clamp(dot(p - a.xyz, ba) / dot(ba, ba), 0., 1.); var q = p - a.xyz - ba * h; let r = mix(a.w, b.w, h);
       let fl = ss(-.1, -.45, q.y / r); if (q.y < 0.) { q.y *= ${SQUASH}; }
       let e = r - length(q); if (e > cav) { cav = e; low = fl; }
@@ -442,6 +446,8 @@ fn skyA(rd: vec3f) -> vec3f {
 }
 // deep water seen from the air, along rd (pointing down)
 fn deepA(rd: vec3f, z: f32) -> vec3f { return fogIn(vec3f(0.), rd, 1e3, z, g.sun.xyz) * WUP * waterLit(); }
+// far down in the halls under a city, where frameWeather() has taken nearly all the haze out of the air, what is far off fades into the dark and not into the sky
+fn above() -> f32 { return ss(.0003, .0012, g.cM.w); }
 // From the air: a point under the water is seen through the water below the surface; past draw distance fades to sky/deep water; then haze.
 fn fogA(c: vec3f, wp: vec3f, z: f32) -> vec3f {
   let v = wp - g.cam.xyz; let d = length(v); let rd = v / d;
@@ -461,19 +467,19 @@ fn fogA(c: vec3f, wp: vec3f, z: f32) -> vec3f {
     var bg: vec3f;
     if (rd.y < 0.) {
       let fr0 = .02 + .98 * pow(1. - sat(-rd.y), 5.);
-      bg = mix(deepA(rd, z), skyA(vec3f(rd.x, abs(rd.y), rd.z)), fr0);
+      bg = mix(deepA(rd, z), skyA(vec3f(rd.x, abs(rd.y), rd.z)), fr0) * above();
     } else {
-      bg = skyA(rd);
+      bg = skyA(rd) * above();
     }
     col = mix(bg, col, ss(188., 112., dh));
   }
-  return mix(g.skyH.rgb, col, exp(-dHaze * g.cM.w));
+  return mix(g.skyH.rgb * above(), col, exp(-dHaze * g.cM.w));
 }
 // landmarks and lighthouses (places.js) are made out for kilometres. up: height over their foot, which is lost in the mist
 fn fogFar(c: vec3f, wp: vec3f, up: f32, city: bool) -> vec3f { // a city stands on ground of its own, so its foot is seen further
   let v = wp - g.cam.xyz; let d = length(v); let rd = v / d; let dh = length(v.xz);
-  let bg = skyA(vec3f(rd.x, max(rd.y, .004), rd.z));
-  let hazed = mix(g.skyH.rgb, c, exp(-d * g.cM.w * mix(1., .25, ss(120., 400., dh))));
+  let bg = skyA(vec3f(rd.x, max(rd.y, .004), rd.z)) * above();
+  let hazed = mix(g.skyH.rgb * above(), c, exp(-d * g.cM.w * mix(1., .25, ss(120., 400., dh))));
   return mix(bg, hazed, mix(1., ss(2., 15., up), select(ss(112., 188., dh), ss(380., 760., dh), city)) * ss(3150., 2300., dh));
 }
 fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
@@ -488,8 +494,8 @@ export const W_SOLID = S_B + /*wgsl*/`
 const CRBASE = array<i32, ${KINDS.length}>(${CB.base.join(', ')});
 const CRGAIT = array<vec2f, ${KINDS.length}>(${KINDS.map((k) => `vec2f(${GAIT[k][0].toFixed(3)}, ${GAIT[k][1].toFixed(3)})`).join(', ')});
 // skin, second tone, glow, cloth: goblin, slinger, stalker, rootling, spitter, rivet-hound, brute, golem, briar, imp, shaman (and nine unused for the first ones)
-const CRCOL = array<mat3x3f, ${KINDS.length}>(${KINDS.map((k) => { const c = { welder: [[.42, .42, .40], [.36, .17, .07], [.6, 1.8, 2.8]], trooper: [[.20, .22, .25], [.30, .15, .07], [2.6, .8, .15]], mender: [[.44, .43, .38], [.36, .17, .07], [.7, 1.9, 2.8]], marshal: [[.10, .105, .12], [.26, .13, .06], [2.8, 1.0, .15]], sentry: [[.82, .84, .88], [.5, .4, .24], [2.6, 1.8, .6]], veil: [[.3, .36, .42], [.5, .4, .24], [.5, 1.9, 2.6]], heliarch: [[.9, .88, .82], [.6, .45, .2], [3.0, 2.2, .8]], mortar: [[.24, .27, .20], [.34, .17, .07], [2.4, .5, .1]], husk: [[.26, .25, .24], [.40, .18, .06], [.7, 2.6, .4]], mantis: [[.66, .7, .74], [.4, .42, .46], [2.6, .5, .3]], corona: [[.82, .74, .5], [.6, .52, .36], [2.8, 2., .8]], lantern: [[.08, .07, .1], [.2, .16, .22], [1.5, .5, 2.8]], reaver: [[.06, .05, .08], [.14, .12, .18], [.6, 1.2, 2.8]], lynx: [[.2, .16, .09], [.3, .26, .14], [2., 1.5, .2]], choir: [[.62, .16, .42], [.9, .55, .7], [1.8, 1.6, .6]], goblin: [[.30, .38, .16], [.45, .48, .24], [1., .75, .15], [.30, .22, .14]], slinger: [[.34, .40, .18], [.48, .46, .26], [1., .75, .15], [.36, .30, .18]], stalker: [[.10, .095, .10], [.28, .26, .26], [2.4, .7, .1], [.1, .1, .1]], rootling: [[.2, .15, .1], [.3, .24, .15], [.4, 1.4, .5], [.2, .2, .1]], spitter: [[.62, .56, .42], [.78, .72, .56], [.7, 1.5, .3], [.2, .2, .1]], rivet: [[.25, .26, .28], [.35, .2, .1], [2.4, .9, .2], [.1, .1, .1]], brute: [[.36, .38, .24], [.5, .44, .32], [1.6, .4, .1], [.28, .2, .12]], golem: [[.04, .03, .05], [.1, .08, .12], [.9, .3, 2.], [.1, .1, .1]], briar: [[.2, .15, .1], [.3, .24, .15], [.3, 1.6, .5], [.2, .2, .1]], cinder: [[.32, .07, .04], [.12, .05, .04], [2.6, .9, .15], [.2, .1, .1]], shaman: [[.30, .08, .05], [.14, .06, .05], [2.4, .7, .1], [.30, .05, .04]], jack: [[.36, .34, .30], [.38, .17, .07], [2.2, .5, .1]], loader: [[.34, .35, .36], [.36, .17, .07], [2.2, 1.4, .2]], siege: [[.22, .25, .22], [.32, .16, .07], [2.4, .3, .1]], strider: [[.6, .62, .66], [.4, .42, .46], [.4, 1.4, 2.4]], skimmer: [[.5, .52, .56], [.3, .3, .32], [.3, 1.6, 2.2]], aegis: [[.55, .57, .6], [.3, .3, .32], [.4, 2.2, 1.]], node: [[.2, .2, .23], [.3, .15, .07], [2.4, .2, .3]], sentinel: [[.6, .62, .66], [.4, .42, .46], [1.4, .6, 2.4]], viper: [[.62, .5, .32], [.82, .74, .56], [2., 1.2, .2]], adder: [[.2, .3, .12], [.55, .55, .3], [.6, 1.6, .3]], cobra: [[.12, .07, .05], [.85, .45, .14], [2.6, .9, .15]], basilisk: [[.2, .28, .18], [.62, .6, .4], [1.6, 1.9, .3]], wyvern: [[.24, .23, .23], [.55, .3, .15], [2.4, .8, .1]], dragon: [[.3, .06, .05], [.55, .34, .16], [2.8, 1., .2]], griffin: [[.5, .36, .2], [.88, .84, .76], [1.8, 1.2, .3]], chimera: [[.62, .45, .22], [.78, .66, .46], [2.4, .6, .1]], colossus: [[.3, .32, .26], [.36, .18, .08], [.6, 2.6, .5]], archon: [[.8, .76, .6], [.6, .56, .44], [2.6, 1.9, .7]], gatekeeper: [[.05, .04, .06], [.12, .1, .14], [.5, .4, 2.6]], elder: [[.25, .2, .14], [.4, .35, .25], [.4, 1.6, 2.2]], totem: [[.4, .3, .2], [.3, .2, .1], [2.6, 1.2, .2]], brazier: [[.06, .05, .07], [.2, .1, .08], [2.8, .9, .15]], mound: [[.2, .15, .1], [.3, .24, .15], [.6, 1.8, .5]], hatch: [[.33, .34, .36], [.38, .18, .07], [2.4, 1.4, .2]], relay: [[.7, .72, .76], [.5, .52, .56], [.6, 1.8, 2.6]], hive: [[.1, .07, .04], [.34, .24, .1], [1.6, 1.4, .2]] }[k] || [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]; return `mat3x3f(${c.slice(0, 3).flat().map((v) => v.toFixed(3)).join(', ')})`; }).join(', ')});
-const CRCLOTH = array<vec3f, ${KINDS.length}>(${KINDS.map((k) => { const c = { goblin: [.30, .22, .14], slinger: [.36, .30, .18], brute: [.28, .2, .12], shaman: [.30, .05, .04], cinder: [.2, .1, .1], gatekeeper: [.1, .07, .09], reaver: [.07, .05, .11], totem: [.42, .1, .07] }[k] || [.2, .2, .2]; return `vec3f(${c.map((v) => v.toFixed(3)).join(', ')})`; }).join(', ')});
+const CRCOL = array<mat3x3f, ${KINDS.length}>(${KINDS.map((k) => { const c = { welder: [[.42, .42, .40], [.36, .17, .07], [.6, 1.8, 2.8]], trooper: [[.20, .22, .25], [.30, .15, .07], [2.6, .8, .15]], mender: [[.44, .43, .38], [.36, .17, .07], [.7, 1.9, 2.8]], marshal: [[.10, .105, .12], [.26, .13, .06], [2.8, 1.0, .15]], sentry: [[.82, .84, .88], [.5, .4, .24], [2.6, 1.8, .6]], veil: [[.3, .36, .42], [.5, .4, .24], [.5, 1.9, 2.6]], heliarch: [[.9, .88, .82], [.6, .45, .2], [3.0, 2.2, .8]], mortar: [[.24, .27, .20], [.34, .17, .07], [2.4, .5, .1]], husk: [[.26, .25, .24], [.40, .18, .06], [.7, 2.6, .4]], mantis: [[.66, .7, .74], [.4, .42, .46], [2.6, .5, .3]], corona: [[.82, .74, .5], [.6, .52, .36], [2.8, 2., .8]], lantern: [[.08, .07, .1], [.2, .16, .22], [1.5, .5, 2.8]], reaver: [[.06, .05, .08], [.14, .12, .18], [.6, 1.2, 2.8]], tombguard: [[.14, .12, .13], [.2, .12, .22], [.9, .5, 2.8]], wraith: [[.1, .12, .15], [.2, .22, .26], [.5, 1.7, 2.6]], gatelord: [[.055, .05, .07], [.2, .14, .26], [1.5, .5, 2.9]], lynx: [[.2, .16, .09], [.3, .26, .14], [2., 1.5, .2]], choir: [[.62, .16, .42], [.9, .55, .7], [1.8, 1.6, .6]], goblin: [[.30, .38, .16], [.45, .48, .24], [1., .75, .15], [.30, .22, .14]], slinger: [[.34, .40, .18], [.48, .46, .26], [1., .75, .15], [.36, .30, .18]], stalker: [[.10, .095, .10], [.28, .26, .26], [2.4, .7, .1], [.1, .1, .1]], rootling: [[.2, .15, .1], [.3, .24, .15], [.4, 1.4, .5], [.2, .2, .1]], spitter: [[.62, .56, .42], [.78, .72, .56], [.7, 1.5, .3], [.2, .2, .1]], rivet: [[.25, .26, .28], [.35, .2, .1], [2.4, .9, .2], [.1, .1, .1]], brute: [[.36, .38, .24], [.5, .44, .32], [1.6, .4, .1], [.28, .2, .12]], golem: [[.04, .03, .05], [.1, .08, .12], [.9, .3, 2.], [.1, .1, .1]], briar: [[.2, .15, .1], [.3, .24, .15], [.3, 1.6, .5], [.2, .2, .1]], cinder: [[.32, .07, .04], [.12, .05, .04], [2.6, .9, .15], [.2, .1, .1]], shaman: [[.30, .08, .05], [.14, .06, .05], [2.4, .7, .1], [.30, .05, .04]], jack: [[.36, .34, .30], [.38, .17, .07], [2.2, .5, .1]], loader: [[.34, .35, .36], [.36, .17, .07], [2.2, 1.4, .2]], siege: [[.22, .25, .22], [.32, .16, .07], [2.4, .3, .1]], strider: [[.6, .62, .66], [.4, .42, .46], [.4, 1.4, 2.4]], skimmer: [[.5, .52, .56], [.3, .3, .32], [.3, 1.6, 2.2]], aegis: [[.55, .57, .6], [.3, .3, .32], [.4, 2.2, 1.]], node: [[.2, .2, .23], [.3, .15, .07], [2.4, .2, .3]], sentinel: [[.6, .62, .66], [.4, .42, .46], [1.4, .6, 2.4]], viper: [[.62, .5, .32], [.82, .74, .56], [2., 1.2, .2]], adder: [[.2, .3, .12], [.55, .55, .3], [.6, 1.6, .3]], cobra: [[.12, .07, .05], [.85, .45, .14], [2.6, .9, .15]], basilisk: [[.2, .28, .18], [.62, .6, .4], [1.6, 1.9, .3]], wyvern: [[.24, .23, .23], [.55, .3, .15], [2.4, .8, .1]], dragon: [[.3, .06, .05], [.55, .34, .16], [2.8, 1., .2]], griffin: [[.5, .36, .2], [.88, .84, .76], [1.8, 1.2, .3]], chimera: [[.62, .45, .22], [.78, .66, .46], [2.4, .6, .1]], colossus: [[.3, .32, .26], [.36, .18, .08], [.6, 2.6, .5]], archon: [[.8, .76, .6], [.6, .56, .44], [2.6, 1.9, .7]], gatekeeper: [[.05, .04, .06], [.12, .1, .14], [.5, .4, 2.6]], elder: [[.25, .2, .14], [.4, .35, .25], [.4, 1.6, 2.2]], totem: [[.4, .3, .2], [.3, .2, .1], [2.6, 1.2, .2]], brazier: [[.06, .05, .07], [.2, .1, .08], [2.8, .9, .15]], mound: [[.2, .15, .1], [.3, .24, .15], [.6, 1.8, .5]], hatch: [[.33, .34, .36], [.38, .18, .07], [2.4, 1.4, .2]], relay: [[.7, .72, .76], [.5, .52, .56], [.6, 1.8, 2.6]], hive: [[.1, .07, .04], [.34, .24, .1], [1.6, 1.4, .2]] }[k] || [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]; return `mat3x3f(${c.slice(0, 3).flat().map((v) => v.toFixed(3)).join(', ')})`; }).join(', ')});
+const CRCLOTH = array<vec3f, ${KINDS.length}>(${KINDS.map((k) => { const c = { goblin: [.30, .22, .14], slinger: [.36, .30, .18], brute: [.28, .2, .12], shaman: [.30, .05, .04], cinder: [.2, .1, .1], gatekeeper: [.1, .07, .09], reaver: [.07, .05, .11], tombguard: [.16, .05, .12], wraith: [.15, .18, .21], gatelord: [.075, .035, .12], totem: [.42, .1, .07] }[k] || [.2, .2, .2]; return `vec3f(${c.map((v) => v.toFixed(3)).join(', ')})`; }).join(', ')});
 fn crBone(aux: f32, sp: u32) -> i32 { return CRBASE[sp] + i32(round(aux * 127.)) + 127; }
 fn crTurn(q: vec3f, ax: vec3f, a: f32) -> vec3f { let c = cos(a); let s = sin(a); return q * c + cross(ax, q) * s + ax * dot(ax, q) * (1. - c); }
 struct CP { p: vec3f, n: vec3f };
@@ -979,6 +985,8 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     } else if (i.ao < -.25) { // letters and inlay that shine from within
       let p2 = .62 + .38 * sin(g.cam.w * 1.6 + i.wp.x * 1.3 + i.wp.y * 2.1 + i.wp.z); let gr = sd > .78;
       alb = select(vec3f(.42, .24, .62), vec3f(.25, .62, .36), gr); emi = select(vec3f(.85, .30, 1.7), vec3f(.22, 1.25, .55), gr) * p2; gloss = .6; bump = .03;
+    } else if (i.ao < -.17) { // dry stone, that has never seen the sun
+      alb = mix(vec3f(.175, .165, .19), vec3f(.36, .335, .35), B.h * .6 + C.c * .4) * (.68 + .45 * C.h) * (.8 + .35 * A.c); gloss = .08; bump = .5;
     } else if (i.ao < -.04) { // old rough stone, mossed over
       alb = mix(vec3f(.20, .205, .20), vec3f(.40, .395, .37), B.h * .6 + C.c * .4) * (.7 + .45 * C.h); alb = mix(alb, vec3f(.11, .20, .06) * (.6 + .8 * C.h), ss(.46, .66, A.c * .5 + B.c * .5 + .22 * on.y)); gloss = .05; bump = .55;
     } else if (i.ao > .35 && i.ao < .5 && i.m.w > -1.5) { // bronze, green in its hollows
@@ -1129,6 +1137,7 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     } else if (surf == 19) { let f = pow(1. - abs(dot(on, normalize(i.op - g.cam.xyz))), 2.); alb = mix(vec3f(.55, .65, .75), vec3f(.9, .95, 1.), f); emi = K[2] * f * .4; gloss = 1.; bump = 0.; } // mirror
     else if (surf == 21) { alb = vec3f(.05, .08, .1); emi = K[2] * .25 * pul; gloss = 1.; bump = 0.; } // glass, lit from within
     else if (sp >= 40u && (surf == 7 || surf == 8)) { alb = mix(K[0], K[1], ss(.3, .8, B.c) * .7 + f32(surf == 8) * .4) * (.75 + .35 * C.h); gloss = .7; bump = .35; } // the hive's chitin and ribs
+    else if (surf == 20) { alb = mix(vec3f(.42, .27, .11), vec3f(.13, .27, .23), ss(.5, .75, B.c) * .75) * (.7 + .45 * C.h); gloss = .6; bump = .15; } // bronze gone green, on the dead of the west
     else if (surf == 22) { // scales: the back's pattern, plates under the belly
       let q = lp * 34.; let cl = abs(fract(vec2f(q.z + floor(q.y + q.x) * .5, q.y + q.x)) - .5); let sc = ss(.5, .32, max(cl.x, cl.y));
       var back = K[0];

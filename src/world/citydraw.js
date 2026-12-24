@@ -2,10 +2,10 @@
 // Drawing the capitals: their meshes are made one a frame as you come near, and each frame what is in sight is picked out
 // ============================================================================
 import { CHK, abs, floor, hypot, max, min } from '../engine/math.js';
-import { KINDS, citiesNear, cityParts, turnQ } from './cities.js';
+import { KINDS, citiesNear, cityParts, isBelow, turnQ } from './cities.js';
 import { CITY_KINDS, FINE, SEEN, meshCity } from './citymesh.js';
 
-const FAR = 3150, MAX = 900, HIGH = { base: 42, mid: 66, crown: 98, pylon: 8, cooler: 36, ladle: 23, furnace: 12, keep: 145, tower: 30, hall: 42, gate: 30, wall: 16, drain: 16 };
+const FAR = 3150, MAX = 900, HIGH = { base: 42, mid: 66, crown: 98, pylon: 8, cooler: 36, ladle: 23, furnace: 12, keep: 145, tower: 30, hall: 42, gate: 30, wall: 16, drain: 16, barrow: 26, obelisk: 13, chapel: 9, lining: 10, steps: 14, column: 10, pillar: 22, dwelling: 10, temple: 17, deadgate: 17, portal: 11, greatlamp: 8 };
 
 export function createCityDraw({ device, queue, BU, buf, onReady }) {
   const made = new Map(), queueUp = CITY_KINDS.flatMap((k) => [[k, 1], [k, 0]]); // the coarse ones first
@@ -13,10 +13,10 @@ export function createCityDraw({ device, queue, BU, buf, onReady }) {
   const runs = []; let near = [], at = [1e9, 0], still = null; // still: every part once, by chunk, for the shadows
   const lifts = new Map(); // how far up each set of bars is, 0 to 1
   const keyOf = (kind, far) => kind + (far ? '~' : '');
-  const put = (D, o, p, lift, s, yaw) => { const q = yaw === undefined ? turnQ(p.turn) : [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)]; D[o] = p.x; D[o + 1] = p.y + lift * 8.6; D[o + 2] = p.z; D[o + 3] = 1; D[o + 4] = q[0]; D[o + 5] = q[1]; D[o + 6] = q[2]; D[o + 7] = q[3]; D[o + 8] = p.mat[0]; D[o + 9] = p.mat[1]; D[o + 10] = s; D[o + 11] = 0; };
+  const put = (D, o, p, lift, s, yaw) => { const q = yaw === undefined ? turnQ(p.turn) : [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)]; D[o] = p.x; D[o + 1] = p.y + lift * (p.id === 'rubble' ? -8.7 : 8.6); D[o + 2] = p.z; D[o + 3] = 1; D[o + 4] = q[0]; D[o + 5] = q[1]; D[o + 6] = q[2]; D[o + 7] = q[3]; D[o + 8] = p.mat[0]; D[o + 9] = p.mat[1]; D[o + 10] = s; D[o + 11] = 0; };
   function layShadows() {
     const by = new Map(), all = [];
-    for (const c of near) for (const p of cityParts(c)) if (p.kind !== 'slab' && p.kind !== 'beacon' && p.kind !== 'barrel') { const k = `${floor(p.x / CHK)},${floor(p.z / CHK)}`; if (!by.has(k)) by.set(k, []); by.get(k).push({ ...p, mat: c.mat }); }
+    for (const c of near) for (const p of cityParts(c)) if (!(p.up < 0) && p.kind !== 'slab' && p.kind !== 'pave' && p.kind !== 'beacon' && p.kind !== 'barrel') { const k = `${floor(p.x / CHK)},${floor(p.z / CHK)}`; if (!by.has(k)) by.set(k, []); by.get(k).push({ ...p, mat: c.mat }); }
     const cast = new Map();
     for (const [k, l] of by) { l.sort((a, b) => (a.kind < b.kind ? -1 : 1)); cast.set(k, l.map((p) => { all.push(p); return [p.kind, p.id, all.length - 1]; })); }
     const D = new Float32Array(max(1, all.length) * 12); all.forEach((p, i) => put(D, i * 12, p, 0, 1));
@@ -37,6 +37,7 @@ export function createCityDraw({ device, queue, BU, buf, onReady }) {
     }
     const lists = new Map(); let n = 0; // 1.5: seen from afar (fogFar in wgsl.js)
     for (const c of near) for (const p of more.length && c === more[0].city ? [...cityParts(c), ...more] : cityParts(c)) {
+      if (c.delved && (p.up < 0 ? cam.y > c.y + 4 || !(isBelow(c, cam.x, cam.y, cam.z) || hypot(p.x - cam.x, p.z - cam.z) < 60) : cam.y < c.y - 9)) continue; // the halls below are not seen from above, nor the field from them
       const d = hypot(p.x - cam.x, p.z - cam.z), far = d > (SEEN[p.kind] ?? FAR); if (far) continue;
       const h = p.kind === 'pylon' ? -20 : (HIGH[p.kind] || 8) / 2; if (!cam.sees(p.x, p.y + h, p.z, (KINDS[p.kind]?.r ?? 9) + abs(h))) continue;
       const kind = look(c, p), fine = d - (KINDS[p.kind]?.r ?? 9) < (FINE[p.kind] ?? 95);

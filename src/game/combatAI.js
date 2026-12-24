@@ -20,7 +20,7 @@ import { has, paceOf } from './status.js';
 import { SPAWNER_DEFS, MOB_DEFS, nestlings, rollStars, starStats } from './encounters.js';
 
 export const DYN_MOB_KEYS = ['moth', ...CREATURES];
-const BIG = { colossus: 1.2, gatekeeper: 1.25, elder: 1.0, archon: 0.9, basilisk: 0.9, wyvern: 1.2, griffin: 1, chimera: 1.1, golem: 1.15, brute: 1.05, siege: 1.3, strider: 1.2, heliarch: 0.95, loader: 1.1, briar: 1.1, walker: 1.15, dragon: 1.15, stag: 1, hulk: 1.1, scorpion: 1, spider: 1.1, mortar: 1, choir: 0.8 }; // how far round them they block, at scale 1
+const BIG = { colossus: 1.2, gatekeeper: 1.25, elder: 1.0, archon: 0.9, basilisk: 0.9, wyvern: 1.2, griffin: 1, chimera: 1.1, golem: 1.15, brute: 1.05, siege: 1.3, strider: 1.2, heliarch: 0.95, tombguard: 0.8, gatelord: 1.05, loader: 1.1, briar: 1.1, walker: 1.15, dragon: 1.15, stag: 1, hulk: 1.1, scorpion: 1, spider: 1.1, mortar: 1, choir: 0.8 }; // how far round them they block, at scale 1
 const UPRIGHT = new Set(['husk', 'reaver']); // tall ones lean only a little with the slope
 export const MAX_DYN_MOBS = 24;
 
@@ -86,7 +86,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       hoverY: def.hoverY || 0,
       r: (BIG[def.mesh] || 0.72) * st.scale,
       creature: CREATURES.includes(def.mesh), cseed: creatureSeed(def.mesh, Math.random()),
-      h: (['golem', 'brute', 'briar', 'siege', 'strider', 'loader', 'dragon', 'wyvern', 'chimera', 'colossus', 'archon', 'gatekeeper', 'elder', 'husk', 'reaver', 'heliarch'].includes(def.mesh) ? 2.4 : 1.5) * st.scale,
+      h: (['golem', 'brute', 'briar', 'siege', 'strider', 'loader', 'dragon', 'wyvern', 'chimera', 'colossus', 'archon', 'gatekeeper', 'elder', 'husk', 'reaver', 'heliarch', 'wraith', 'gatelord'].includes(def.mesh) ? 2.4 : 1.5) * st.scale,
       drops,
       stars,
       spawnerId,
@@ -119,7 +119,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     for (const dm of dynMobs) if (!dm.dead && dm.spawnerId === spawnerId) dm.aggro = true;
   }
 
-  function tick({ dt: time, tNow, px, py, pz, vx, vz, canAggro, ciP, cjP, chunks, ckey, dark = true, lit = false, lures = [] }) {
+  function tick({ shaded = () => false, dt: time, tNow, px, py, pz, vx, vz, canAggro, ciP, cjP, chunks, ckey, dark = true, lit = false, lures = [] }) {
     // 1) Spawner wave ticks & Solitary Roamer activation in nearby chunks
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       const ch = chunks.get(ckey(ciP + di, cjP + dj));
@@ -270,7 +270,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             m.jumpVy = m.role === 'melee' ? 7.0 : 5.8;
             m.jumpCd = 5.5 + Math.random() * 3.5;
           }
-          if (dP >= 9.0 && dP <= 32.0 && m.rangedCd <= 0 && m.special !== 'shield') {
+          if (dP >= 9.0 && dP <= 32.0 && m.rangedCd <= 0 && m.special !== 'shield' && m.special !== 'rises' && m.special !== 'shade') {
             if (m.special === 'barrage5' || m.special === 'regen5') {
               for (const ang of [-0.24, -0.12, 0, 0.12, 0.24]) fireBolt(24, 0.65, ang);
               m.rangedCd = 3.8;
@@ -317,7 +317,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       const moved = hypot(m.x - oxM, m.z - ozM) > 0.005;
       if (m.role !== 'swoop') m.y = (m.base ?? landH(m.x, m.z)) + m.hoverY + (m.jumpY || 0) + (m.hoverY > 0 ? sin(tNow * 2.6 + i) * 0.18 : 0);
       if (m.exposed > 0) m.exposed = max(0, m.exposed - time);
-      m.hidden = m.special === 'veil' && !unveiled(m, tNow, time);
+      m.hidden = m.special === 'veil' ? !unveiled(m, tNow, time) : m.special === 'shade' && shaded(m, tNow);
       const bSlot = dynMobBufs[m.mesh];
       if (!m.hidden && bSlot && bSlot.n < MAX_DYN_MOBS) {
         const o = bSlot.n * 12;

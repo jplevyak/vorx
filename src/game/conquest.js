@@ -23,6 +23,7 @@ const lit = (G, war) => !!(G && (G.needs || G.by)) && (G.needs || []).every((w) 
 // Returns the guards that have fallen for good since. A ward that remakes its own does so until its jobs are done
 // up: how high over the streets you are: storeys keep to themselves
 export function standGuard(city, war, posts, x, z, spawn, now = 0, up = 0) {
+  const [near, gone] = city.delved ? [8, 12] : [24, 34]; // the halls under the west lie closer over one another
   const fell = [], drop = (g) => { posts.delete(g.id); if (!war.down.includes(g.id)) { war.down.push(g.id); fell.push(g); } };
   for (const w of city.wards) {
     if (war.won.includes(w.id)) continue;
@@ -31,11 +32,11 @@ export function standGuard(city, war, posts, x, z, spawn, now = 0, up = 0) {
       const m = posts.get(g.id);
       if (m?.until !== undefined) { if (!left) drop(g); else if (now >= m.until) posts.delete(g.id); continue; }
       if (m) {
-        m.veil = veil; if (abs(up - (w.up || 0)) > 34) { posts.delete(g.id); if (m.hp > 0) { m.dead = true; continue; } drop(g); continue; }
+        m.veil = veil; if (abs(up - (w.up || 0)) > gone) { posts.delete(g.id); if (m.hp > 0) { m.dead = true; continue; } drop(g); continue; }
         if (m.dead || m.left) { if (m.hp > 0) posts.delete(g.id); else if (w.remakes && left) posts.set(g.id, { until: now + w.remakes }); else drop(g); }
         continue;
       }
-      if (war.down.includes(g.id) || hypot(city.x + g.u - x, city.z + g.v - z) > WAKE || abs(up - (w.up || 0)) > 24) continue;
+      if (war.down.includes(g.id) || hypot(city.x + g.u - x, city.z + g.v - z) > WAKE || abs(up - (w.up || 0)) > near) continue;
       const n = spawn(g, w); if (n) { n.veil = veil; posts.set(g.id, n); }
     }
   }
@@ -55,7 +56,8 @@ export function batterGate(city, war, id, dmg) {
   if (left > 0) return { left }; delete war.hurt[id]; war.open.push(id); return { broke: true };
 }
 export const SPOILS = { gate: { steel_plate: 8, mech_frame: 2, copper_wire: 6 }, foundry: { steel_sheet: 8, tungsten_plate: 3 }, reactor: { uranium_rod: 3, copper_wire: 10 }, silo: { launch_core: 1, mech_frame: 2 },
-  court: { prism_panel: 6, optic_chip: 2, silicon: 10 }, hall: { photonic_lattice: 2, optic_chip: 3 }, garden: { prism_panel: 6, mana_core: 1 }, observatory: { photonic_lattice: 4, optic_chip: 4 }, summit: { star_lens: 1, mana_core: 2 } };
+  court: { prism_panel: 6, optic_chip: 2, silicon: 10 }, hall: { photonic_lattice: 2, optic_chip: 3 }, garden: { prism_panel: 6, mana_core: 1 }, observatory: { photonic_lattice: 4, optic_chip: 4 }, summit: { star_lens: 1, mana_core: 2 },
+  field: { obsidian_slab: 4, void_salt: 6 }, crypt: { obsidian_slab: 6, mana_core: 1 }, deep: { void_alloy: 3, mana_shard: 12 }, tombs: { void_alloy: 3, mana_core: 2 }, vault: { gate_keystone: 1, void_alloy: 2 } };
 export const FEED = { optic_chip: 2, copper_wire: 6 }; // what will light an eye without any light
 
 
@@ -88,6 +90,44 @@ export function sear(m) { const was = !!m.locked; m.locked = false; m.stun = SUN
 export function unveiled(m, t, dt) {
   if (m.hp < (m.seenHp ?? m.hp) || m.swingT > 0 || m.stun > 0) m.shown = 1.6; m.seenHp = m.hp; m.shown = max(0, (m.shown || 0) - dt);
   return m.shown > 0 || (t * 0.7 + (m.cseed || 0) * 97) % 1 < 0.09;
+}
+
+// ---------------------------------------------------------------- the doors of Gravendeep: each asks after a dead lord, whose name is on one of four stones not far off. The ring beside it is turned to a name you have read, and the mouth is told it
+export const LORDS = {
+  barrow: { asks: 'Who counted the stars, and lost the count?', answer: 2, lords: [
+    ['Orsolvane', 'He drained the Long Fen in one summer, and was drowned in a cup.'], ['Maredith the Lame', 'She walked to the sea and back to win a wager, and never said with whom.'],
+    ['Ysgard Vaun', 'Forty years he numbered the lights of heaven. A moth put out his candle, and he began again.'], ['Little Corvane', 'King for nine days. On eight of them it rained.']] },
+  names: { asks: 'Who was buried with the wrong crown?', answer: 1, lords: [
+    ['Hesper Aldane', 'She bound seven demons, and freed the eighth for pity.'], ['Tolm the Second', 'His brother came late to the funeral, and bareheaded, and would not say why.'],
+    ['Quillon Dray', 'He built this hall and forgot to leave himself a place in it. He stands in the wall.'], ['Ansa Morwen', 'Her crown was melted down for a bell. It has never been rung.']] },
+  tombs: { asks: 'Whose shadow is still at work?', answer: 3, lords: [
+    ['Bram Ossery', 'He asked for no lamp at his grave, and has had none.'], ['Queen Ilvane', 'She sleeps on her sword. Do not turn her.'],
+    ['Dorn the Patient', 'He waited for the tide to turn back. It did, the morning after.'], ['Sable Wen', 'Mason. The scaffold fell at noon. At dusk, they say, the hammer went on.']] },
+};
+export const MISCALLED = 8; // seconds a door is silent after a wrong name
+export const stoneOf = (door, k) => `${door}-lord${k}`;
+export const known = (war, door) => LORDS[door].lords.map((_, k) => k).filter((k) => war.done.includes(stoneOf(door, k)));
+// the name a ring stands at: null while you have read none
+export function ringAt(war, door) { const l = known(war, door), at = war.turns[`${door}-ring`]; return !l.length ? null : l.includes(at) ? at : l[0]; }
+export function turnRing(war, door) { const l = known(war, door); if (!l.length) return null; const k = l[(l.indexOf(ringAt(war, door)) + 1) % l.length]; war.turns[`${door}-ring`] = k; return k; }
+// saying it to the mouth: 'open', 'wrong', or null if there is nothing to say
+export function speakName(war, door) { const k = ringAt(war, door); if (k === null) return null; if (k !== LORDS[door].answer) return 'wrong'; if (!war.done.includes(`said-${door}`)) war.done.push(`said-${door}`); return 'open'; }
+
+// ---------------------------------------------------------------- the dark under the west. Lamps hold it back; a flame in the hand does so a little way
+export const LAMPS = { soullamp: 13, greatlamp: 34, brazier: 21 }, FLAME = 6.5, DARK = { grace: 5, every: 2, dmg: 6 };
+// what hands out light: the lamps [{ x, y, z, reach }]
+export const inLamp = (lamps, x, y, z, pad = 0) => lamps.some((l) => abs(l.y - y) < 8 && hypot(l.x - x, l.z - z) < l.reach + pad);
+// a wraith is hardly there in the dark: seen as a glimmer, and little hurt. A flame near by shows it, and a lamp makes it as solid as you are
+export function shroud(m, lit, flame, t) { m.guard = lit ? 1.25 : flame ? 0.7 : 0.25; m.shown = lit || flame || m.swingT > 0 || (t * 0.6 + (m.cseed || 0) * 83) % 1 < 0.22; return !m.shown; }
+// the dead that guard it get up again once, unless they are struck down in lamplight, or by fire or what is holy
+export function getsUp(m, lit, type) { if (m.special !== 'rises' || m.risen || lit || type === 'fire' || type === 'holy') return false; m.risen = true; m.hp = m.maxHp * 0.5; m.stun = 2.6; m.fx = {}; return true; }
+
+// ---------------------------------------------------------------- the last Gatekeeper: twice he puts out the braziers and draws the dark about him. With three of the four alight again he has nowhere to stand
+export const KEEPER = { needs: 3, stun: 5 };
+export function stepKeeper(m, dt, alight) {
+  m.locks ??= 0; if (m.bared > 0) m.bared = max(0, m.bared - dt); let did = null;
+  if (!m.locked && m.locks < LOCKS.length && m.hp > 0 && m.hp <= m.maxHp * LOCKS[m.locks]) { m.locks++; m.locked = true; m.bared = 0; did = 'dark'; } else if (m.locked && alight >= KEEPER.needs) { m.locked = false; m.stun = KEEPER.stun; m.bared = KEEPER.stun + 2; did = 'bared'; }
+  m.guard = m.locked ? 0.06 : m.bared > 0 ? 1.5 : 1; return did;
 }
 
 // ---------------------------------------------------------------- a trooper behind its shield: it turns slowly, and lays itself open as it strikes

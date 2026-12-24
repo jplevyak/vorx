@@ -2,7 +2,7 @@
 // The capitals of the third ring: where they lie, how the land is levelled for them, what stands in them and how solid it is.
 // Pure, and the same in the page and the worker. The meshes are in citymesh.js; what happens in them is in game/conquest.js
 // ============================================================================
-import { abs, floor, hypot, max, min, mix, sstep } from '../engine/math.js';
+import { CHK, abs, floor, hypot, max, min, mix, sstep } from '../engine/math.js';
 import { getDungeonSites } from './dungeons.js';
 import { placesNear } from './places.js';
 import { RING_R } from './rings.js';
@@ -61,6 +61,28 @@ export const KINDS = {
   planter: { r: 4, solid: [[-2, 2, -0.5, 4, -2, 2]] },
   glasshouse: { r: 16, solid: [[-13, 13, -1, 7, -6, 6]] },
   dish: { r: 5, solid: [[-0.4, 0.4, -1, 4.5, -0.4, 0.4]] },
+  // the city under the west. pave, flag, lining: what its ground, floors and walls are faced with; the rock behind them is solid of itself (delved below)
+  pave: { r: 17, solid: [] }, flag: { r: 9, solid: [] }, lining: { r: 4, solid: [] }, lining4: { r: 4, solid: [] },
+  steps: { r: 16, solid: [[-6, 6, 0, 14, -14, 14, 1], [-6, 6, -1, 14, 13.8, 14.4]] },
+  barrow: { r: 29, solid: [[-13, -6, -1, 12, -25, 12], [6, 13, -1, 12, -25, 12], [-13, -5, -1, 12, 12, 24], [5, 13, -1, 12, 12, 24], [-13, 13, 0, 12, -25, -24], [-13, 13, 9, 12, -25, 24], [-9, 9, 12, 17, -20, 18], [-5, 5, 17, 22, -14, 12]] },
+  robbed: { r: 28, solid: [[-9, -6, -1, 3.5, -24, 8], [6, 9, -1, 2.2, -24, 11], [-9, 9, 0, 4.5, -25, -24]] },
+  portal: { r: 7, solid: [[-6.5, -5, -0.5, 10.5, -0.8, 0.8], [5, 6.5, -0.5, 10.5, -0.8, 0.8], [-6.5, 6.5, 9, 10.5, -0.8, 0.8]] },
+  stele: { r: 2, solid: [[-0.8, 0.8, -0.5, 2.6, -0.4, 0.4]] },
+  namering: { r: 2, solid: [[-0.8, 0.8, -0.5, 1.7, -0.8, 0.8]] },
+  mouth: { r: 2, solid: [[-0.9, 0.9, -0.5, 2.9, -0.7, 0.7]] },
+  soullamp: { r: 2, solid: [[-0.45, 0.45, -0.5, 2.2, -0.45, 0.45]] },
+  greatlamp: { r: 4, solid: [[-1.5, 1.5, -0.5, 6, -1.5, 1.5]] },
+  brazier: { r: 3, solid: [[-0.8, 0.8, -0.5, 2.2, -0.8, 0.8]] },
+  sarcophagus: { r: 3, solid: [[-1, 1, -0.5, 1.3, -1.8, 1.8]] },
+  column: { r: 3, solid: [[-1.1, 1.1, -0.5, 10, -1.1, 1.1]] },
+  pillar: { r: 5, solid: [[-2, 2, -0.5, 22, -2, 2]] },
+  tomb: { r: 7, solid: [[-4, 4, -1, 6, -5, 5]] },
+  obelisk: { r: 3, solid: [[-0.9, 0.9, -1, 12, -0.9, 0.9]] },
+  graves: { r: 6, solid: [[-3.6, -2.6, -1, 1.2, -0.2, 0.2], [-0.5, 0.5, -1, 1.5, -0.2, 0.2], [2.6, 3.6, -1, 1, -0.2, 0.2], [-2.1, -1.1, -1, 1.1, 2.8, 3.2], [1.1, 2.1, -1, 1.3, 2.8, 3.2]] },
+  chapel: { r: 15, solid: [[-11, 11, -1, 6, -8, -7.3], [-11, -10.3, -1, 6, -8, 8], [10.3, 11, -1, 6, -8, 8], [-11, -2, -1, 6, 7.3, 8], [2, 11, -1, 6, 7.3, 8], [-2, 2, 3.4, 6, 7.3, 8], [-11, 11, 5.4, 9, -8, 8]] },
+  dwelling: { r: 8, solid: [[-5, 5, -1, 6, -4, 4], [-4, 3, 6, 10, -3, 3]] },
+  temple: { r: 14, solid: [[-9, 9, -1, 11, -7, -6], [-9, 9, 11, 14, -7, 7], ...[-8, 8].flatMap((x) => [-2, 5.8].map((z) => [x - 1, x + 1, -1, 11, z - 1, z + 1])), [-4, -2.4, -1, 11, 5, 6.6], [2.4, 4, -1, 11, 5, 6.6]] },
+  deadgate: { r: 11, solid: [[-9, -6, -1, 17, -1.5, 1.5], [6, 9, -1, 17, -1.5, 1.5], [-9, 9, 13, 17, -1.5, 1.5]] },
 };
 
 // the fortress of the north, its gate to the south, whence you come. A part: [kind, u east, v south, quarter turns, id]. Turned 0 its front (z) is to the south, 1 east, 2 north, 3 west
@@ -167,18 +189,89 @@ const TIERS = [
     guard: men([['o1', 'prism_sentinel', -14, 4, 1, 'The Astronomer'], ['o2', 'mirror_sentry', 6, -16], ['o3', 'mirror_sentry', 0, 14], ['o4', 'veil_drone', -18, -14], ['o5', 'veil_drone', 14, 10], ['o6', 'glass_mantis', 18, -14]]) },
   { id: 'summit', name: 'The Summit', desk: 'summit-desk', up: SUMMIT, guard: men([['heliarch', 'heliarch', 0, -9], ['z1', 'mirror_sentry', -10, -14], ['z2', 'mirror_sentry', 10, -14]]) },
 ];
+
+// the city under the west, in a mound of the dead. Its halls are dug out of the rock: [u0, u1, v0, v1, floor, roof, left rough?]. Where two of them touch there is a way through
+const CRYPT = -14, DEEP = -28;
+const DELVED = [[36, 72, -6, 6, CRYPT, 6], [-36, 36, -12, 12, CRYPT, -4], [-36, -12, -36, -12, CRYPT, -4], [12, 36, -36, -12, CRYPT, -4], [-36, -12, 12, 36, CRYPT, -4], [12, 36, 12, 36, CRYPT, -4], [-30, -18, -72, -36, CRYPT, 6], // the two open to the sky reach well above the ground, or one would stand on the air over them
+  [-48, -36, -6, 6, CRYPT, -4], [-84, -48, -6, 6, DEEP, -4], [-192, -84, -72, 72, DEEP, -6, 1], [-84, -60, 54, 66, DEEP, -18], [-60, 12, 36, 84, DEEP, -18], [-48, -24, 84, 108, DEEP, -18], [-12, 12, 84, 108, DEEP, -18],
+  [-144, -132, -96, -72, DEEP, -18], [-174, -102, -168, -96, DEEP, -6, 1]];
+// the ways through: a little box over each seam, as wide and high as the narrower of the two
+function seams(H) {
+  const out = [];
+  for (let i = 0; i < H.length; i++) for (let j = i + 1; j < H.length; j++) {
+    const a = H[i], b = H[j], q = [max(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), min(a[3], b[3]), max(a[4], b[4]), min(a[5], b[5]), a[6] || b[6] ? 2 : 0], k = q[0] === q[1] ? 0 : q[2] === q[3] ? 2 : -1;
+    if (k < 0 || q[2 - k] >= q[3 - k] || q[4] >= q[5]) continue; q[k] -= 4; q[k + 1] += 4; out.push(q);
+  }
+  return out;
+}
+function gravendeep() {
+  const P = [], put = (kind, u, v, turn = 0, id = null, up = 0, more = {}) => P.push({ kind, u, v, turn, id, up, ...more });
+  const open = (u, v, h) => DELVED.some((q) => u > q[0] && u < q[1] && v > q[2] && v < q[3] && h > q[4] && h < q[5]);
+  for (let i = -8; i <= 8; i++) for (let j = -8; j <= 8; j++) if (!((i === 2 || i === 3) && j === 0) && !(i === -1 && (j === -2 || j === -3))) put('pave', i * 24, j * 24, (i * 3 + j * 5) & 3);
+  // floors and walls of the dressed halls: a slab of wall wherever the rock is behind it
+  for (const [u0, u1, v0, v1, y0, y1, rough] of DELVED) {
+    if (rough) { for (let u = u0 + 6; u < u1; u += 12) for (let v = v0 + 6; v < v1; v += 12) if (abs((u * 7 + v * 13) % 5) < 2 || abs(v) < 7 || abs(u + 138) < 7) put('flag', u, v, abs(u + v) / 6 & 3, null, y0); continue; }
+    for (let u = u0 + 6; u < u1; u += 12) for (let v = v0 + 6; v < v1; v += 12) put('flag', u, v, abs(u + v) / 6 & 3, null, y0);
+    for (let y = y0, H = 10; y < min(y1, 0); y += H) {
+      const to = y < CRYPT && y1 > CRYPT ? CRYPT : min(y1, 0), h = y + 2; H = to - y < 10 ? 4 : 10; const kind = H < 10 ? 'lining4' : 'lining'; // a stair down through two storeys has a joint at the floor of the upper
+      for (let u = u0 + 3; u < u1; u += 6) { if (!open(u, v0 - 1, h)) put(kind, u, v0, 0, null, y); if (!open(u, v1 + 1, h)) put(kind, u, v1, 2, null, y); }
+      for (let v = v0 + 3; v < v1; v += 6) { if (!open(u0 - 1, v, h)) put(kind, u0, v, 1, null, y); if (!open(u1 + 1, v, h)) put(kind, u1, v, 3, null, y); }
+    }
+  }
+  put('barrow', 60, 0, 1); put('steps', 58, 0, 1, null, CRYPT); put('robbed', -24, -60, 2); put('steps', -24, -58, 2, null, CRYPT); put('steps', -62, 0, 1, null, DEEP);
+  // the doors that ask for a name, each with the ring that is turned to one and the mouth it is spoken to; and the robbers' way, choked with rubble
+  const door = (id, u, v, turn, up, r, m, q, frame = true) => { put('bars', u, v, turn, id, up); if (frame) put('portal', u, v, turn, null, up); put('namering', ...r, q, `${id}-ring`, up, { door: id }); put('mouth', ...m, q, `${id}-mouth`, up, { door: id }); };
+  door('barrow', 82, 0, 1, 0, [88, 8.5], [88, -8.5], 1, false); door('names', -42, 0, 1, CRYPT, [-33, 9], [-33, -9], 1); door('tombs', -72, 60, 3, DEEP, [-88, 51], [-88, 69], 3);
+  put('bars', -138, -84, 0, 'vault', DEEP); put('portal', -138, -84, 0, null, DEEP); put('bars', -24, -37.6, 0, 'rubble', CRYPT); put('portal', -24, -37.6, 0, null, CRYPT);
+  const lords = (id, up, l) => l.forEach(([u, v, t], k) => put('stele', u, v, t, `${id}-lord${k}`, up, { door: id, lord: k }));
+  lords('barrow', 0, [[128, 52, 2], [152, -74, 0], [-66, 112, 1], [30, -128, 0]]); lords('names', CRYPT, [[-34.4, -24, 1], [24, -34.4, 0], [-24, 34.4, 2], [34.4, 24, 3]]); lords('tombs', DEEP, [[-90, -62, 3], [-184, -62, 1], [-184, 60, 1], [-128, 64, 2]]);
+  const post = (ward, up, [a, b, t], [c, d, q], [e, f, h = 0]) => { put('desk', a, b, t, `${ward}-desk`, up, { ward }); put('bunk', c, d, q, `${ward}-bunk`, up, { ward }); put('beacon', e, f, 0, `${ward}-beacon`, up + h, { ward }); };
+  put('chapel', 112, -34, 0); post('field', 0, [112, -41, 0], [120.5, -40, 2], [112, -34, 9]); post('crypt', CRYPT, [30, -18, 3], [15, -33.5, 0], [30, -30]); put('temple', -138, 0, 1, null, DEEP); post('deep', DEEP, [-142.5, 0, 1], [-140, -3.8, 0], [-126, 0, 0]); post('tombs', DEEP, [9.5, 60, 3], [9.8, 40, 0], [6, 66]);
+  put('deadgate', -138, -158, 0, 'gate-of-worlds', DEEP); put('desk', -138, -152, 0, 'vault-desk', DEEP, { ward: 'vault' });
+  // lamps: [u, v] of the small ones, the three great ones of the deep city, and the four braziers the Gatekeeper puts out
+  const lamps = (ward, up, l) => l.forEach(([u, v], k) => put('soullamp', u, v, 0, `${ward}-lamp${k + 1}`, up, { ward }));
+  lamps('crypt', CRYPT, [[31, 8], [4, -9], [-29, 9.5], [-15, -30], [33, -33], [-15, 33], [15, 15]]); lamps('deep', DEEP, [[-90, 9], [-96, -46], [-130, 46], [-186, -44], [-152, -66], [-186, 20]]); lamps('tombs', DEEP, [[-56, 54], [-36, 104], [-20, 42], [0, 104], [4, 78], [-40, 80]]);
+  [[-112, -30], [-172, -14], [-154, 50]].forEach(([u, v], k) => put('greatlamp', u, v, 0, `great${k + 1}`, DEEP, { ward: 'deep' })); [[-160, -114], [-116, -114], [-160, -148], [-116, -148]].forEach(([u, v], k) => put('brazier', u, v, 0, `brazier${k + 1}`, DEEP, { ward: 'vault' }));
+  // the streets of the deep city, the kings' tombs, the crypt
+  for (const [u, v, t] of [[-98, -20, 1], [-98, 22, 1], [-98, 40, 1], [-114, 22, 3], [-114, 40, 3], [-112, -50, 0], [-128, -50, 0], [-128, -32, 2], [-154, -22, 0], [-154, 24, 0], [-172, -32, 1], [-172, -52, 1], [-172, 36, 1], [-172, 54, 1], [-140, 60, 2], [-114, 58, 0], [-108, -66, 2]]) put('dwelling', u, v, t, null, DEEP);
+  for (const [u, v] of [[-100, 4], [-160, 8], [-140, -20], [-138, 32], [-186, 2], [-158, -128], [-118, -128], [-150, -160], [-126, -160]]) put('pillar', u, v, 0, null, DEEP);
+  for (const u of [-24, -8, 8, 24]) for (const s of [-1, 1]) put('column', u, s * 7, 0, null, CRYPT); for (const u of [-48, -32, -16, 0]) for (const v of [50, 70]) put('column', u, v, 0, null, DEEP);
+  for (const [u, v, t] of [[-16, -20, 0], [-31, -18, 0], [18, -20, 0], [-16, 20, 0], [-31, 28, 0], [18, 28, 0], [30, 31, 1], [0, 8.4, 1], [0, -4, 1]]) put('sarcophagus', u, v, t, null, CRYPT);
+  for (const [u, v, t] of [[-48, 40, 0], [-40, 40, 0], [-32, 40, 0], [-8, 40, 0], [-24, 78, 0], [-12, 78, 0], [-52, 78, 0], [-44, 98, 1], [-30, 92, 1], [-30, 100, 1], [-8, 92, 1], [8, 92, 1], [-8, 100, 1], [-24, 60, 1], [-8, 60, 1]]) put('sarcophagus', u, v, t, null, DEEP);
+  // the field of the dead above
+  for (const v of [-14, 14]) for (const u of [104, 124, 144, 164, 184]) put('obelisk', u, v, 0);
+  for (const [u, v, t] of [[128, 62, 2], [152, -84, 0], [-76, 112, 1], [30, -138, 0], [80, 56, 2], [170, 70, 2], [88, -84, 0], [180, -50, 3], [60, 100, 2], [110, 130, 2], [-20, 70, 2], [-90, 40, 1], [-90, -20, 1], [-80, -110, 1], [-150, 80, 1], [-150, -60, 1], [-140, 10, 1], [-20, -170, 0], [80, -160, 0], [0, 160, 2], [-110, 170, 2], [160, 160, 2], [150, -150, 0], [-160, -150, 1]]) put('tomb', u, v, t);
+  for (const u of [-180, -120, -50, 0, 50, 100, 140, 180]) for (const v of [-190, -110, -70, 40, 84, 140, 188]) if ((u * 3 + v) % 7 !== 0 && P.every((p) => p.kind === 'pave' || p.up < 0 || max(abs(p.u - u), abs(p.v - v)) > 13)) put('graves', u, v, abs(u + v) / 10 & 3);
+  for (const [u, v] of [[96, 10], [96, -10], [120, -24], [104, -24]]) put('soullamp', u, v, 0, null, 0, { ward: 'field' });
+  return P;
+}
+const RESTS = [
+  { id: 'field', name: 'The Field of the Dead', opens: 'barrow', desk: 'field-desk', bunk: 'field-bunk',
+    guard: men([['f1', 'tomb_guard', 96, 2, 1, 'The Door-Warden'], ['f2', 'tomb_guard', 112, -20], ['f3', 'ash_stalker', 134, 40], ['f4', 'ash_stalker', 146, -62], ['f5', 'hex_lantern', 60, 44], ['f6', 'hex_lantern', 70, -56], ['f7', 'void_reaver', -56, 100], ['f8', 'void_reaver', 28, -118], ['f9', 'obsidian_golem', 170, 4]]) },
+  { id: 'crypt', name: 'The Hall of Names', desk: 'crypt-desk', bunk: 'crypt-bunk', up: CRYPT,
+    guard: men([['h1', 'tomb_guard', 26, -22, 2, 'The Keeper of Names'], ['h2', 'tomb_guard', -28, 3], ['h3', 'tomb_guard', 0, 0], ['h4', 'wraith', -22, -24], ['h5', 'wraith', 22, 22], ['h6', 'wraith', -24, 22], ['h7', 'hex_lantern', 14, 2]]) },
+  { id: 'deep', name: 'The Deep City', desk: 'deep-desk', bunk: 'deep-bunk', up: DEEP, jobs: ['great1', 'great2', 'great3'], remakes: 35,
+    guard: men([['d1', 'void_reaver', -134, 3, 2, 'The Lamp-Queller'], ['d2', 'tomb_guard', -106, 0], ['d3', 'wraith', -112, -38], ['d4', 'wraith', -120, 30], ['d5', 'wraith', -164, -40], ['d6', 'wraith', -160, 40], ['d7', 'hex_lantern', -150, 34], ['d8', 'tomb_guard', -164, 0], ['d9', 'obsidian_golem', -138, -56]]) },
+  { id: 'tombs', name: 'The Kings’ Rest', desk: 'tombs-desk', bunk: 'tombs-bunk', up: DEEP,
+    guard: men([['k1', 'tomb_guard', 3, 60, 2, 'The King’s Champion'], ['k2', 'tomb_guard', -40, 60], ['k3', 'tomb_guard', -24, 66], ['k4', 'wraith', -36, 96], ['k5', 'wraith', 0, 97], ['k6', 'wraith', -24, 44], ['k7', 'void_reaver', -8, 66]]) },
+  { id: 'vault', name: 'The Vault of the Gate', desk: 'vault-desk', up: DEEP, guard: men([['keeper', 'gate_lord', -138, -140], ['v1', 'tomb_guard', -148, -120], ['v2', 'tomb_guard', -128, -120]]) },
+];
+// by: what has to have been said at the door (conquest.js, LORDS)
+const SEALS = { barrow: { name: 'The Barrow Door', hp: 2600, by: 'said-barrow' }, rubble: { name: 'The Choked Passage', hp: 900 }, names: { name: 'The Door of Names', hp: 3200, by: 'said-names' }, tombs: { name: 'The Kings’ Door', hp: 3200, by: 'said-tombs' }, vault: { name: 'The Vault Door', needs: ['deep', 'tombs'] } };
 // by: the eye that has to be lit
 const LIGHTS = { door: { name: 'The Glass Door', hp: 2600, by: 'eye1' }, lift1: { name: 'The Garden Lift', by: 'eye2' }, bridge: { name: 'The Bridge of Light', by: 'eye3' }, lift2: { name: 'The Observatory Lift', by: 'eye4' }, lift3: { name: 'The Summit Lift', by: 'eye5', needs: ['garden', 'observatory'] } };
 const MADE = { north: { name: 'Ironhold', title: 'Capital of the Iron Dominion', way: [0, -1], mat: [18, 0.42], plan: ironhold, wards: WARDS, gates: GATES, prize: { item: 'launch_core', piece: 'booster', cap: 'north', last: 'silo' } },
-  south: { name: 'Meridian', title: 'Capital of the Solaris Lattice', way: [0, 1], mat: [18, 0.88], plan: meridian, wards: TIERS, gates: LIGHTS, prize: { item: 'star_lens', piece: 'stardrive', cap: 'south', last: 'summit' } } };
+  south: { name: 'Meridian', title: 'Capital of the Solaris Lattice', way: [0, 1], mat: [18, 0.88], plan: meridian, wards: TIERS, gates: LIGHTS, prize: { item: 'star_lens', piece: 'stardrive', cap: 'south', last: 'summit' } },
+  west: { name: 'Gravendeep', title: 'Capital of the Obsidian Conclave', way: [-1, 0], mat: [17, 0.42], plan: gravendeep, wards: RESTS, gates: SEALS, delved: DELVED, rise: [12, 39, 34, 34], prize: { item: 'gate_keystone', piece: 'plan_gate', cap: 'west', last: 'vault' } } };
 
 // the levellest dry ground well inland, near the middle of that people's third ring, with nothing else standing there
 export function seat(civ) {
   const M = MADE[civ], [dx, dz] = M.way, h = (k) => hash2u(k, dx * 3 + dz * 7, 99100), all = getDungeonSites().filter((s) => s.civ === civ && s.ring === 3), tried = [];
+  const [low, high, least, most] = M.rise || [7, 22, 8, 20]; // how high the land may lie, and between what heights it is levelled: a city underground is raised, so that its lowest halls are above the sea
   const r0 = mix(RING_R[2], RING_R[3], 0.34), r1 = mix(RING_R[2], RING_R[3], 0.66);
   for (let t = 0; t < 700; t++) {
     const r = mix(r0, r1, h(t * 2)), a = (h(t * 2 + 1) - 0.5) * 0.62, x = floor(dx * r - dz * r * a), z = floor(dz * r + dx * r * a), y = rawH(x, z);
-    if (y < 7 || y > 22 || all.some((s) => max(abs(s.x - x), abs(s.z - z)) < HALF + SKIRT + 40)) continue;
+    if (y < low || y > high || all.some((s) => max(abs(s.x - x), abs(s.z - z)) < HALF + SKIRT + 40)) continue;
     let lo = y, hi = y, sum = 0, n = 0;
     for (let k = 0; k < 8 && lo > 3; k++) { const v = rawH(x + (k % 3 - 1) * 200 || x + 200, z + (floor(k / 3) - 1) * 200); lo = min(lo, v); hi = max(hi, v); }
     if (lo <= 3) continue;
@@ -186,17 +279,17 @@ export function seat(civ) {
     if (lo > 2.5) tried.push([hi - lo, x, z, sum / n]);
   }
   tried.sort((a, b) => a[0] - b[0]);
-  for (const [, x, z, y] of tried) if (!placesNear(x, z, HALF + 140).length) return { x, z, y: max(8, min(20, y)) };
+  for (const [, x, z, y] of tried) if (!placesNear(x, z, HALF + 140).length) return { x, z, y: max(least, min(most, y)) };
   return null;
 }
 // what seat() finds, kept here because it takes a tenth of a second and would be asked for in the middle of a walk (a test holds the two together)
-const SEATS = { north: { x: 2555, z: -21348, y: 20 }, south: { x: -5124, z: 20691, y: 15.354135362623653 } };
+const SEATS = { north: { x: 2555, z: -21348, y: 20 }, south: { x: -5124, z: 20691, y: 15.354135362623653 }, west: { x: -22187, z: 3450, y: 34 } };
 const built = new Map();
 export function cityOf(civ) {
   if (built.has(civ)) return built.get(civ);
   built.set(civ, null); // while it is sought there is none
   const at = MADE[civ] && (SEATS[civ] || seat(civ)); if (!at) return null;
-  const c = { id: `city:${civ}`, civ, type: 'city', ring: 3, name: MADE[civ].name, title: MADE[civ].title, mat: MADE[civ].mat, wards: MADE[civ].wards, gates: MADE[civ].gates, prize: MADE[civ].prize, ...at };
+  const c = { id: `city:${civ}`, civ, type: 'city', ring: 3, name: MADE[civ].name, title: MADE[civ].title, mat: MADE[civ].mat, wards: MADE[civ].wards, gates: MADE[civ].gates, prize: MADE[civ].prize, delved: MADE[civ].delved && [...MADE[civ].delved, ...seams(MADE[civ].delved)], ...at };
   built.set(civ, c); return c;
 }
 const partsOfCity = new WeakMap();
@@ -241,10 +334,35 @@ function gridOf(c) {
   }
   grids.set(c, g); return g;
 }
+// the halls dug under a city, by the same cells
+const digs = new WeakMap();
+function dugAt(c, x, z) {
+  let g = digs.get(c);
+  if (!g) { g = new Map(); for (const q of c.delved) for (let i = floor((q[0] - 2) / CELL); i <= floor((q[1] + 2) / CELL); i++) for (let j = floor((q[2] - 2) / CELL); j <= floor((q[3] + 2) / CELL); j++) { const k = (i + 64) * 128 + j + 64; if (!g.has(k)) g.set(k, []); g.get(k).push(q); } digs.set(c, g); }
+  return g.get((floor((x - c.x) / CELL) + 64) * 128 + floor((z - c.z) / CELL) + 64) || [];
+}
+// how far inside one of its halls a point is; negative in the rock
+export function delvedD(c, x, y, z) {
+  let best = -2; const u = x - c.x, v = z - c.z, h = y - c.y;
+  for (const q of dugAt(c, x, z)) { const d = min(u - q[0], q[1] - u, v - q[2], q[3] - v, h - q[4] - FLOOR, q[5] - h); if (d > best) best = d; }
+  return best;
+}
+// down in its halls, or on the stairs to them? There the lie of the land above says nothing of where the ground is
+export const isBelow = (c, x, y, z) => !!c?.delved && y < c.y - 0.4 && y > c.y - 40 && max(abs(x - c.x), abs(z - c.z)) < 204;
+// what dens() in wgsl.js cuts out of chunk ci, cj for them: boxes [x, y, z, half width, half height, half depth, 0, kind]; -1: dressed, and cut wide enough for the facing; -2: left rough
+export function cityCuts(ci, cj, margin) {
+  const x = (ci + 0.5) * CHK, z = (cj + 0.5) * CHK, c = cityAt(x, z, CHK); if (!c?.delved) return [];
+  const m = CHK / 2 + margin + 3, out = [];
+  c.delved.forEach(([u0, u1, v0, v1, y0, y1, rough]) => {
+    if (c.x + u0 > x + m || c.x + u1 < x - m || c.z + v0 > z + m || c.z + v1 < z - m) return; const e = rough ? 0 : 0.6, lo = c.y + y0 - e, hi = c.y + y1 + e;
+    out.push(c.x + (u0 + u1) / 2, (lo + hi) / 2, c.z + (v0 + v1) / 2, (u1 - u0) / 2 + e, (hi - lo) / 2, (v1 - v0) / 2 + e, 0, rough === 1 ? -2 : -1);
+  });
+  return out;
+}
 // how deep a point is in its walls and floors; negative outside. open(id): whether the bars of that name are up
 export function cityD(c, x, y, z, open = () => false) {
   const l = max(abs(x - c.x), abs(z - c.z)); if (l > HALF || y > c.y + 130) return -1e3;
-  let best = l < 204 ? min(FLOOR + c.y - y, 204 - l) : -1e3;
+  let best = l < 204 ? min(FLOOR + c.y - y, 204 - l) : -1e3; if (c.delved && best > -4) best = min(best, -delvedD(c, x, y, z));
   for (const { p, s } of gridOf(c).get((floor((x - c.x) / CELL) + 64) * 128 + floor((z - c.z) / CELL) + 64) || []) {
     if ((p.kind === 'bars' && open(p.id)) || (p.kind === 'bridge' && !open(p.id))) continue;
     const dx = x - p.x, dz = z - p.z, u = COS[p.turn] * dx - SIN[p.turn] * dz, v = SIN[p.turn] * dx + COS[p.turn] * dz, h = y - p.y;
@@ -268,7 +386,7 @@ export function cityStruck(c, ax, ay, az, bx, by, bz, open) {
 }
 // a step for one who walks in a city: along a wall that is in the way, or round its corner. m keeps which way it turned; m.base: the height of the storey it is on, whose edge it does not step over
 export function cityStep(c, m, ox, oz, r, open) {
-  const y = m.base ?? c.y, free = (x, z) => cityD(c, x, y + 0.9, z, open) < -r && (y - c.y < 1 || cityD(c, x, y - 0.25, z, open) > -0.01);
+  const y = m.base ?? c.y, free = (x, z) => cityD(c, x, y + 0.9, z, open) < -r && ((!c.delved && y - c.y < 1) || cityD(c, x, y - 0.25, z, open) > -0.01);
   if (free(m.x, m.z) || !free(ox, oz)) return;
   const dx = m.x - ox, dz = m.z - oz, side = (m.round ||= 1);
   for (const s of [side, -side]) for (const a of [0.6, 1.2, 1.7, 2.3]) {
@@ -277,8 +395,9 @@ export function cityStep(c, m, ox, oz, r, open) {
   }
   m.x = ox; m.z = oz; m.round = -side;
 }
-const ROOMS = { command: [-10.3, 10.3, -7.3, 7.3, 5.4], drain: [-1.5, 1.5, -4, 4, 2.6], gate: [-5, 5, -8, 8, 9], keep: [-24, 24, -24, 30, 30], base: [-44, 44, -44, 48, 24], mid: [-24, 24, -26, 24, 50, 34] };
+const ROOMS = { command: [-10.3, 10.3, -7.3, 7.3, 5.4], drain: [-1.5, 1.5, -4, 4, 2.6], gate: [-5, 5, -8, 8, 9], keep: [-24, 24, -24, 30, 30], base: [-44, 44, -44, 48, 24], mid: [-24, 24, -26, 24, 50, 34], barrow: [-6, 6, -24, 24, 9], chapel: [-10.3, 10.3, -7.3, 7.3, 5.4] };
 // under a roof there?
 export function cityRoof(c, x, y, z) {
+  if (isBelow(c, x, y + 1, z) && y < c.y - 5) return true;
   return cityParts(c).some((p) => { const R = ROOMS[p.kind]; if (!R || abs(p.x - x) > 49 || abs(p.z - z) > 49) return false; const dx = x - p.x, dz = z - p.z, u = COS[p.turn] * dx - SIN[p.turn] * dz, v = SIN[p.turn] * dx + COS[p.turn] * dz; return u > R[0] && u < R[1] && v > R[2] && v < R[3] && y - p.y < R[4] && y - p.y > (R[5] ?? -9); });
 }

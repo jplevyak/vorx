@@ -1656,7 +1656,7 @@ describe('creatures', () => {
     for (const k of KINDS) {
       const m = meshCreature(k), B = bonesOf(k); let lo = 9;
       for (let i = 1; i < m.p.length; i += 3) lo = Math.min(lo, m.p[i]);
-      if (CREATURES.includes(k) && !['wasp', 'cinder', 'shaman', 'skimmer', 'aegis', 'node', 'sentinel', 'archon', 'corona', 'lantern', 'veil', 'heliarch'].includes(k)) assert.ok(lo > -0.03 && lo < 0.02, `${k} feet at ${lo}`); assert.ok(B.length < 255, k);
+      if (CREATURES.includes(k) && !['wasp', 'cinder', 'shaman', 'skimmer', 'aegis', 'node', 'sentinel', 'archon', 'corona', 'lantern', 'veil', 'heliarch', 'wraith'].includes(k)) assert.ok(lo > -0.03 && lo < 0.02, `${k} feet at ${lo}`); assert.ok(B.length < 255, k);
       B.forEach((b, i) => { assert.ok(b.parent < i, `${k} bone ${i}`); assert.ok(Math.abs(Math.hypot(...b.axis) - 1) < 1e-6); });
       for (const a of m.aux) { const id = Math.round(a * 127) + 127; assert.ok(id >= 0 && id < B.length, `${k} bone ${id}`); }
     }
@@ -2736,5 +2736,64 @@ describe('the capital of the south (world/beams.js)', async () => {
     const m = { x: 0, z: 10, r: 1.5, hp: 600, maxHp: 1000 }; assert.equal(W.stepHeliarch(m, 0.1), 'split'); assert.equal(m.guard, 0.06); assert.equal(W.stepHeliarch(m, 0.1), null);
     assert.equal(W.sunStrikes([m], 0, 0, 1, 0).length, 0); assert.equal(W.sunStrikes([m], 0, 0, 0, -1).length, 0); assert.equal(W.sunStrikes([m], 0, 0, 0.05, 1).length, 1); assert.ok(W.sear(m) && !m.locked && m.stun > 0);
     const v = { hp: 50, cseed: 0.1, swingT: 0 }; let n = 0; for (let t = 0; t < 30; t += 0.05) n += W.unveiled(v, t, 0.05); assert.ok(n > 20 && n < 120, `${n} of 600`); v.hp = 40; assert.ok(W.unveiled(v, 0.3, 0.05));
+  });
+});
+
+describe('the capital of the west, under the ground', async () => {
+  const C = await import('../src/world/cities.js'), W = await import('../src/game/conquest.js'), T = await import('../src/world/terrain.js'), M = await import('../src/world/citymesh.js'), { chunkPrims } = await import('../src/world/world.js'), { MOB_DEFS } = await import('../src/game/encounters.js'), { ITEMS } = await import('../src/game/items.js');
+  const c = C.cityOf('west'), P = C.cityParts(c), shut = () => false, every = () => true, D = (u, y, v, open = shut) => C.cityD(c, c.x + u, c.y + y, c.z + v, open);
+  const flood = (u0, v0, up, open) => {
+    const S = 0.5, N = 900, at = (k) => (k - N / 2) * S, id = (u, v) => Math.round(u / S + N / 2) * N + Math.round(v / S + N / 2), seen = new Uint8Array(N * N), todo = [id(u0, v0)]; seen[todo[0]] = 1;
+    while (todo.length) { const k = todo.pop(), i = Math.floor(k / N), j = k % N; for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) { const q = a * N + b; if (a < 1 || b < 1 || a >= N - 1 || b >= N - 1 || seen[q]) continue; seen[q] = 1; if (D(at(a), up + 0.9, at(b), open) < -0.35 && D(at(a), up - 0.2, at(b), open) > -0.01) todo.push(q); else seen[q] = 2; } }
+    return (u, v) => seen[id(u, v)] === 1;
+  };
+  it('stands on high, level land in the third ring, its lowest hall above the sea', () => {
+    assert.deepEqual(C.seat('west'), { x: c.x, z: c.z, y: c.y }); const at = T.cardinalAt(c.x, c.z); assert.ok(at.ring === 3 && at.dominant === 'west'); for (let u = -200; u <= 200; u += 50) assert.equal(T.landH(c.x + u, c.z - u), c.y);
+    for (const q of c.delved) assert.ok(c.y + q[4] > 3 && Math.max(...q.slice(0, 4).map(Math.abs)) < 204); let last = null; for (let d = C.HALF - 10; d < C.HALF + C.SKIRT + 10; d++) { const y = T.landH(c.x + d, c.z + 7); if (last !== null) assert.ok(Math.abs(y - last) < 1.2); last = y; }
+  });
+  it('is solid rock but for its halls, which open into one another', () => {
+    assert.ok(D(0, -8, 0) < 0 && D(0, -20, 0) > 0 && D(-138, -20, 10) < 0 && D(-60, -20, 20) > 0 && D(100, -8, 100) > 0); assert.ok(D(54, -2, 0) < 0 && D(100, -0.2, 40) > 0, 'the stair is open above, the field is not'); for (let y = -1; y < 3; y += 0.25) for (const [u, v] of [[60, 0], [-24, -60]]) assert.ok(D(u, y, v) < -0.6, 'something to stand on over the pit');
+    for (const [a, b] of [[[34, -12, 0], [40, -12, 0]], [[-24, -12, -10], [-24, -12, -14]], [[-86, -26, 0], [-82, -26, 0]], [[-62, -26, 60], [-58, -26, 60]], [[-138, -26, -70], [-138, -26, -98]]]) for (let t = 0; t <= 1; t += 0.05) assert.ok(D(...a.map((v, i) => v + (b[i] - v) * t), every) < -0.7, `${a} to ${b}`);
+    assert.ok(C.isBelow(c, c.x, c.y - 8, c.z) && !C.isBelow(c, c.x, c.y + 1, c.z) && !C.isBelow(C.cityOf('north'), 0, 0, 0) && !C.isBelow(null, 0, 0, 0)); assert.ok(C.cityRoof(c, c.x, c.y - 12, c.z));
+  });
+  it('is dug out of the ground that is drawn, where it is dug out of the ground one walks', () => {
+    const ci = Math.floor((c.x - 138) / 96), cj = Math.floor(c.z / 96), q = chunkPrims(ci, cj), n = (q.n[0] + q.n[1]) * 8; assert.ok(q.n[2] > 0); for (let k = 0; k < q.n[2]; k++) assert.ok(q.data[n + k * 8 + 7] < 0);
+    let boxes = 0; for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) boxes += C.cityCuts(ci + i, cj + j, 3).length / 8; assert.ok(boxes >= c.delved.length); assert.equal(C.cityCuts(0, 0, 3).length, 0); assert.equal(C.cityCuts(Math.floor(C.cityOf('north').x / 96), Math.floor(C.cityOf('north').z / 96), 3).length, 0);
+  });
+  it('has stairs down to each storey, with no step too high', () => {
+    const top = (x, z, y) => { while (C.cityD(c, x, y, z, every) <= 0 && y > c.y - 40) y -= 0.05; return y - c.y; };
+    for (const p of P.filter((q) => q.kind === 'steps')) { let last = p.up; for (let z = -16; z <= 15; z += 0.25) { const [x, y] = C.outOf(p, 0, z), h = top(x, y, p.y + 16.5); assert.ok(Math.abs(h - last) < 0.6, `${h - last} at ${z}`); assert.ok(C.cityD(c, x, c.y + h + 2.2, y, every) < 0, 'headroom'); last = h; } assert.ok(Math.abs(last - p.up - 14) < 0.2); }
+  });
+  it('can be walked from end to end once its doors are open, and no further than they let you before', () => {
+    const top = flood(140, 0, 0, shut), hall = flood(0, 2, -14, shut), deep = flood(-90, 0, -28, shut); assert.ok(top(-24, -76) && !top(76, 0) && flood(140, 0, 0, every)(76, 0)); assert.ok(!hall(-24, -42) && !hall(-46, 0) && hall(38, 0)); assert.ok(!deep(-20, 60) && !deep(-138, -120));
+    const F = { 0: flood(140, 0, 0, every), '-14': flood(0, 2, -14, every), '-28': flood(-90, 0, -28, every) };
+    for (const w of c.wards) for (const g of w.guard) assert.ok(F[w.up || 0](g.u, g.v), `${g.id} of ${w.id} stands in a wall`);
+    for (const p of P) if (p.id && !['bars', 'beacon', 'deadgate'].includes(p.kind)) assert.ok([[0, 2.5], [2.5, 0], [0, -2.5], [-2.5, 0]].some(([a, b]) => F[p.up](p.u + a, p.v + b)), `${p.id} cannot be reached`);
+    for (const p of P) if (['namering', 'mouth'].includes(p.kind)) assert.ok({ barrow: top, names: hall, tombs: deep }[p.door](...[[0, 2.5], [2.5, 0], [0, -2.5], [-2.5, 0]].map(([a, b]) => [p.u + a, p.v + b]).find(([a, b]) => F[p.up](a, b))), `${p.id} is behind its own door`);
+    for (const p of P) if (p.kind === 'stele') assert.ok([[0, 1.5], [1.5, 0], [0, -1.5], [-1.5, 0]].some(([a, b]) => ({ barrow: top, names: hall, tombs: deep })[p.door](p.u + a, p.v + b)), `${p.id} cannot be read before it is needed`);
+  });
+  it('is made of parts that all have a mesh, and is held by those there are', () => {
+    for (const p of P) assert.ok(M.CITY_KINDS.includes(p.kind) && C.KINDS[p.kind], p.kind);
+    for (const k of ['lectern', 'cradle', 'cot', 'flame', 'flame_won', 'gatestone', 'rubble', 'stele_read', 'livegate', 'soullamp_lit', 'greatlamp_lit', 'brazier_lit']) for (const far of [false, true]) { const b = M.meshCity(k, far).build(), f = new Float32Array(b.vb); assert.ok(b.nv > 0); for (let i = 0; i < b.nv * 4; i++) if (i % 4 !== 3) assert.ok(Number.isFinite(f[i]), k); }
+    for (const w of c.wards) { for (const g of w.guard) assert.ok(MOB_DEFS[g.mob], g.mob); for (const id of [w.desk, w.bunk, ...(w.jobs || [])].filter(Boolean)) assert.equal(C.partOf(c, id)?.ward, w.id); for (const id of Object.keys(W.SPOILS[w.id])) assert.ok(ITEMS[id], id); }
+  });
+  it('opens its doors to the right name, and only to one you have read', () => {
+    const w = W.freshWar(); for (const [d, L] of Object.entries(W.LORDS)) { assert.equal(L.lords.length, 4); assert.equal(C.partOf(c, `${d}-ring`)?.door, d); assert.equal(C.partOf(c, `${d}-mouth`)?.door, d); for (let k = 0; k < 4; k++) assert.equal(C.partOf(c, W.stoneOf(d, k))?.lord, k); assert.equal(c.gates[d].by, `said-${d}`); }
+    assert.equal(W.speakName(w, 'barrow'), null); assert.equal(W.turnRing(w, 'barrow'), null); w.done.push(W.stoneOf('barrow', 0), W.stoneOf('barrow', 2)); assert.equal(W.ringAt(w, 'barrow'), 0); assert.equal(W.speakName(w, 'barrow'), 'wrong'); assert.ok(!W.isOpen(c, w, 'barrow'));
+    assert.equal(W.turnRing(w, 'barrow'), 2); assert.equal(W.speakName(w, 'barrow'), 'open'); assert.ok(W.isOpen(c, w, 'barrow') && !W.isOpen(c, w, 'names')); assert.equal(W.turnRing(w, 'barrow'), 0); assert.deepEqual(W.readWars(JSON.parse(JSON.stringify({ west: w }))).west, w);
+    assert.ok(W.batterGate(c, w, 'rubble', 1e4).broke && W.batterGate(c, w, 'names', 1e4).broke && W.batterGate(c, w, 'vault', 1e4) === null); w.won.push('deep', 'tombs'); assert.ok(W.isOpen(c, w, 'vault'));
+  });
+  it('wakes the guards of one storey at a time', () => {
+    for (const [up, only] of [[0, ['field']], [-14, ['crypt']], [-28, ['deep', 'tombs', 'vault']]]) { const seen = new Set(); for (const u of [-130, -20, 90]) W.standGuard(c, W.freshWar(), new Map(), c.x + u, c.z, (g, q) => { seen.add(q.id); return { hp: 9 }; }, 0, up); assert.ok(seen.size && [...seen].every((id) => only.includes(id)), `${up}: ${[...seen]}`); }
+    const m = { x: c.x - 90, z: c.z + 8, base: c.y - 28 }; for (let k = 0; k < 400; k++) { const ox = m.x, oz = m.z; m.x += 0.1; m.z += 0.05; C.cityStep(c, m, ox, oz, 0.6, shut); assert.ok(D(m.x - c.x, -27.1, m.z - c.z) < 0, 'in the rock'); }
+  });
+  it('has a dark that lamps hold back, wraiths that are hardly there in it, and dead that get up again', () => {
+    const l = [{ x: 0, y: 0, z: 0, reach: 10 }]; assert.ok(W.inLamp(l, 6, 1, 6) && !W.inLamp(l, 9, 1, 9) && !W.inLamp(l, 0, 14, 0)); const m = { cseed: 0.3, swingT: 0 }; assert.ok(!W.shroud(m, true, false, 0) && m.guard > 1); assert.ok(!W.shroud(m, false, true, 0) && m.guard < 1);
+    let n = 0; for (let t = 0; t < 60; t += 0.1) n += W.shroud(m, false, false, t); assert.ok(n > 350 && n < 560 && m.guard < 0.3, `${n}`);
+    const g = { special: 'rises', hp: 0, maxHp: 100 }; assert.ok(!W.getsUp({ ...g }, true, 'slash') && !W.getsUp({ ...g }, false, 'fire') && !W.getsUp({ hp: 0, maxHp: 9, special: '' }, false, 'slash')); assert.ok(W.getsUp(g, false, 'slash') && g.hp === 50); g.hp = 0; assert.ok(!W.getsUp(g, false, 'slash'));
+  });
+  it('sets a Gatekeeper over the vault who can be hurt only with his braziers alight, and whose stone the gate needs', () => {
+    const m = { hp: 1000, maxHp: 1000 }; assert.equal(W.stepKeeper(m, 0.1, 4), null); m.hp = 600; assert.equal(W.stepKeeper(m, 0.1, 4), 'dark'); assert.equal(W.stepKeeper(m, 0.1, 2), null); assert.ok(m.locked && m.guard < 0.1); assert.equal(W.stepKeeper(m, 0.1, 3), 'bared'); assert.ok(m.guard > 1 && m.stun > 0); for (let t = 0; t < 9; t += 0.1) W.stepKeeper(m, 0.1, 4); assert.equal(m.guard, 1);
+    m.hp = 300; assert.equal(W.stepKeeper(m, 0.1, 4), 'dark'); assert.equal(W.stepKeeper(m, 0.1, 4), 'bared'); assert.equal(W.stepKeeper(m, 0.1, 4), null); assert.equal(PIECE_MAP.plan_gate.cost.gate_keystone, 1);
   });
 });

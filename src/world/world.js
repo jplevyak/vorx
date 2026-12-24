@@ -9,7 +9,7 @@ import {
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, NCHUNK,
   surfaceNets, sampler3,
 } from '../engine/math.js';
-import { cityAt } from './cities.js';
+import { cityAt, cityCuts } from './cities.js';
 import { wrecksNear } from './wrecks.js';
 import { caveCuts, cavesNear } from './caves.js';
 import { HUNTERS } from '../game/sharks.js';
@@ -76,7 +76,7 @@ export function chunkPrims(ci, cj) {
   const a = [];
   for (const m of mesas) a.push(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]);
   for (const m of arches) a.push(m[0], m[1], m[2], m[3], m[4], m[5], m[6], 0);
-  const cuts = caveCuts(ci, cj, mg); a.push(...cuts);
+  const cuts = [...caveCuts(ci, cj, mg), ...cityCuts(ci, cj, mg)]; a.push(...cuts); // no cave comes near a city, so a chunk has the one or the other
   const crops = outcropCuts(ci, cj, mg); a.push(...crops);
 
   return {
