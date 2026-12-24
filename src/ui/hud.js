@@ -1534,7 +1534,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'plant' ? '[LMB] Gather Plant' :
         node.type === 'skeleton' ? (node.scanned ? '[E] Read Castaway Journal' : '[E] Search Skeleton & Journal') :
         node.type === 'crystal' ? '[LMB] Harvest' :
-        node.type === 'pet' ? node.hint :
+        node.type === 'pet' || node.type === 'horse' ? node.hint :
         node.type === 'fauna' ? [offerText(node), '[LMB] Hunt', statusText(node), profileText(node.kind)].filter(Boolean).join(' · ') :
         node.type === 'dynMob' || node.type === 'spawner' ? ['[LMB] Attack', statusText(node), profileText(node.kind)].filter(Boolean).join(' · ') :
         node.type === 'sanctum_forge' ? `[E] Open ${node.name}` :

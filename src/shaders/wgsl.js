@@ -7,6 +7,7 @@ import { YTOP, SWELL_Q, SWELL, KS, CHK, NY, VS, OY, SURF_R, SURF_S } from "../en
 import { ARCHIPELAGO_R, RING_R } from "../world/rings.js";
 import { clawFrame } from "../world/crawlers.js";
 import { ARM } from "../world/reefmesh.js";
+import { COATS } from '../game/horse.js';
 import { KINDS, MACHINES, GAIT, creatureBones } from '../world/creatures.js';
 import { BIRDS, hipOf } from "../world/birds.js";
 import { W_SKYCLOUDS } from "./clouds.js";
@@ -495,6 +496,7 @@ const CRBASE = array<i32, ${KINDS.length}>(${CB.base.join(', ')});
 const CRGAIT = array<vec2f, ${KINDS.length}>(${KINDS.map((k) => `vec2f(${GAIT[k][0].toFixed(3)}, ${GAIT[k][1].toFixed(3)})`).join(', ')});
 // skin, second tone, glow, cloth: goblin, slinger, stalker, rootling, spitter, rivet-hound, brute, golem, briar, imp, shaman (and nine unused for the first ones)
 const CRCOL = array<mat3x3f, ${KINDS.length}>(${KINDS.map((k) => { const c = { raccoon: [[.37, .345, .31], [.60, .56, .49], [.4, .3, .1]], roach: [[.16, .065, .025], [.30, .14, .05], [.1, .1, .1]], bat: [[.10, .075, .06], [.17, .12, .09], [.1, .05, .02]], fox: [[.52, .20, .055], [.74, .68, .58], [.4, .3, .1]], fennec: [[.68, .50, .29], [.84, .77, .64], [.4, .3, .1]], rat: [[.17, .135, .105], [.32, .27, .22], [.1, .1, .1]], frog: [[.17, .29, .07], [.52, .54, .30], [.55, .36, .05]], owl: [[.27, .19, .115], [.50, .41, .29], [.95, .52, .05]], owlwing: [[.27, .19, .115], [.50, .41, .29], [.95, .52, .05]], welder: [[.42, .42, .40], [.36, .17, .07], [.6, 1.8, 2.8]], trooper: [[.20, .22, .25], [.30, .15, .07], [2.6, .8, .15]], mender: [[.44, .43, .38], [.36, .17, .07], [.7, 1.9, 2.8]], marshal: [[.10, .105, .12], [.26, .13, .06], [2.8, 1.0, .15]], sentry: [[.82, .84, .88], [.5, .4, .24], [2.6, 1.8, .6]], veil: [[.3, .36, .42], [.5, .4, .24], [.5, 1.9, 2.6]], heliarch: [[.9, .88, .82], [.6, .45, .2], [3.0, 2.2, .8]], mortar: [[.24, .27, .20], [.34, .17, .07], [2.4, .5, .1]], ram: [[.21, .23, .25], [.34, .15, .06], [2.9, .9, .15]], lancer: [[.80, .79, .74], [.5, .42, .28], [2.9, 1.3, .35]], caller: [[.3, .27, .22], [.2, .15, .24], [.5, 2.4, 1.3]], pod: [[.27, .33, .12], [.62, .42, .2], [1.5, 2.3, .4]], husk: [[.26, .25, .24], [.40, .18, .06], [.7, 2.6, .4]], mantis: [[.66, .7, .74], [.4, .42, .46], [2.6, .5, .3]], corona: [[.82, .74, .5], [.6, .52, .36], [2.8, 2., .8]], lantern: [[.08, .07, .1], [.2, .16, .22], [1.5, .5, 2.8]], reaver: [[.06, .05, .08], [.14, .12, .18], [.6, 1.2, 2.8]], tombguard: [[.14, .12, .13], [.2, .12, .22], [.9, .5, 2.8]], wraith: [[.1, .12, .15], [.2, .22, .26], [.5, 1.7, 2.6]], gatelord: [[.055, .05, .07], [.2, .14, .26], [1.5, .5, 2.9]], singer: [[.62, .58, .48], [.36, .24, .30], [2.4, .35, 1.9]], strangler: [[.2, .15, .1], [.3, .22, .15], [2.3, .3, 1.7]], hollow: [[.2, .15, .1], [.3, .22, .15], [2.6, .35, 1.9]], lynx: [[.2, .16, .09], [.3, .26, .14], [2., 1.5, .2]], choir: [[.62, .16, .42], [.9, .55, .7], [1.8, 1.6, .6]], goblin: [[.30, .38, .16], [.45, .48, .24], [1., .75, .15], [.30, .22, .14]], slinger: [[.34, .40, .18], [.48, .46, .26], [1., .75, .15], [.36, .30, .18]], stalker: [[.10, .095, .10], [.28, .26, .26], [2.4, .7, .1], [.1, .1, .1]], rootling: [[.2, .15, .1], [.3, .24, .15], [.4, 1.4, .5], [.2, .2, .1]], spitter: [[.62, .56, .42], [.78, .72, .56], [.7, 1.5, .3], [.2, .2, .1]], rivet: [[.25, .26, .28], [.35, .2, .1], [2.4, .9, .2], [.1, .1, .1]], brute: [[.36, .38, .24], [.5, .44, .32], [1.6, .4, .1], [.28, .2, .12]], golem: [[.04, .03, .05], [.1, .08, .12], [.9, .3, 2.], [.1, .1, .1]], briar: [[.2, .15, .1], [.3, .24, .15], [.3, 1.6, .5], [.2, .2, .1]], cinder: [[.32, .07, .04], [.12, .05, .04], [2.6, .9, .15], [.2, .1, .1]], shaman: [[.30, .08, .05], [.14, .06, .05], [2.4, .7, .1], [.30, .05, .04]], jack: [[.36, .34, .30], [.38, .17, .07], [2.2, .5, .1]], loader: [[.34, .35, .36], [.36, .17, .07], [2.2, 1.4, .2]], siege: [[.22, .25, .22], [.32, .16, .07], [2.4, .3, .1]], strider: [[.6, .62, .66], [.4, .42, .46], [.4, 1.4, 2.4]], skimmer: [[.5, .52, .56], [.3, .3, .32], [.3, 1.6, 2.2]], aegis: [[.55, .57, .6], [.3, .3, .32], [.4, 2.2, 1.]], node: [[.2, .2, .23], [.3, .15, .07], [2.4, .2, .3]], sentinel: [[.6, .62, .66], [.4, .42, .46], [1.4, .6, 2.4]], viper: [[.62, .5, .32], [.82, .74, .56], [2., 1.2, .2]], adder: [[.2, .3, .12], [.55, .55, .3], [.6, 1.6, .3]], cobra: [[.12, .07, .05], [.85, .45, .14], [2.6, .9, .15]], basilisk: [[.2, .28, .18], [.62, .6, .4], [1.6, 1.9, .3]], wyvern: [[.24, .23, .23], [.55, .3, .15], [2.4, .8, .1]], dragon: [[.3, .06, .05], [.55, .34, .16], [2.8, 1., .2]], griffin: [[.5, .36, .2], [.88, .84, .76], [1.8, 1.2, .3]], chimera: [[.62, .45, .22], [.78, .66, .46], [2.4, .6, .1]], colossus: [[.3, .32, .26], [.36, .18, .08], [.6, 2.6, .5]], archon: [[.8, .76, .6], [.6, .56, .44], [2.6, 1.9, .7]], gatekeeper: [[.05, .04, .06], [.12, .1, .14], [.5, .4, 2.6]], elder: [[.25, .2, .14], [.4, .35, .25], [.4, 1.6, 2.2]], totem: [[.4, .3, .2], [.3, .2, .1], [2.6, 1.2, .2]], brazier: [[.06, .05, .07], [.2, .1, .08], [2.8, .9, .15]], mound: [[.2, .15, .1], [.3, .24, .15], [.6, 1.8, .5]], hatch: [[.33, .34, .36], [.38, .18, .07], [2.4, 1.4, .2]], relay: [[.7, .72, .76], [.5, .52, .56], [.6, 1.8, 2.6]], hive: [[.1, .07, .04], [.34, .24, .1], [1.6, 1.4, .2]] }[k] || [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]; return `mat3x3f(${c.slice(0, 3).flat().map((v) => v.toFixed(3)).join(', ')})`; }).join(', ')});
+const HCOAT = array<vec3f, ${COATS.length * 2}>(${[[.36, .155, .06], [.03, .024, .02], [.50, .22, .075], [.58, .30, .12], [.045, .038, .036], [.02, .018, .018], [.66, .65, .62], [.32, .31, .30], [.72, .49, .22], [.88, .80, .62], [.33, .15, .065], [.70, .67, .61], [.55, .42, .26], [.06, .045, .035]].map((c) => `vec3f(${c.map((v) => v.toFixed(3)).join(', ')})`).join(', ')}); // each horse's coat, and its mane (COATS)
 const CRCLOTH = array<vec3f, ${KINDS.length}>(${KINDS.map((k) => { const c = { rat: [.46, .27, .24], frog: [.60, .60, .38], goblin: [.30, .22, .14], slinger: [.36, .30, .18], brute: [.28, .2, .12], shaman: [.30, .05, .04], cinder: [.2, .1, .1], gatekeeper: [.1, .07, .09], reaver: [.07, .05, .11], caller: [.10, .06, .10], pod: [.4, .3, .16], tombguard: [.16, .05, .12], wraith: [.15, .18, .21], gatelord: [.075, .035, .12], singer: [.20, .23, .15], strangler: [.12, .14, .08], hollow: [.17, .15, .09], totem: [.42, .1, .07] }[k] || [.2, .2, .2]; return `vec3f(${c.map((v) => v.toFixed(3)).join(', ')})`; }).join(', ')});
 fn crBone(aux: f32, sp: u32) -> i32 { return CRBASE[sp] + i32(round(aux * 127.)) + 127; }
 fn crTurn(q: vec3f, ax: vec3f, a: f32) -> vec3f { let c = cos(a); let s = sin(a); return q * c + cross(ax, q) * s + ax * dot(ax, q) * (1. - c); }
@@ -503,15 +505,18 @@ struct CP { p: vec3f, n: vec3f };
 fn creaturePose(p0: vec3f, n0: vec3f, aux: f32, sd: f32, w: f32) -> CP {
   let sp = min(u32(sd * 128.), ${KINDS.length - 1}u); let vr = fract(sd * 128.) * 6.283; let t = g.cam.w;
   let gone = w < -5.95; let limp = select(0., ss(0., .8, -w - 6.), gone); let live = 1. - limp;
-  let moveA = select(clamp(-w - 2., 0., 1.), 0., gone); let atk = select(0., 1., w < -3.95 && !gone); let ap = clamp(-w - 4., 0., 1.);
-  let ga = CRGAIT[sp]; let gp = t * ga.x + vr;
+  var moveA = select(clamp(-w - 2., 0., 1.), 0., gone); let atk = select(0., 1., w < -3.95 && !gone); let ap = clamp(-w - 4., 0., 1.);
+  let ga = CRGAIT[sp]; var gp = t * ga.x + vr;
+  let horse = sp == ${KINDS.indexOf('horse')}u; var run = 0.; // it is told how far it has gone (gaitCode in game/horse.js): how far its legs swing, in 64 steps, and between them where in its stride it is
+  if (horse) { let k = (-w - 2.) * 64.; moveA = select(0., floor(k) / 63., w > -3. && k > .5); gp = fract(k) * 6.283; run = ss(.72, .95, moveA); }
   let wind = ss(0., .3, ap) * (1. - ss(.3, .45, ap)); let strike = ss(.3, .45, ap) * (1. - ss(.7, 1., ap));
   let k0 = (strike - .5 * wind) * atk; let k1 = ss(0., .3, ap) * (1. - ss(.38, .48, ap)) * atk; let k2 = sin(ap * 3.14159) * atk;
   let k3 = (ss(0., .3, ap) * (1. - ss(.3, .45, ap)) + .35 * ss(.3, .45, ap) * (1. - ss(.7, 1., ap))) * atk; // a chop: raised high, brought down
   var p = p0; var n = n0; var b = crBone(aux, sp);
   for (var d = 0; d < 12; d++) {
     let r0 = CR[b * 4]; let r1 = CR[b * 4 + 1]; let r2 = CR[b * 4 + 2]; let r3 = CR[b * 4 + 3];
-    let ph = gp + r2.x; let ka = select(select(select(k3, k2, r3.w < 2.5), k1, r3.w < 1.5), k0, r3.w < .5);
+    var ph = gp + r2.x; let q4 = round(r2.x / 1.5708); if (horse && abs(r2.x - q4 * 1.5708) < .002) { ph += run * array<f32, 4>(0., 1.7, -2.5, -.9)[i32(q4)]; } // from a walk, foot by foot, to a gallop, hinds then fores
+    let ka = select(select(select(k3, k2, r3.w < 2.5), k1, r3.w < 1.5), k0, r3.w < .5);
     let spin = select(0., select(t * r3.z, 2. * limp, gone) + vr * 3., r3.w > 3.5); // rotors, saws and rings turn on and on
     let a = r2.w + moveA * (r2.y * sin(ph) + r2.z * max(0., -cos(ph))) + limp * (r2.z * 1.1 + r2.y * .9 * sin(r2.x * 1.7 + vr)) + r3.y * live * sin(t * r3.z + r2.x + vr) + r3.x * ka * f32(r3.w < 3.5) + spin;
     if (abs(a) > 1e-4) { p = r0.xyz + crTurn(p - r0.xyz, r1.xyz, a); n = crTurn(n, r1.xyz, a); }
@@ -1134,7 +1139,25 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
     let K = CRCOL[min(sp, ${KINDS.length - 1}u)]; let cloth = CRCLOTH[min(sp, ${KINDS.length - 1}u)];
     // machines (20 on): their plate (K[0]), its wear (K[1]) and their light (K[2])
     let mach = ${MACHINES.map((k) => `sp == ${KINDS.indexOf(k)}u`).join(' || ')};
-    if (mach && (surf == 11 || surf == 18 || surf == 20 || surf == 3)) {
+    let hs = i32(clamp((vr - .05) / .9, 0., .999) * ${(COATS.length * 2).toFixed(1)}); // a horse: its coat, and whether it wears your cloth (COATS, coatSeed in game/horse.js)
+    if (sp == ${KINDS.indexOf('horse')}u && (surf == 0 || surf == 12)) {
+      let ct = hs / 2; alb = HCOAT[ct * 2]; let hair = HCOAT[ct * 2 + 1]; let leg = ss(.62, .4, lp.y); let wh = vec3f(.74, .71, .66); gloss = .3; bump = .12;
+      if (surf == 12) { alb = hair * (.72 + .3 * F.h) * (.85 + .15 * sin(lp.z * 210. + lp.x * 90. + B.c * 6.)); gloss = .25; bump = .2; }
+      else {
+        alb *= .88 + .2 * B.h; if (ct == 0 || ct == 6) { alb = mix(alb, hair, leg); } // black points
+        if (ct == 3) { alb = mix(alb, alb * .62, ss(.42, .62, C.h) * .6 + leg * .5); } // dappled
+        if (ct == 5) { let pt = ss(-.05, .05, sin(lp.z * 5.3 + 1.2 + 1.6 * sin(lp.y * 5. + lp.x * 3.)) * .6 + sin(lp.y * 6.1 + 2.2 * sin(lp.z * 2.7 + lp.x * 4.)) * .5 + .3 * (B.h - .5)); alb = mix(alb, wh, max(pt, leg)); }
+        if (ct == 6) { alb = mix(alb, hair, ss(.03, .012, abs(lp.x)) * ss(.5, .9, up)); }
+        if (ct == 1 || ct == 2) { alb = mix(alb, wh, ss(.32, .29, lp.y) * step(.0, lp.x * lp.z)); } // white stockings on two
+        if (ct != 3 && lp.z > 1.) { alb = mix(alb, wh, ss(.026, .016, abs(lp.x)) * ss(.2, .6, up) * step(lp.z, 1.36)); } // a blaze
+        if (lp.z > 1.3) { alb = mix(alb, vec3f(.09, .07, .065), ss(1.36, 1.46, lp.z) * .75); } // the muzzle
+        alb *= .92 + .14 * F.h;
+      }
+      if (surf == 0 && hs % 2 == 1 && abs(lp.z - .02) < .27 && lp.y > 1.12 && abs(lp.x) < .3) { // the cloth it is ridden on
+        let e2 = max(abs(lp.z - .02) / .27, (1.5 - lp.y) / .38); alb = mix(vec3f(.36, .05, .035), vec3f(.62, .46, .2), ss(.8, .84, e2) * ss(.96, .92, e2)); alb = mix(alb, vec3f(.07, .10, .20), ss(.42, .46, abs(fract(lp.z * 7.) - .5)) * step(e2, .8)); alb *= .8 + .2 * sin(lp.x * 260.) * sin(lp.z * 260.) + .2 * F.h; gloss = .04; bump = .5;
+      }
+    }
+    else if (mach && (surf == 11 || surf == 18 || surf == 20 || surf == 3)) {
       let wear = ss(.5, .8, B.c * .7 + C.h * .3); let seam = ss(.9, .96, fract(lp.y * 5. + floor(lp.x * 3.) * .5)) * .5;
       alb = mix(K[0], K[1], wear) * (.8 + .3 * C.h) * (1. - seam * .5); gloss = mix(.7, .2, wear); bump = .3;
       if (surf == 3) { alb = vec3f(.05, .05, .055) * (.8 + .4 * C.h); gloss = .6; }

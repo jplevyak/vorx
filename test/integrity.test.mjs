@@ -2123,6 +2123,61 @@ describe('raids by night', () => {
   });
 });
 
+describe('horses', () => {
+  const plain = { ground: () => 5, ready: () => true, height: () => 5, gone: () => false, spec: () => ({ h: 8, moist: 0.3, mystic: 0, card: { ring: 1, dominant: 'east' } }) };
+  const saddle = { floor: () => 5, water: () => 0, bar: () => false, cliff: () => false, ready: () => true, look: 0, turn: 0, fwd: 0 };
+  const you = { x: 0, z: 0, yaw: 0, v: 0, treat: false, threat: true, foes: [] };
+  const load = async () => ({ ...(await import('../src/game/horse.js')) });
+  const run = (hs, secs, e) => { for (let i = 0; i < secs * 30; i++) hs.update(1 / 30, { ...you, ...e }); };
+  const ride = (rideStep, h, secs, e) => { let o; for (let i = 0; i < secs * 60; i++) o = rideStep(h, 1 / 60, { ...saddle, ...e }); return o; };
+  it('live in herds that are always the same, on grass and never at sea', async () => {
+    const { herdAt, herdOdds, COATS, TREATS, HORSE } = await load(); let n = 0;
+    for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) { const a = herdAt(i, j, plain.spec); assert.deepEqual(a, herdAt(i, j, plain.spec)); if (a) { n++; assert.ok(a.list.length >= 3 && a.list.length <= 5); for (const h of a.list) assert.ok(COATS[h.coat]); } }
+    assert.ok(n > 140 && n < 260, `${n} of 400`); assert.equal(herdOdds({ h: -3, moist: 0, mystic: 0 }), 0); assert.equal(herdOdds({ h: 25, moist: 0, mystic: 0 }), 0);
+    for (const id of [...TREATS, ...Object.keys(HORSE.drops)]) assert.ok(ITEMS[id], id);
+  });
+  it('run from you, but come to fruit held out by someone who stands still', async () => {
+    const { createHorses, HORSE } = await load(), mk = () => { const hs = createHorses({ ...plain, spec: () => ({ h: -5, moist: 0, mystic: 0, card: { ring: 0 } }), rnd: () => 0.4 }); return [hs, hs.putWild(0, 12)]; };
+    const [a, h] = mk(); run(a, 3, { v: 9 }); assert.ok(Math.hypot(h.x, h.z) > 25, `${h.x} ${h.z}`);
+    const [b, k] = mk(); run(b, 15, { treat: true }); assert.ok(Math.hypot(k.x, k.z) < 3.2, `${k.x} ${k.z}`);
+    for (let i = 1; i < HORSE.need; i++) assert.equal(b.feed(k), 'eats'); assert.equal(b.feed(k), 'mine'); assert.ok(k.name !== 'Wild Horse' && b.mine.includes(k) && !b.wild.includes(k));
+    run(b, 3, { v: 9 }); assert.ok(Math.hypot(k.x, k.z) < 8, 'and fears you no more');
+    const [c, w] = mk(); run(c, 2, { v: 0, foes: [{ x: 0, z: 16 }] }); assert.ok(w.z < 6, 'they run from beasts');
+    assert.equal(c.hurt(w, 20), null); assert.equal(c.hurt(w, 999), 'dead');
+  });
+  it('carry you: a trot, a gallop until out of breath, turning, and a jump', async () => {
+    const { createHorses, HORSE, mountUp, rideStep, getDown } = await load(), hs = createHorses({ ...plain, rnd: () => 0.5 }), h = hs.putWild(0, 0); h.fast = h.tough = 1; h.yaw = 0; mountUp(h);
+    ride(rideStep, h, 5, { fwd: 1 }); assert.ok(Math.abs(h.speed - HORSE.trot) < 0.2 && h.z > 20 && Math.abs(h.x) < 0.01); assert.equal(h.wind, 1);
+    ride(rideStep, h, 5, { fwd: 1, gallop: true }); assert.ok(h.speed > HORSE.run * 0.95 && h.wind < 1);
+    ride(rideStep, h, HORSE.wind + 3, { fwd: 1, gallop: true }); assert.ok(h.speed < HORSE.trot + 0.5, `${h.speed}`);
+    ride(rideStep, h, 0.5, { fwd: 1, turn: 1 }); assert.ok(h.yaw < -0.5, 'right is right'); ride(rideStep, h, 3, { fwd: 1, look: 1 }); assert.ok(Math.abs(h.yaw - 1) < 0.02);
+    const y = h.y; rideStep(h, 1 / 60, { ...saddle, fwd: 1, jump: true }); let top = 0; for (let i = 0; i < 90; i++) { rideStep(h, 1 / 60, { ...saddle, fwd: 1 }); top = Math.max(top, h.y - y); } assert.ok(top > 0.9 && top < 1.5, `${top}`); assert.equal(h.y, y); assert.ok(!h.air);
+    getDown(h); assert.equal(h.state, 'graze');
+  });
+  it('balk at deep water, cliffs, walls and long drops, and slide along what is in the way', async () => {
+    const { createHorses, mountUp, rideStep, HORSE } = await load(), go = (e) => { const hs = createHorses({ ...plain, rnd: () => 0.5 }), h = hs.putWild(0, 0); h.yaw = 0; mountUp(h); let why = ''; for (let i = 0; i < 300; i++) why ||= rideStep(h, 1 / 60, { ...saddle, fwd: 1, ...e }).stopped; return [h, why]; };
+    for (const [why, e] of [['deep', { water: (x, z) => (z > 6 ? HORSE.ford + 1 : 0) }], ['steep', { cliff: (x, z, nx, nz) => nz > 6 }], ['drop', { floor: (x, y, z) => (z > 6 ? -5 : 5) }], ['wall', { bar: (x, y, z) => z > 6 }], ['land', { ready: (x, z) => z < 6 }]]) { const [h, said] = go(e); assert.equal(said, why); assert.ok(h.z <= 6.01, why); }
+    const [h] = go({ look: 0.6, bar: (x, y, z) => z > 6 }); assert.ok(h.x > 2.5 && h.z < 6, `${h.x} ${h.z}`);
+    assert.ok(go({ water: () => HORSE.ford * 0.8 })[0].z > 8, 'it fords what is not too deep');
+  });
+  it('come when called, from near or far, are up again at dawn, and are kept', async () => {
+    const { createHorses, CALL } = await load(), saved = [{ key: 'hs:1:1:0', name: 'Star', x: 60, y: 5, z: 0, coat: 2, fast: 1, tough: 1, size: 1 }], wild = { ...plain, spec: () => ({ h: -5, moist: 0, mystic: 0, card: { ring: 0 } }) };
+    const near = createHorses({ ...wild, saved }); assert.equal(near.call(0, 0).h.name, 'Star'); run(near, 12); assert.ok(Math.hypot(near.mine[0].x, near.mine[0].z) < 5);
+    const far = createHorses({ ...wild, saved: [{ ...saved[0], x: 500 }], ready: (x, z) => Math.hypot(x, z) < 200 }); far.call(0, 0); run(far, 20); assert.ok(far.mine[0].x > 400, 'it takes time'); run(far, 30); assert.ok(Math.hypot(far.mine[0].x, far.mine[0].z) < 5);
+    assert.equal(createHorses({ ...wild, saved: [{ ...saved[0], x: CALL + 50 }] }).call(0, 0), 'far'); assert.equal(createHorses(wild).call(0, 0), null);
+    const h = near.mine[0]; assert.equal(near.hurt(h, 999), 'down'); assert.equal(near.call(50, 0), null); assert.ok(near.export()[0].down); near.dawn(); assert.ok(!h.down && h.hp > 0);
+    const again = createHorses({ ...wild, saved: JSON.parse(JSON.stringify(near.export())) }).mine[0]; for (const k of ['key', 'name', 'x', 'z', 'coat', 'fast', 'tough', 'hp', 'down']) assert.equal(again[k], h[k], k);
+    assert.deepEqual(createHorses({ ...wild, saved: [null, { x: 'a' }, {}] }).mine, []); near.release(h); assert.ok(!near.mine.length && near.wild.includes(h));
+  });
+  it('tell the shader their coat, their cloth and how far they are in their stride', async () => {
+    const { KINDS } = await import('../src/world/creatures.js'), { gaitCode, coatSeed, COATS } = await load(), seen = new Set();
+    for (let coat = 0; coat < COATS.length; coat++) for (const mine of [false, true]) { const f = Math.fround((KINDS.indexOf('horse') + 0.05 + 0.9 * coatSeed({ coat, mine })) / 128) * 128 % 1; seen.add(Math.floor((f - 0.05) / 0.9 * COATS.length * 2)); assert.equal(Math.floor((f - 0.05) / 0.9 * COATS.length * 2), coat * 2 + mine); }
+    assert.equal(seen.size, COATS.length * 2);
+    for (const speed of [0.5, 1.6, 6, 13]) for (const phase of [0, 0.3, 0.99]) { const k = (-Math.fround(gaitCode({ speed, phase, bow: 0 })) - 2) * 64; assert.ok(k < 64 && k >= 0); assert.ok(Math.abs(k % 1 - phase) < 0.01); assert.ok(Math.floor(k) / 63 > 0.3); }
+    assert.equal(gaitCode({ speed: 0, bow: 0 }), -2); assert.ok(gaitCode({ speed: 0, bow: 1 }) === -4.5); assert.ok(gaitCode({ speed: 0, dead: 5 }) < -6.9);
+  });
+});
+
 describe('trained animals', () => {
   it('are not shot by turrets, drones or imps while wild and peaceful, or while you win them over', () => {
     const f = (o) => ({ kind: 'wolf', ai: { state: 'chase' }, ...o });

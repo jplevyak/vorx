@@ -14,12 +14,12 @@ export const CREATURES = [...FIRST, ...LATER];
 // the nests the mobs come from, drawn the same way (not mobs: no buffers of their own in combatAI). KINDS: every body the shader knows, in order
 export const NESTS = ['totem', 'brazier', 'mound', 'hatch', 'relay', 'hive'];
 // small animals (game/critters.js), drawn the same way too; the owl has one body to sit in and another to fly in
-export const CRITTERS = ['fox', 'fennec', 'rat', 'frog', 'owl', 'owlwing', 'raccoon', 'roach', 'bat'];
+export const CRITTERS = ['fox', 'fennec', 'rat', 'frog', 'owl', 'owlwing', 'raccoon', 'roach', 'bat', 'horse'];
 export const KINDS = [...FIRST, ...NESTS, ...LATER, ...CRITTERS];
 // those of metal: the shader paints their plate, alloy and stripes by other rules than hide and bark
 export const MACHINES = ['jack', 'loader', 'siege', 'strider', 'skimmer', 'aegis', 'node', 'sentinel', 'colossus', 'archon', 'hatch', 'relay', 'welder', 'mortar', 'husk', 'mantis', 'corona', 'trooper', 'mender', 'marshal', 'sentry', 'veil', 'heliarch', 'ram', 'lancer'];
 // how fast each walks (gait radians a second) and how much its body bobs as it goes
-export const GAIT = { fox: [13, 0.025], fennec: [15, 0.02], rat: [24, 0.008], frog: [0, 0], owl: [0, 0], owlwing: [10, 0.05], raccoon: [11, 0.03], roach: [38, 0.002], bat: [27, 0.03],
+export const GAIT = { fox: [13, 0.025], fennec: [15, 0.02], rat: [24, 0.008], frog: [0, 0], owl: [0, 0], owlwing: [10, 0.05], raccoon: [11, 0.03], roach: [38, 0.002], bat: [27, 0.03], horse: [0, 0.05],
   wolf: [10.5, 0.03], hound: [12, 0.035], stag: [8.5, 0.035], hulk: [7.5, 0.04], beetle: [15, 0.012], scarab: [11, 0.015], wasp: [0, 0], scorpion: [13, 0.012], spider: [9.5, 0.02],
   goblin: [9.5, 0.04], slinger: [9.5, 0.04], stalker: [8, 0.035], rootling: [10, 0.035], spitter: [9, 0.03], rivet: [11.5, 0.03], brute: [6.5, 0.05], golem: [5, 0.05], briar: [5.5, 0.04], cinder: [0, 0], shaman: [0, 0],
   jack: [9, 0.03], loader: [6.5, 0.04], siege: [5, 0.06], strider: [4.5, 0.05], skimmer: [0, 0], aegis: [0, 0], node: [0, 0], sentinel: [0, 0],
@@ -1915,7 +1915,45 @@ function bat() {
   return R;
 }
 
-const BUILD = { raccoon: () => canine({ leg: 0.56, lean: 1.22, snout: 0.62, ear: 0.62, earBack: 0, rings: true, socks: true, mask: true, fox: 1.05 }), roach, bat, fox: () => canine({ leg: 0.8, lean: 0.95, snout: 1.15, ear: 1.15, earBack: 0, brush: true, socks: true, fox: 1.15 }), fennec: () => canine({ leg: 0.76, lean: 0.9, snout: 0.9, ear: 2, earBack: 0, brush: true, fox: 1.7 }), rat, frog, owl, owlwing,
+// a horse. Its legs' ph are quarters of a stride, by which the shader knows them and brings them together as it gallops (creaturePose); its head goes down to graze
+function horse() {
+  const R = new Rig(), H = 1.2, Q = PI / 2;
+  const body = R.bone(-1, [0, H, 0], { sw: 0.035, ph: 0.8, idle: 0.006, rate: 1.2 });
+  R.loft(body, [[0.74, H + 0.1, 0.05, 0.07], [0.68, H + 0.08, 0.14, 0.19], [0.5, H + 0.05, 0.2, 0.29], [0.24, H, 0.235, 0.3], [-0.06, H - 0.015, 0.25, 0.29], [-0.34, H + 0.02, 0.24, 0.28], [-0.56, H + 0.05, 0.225, 0.27], [-0.72, H + 0.04, 0.16, 0.2], [-0.8, H + 0.03, 0.05, 0.07]], { nk: 18, nr: 16 });
+  const neck = R.bone(body, [0, H + 0.14, 0.54], { atk: 1.85, mode: 2, idle: 0.025, rate: 0.9, sw: 0.07, ph: 0.5 });
+  R.loft(neck, [[0.32, H + 0.1, 0.05, 0.12], [0.44, H + 0.13, 0.15, 0.24], [0.58, H + 0.21, 0.145, 0.27], [0.74, H + 0.36, 0.115, 0.235], [0.88, H + 0.52, 0.092, 0.19], [0.99, H + 0.65, 0.08, 0.14], [1.05, H + 0.7, 0.03, 0.05]], { nk: 14, nr: 14 });
+  const hy = H + 0.68, hz = 0.98, head = R.bone(neck, [0, hy, hz], { atk: -0.95, mode: 2, idle: 0.04, rate: 0.55, ph: 2 });
+  R.tube(head, [[0, hy + 0.03, hz - 0.02], [0, hy - 0.02, hz + 0.12], [0, hy - 0.16, hz + 0.3], [0, hy - 0.29, hz + 0.44], [0, hy - 0.325, hz + 0.49]], [0.09, 0.115, 0.082, 0.066, 0.03], { sides: 14, smooth: 4 });
+  R.ell(head, [0, hy - 0.09, hz + 0.1], [0.062, 0.11, 0.1], { n: 12, rows: 8 }); // the jaw
+  const dark = R.bone(head, [0, hy, hz], { surf: S.DARK }), eyes = R.bone(head, [0, hy, hz], { surf: S.EYE }), hair = R.bone(neck, [0, H + 0.4, 0.7], { surf: S.MANE }), fore = R.bone(head, [0, hy + 0.1, hz], { surf: S.MANE, idle: 0.06, rate: 1.7 });
+  R.sides((s) => {
+    R.ell(eyes, [0.078, hy + 0.005, hz + 0.13], [0.018, 0.022, 0.024], { n: 8, rows: 6 }); R.ell(dark, [0.038, hy - 0.255, hz + 0.445], [0.014, 0.022, 0.018], { n: 7, rows: 5 });
+    R.tube(R.bone(head, [0.05, hy + 0.09, hz + 0.01], { idle: 0.18, rate: 1.3 + 0.4 * s, ph: s }), [[0.045, hy + 0.08, hz + 0.01], [0.062, hy + 0.17, hz + 0.02], [0.056, hy + 0.25, hz + 0.045]], [0.03, 0.034, 0.003], { sides: 7, flat: 0.55 });
+  });
+  for (let k = 0; k < 38; k++) { // the mane: a crest, and locks that fall to either side of it, longer on the right
+    const u = k / 37, c = [0, H + 0.38 + 0.43 * u, 0.44 + 0.55 * u], w = 0.105 - 0.03 * u, side = k % 3 ? 1 : -1, l = (side > 0 ? 0.25 : 0.12) + 0.03 * sin(k * 2.3);
+    R.tube(hair, [add(c, [-0.02 * side, 0.0, 0.01]), add(c, [0.03 * side, 0.025, 0]), add(c, [w * side, -0.07, -0.01]), add(c, [(w + 0.02) * side, -l, -0.06])], [0.022, 0.036, 0.034, 0.004], { sides: 7, smooth: 3, flat: 0.75 });
+  }
+  R.tube(fore, [[0, hy + 0.12, hz], [0.012, hy + 0.09, hz + 0.1], [0.02, hy - 0.02, hz + 0.19]], [0.03, 0.03, 0.005], { sides: 6, smooth: 2 });
+  const dock = R.bone(body, [0, H + 0.14, -0.74], { surf: S.MANE, sw: 0.08, ph: 0.8, bias: 0.05 }), tail = R.bone(dock, [0, H + 0.02, -0.88], { axis: [0, 0, 1], idle: 0.09, rate: 1.4 });
+  R.tube(dock, [[0, H + 0.16, -0.72], [0, H + 0.13, -0.83], [0, H - 0.02, -0.9]], [0.035, 0.05, 0.06], { sides: 9 });
+  R.tube(tail, [[0, H, -0.895], [0, H - 0.25, -0.94], [0, H - 0.52, -0.94], [0, H - 0.75, -0.91]], [0.06, 0.085, 0.07, 0.008], { sides: 9 });
+  R.sides((s) => {
+    for (const hind of [true, false]) {
+      const ph = Q * (hind ? (s > 0 ? 0 : 2) : s > 0 ? 1 : 3), x = hind ? 0.135 : 0.125, z0 = hind ? -0.52 : 0.46, top = H - 0.02, knee = hind ? 0.8 : 0.6, zk = hind ? z0 + 0.13 : z0 + 0.02, hock = hind ? 0.5 : 0.24, zh = hind ? z0 - 0.13 : z0 + 0.02;
+      const up = R.bone(body, [x, top, z0], { ph, sw: hind ? 0.55 : 0.6 });
+      R.tube(up, hind ? [[x - 0.05, top + 0.2, z0 - 0.02], [x - 0.02, top + 0.06, z0], [x + 0.01, top - 0.17, z0 + 0.05], [x, knee, zk]] : [[x - 0.05, top + 0.22, z0 + 0.02], [x - 0.01, top + 0.04, z0 + 0.03], [x, top - 0.24, z0 + 0.01], [x, knee, zk]], hind ? [0.02, 0.165, 0.145, 0.078] : [0.02, 0.125, 0.092, 0.052], { sides: 14, smooth: 4 });
+      const low = R.bone(up, [x, knee, zk], { ph, lift: hind ? -0.6 : 1.25 }), foot = R.bone(low, [x, hock, zh], { ph, lift: hind ? 1.15 : 0.6 });
+      if (hind) { R.tube(low, [[x, knee + 0.03, zk], [x, (knee + hock) / 2, (zk + zh) / 2 + 0.02], [x, hock, zh]], [0.08, 0.058, 0.044], { sides: 10 }); R.ell(low, [x, hock + 0.01, zh - 0.005], [0.042, 0.055, 0.05], { n: 9, rows: 6 }); R.tube(foot, [[x, hock, zh], [x, 0.17, zh + 0.03], [x, 0.1, zh + 0.06]], [0.037, 0.031, 0.034], { sides: 9 }); }
+      else { R.ell(low, [x, knee, zk], [0.048, 0.062, 0.05], { n: 9, rows: 6 }); R.tube(low, [[x, knee, zk], [x, hock, zh]], [0.036, 0.03], { sides: 9, smooth: 2 }); R.tube(foot, [[x, hock, zh], [x, 0.17, zh + 0.005], [x, 0.1, zh + 0.04]], [0.031, 0.034, 0.034], { sides: 9 }); }
+      const zf = zh + (hind ? 0.075 : 0.055); R.ell(foot, [x, 0.17, zf - 0.04], [0.04, 0.036, 0.04], { n: 8, rows: 5 });
+      R.tube(R.bone(foot, [x, 0.1, zf], { surf: S.DARK }), [[x, 0.105, zf - 0.012], [x, 0.0, zf + 0.012]], [0.043, 0.062], { sides: 10, smooth: 1 });
+    }
+  });
+  return R;
+}
+
+const BUILD = { horse, raccoon: () => canine({ leg: 0.56, lean: 1.22, snout: 0.62, ear: 0.62, earBack: 0, rings: true, socks: true, mask: true, fox: 1.05 }), roach, bat, fox: () => canine({ leg: 0.8, lean: 0.95, snout: 1.15, ear: 1.15, earBack: 0, brush: true, socks: true, fox: 1.15 }), fennec: () => canine({ leg: 0.76, lean: 0.9, snout: 0.9, ear: 2, earBack: 0, brush: true, fox: 1.7 }), rat, frog, owl, owlwing,
   wolf: () => canine({ leg: 1, lean: 1, snout: 1, ear: 1, earBack: 0, mane: true }), hound: () => canine({ leg: 1.14, lean: 0.78, snout: 1.35, ear: 1.3, earBack: 1, spines: true, whip: true, tuck: 0.7 }),
   stag, hulk, beetle: () => beetle(false), scarab: () => beetle(true), wasp, scorpion, spider,
   goblin: () => goblin(false), slinger: () => goblin(true), stalker, rootling: () => rootling(false), spitter: () => rootling(true), rivet, brute, golem, briar, cinder, shaman, jack, loader, siege, strider, skimmer, aegis, node, sentinel,

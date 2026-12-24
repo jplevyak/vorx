@@ -28,6 +28,7 @@ npm run build      # single-file production bundle -> dist/index.html
 | `E` at a Dew Scrying Dish | Pour 2 Spirit Dew: for 5 minutes the map shows nests, herds, prowlers and tonight's raid |
 | `V` with Enhancement Goggles on | On, 3× nearer, off. They see in the dark and show health and weaknesses; a Photonic Cell lasts 25 s |
 | `LMB` / `E` with a glass | Raise or lower the Looking Tube (3×) or Spyglass (6×) / Mark the landmark you see on your map |
+| `E` at a horse / `Y` | Offer the fruit or berries in hand (three win a wild one over: stand still and let it come), ride, get down / Whistle for your horse. Riding: `W S` go where you look, `A D` turn, `Shift` gallop, `Space` jump |
 | `C` | Dodge the way you are moving, or back; heavy armour makes it shorter. Heavy weapons stagger enemies soonest |
 | `E` | Open machine config, Storage Crate, or Tier-2 Workbench; pick fruit; plant the fruit or nut in hand |
 | `Tab` / `I` / `J` | Inventory & Augments / Lore Codex |
