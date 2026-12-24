@@ -1,6 +1,8 @@
 // ============================================================================
 // procedural Web Audio ambience (no sample files)
 // ============================================================================
+import { freqOf, INSTRUMENTS, keyOf, note, RATE as NOTE_RATE, SHAKE } from './instruments.js';
+import { compose, createConductor, hum, MOODS } from './music.js';
 import { keep } from './quality.js';
 import { RATE, SOUNDS, hear, render } from './foley.js';
 import { clamp, exp, hypot, max, min, pow, rnd, round, rr, sin } from './math.js';
@@ -120,11 +122,12 @@ function mkSound(ac) {
     b.onended = () => p.disconnect();
   };
 
-  const pad = G(0.75, out, G(1.4, wet));
-  [73.42, 110, 164.81, 246.94, 369.99].forEach((f, i) => {
+  MUS = G(loudness(), out, G(0.5, wet));
+  // a quiet chord that hums while there is no music, in the key of the place
+  const pad = G(0.75, out, G(1.4, wet)), humming = []; let humOf = 'isles';
+  hum('isles').map(freqOf).forEach((f, i) => {
     const g = G(0.018 - i * 0.0025, pad);
-    N(OscillatorNode, { frequency: f }, g);
-    N(OscillatorNode, { frequency: f + rr(0.03, 0.11) }, g);
+    humming.push([N(OscillatorNode, { frequency: f }, g), 0], [N(OscillatorNode, { frequency: f + rr(0.03, 0.11) }, g), rr(0.03, 0.11)]);
   });
 
   const pool = (n, send, type) => Array.from({ length: n }, () => {
@@ -147,7 +150,6 @@ function mkSound(ac) {
   };
 
   const due = Object.entries(SOUNDS).filter(([k, q]) => !q.call || k === 'brook' || k === 'crickets' || k === 'song').flatMap(([k, { n }]) => Array.from({ length: n }, (_, i) => [k, i])).sort((a, b) => a[1] - b[1]); // made ready one at a time, so that no first blow costs a frame
-  const NOTES = [0, 2, 5, 7, 9, 12, 14, 17, 19];
   let lt = ac.currentTime, tB = lt + 1.5, tC = lt + 6;
   let [lx, ly, lz] = getPos();
   out.gain.setTargetAtTime(level(), lt, 1);
@@ -156,6 +158,8 @@ function mkSound(ac) {
     const now = ac.currentTime, t = now + 0.05, dt = now - lt;
     if (dt <= 0) return;
     if (due.length) take(...due.shift());
+    tickMusic(); const quiet = piece?.start ? 0 : min(1, tunes / 0.6); pad.gain.setTargetAtTime(0.75 * quiet, t, 1.5);
+    if (humOf !== mood) { humOf = mood; hum(mood).forEach((m, i) => { for (const [o, d] of [humming[i * 2], humming[i * 2 + 1]]) o.frequency.setTargetAtTime(freqOf(m) + d, t, 1.5); }); }
     const [cx, cy, cz] = getPos();
     let v = hypot(cx - lx, cy - ly, cz - lz) / dt;
     if (v > 60) v = 0;
@@ -195,15 +199,55 @@ function mkSound(ac) {
       tB = tt + rr(0.5, 5);
     }
     if (t > tC) {
-      const f = 440 * pow(2, NOTES[(rnd() * 9) | 0] / 12);
-      play(chime, t, f, f, 5, rr(0.015, 0.03), 0.03);
+      const { root, scale } = MOODS[mood], f = freqOf(root + 24 + scale[[0, 1, 2, 4, 5][(rnd() * 5) | 0]]);
+      if (quiet) play(chime, t, f, f, 5, rr(0.015, 0.03) * quiet, 0.03);
       tC = t + rr(4, 12);
     }
   };
 }
 
-export function initAudio(posFn, sliderEl, outEl) {
+// ---- music: a piece is written by music.js, its notes made one at a time, and then it is played (tickMusic, ten times a second) ----
+let tunes = 0.6, MUS, piece = null, mood = 'isles'; // tunes: the menu's Music, 0..1
+try { const v = parseFloat(localStorage.vorxMusic); if (Number.isFinite(v)) tunes = clamp(v, 0, 1); } catch {}
+const conduct = createConductor(), keys = new Map(), loudness = () => 1.6 * tunes * tunes;
+const keyFor = (n) => `${n.inst}${keyOf(n.inst, n.midi)}`;
+function hush(secs) {
+  if (!piece) return;
+  const { out } = piece, now = AC.currentTime; piece = null;
+  if (out) { out.gain.setTargetAtTime(0, now, secs / 4); setTimeout(() => out.disconnect(), secs * 2000 + 500); }
+}
+// where: a mood (moodOf); dt: seconds since the last time
+export function playMusic(dt, where, night) {
+  if (!AC || AC.state !== 'running' || !MUS) return;
+  mood = where; const o = conduct(dt, where); if (!o) return;
+  if (o.fade) hush(o.fade);
+  if (o.play) { const p = compose(o.play, { night }); if (!tunes) conduct.lasts(60); else { hush(1); piece = { ...p, i: 0, need: [...new Map(p.notes.map((n) => [keyFor(n), n])).values()].filter((n) => !keys.has(keyFor(n))) }; } }
+}
+function tickMusic() {
+  const p = piece, now = AC.currentTime; if (!p) return;
+  if (p.need.length) { // one note made a tick, before it begins; raids are not kept waiting
+    for (let k = p.again ? 3 : 1; k-- && p.need.length;) { const n = p.need.pop(), d = note(n.inst, keyOf(n.inst, n.midi)), b = AC.createBuffer(1, d.length, NOTE_RATE); b.copyToChannel(d, 0); keys.set(keyFor(n), b); }
+    return;
+  }
+  if (!p.start) { p.start = now + 0.15; p.out = new GainNode(AC, { gain: p.again ? 1.4 : 1 }); p.out.connect(MUS); conduct.lasts(p.again ? p.secs : p.secs + 3); }
+  for (; p.i < p.notes.length && p.start + p.notes[p.i].t < now + 0.45; p.i++) {
+    const n = p.notes[p.i], t = max(now, p.start + n.t), held = INSTRUMENTS[n.inst] === 'held', rate = INSTRUMENTS[n.inst] === 'drum' ? 1 : pow(2, (n.midi - keyOf(n.inst, n.midi)) / 12);
+    const s = new AudioBufferSourceNode(AC, { buffer: keys.get(keyFor(n)), playbackRate: rate, loop: held }), g = new GainNode(AC, { gain: held ? 0 : n.loud }), q = new StereoPannerNode(AC, { pan: n.pan });
+    s.connect(g).connect(q).connect(p.out); s.start(t);
+    if (held) { const rise = min(n.len * 0.35, 1.1); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(n.loud, t + rise); g.gain.setTargetAtTime(0, t + n.len, 0.3); s.stop(t + n.len + 1.8); }
+    if (n.inst === 'bass') { g.gain.setTargetAtTime(0, t + n.len, 0.12); s.stop(t + n.len + 1); }
+    if (SHAKE[n.inst] && n.len > 0.5) { const o = new OscillatorNode(AC, { frequency: 4.6 + 0.8 * rnd() }), a = new GainNode(AC, { gain: 0 }); a.gain.setTargetAtTime(SHAKE[n.inst], t + 0.25, 0.3); o.connect(a).connect(s.detune); o.start(t); o.stop(t + n.len + 1.8); }
+    s.onended = () => q.disconnect();
+  }
+  if (now > p.start + p.secs + 3) { const { out } = p; piece = null; setTimeout(() => out.disconnect(), 4000); }
+}
+
+export function initAudio(posFn, sliderEl, outEl, musicEl, musicOut) {
   getPos = posFn;
+  if (musicEl) {
+    musicEl.value = musicOut.textContent = round(tunes * 100);
+    musicEl.oninput = () => { tunes = musicEl.value / 100; musicOut.textContent = musicEl.value; keep('vorxMusic', tunes); sound(); if (MUS) MUS.gain.setTargetAtTime(loudness(), AC.currentTime, 0.05); };
+  }
   if (sliderEl && outEl) {
     sliderEl.value = outEl.textContent = round(vol * 100);
     sliderEl.oninput = () => {

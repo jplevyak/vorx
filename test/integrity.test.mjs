@@ -1,5 +1,7 @@
 import { RATE, SOUNDS, endSound, hear, peak, render, setSound, struckSound } from '../src/engine/foley.js';
 import { createSteps, surfaceOf } from '../src/game/steps.js';
+import { INSTRUMENTS, keyOf, note } from '../src/engine/instruments.js';
+import { compose, createConductor, hum, MOODS, moodOf, REST } from '../src/engine/music.js';
 import { AT_WORK, createHelm, createWorkshop } from '../src/game/workshop.js';
 import { CRY, FRIGHT, HUNT, PAIN, WAR, createCallers, createSurvey, leavesOf, sideOf } from '../src/game/earshot.js';
 import { describe, it } from 'node:test';
@@ -2551,5 +2553,48 @@ describe('The sounds of your base and boats', () => {
     assert.ok(luff.n.sail > 20 && canoe.n.stroke > 20 && canoe.n.stroke < 28 && !canoe.loops.canvas, JSON.stringify([luff.n, canoe.n]));
     const ashore = sail({ boat: null, spec: null, at: null, moored: [[5, 0, 5]] }); assert.ok(ashore.n.lap > 5 && !Object.keys(ashore.loops).length);
     assert.ok(sail({ boat: null, spec: null, tank: { at: [0, 0, 0], speed: 8 } }, 1).loops.engine[2] > 1.2);
+  });
+});
+
+describe('The music', () => {
+  const dice = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  it('writes pieces that are whole, in key, and different each time', () => {
+    for (const mood of Object.keys(MOODS)) for (const night of [false, true]) for (let k = 1; k < 9; k++) {
+      const M = MOODS[mood], p = compose(mood, { night, rnd: dice(k * 77) }), key = new Set(M.scale.map((s) => (M.root + s) % 12)), tag = `${mood} ${k}`;
+      assert.ok(p.secs > 25 && p.secs < 125, `${tag}: ${p.secs} s`);
+      let last = 0; for (const n of p.notes) {
+        assert.ok(n.t >= last && n.t < p.secs && n.len > 0 && n.loud > 0 && n.loud < 1.1 && Math.abs(n.pan) <= 1, tag); last = n.t;
+        if (INSTRUMENTS[n.inst] === 'drum') continue;
+        assert.ok(INSTRUMENTS[n.inst] && key.has(((n.midi % 12) + 12) % 12) && n.midi >= 28 && n.midi <= 100, `${tag}: ${n.inst} ${n.midi}`);
+        assert.ok(Math.abs(n.midi - keyOf(n.inst, n.midi)) <= 16, `${tag}: ${n.inst} ${n.midi} is far from a made note`);
+      }
+      const tune = p.notes.filter((n) => n.inst === M.lead[0] && Math.abs(n.pan - 0.12) < 1e-9); assert.ok(tune.length > 12, tag); assert.equal((tune.at(-1).midi - M.root) % 12, 0, `${tag}: the tune comes home`);
+      assert.notDeepEqual(compose(mood, { night, rnd: dice(k * 77 + 1) }).notes.map((n) => n.midi), p.notes.map((n) => n.midi));
+    }
+    const day = compose('isles', { rnd: dice(5) }), dark = compose('isles', { night: true, rnd: dice(5) }); assert.ok(dark.secs > day.secs * 1.1 && dark.notes.length < day.notes.length * 0.75, 'night is slower and barer');
+    assert.equal(hum('isles').length, 5); assert.deepEqual(hum('isles'), [38, 45, 52, 59, 66]);
+  });
+  it('makes notes at their true pitch, and loops without a seam', () => {
+    for (const [inst, kind] of Object.entries(INSTRUMENTS)) for (const m of [44, 60, 76]) {
+      const d = note(inst, m); let p = 0, step = 0; for (let i = 0; i < d.length; i++) { assert.ok(Number.isFinite(d[i])); p = Math.max(p, Math.abs(d[i])); if (i) step = Math.max(step, Math.abs(d[i] - d[i - 1])); }
+      assert.ok(p > 0.1 && p < 0.75, `${inst} ${p}`); if (kind === 'held') assert.ok(Math.abs(d[0] - d[d.length - 1]) <= step * 1.05, inst); else assert.ok(Math.abs(d[d.length - 1]) < 0.01, inst);
+      if (kind === 'drum') continue;
+      const near = (f) => (kind === 'held' ? Math.hypot(...[-2, -1, 0, 1, 2].map((k) => at(f + k / 3))) : at(f)), at = (f) => { let a = 0, b = 0; for (let i = 0; i < Math.min(d.length, 96000); i++) { a += d[i] * Math.cos(i * f * Math.PI / 16000); b += d[i] * Math.sin(i * f * Math.PI / 16000); } return Math.hypot(a, b); }, f0 = 440 * 2 ** ((m - 69) / 12), f = kind === 'held' ? Math.round(f0 * 3) / 3 : f0;
+      assert.ok(near(f) > 3 * near(f * 1.06) && near(f) > 3 * near(f / 1.06), `${inst} ${m} is in tune`);
+    }
+  });
+  it('knows which music belongs where', () => {
+    const at = (d, o) => moodOf({ card: { dominant: d }, ...o }); assert.deepEqual(['neutral', 'north', 'south', 'east', 'west'].map((d) => at(d)), ['isles', 'north', 'south', 'east', 'west']);
+    assert.equal(at('east', { under: true }), 'deep'); assert.equal(at('east', { cave: true }), 'cave'); assert.equal(at('east', { cave: true, threat: true }), 'dread'); assert.equal(at('east', { threat: true, raid: true }), 'raid');
+  });
+  it('rests between pieces, and drops everything for a raid', () => {
+    const c = createConductor(dice(9)), log = []; let t = 0;
+    const go = (mood, secs) => { for (let i = 0; i < secs * 10; i++) { t += 0.1; const o = c(0.1, mood); if (o) { log.push([Math.round(t), o]); if (o.play) c.lasts(60); } } return log.splice(0); };
+    const quiet = go('isles', 900); assert.ok(quiet.length >= 4 && quiet.length <= 8 && quiet[0][0] < 20 && quiet.every(([, o]) => o.play === 'isles'));
+    for (let i = 1; i < quiet.length; i++) { const gap = quiet[i][0] - quiet[i - 1][0] - 60; assert.ok(gap >= REST[0] - 2 && gap <= REST[1] + 2, `${gap}`); }
+    const raid = go('raid', 200); assert.equal(raid[0][1].play, 'raid'); assert.ok(raid.length >= 3 && raid[1][0] - raid[0][0] <= 61, 'without a break'); assert.ok(raid[0][0] <= Math.round(t - 200) + 1);
+    const after = go('isles', 25); assert.equal(after.length, 1); assert.ok(after[0][1].fade && !after[0][1].play);
+    go('isles', 200); assert.ok(go('north', 40).some(([, o]) => o.play === 'north'), 'a new country is greeted');
+    const dip = go('deep', 5); assert.equal(dip.length, 0); const again = go('north', 15); assert.equal(again.length, 0, 'a dip in the sea changes nothing');
   });
 });

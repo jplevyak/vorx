@@ -63,8 +63,9 @@ import { LEAF_ATLAS, LEAF_HIGH, LEAF_STRIDE, makeLeafAtlas } from './world/folia
 import { endSound, setSound, struckSound } from './engine/foley.js';
 import { createSteps, surfaceOf } from './game/steps.js';
 import { FRIGHT, HUNT, PAIN, createCallers, createSurvey, leavesOf, sideOf } from './game/earshot.js';
+import { moodOf } from './engine/music.js';
 import { createHelm, createWorkshop } from './game/workshop.js';
-import { holdSounds, initAudio, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
+import { holdSounds, initAudio, playMusic, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
 import { FED } from './game/hunger.js';
 import { WET } from './game/thirst.js';
@@ -554,6 +555,7 @@ async function boot() {
     if (leafN-- <= 0) { leafN = 9; const l = []; for (const c of chunksNear(x, z)) for (const n of c.nodes || []) if (n.type === 'tree' && !n.dead && abs(n.x - x) < 38 && abs(n.z - z) < 38) l.push([n.x - x, n.z - z, n.h]); lv = leavesOf(l); }
     W.shore = ears.shore; W.shorePan = sideOf(ears.shoreX, ears.shoreZ, yaw); W.brook = ears.brook; W.brookPan = sideOf(ears.brookX, ears.brookZ, yaw); W.leaves = lv.leaves; W.leavesPan = sideOf(lv.x, lv.z, yaw);
     W.crickets = F[CY] > 0 ? insectMood(UB[63], h, weather.state.str).night * min(1, insectHome(x, z, snowLine(x, z, h.cold)) + 0.25 * lv.leaves) : 0;
+    playMusic(step, moodOf({ card: cardinalAt(x, z), under: W.under, cave: W.cave, raid: !!raiders, threat: !!raids.plan && (dayTime >= DUSK || dayTime < DAWN) && hypot(raids.plan.x - x, raids.plan.z - z) < 150 }), UB[63] < 0.25);
     if (menu) { holdSounds({}); return; }
     callMobs.length = 0; for (const m of dynMobs) if (hypot(m.x - x, m.z - z) < 45) { m.fam ??= MOB_DEFS[m.mobId]?.fam; callMobs.push(m); }
     caller.day = UB[63]; caller.dawn = dayTime > 0.22 && dayTime < 0.34; caller.fair = clamp(1 - h.rain * 1.6, 0, 1) * (1 - h.storm); caller.cold = h.cold; caller.indoors = W.under || W.cave;
@@ -1692,7 +1694,7 @@ async function boot() {
       }
     },
   });
-  initAudio(() => [F[CX], F[CY], F[CZ], F[YAW]], $('vs'), $('vn'));
+  initAudio(() => [F[CX], F[CY], F[CZ], F[YAW]], $('vs'), $('vn'), $('ms'), $('mn'));
 
   // ---------------------------------------------------------------- procedural meshes
   await say('Building procedural geometry…', 0.14, 900);
