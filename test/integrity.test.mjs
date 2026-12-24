@@ -2607,3 +2607,58 @@ describe('The woods of each ring', () => {
     for (const k of [1, 2]) assert.deepEqual([treeRingAt(RING_R[k], 0.3), treeRingAt(RING_R[k], 0.7)], [k + 1, k]);
   });
 });
+
+describe('the capital of the north (world/cities.js, game/conquest.js)', async () => {
+  const C = await import('../src/world/cities.js'), W = await import('../src/game/conquest.js'), T = await import('../src/world/terrain.js'), { groundMap } = await import('../src/world/water.js');
+  const { getDungeonSites } = await import('../src/world/dungeons.js'), { placesNear } = await import('../src/world/places.js'), M = await import('../src/world/citymesh.js'), { MOB_DEFS } = await import('../src/game/encounters.js'), { ITEMS } = await import('../src/game/items.js');
+  const c = C.cityOf('north'), shut = () => false, up = (id) => id === 'gate';
+  // where one can walk at the level of the streets, from u, v
+  const flood = (u0, v0, open) => {
+    const S = 0.5, N = 900, at = (k) => (k - N / 2) * S, id = (u, v) => Math.round(u / S + N / 2) * N + Math.round(v / S + N / 2), seen = new Uint8Array(N * N), todo = [id(u0, v0)]; seen[todo[0]] = 1;
+    while (todo.length) { const k = todo.pop(), i = Math.floor(k / N), j = k % N; for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) { const q = a * N + b; if (a < 1 || b < 1 || a >= N - 1 || b >= N - 1 || seen[q]) continue; seen[q] = 1; if (C.cityD(c, c.x + at(a), c.y + 0.9, c.z + at(b), open) < -0.4) todo.push(q); else seen[q] = 2; } }
+    return (u, v) => seen[id(u, v)] === 1;
+  };
+  it('stands on dry, level land in the third ring, clear of all else', () => {
+    assert.deepEqual(C.seat('north'), { x: c.x, z: c.z, y: c.y });
+    assert.ok(c && T.cardinalAt(c.x, c.z).ring === 3 && T.cardinalAt(c.x, c.z).dominant === 'north');
+    for (let u = -200; u <= 200; u += 40) for (let v = -200; v <= 200; v += 40) assert.equal(T.landH(c.x + u, c.z + v), c.y);
+    const reach = C.HALF + C.SKIRT; assert.ok(getDungeonSites().every((s) => Math.max(Math.abs(s.x - c.x), Math.abs(s.z - c.z)) > reach)); assert.equal(placesNear(c.x, c.z, C.HALF).length, 0);
+    let last = null; for (let d = C.HALF - 10; d < reach + 10; d += 1) { const y = T.landH(c.x + d, c.z + 7); if (last !== null) assert.ok(Math.abs(y - last) < 1.2, `a step of ${y - last} m at ${d}`); last = y; }
+    assert.equal(C.levelLand(5, c.x + reach + 1, c.z), 5); assert.equal(C.cityAt(0, 0, 500), null);
+  });
+  it('is the same ground in what is drawn as in what the game reckons with', () => {
+    const g = groundMap(8, 8, c.x - 240, c.z, 9); for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) assert.ok(Math.abs(g[(i + 8 * j) * 2] - T.landH(c.x - 240 + i * 9, c.z + j * 9)) < 1e-4);
+    assert.equal(groundMap(1, 1, c.x, c.z, 1)[1], 1); // no crags in the streets
+  });
+  it('lets you in by the culvert, or by the gate once it is up, and no other way', () => {
+    const out = [0, 205], desk = C.partOf(c, 'desk'), by = flood(...out, shut); assert.ok(by(desk.u - 2, desk.v), 'the culvert');
+    const real = C.cityD, D = flood(-20, 150, up); assert.ok(D(0, 205) && D(0, 186), 'the gate'); assert.ok(real(c, c.x, c.y + 2, c.z + 190, shut) > 0 && real(c, c.x, c.y + 2, c.z + 190, up) < 0);
+    assert.ok(!by(0, 20) && !D(0, 20), 'the second wall is shut');
+    for (const [u, v] of [[0, 190], [0, -186], [186, 0], [-186, 40]]) assert.ok(real(c, c.x + u, c.y + 3, c.z + v, shut) > 0);
+    for (const g of c.wards[0].guard) assert.ok(D(g.u, g.v), `${g.id} stands in a wall`);
+    for (const id of ['winch', 'bunk']) { const p = C.partOf(c, id); assert.ok([[2, 0], [-2, 0], [0, 2], [0, -2]].some(([a, b]) => D(p.u + a, p.v + b)), id); }
+  });
+  it('has stairs that climb to the walk, with no step too high', () => {
+    const p = C.cityParts(c).find((q) => q.kind === 'stair'), top = (x, z) => { let y = c.y + 17; while (C.cityD(c, x, y, z, shut) <= 0) y -= 0.05; return y - c.y; };
+    let last = 0; for (let z = -17; z <= 15; z += 0.25) { const y = top(...C.outOf(p, 0, z)); assert.ok(y - last < 0.6, `${y - last} at ${z}`); last = y; }
+    assert.ok(Math.abs(last - C.WALK) < 0.2); assert.ok(Math.abs(top(p.x - 14, c.z + C.WALL) - C.WALK) < 0.2);
+  });
+  it('stops what walks, sees and flies at its walls', () => {
+    assert.ok(C.cityBars(c, c.x + 30, c.y + 1.5, c.z + 178, c.x + 30, c.y + 1.5, c.z + 200, shut)); assert.ok(!C.cityBars(c, c.x, c.y + 1.5, c.z + 170, c.x, c.y + 1.5, c.z + 130, shut));
+    const m = { x: c.x + 100, z: c.z + 176 }; for (let k = 0; k < 400; k++) { const ox = m.x, oz = m.z; m.z += 0.1; C.cityStep(c, m, ox, oz, 0.6, shut); assert.ok(C.cityD(c, m.x, c.y + 0.9, m.z, shut) < 0); } assert.ok(m.z < c.z + 182.1);
+  });
+  it('is made of parts that all have a mesh, no larger than they are said to be', () => {
+    for (const p of C.cityParts(c)) assert.ok(M.CITY_KINDS.includes(p.kind) && C.KINDS[p.kind], p.kind);
+    for (const k of Object.keys(C.KINDS)) for (const far of [false, true]) { const b = M.meshCity(k, far).build(), f = new Float32Array(b.vb); for (let i = 0; i < b.nv; i++) assert.ok(Number.isFinite(f[i * 4]) && Math.hypot(f[i * 4], f[i * 4 + 2]) <= C.KINDS[k].r + 1, `${k} reaches ${Math.hypot(f[i * 4], f[i * 4 + 2])}`); }
+  });
+  it('is won by beating its garrison and taking its post, and stays won', () => {
+    const w = W.freshWar(), posts = new Map(), G = c.wards[0].guard, made = []; for (const g of G) assert.ok(MOB_DEFS[g.mob], g.mob); for (const s of Object.values(W.SPOILS)) for (const id of Object.keys(s)) assert.ok(ITEMS[id], id);
+    const near = () => W.standGuard(c, w, posts, c.x, c.z + 123, (g) => { const m = { g, hp: 10 }; made.push(m); return m; });
+    near(); assert.ok(made.length && made.length < G.length); const n = made.length; near(); assert.equal(made.length, n);
+    made[0].left = true; near(); assert.equal(w.down.length, 0); near(); assert.equal(made.length, n + 1); // one that was left behind is there again
+    assert.equal(W.takeWard(c, w, 'desk').left, G.length); assert.ok(!W.isOpen(c, w, 'gate'));
+    for (const at of [-150, 0, 150]) for (let k = 0; k < 3; k++) { W.standGuard(c, w, posts, c.x + at, c.z + 123, () => ({ hp: 0, dead: true })); for (const m of posts.values()) Object.assign(m, { hp: 0, dead: true }); }
+    assert.equal(w.down.length, G.length); assert.ok(W.takeWard(c, w, 'desk').won && W.takeWard(c, w, 'desk').had && W.isOpen(c, w, 'gate') && !W.isOpen(c, w, 'inner'));
+    assert.deepEqual(W.readWars(JSON.parse(JSON.stringify({ north: w, moon: w, east: 3 }))), { north: w }); assert.deepEqual(W.readWars(undefined), {});
+  });
+});

@@ -470,11 +470,11 @@ fn fogA(c: vec3f, wp: vec3f, z: f32) -> vec3f {
   return mix(g.skyH.rgb, col, exp(-dHaze * g.cM.w));
 }
 // landmarks and lighthouses (places.js) are made out for kilometres. up: height over their foot, which is lost in the mist
-fn fogFar(c: vec3f, wp: vec3f, up: f32) -> vec3f {
+fn fogFar(c: vec3f, wp: vec3f, up: f32, city: bool) -> vec3f { // a city stands on ground of its own, so its foot is seen further
   let v = wp - g.cam.xyz; let d = length(v); let rd = v / d; let dh = length(v.xz);
   let bg = skyA(vec3f(rd.x, max(rd.y, .004), rd.z));
   let hazed = mix(g.skyH.rgb, c, exp(-d * g.cM.w * mix(1., .25, ss(120., 400., dh))));
-  return mix(bg, hazed, mix(1., ss(2., 15., up), ss(112., 188., dh)) * ss(3150., 2300., dh));
+  return mix(bg, hazed, mix(1., ss(2., 15., up), select(ss(112., 188., dh), ss(380., 760., dh), city)) * ss(3150., 2300., dh));
 }
 fn qrot(q: vec4f, v: vec3f) -> vec3f { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 `;
@@ -1330,7 +1330,7 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   var N = normalize(qrot(i.q, normalize(on + (A.n * .85 + B.n * .65 + C.n * .45 * ss(60., 12., dist) + F.n * .5 * fk) * bump + gn + vec3f(.8, sgro, .35) * vec3f(rip, 1., rip))));
   if (mat == 26 && i.ao > -.85) { N = normalize(N * .6 + vec3f(0., .55, 0.) + g.sun.xyz * .35); } // petals and leaves let the light through
   let L = g.sun.xyz; let V = normalize(g.cam.xyz - i.wp);
-  let afar = abs(i.m.z - 1.25) < .01; let out_ = afar && dist > 130.; // beyond the window that the volume holds
+  let city = abs(i.m.z - 1.5) < .01; let afar = city || abs(i.m.z - 1.25) < .01; let out_ = afar && dist > 130.; // beyond the window that the volume holds
   let v1 = select(vol(i.wp + n0 * 1.5), vec4f(1.), out_); let v2 = select(vol(i.wp + n0 * 4.5), vec4f(1.), out_);
   let ao = (sat((v1.r - .5) * 8.) * .55 + sat((v2.r - .5) * 2.7) * .45) * vao * mix(ss(.12, .6, hgt), 1., max(max(sand, lay), f32(mat == 6 || mat >= 8)));
   let z = zone(i.wp);
@@ -1350,7 +1350,7 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
   }
   if (afar && air()) {
     if (mat == 18 && i.ao > .75 && i.ao < .92) { c += vec3f(5., 2.7, .9) * g.sunC.w * (.35 + 1.3 * pow(.5 + .5 * sin(g.cam.w * 1.1 + i.wp.x * .01), 6.)); } // lamps turn at night
-    return fin(fogFar(c, i.wp, i.op.y - sd * 37.));
+    return fin(fogFar(c, i.wp, i.op.y - sd * 37., city));
   }
   return fin(fog(c, i.wp, z));
 }

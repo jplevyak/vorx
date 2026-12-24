@@ -5,6 +5,7 @@
 // ============================================================================
 import { keep } from '../engine/quality.js';
 import { clamp, floor, hypot, max, min, mix, pow, sstep } from '../engine/math.js';
+import { levelLand } from './cities.js';
 import { relief } from './relief.js';
 import { carveLand } from './water.js';
 import { ARCHIPELAGO_R, INNER_R, RING_R, ringMid, ringOf } from './rings.js';
@@ -157,7 +158,7 @@ export function rawH(x, z) {
   return clamp(h, -46, 39);
 }
 // the land as it is, with the beds of lakes and streams (water.js)
-export const landH = (x, z) => carveLand(rawH(x, z), x, z);
+export const landH = (x, z) => carveLand(levelLand(rawH(x, z), x, z), x, z);
 
 // The place to arrive at in the middle of a ring, dir a unit vector: the dry, fairly level ground nearest to it
 export function ringCentre(dx, dz, ring, taken = () => false) { // taken(x, z): whether something stands there

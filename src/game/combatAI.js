@@ -11,6 +11,7 @@ import { stepMoth } from './moth.js';
 import { MAX_BODIES, layBody, stepBody } from './bodies.js';
 import { ITEMS } from './items.js';
 import { SIEGE, between, stopAt } from './siege.js';
+import { cityAt, cityBars, cityStep } from '../world/cities.js';
 import { quarry } from './pets.js';
 import { target } from './raids.js';
 import { DMG_TYPE_META } from './damage.js';
@@ -29,7 +30,7 @@ export function walkTo(m, x, z) {
   const [cx, cz] = upCliff(m.x, m.z, x, z); [m.x, m.z] = roundRocks(m.x, m.z, cx, cz, m);
 }
 
-export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {} }) {
+export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {}, gates = () => () => false }) { // gates(city): which of its bars are up
   const dynMobs = [];
   const enemyBolts = [];
   const bodies = []; // of those killed a moment ago (bodies.js)
@@ -43,8 +44,11 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
   // a step that walls and doors stand in the way of: m.stopped is what stopped it
   function go(m, x, z) {
     const ox = m.x, oz = m.z; walkTo(m, x, z); m.stopped = null;
+    const c = cityAt(ox, oz, 2); if (c) cityStep(c, m, ox, oz, min(0.75, m.r * 0.7), gates(c));
     const list = buildings(); if (list.length) [m.x, m.z, m.stopped] = stopAt(list, ox, m.y, oz, m.x, m.z, min(0.8, m.r * 0.7));
   }
+  // the walls of a capital: nobody sees, strikes or shoots through them, nor beats them down
+  const barred = (ax, ay, az, bx, by, bz) => { const c = cityAt(ax, az, 2) || cityAt(bx, bz, 2); return !!c && cityBars(c, ax, ay, az, bx, by, bz, gates(c)); };
   const bash = (m, b) => { onBatter(b, m.dmg * (m.role === 'brute' || m.special ? SIEGE : 1), m.atk, m.name); playSfx('build', 1.6, [m.x, m.y + 1, m.z]); m.atkT = m.cd; m.swingT = m.swingDur = 0.42; };
   const shelter = (m, px, py, pz) => { const list = buildings(); return list.length ? between(list, m.x, m.y + 1.2, m.z, px, py - 0.3, pz) : null; };
 
@@ -165,8 +169,8 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       const dt = time * paceOf(m); // for one chilled or shocked, time goes slowly
       const dxP = px - m.x, dzP = pz - m.z;
       const dP = hypot(dxP, dzP);
-      if (dP > 125) { if (m.nest) m.nest.spawned = false; dynMobs.splice(i, 1); continue; }
-      if (canAggro && dP < m.aggroR) m.aggro = true;
+      if (dP > 125) { if (m.nest) m.nest.spawned = false; m.left = true; dynMobs.splice(i, 1); continue; }
+      if (canAggro && !m.aggro && dP < m.aggroR && !barred(m.x, m.y + 1.4, m.z, px, py, pz)) m.aggro = true;
       if (!canAggro || (m.raid && dP > m.aggroR * 1.6)) m.aggro = false; // raiders go back to what they came for
       if (m.atkT > 0) m.atkT = max(0, m.atkT - dt);
       if (m.swingT > 0) m.swingT = max(0, m.swingT - dt);
@@ -188,7 +192,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       if (m.role === 'swoop') {
         const did = stepMoth(m, { dt, px, py, pz, dark, lit, canAggro, landH, lures, sfx: playSfx });
         if (did === 'gone') { m.nest.spawned = false; dynMobs.splice(i, 1); continue; }
-        if (did === 'hit' && !shelter(m, px, py, pz)) {
+        if (did === 'hit' && !shelter(m, px, py, pz) && !barred(m.x, m.y, m.z, px, py, pz)) {
           hit(m.dmg, m.atk, `${m.name} swept down on you!`);
           onDamageFlash(1.0); playSfx('hurt');
         }
@@ -286,13 +290,15 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             go(m, nxP, nzP);
             if (m.stopped && m.atkT <= 0) bash(m, m.stopped);
           } else if (m.atkT <= 0) {
-            const wall = shelter(m, px, py, pz);
+            const wall = shelter(m, px, py, pz), shut = !wall && barred(m.x, m.y + 1.2, m.z, px, py - 0.3, pz);
             if (wall) bash(m, wall);
-            else if (m.special === 'slam') hit(round(m.dmg * 1.25), m.atk, `💥 ${m.name} ground-slam!`);
-            else hit(m.dmg, m.atk, `${m.name} struck you!`);
-            if (!wall) { onDamageFlash(1.0); playSfx('hit'); }
+            else if (!shut) {
+              if (m.special === 'slam') hit(round(m.dmg * 1.25), m.atk, `💥 ${m.name} ground-slam!`);
+              else hit(m.dmg, m.atk, `${m.name} struck you!`);
+              onDamageFlash(1.0); playSfx('hit');
+            }
             m.atkT = m.cd;
-            m.swingT = m.swingDur = 0.42;
+            if (!shut) m.swingT = m.swingDur = 0.42;
           }
         }
       }
@@ -344,7 +350,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           playSfx('hit');
         }
         enemyBolts.splice(i, 1);
-      } else if (eb.life <= 0 || eb.y < landH(eb.x, eb.z)) {
+      } else if (eb.life <= 0 || eb.y < landH(eb.x, eb.z) || barred(x0, y0, z0, eb.x, eb.y, eb.z)) {
         enemyBolts.splice(i, 1);
       }
     }

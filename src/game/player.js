@@ -2,6 +2,7 @@
 // player state: vitals (health, stamina, mana), 27-slot inventory & crafting
 // ============================================================================
 import { readBeds } from './beds.js';
+import { readWars } from './conquest.js';
 import { clamp } from '../engine/math.js';
 import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS } from './items.js';
 import { SANCTUM_RECIPES } from './sanctums.js';
@@ -70,6 +71,7 @@ export function createPlayer() {
     discoveredEndgame: { starship: false, planar: false },
     discoveredForges: [],
     places: [], // harbours and landmarks come upon (ids: world/places.js)
+    cities: {}, // the capitals come upon, by people, and how far each has been taken (conquest.js)
     unlockedBuildMats: ['wood'],
     seenItems: ['hands'],
     bagTier: 0, // 0 = 2 slots, 1 = 10 slots (1 bar), 2 = 2 bars, 3 = 4 bars, 4 = 8 bars
@@ -1109,6 +1111,7 @@ export function createPlayer() {
       discoveredEndgame: { ...state.discoveredEndgame },
       discoveredForges: state.discoveredForges.map((f) => ({ ...f })),
       places: [...state.places],
+      cities: readWars(state.cities),
       beds: state.beds.map((p) => [...p]),
       ownedAugs: [...state.ownedAugs],
       skills: Object.fromEntries(SKILL_DEFS.map((d) => [d.id, { lvl: state.skills[d.id].lvl, xp: Math.round(state.skills[d.id].xp * 10) / 10 }])),
@@ -1169,7 +1172,7 @@ export function createPlayer() {
       const at = new Map(getDungeonSites().map((s) => [s.siteId, s])); // some have been moved since, off the sea bed
       state.discoveredForges = data.discoveredForges.filter((f) => f && f.siteId).map((f) => { const s = at.get(f.siteId); return s ? { ...f, x: s.x, z: s.z } : f; });
     }
-    state.beds = readBeds(data);
+    state.beds = readBeds(data); state.cities = readWars(data.cities);
     if (data.augments) {
       for (const k of ['head', 'body', 'legs', 'feet', 'socket', 'offhand', 'implant', 'relic']) {
         const id = data.augments[k];

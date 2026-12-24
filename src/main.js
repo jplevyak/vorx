@@ -21,6 +21,9 @@ import { FLOWER_MESHES, MAX_SHOWN, clearFlowers, createShow, meshFlower } from '
 import { NIP, PREY, alarm, hurtPrey, loopYaw, newPrey, noise, posePrey, preyDamage, stepPrey } from './game/prey.js';
 import { FAR as SIGHT, GIANT, MAST, allMasts, ashore, berth, chestsNear, partNearest, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
 import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
+import { HALF as CITY_HALF, KINDS as CITY_PARTS, cityAt, cityD, cityOf, cityParts, cityRoof, citiesNear, outOf, partOf } from './world/cities.js';
+import { createCityDraw, sphereSeen } from './world/citydraw.js';
+import { SPOILS, freshWar, holds, isOpen, standGuard, takeWard } from './game/conquest.js';
 import { lightAt } from './world/sunlight.js';
 import { DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
 import { biomeAt, biomeSpec, cardinalAt, isleAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
@@ -531,7 +534,7 @@ async function boot() {
     weatherSound.wind = windStr * (snowy ? 0.85 : 1); weatherSound.sea = sea.k; weatherSound.under = F[CY] < 0 && !UB[59];
     if ((roofT -= dt) > 0) return;
     roofT = 0.3;
-    weatherSound.cave = inCave(F[CX], F[CY], F[CZ]); weatherSound.roof = +(weatherSound.cave || roofOver(F[CX], F[CY], F[CZ]));
+    weatherSound.cave = inCave(F[CX], F[CY], F[CZ]); weatherSound.roof = +(weatherSound.cave || roofOver(F[CX], F[CY], F[CZ]) || (!!hereCity && cityRoof(hereCity, F[CX], F[CY], F[CZ])));
   }
   // the country about you (earshot.js): surf, running water, leaves and crickets, and whoever calls
   const survey = createSurvey({ landH, waterAt }), callers = createCallers(), any = (l) => l[Math.random() * l.length | 0]; let earT = 0, leafN = 0, lv = leavesOf([]);
@@ -577,7 +580,7 @@ async function boot() {
     const x = F[CX], z = F[CZ], y = F[CY] - EYE, land = landH(x, z), w = waterAt(x, z), snowy = y > UB[106] + 1 && UB[115] > 0.3;
     let on = null; for (const b of buildings) if (abs(b.x - x) < 4 && abs(b.z - z) < 4 && buildingPieceD(b, x, y - 0.12, z) > -0.08) { on = b; break; }
     return surfaceOf({
-      built: on && (matOf(on)?.id || { 15: 'wood', 16: 'stone' }[PIECE_MAP[on.type]?.mat] || 'steel'), over: y - land, y, snow: snowy, cave: inCave(x, y + 1, z), rock: inOutcrop(x, z, 0.3),
+      built: on && (matOf(on)?.id || { 15: 'wood', 16: 'stone' }[PIECE_MAP[on.type]?.mat] || 'steel'), over: y - land, y, snow: snowy, cave: inCave(x, y + 1, z), rock: inOutcrop(x, z, 0.3) || !!cityAt(x, z),
       wet: (w ? w.level : swellY(x, z, F[TIME])) - y, steep: steepness(x, z), civ: cardinalAt(x, z).dominant,
     });
   }
@@ -868,6 +871,54 @@ async function boot() {
     player.setStatus(`Cut into the ${on}: “For the ${PIECE_MAP[tool].name.replace(/ \(.*/, '')}, a ${ITEMS[q.part].name} ${q.guard ? `is carried by the ${MOB_DEFS[q.guard].name.replace(/^\W+/, '')} of` : q.box && q.id.startsWith('dungeon') ? 'lies by' : 'lies under'} ${q.name.replace(/^(?!The )/, 'the ')}, ${d < 2000 ? `${round(d / 100) * 100} m` : `${(d / 1000).toFixed(1)} km`} ${wayTo(q.x - x, q.z - z)}”`, 12);
   }
   const quayTalk = (p) => { if (p.type === 'harbor' && p.kind < 4) carving(PEOPLE[p.kind], p.ring, p.x, p.z, 'quay'); };
+  // ---------------------------------------------------------------- the capitals (world/cities.js, game/conquest.js)
+  let cityT = 0, hereCity = null; // the one whose walls are near enough to walk into
+  const NO_WAR = freshWar(), warOf = (c) => player.state.cities[c.civ] || NO_WAR, gateKeys = new Map(), posts = new Map();
+  function gatesOf(c) { let f = gateKeys.get(c); if (!f) gateKeys.set(c, f = (id) => isOpen(c, warOf(c), id)); return f; }
+  const wallD = (x, y, z) => (hereCity ? cityD(hereCity, x, y, z, gatesOf(hereCity)) : -1e3);
+  // a bunk in every ward you hold is as good as a bed of your own
+  const cityBeds = () => Object.keys(player.state.cities).map(cityOf).filter(Boolean).flatMap((c) => (warOf(c).won.includes('gate') ? [partOf(c, 'bunk')].map((p) => ({ id: `${c.id}:bunk`, type: 'bed', x: p.x, y: c.y + 0.5, z: p.z, rot: 0 })) : []));
+  function frameCity() {
+    const x = F[CX], z = F[CZ]; hereCity = citiesNear(x, z, CITY_HALF * 1.5 + 60)[0] || null; const c = hereCity; if (!c) { posts.clear(); return; }
+    if (!player.state.cities[c.civ]) {
+      if (max(abs(x - c.x), abs(z - c.z)) > CITY_HALF + 45) return;
+      player.state.cities[c.civ] = freshWar(); mapHud?.markDirty?.(); scheduleSave(); playSfx('mana');
+      player.showLoot(`♜ ${c.name}, ${c.title}, on your map`, 4.5);
+    }
+    const w = warOf(c), fell = standGuard(c, w, posts, x, z, (g) => { const m = spawnDynMob(g.mob, c.x + g.u, c.z + g.v, 3, `${c.id}:${g.id}`, g.stars); if (m && g.name) m.name = g.name; return m; });
+    for (const g of fell) { const ward = c.wards.find((q) => q.guard.includes(g)), left = holds(w, ward).length; player.setStatus(left ? `${ward.name}: ${left} of its garrison left` : `${ward.name} has no defenders left. Take its command post`, 3); scheduleSave(); }
+  }
+  // what is said of the thing looked at in a city, and what it does
+  const cityNode = (c, p) => {
+    const w = warOf(c), ward = c.wards[0], won = w.won.includes(ward.id), left = holds(w, ward).length, node = { id: `${c.id}:${p.id}:${won}:${left}`, type: 'city', part: p, hp: 1, maxHp: 1 };
+    if (p.id === 'bunk') return won ? { ...node, type: 'bed', name: 'Garrison Bunk', building: cityBeds().find((b) => b.id === `${c.id}:bunk`) } : { ...node, name: 'Garrison Bunk', hint: 'Yours to sleep in once the ward is taken' };
+    if (p.id === 'desk') return { ...node, name: `Command Post · ${ward.name}`, hint: won ? 'The ward is yours' : left ? `Its garrison still holds it: ${left} left` : '[E] Take the Ward' };
+    if (p.id === 'winch') return { ...node, name: 'Gate Winch', hint: gatesOf(c)('gate') ? 'The gate is up' : '[E] Raise the Main Gate' };
+    return { ...node, name: p.id === 'gate' ? 'The Main Gate' : 'The Inner Gate', hint: p.id === 'gate' ? 'Barred, and raised from within. Water has worn a way under the west wall' : 'Sealed. Nothing here will open it yet' };
+  };
+  function useCity(c, p) {
+    const w = warOf(c); if (w === NO_WAR) return;
+    if (p.id === 'winch' && !gatesOf(c)('gate')) { w.open.push('gate'); liftGate(c, 'gate'); player.showLoot('⚙️ The main gate goes up', 3); }
+    if (p.id === 'desk') {
+      const shut = !gatesOf(c)('gate'), t = takeWard(c, w, p.id); if (!t || t.had) return;
+      if (t.left) { playSfx('hit'); player.setStatus(`⚔️ ${t.left} of the garrison still hold ${t.ward.name}`, 2.4); return; }
+      playSfx('mana'); if (shut) liftGate(c, 'gate');
+      const got = Object.entries(SPOILS[t.ward.id] || {}).map(([id, n]) => [id, n - player.addItem(id, n)]).filter(([, n]) => n > 0).map(([id, n]) => `+${n} ${ITEMS[id].icon} ${ITEMS[id].name}`);
+      player.showLoot(`♜ ${t.ward.name} is yours. Its bunk is a bed for you${got.length ? ` · ${got.join(' · ')}` : ''}`, 5);
+    }
+    scheduleSave(); hudUI.sync();
+  }
+  function liftGate(c, id) { const p = partOf(c, id); playSfx('setmetal', 1.4, [p.x, p.y + 3, p.z]); patchShadow(`${c.id}:${id}`, p.x, p.y + 4, p.z, 18); }
+  // the first thing in a city that the eye's line meets, within a reach: { t, part: one of those that do something, or null }
+  function cityAim(ox, oy, oz, dx, dy, dz, reach) {
+    if (!hereCity) return null;
+    for (let s = 0.4; s < reach; s += 0.15) {
+      const x = ox + dx * s, y = oy + dy * s, z = oz + dz * s; if (wallD(x, y, z) < -0.05) continue;
+      const part = cityParts(hereCity).find((p) => p.id && p.kind !== 'beacon' && abs(p.x - x) < 6 && abs(p.z - z) < 6 && !(p.kind === 'bars' && gatesOf(hereCity)(p.id)) && CITY_PARTS[p.kind].solid.some((b) => { const [ax, az] = outOf(p, b[0], b[4]), [bx, bz] = outOf(p, b[1], b[5]), e = 0.2; return x > min(ax, bx) - e && x < max(ax, bx) + e && z > min(az, bz) - e && z < max(az, bz) + e && y - p.y < b[3] + e; }));
+      return { t: s, part: part || null };
+    }
+    return null;
+  }
   // the pack was too full for the part a master carried
   function noRoom(m) { if (m.part && !player.countItem(m.part)) player.setStatus(`No room for the ${ITEMS[m.part].name}! Make some, go a good way off, and its keeper will be back`, 12); }
   function searchFlotsam(f) {
@@ -1102,7 +1153,7 @@ async function boot() {
   const combatAI = createCombatAI({
     device, queue: Q, BU, player, playSfx,
     onDamageFlash: (v) => { player.state.damagePulse = max(player.state.damagePulse || 0, v); },
-    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who), onPet: (p, n) => { petHurt(p, n); playSfx('bite', 1.2, [p.x, p.y + 0.5, p.z]); },
+    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who), onPet: (p, n) => { petHurt(p, n); playSfx('bite', 1.2, [p.x, p.y + 0.5, p.z]); }, gates: (c) => gatesOf(c),
   });
   const { dynMobs, enemyBolts, dynMobBufs, spawnDynMob, spawnDevSpawner } = combatAI;
   const beltSegBuf = { n: 0, buf: null };
@@ -1422,6 +1473,10 @@ async function boot() {
       const p = placeById(`${what === 'port' ? 'harbor' : 'landmark'}:${dir}${ring}${second ? 'b' : 'a'}`); if (!p) return null;
       const [x, y, z] = p.type === 'harbor' ? ashore(p) : [...fromPlace(p, 0, -48), 0].map((v, i, a) => (i === 1 ? landH(a[0], a[1]) : i === 2 ? a[1] : v));
       sailingRaft = null; drivingTank = null; F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; F[YAW] = p.type === 'harbor' ? -p.rot : PI - p.rot; placesAt = [1e9, 0]; revealFogAt(x, z); return `Teleported to ${p.name} → (${round(x)}, ${round(z)})`;
+    },
+    tpCity: (dir) => {
+      const c = cityOf({ N: 'north', S: 'south', E: 'east', W: 'west' }[dir]); if (!c) return null; const x = c.x, z = c.z + CITY_HALF + 40, y = landH(x, z);
+      sailingRaft = null; drivingTank = null; F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; F[YAW] = 0; F[PIT] = 0.1; revealFogAt(x, z); return `Teleported before ${c.name} → (${round(x)}, ${round(z)})`;
     },
     tpForge: (dir, ring) => {
       const cmap = { N: 'north', S: 'south', E: 'east', W: 'west', NORTH: 'north', SOUTH: 'south', EAST: 'east', WEST: 'west' };
@@ -2011,6 +2066,7 @@ async function boot() {
     });
     if (parts.length) Q.writeBuffer(placeBuf, 0, placeData, 0, parts.length * 12);
   }
+  const cityDraw = createCityDraw({ device, queue: Q, BU, buf, onReady: () => { lastSunSh = [0, -1, 0]; } }); // the shadows are drawn anew once there is something to cast them
   // ---------------------------------------------------------------- rolling shadow maps
   const shS = [0, 1].map(() => ({ cx: 0, cz: 0, set: new Set(), clear: true, view: null }));
   shS[0].view = tShadow[0].createView(); shS[1].view = tShadow[1].createView();
@@ -2067,6 +2123,7 @@ async function boot() {
       r.setPipeline(pSolidSh.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); r.setVertexBuffer(1, placeBuf);
       for (const [k, first, n] of placeParts) for (let i = first; i < first + n; i++) { const p = placeOwner[i], m = PLACE_M[k]; if (floor(p.x / CHK) === c.ci && floor(p.z / CHK) === c.cj) r.drawIndexed(m.ib.length, 1, m.i0, m.v0, i); }
     }
+    if (cityDraw.casts(c.ci, c.cj)) { r.setPipeline(pSolidSh.gpu); cityDraw.shade(r, c.ci, c.cj, (id) => !!hereCity && gatesOf(hereCity)(id)); }
     if (c.big.n) { r.setPipeline(pLeafSh.gpu); r.setVertexBuffer(0, c.big.buf); r.draw(6, c.big.n); }
     r.end();
   }
@@ -2339,6 +2396,7 @@ async function boot() {
     vis.sort((a, b) => a.dist - b.dist);
 
     framePlaces();
+    cityDraw.frame({ x: cx, y: cy, z: cz, sees: sphereSeen(cx, cy, cz, [fx, fy, fz], [rx, 0, rz], [ux, uy, uz], fTx, TANH) }, clamp(F[TIME] - cityT, 0, 0.1), (c, id) => gatesOf(c)(id), (c) => warOf(c).won.includes('gate')); cityT = F[TIME];
     const e = device.createCommandEncoder();
     updateShadow(e, blocking ? 1e9 : 3); patchShadows(e);
     let tsSlot = null;
@@ -2395,6 +2453,7 @@ async function boot() {
     }
     if (F[CY] > 0) { r.setPipeline(pGrass.gpu); r.setIndexBuffer(ibGrass, 'uint16'); for (const c of vis) if (c.dist < GRASS.range * GRASS.range) drawGrass(r, c); }
     r.setPipeline(pSolid.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
+    if (cityDraw.draw(r)) { r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); }
     if (placeParts.length && F[CY] > -2) { r.setVertexBuffer(1, placeBuf); for (const [k, first, n] of placeParts) r.drawIndexed(PLACE_M[k].ib.length, n, PLACE_M[k].i0, PLACE_M[k].v0, first); }
     for (const c of vis) if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
     for (let k = 0; k < 5; k++) for (const c of vis) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
@@ -2819,6 +2878,7 @@ async function boot() {
     best = max(best, flotsam.depth(px, py, pz));
     for (const w of wrecksNear(px, pz, 28)) best = max(best, wreckD(w, px, py, pz));
     for (const p of closePlaces) best = max(best, placeD(p, px, py, pz));
+    best = max(best, wallD(px, py, pz));
     const fd = faunaD(px, py, pz);
     if (fd > best) best = fd;
     return best;
@@ -2932,7 +2992,7 @@ async function boot() {
 
   // ---------------------------------------------------------------- biome minimap, world map & wind gauge (src/ui/minimap.js)
   mapHud = createMapHud({
-    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, discoveredForges: player.state.discoveredForges, places: player.state.places }),
+    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, discoveredForges: player.state.discoveredForges, places: player.state.places, cities: Object.keys(player.state.cities).map(cityOf).filter(Boolean) }),
     fogVis,
     sky: { at: (x, z, out) => weather.at(x, z, out), forecast: (times) => weather.forecast(F[CX], F[CY], F[CZ], times), day: DAY_LEN },
     onMoveReveal: (px, pz) => {
@@ -3052,6 +3112,8 @@ async function boot() {
         if (tHit < bestT && tHit <= faunaDist) { bestT = tHit; best = { chunk: null, node: m, dist: tHit }; }
       }
     }
+    const stone = cityAim(ox, oy, oz, dx, dy, dz, min(bestT, maxDist)); // nothing is reached through a city's walls
+    if (stone) { bestT = stone.t; best = stone.part ? { chunk: null, node: cityNode(hereCity, stone.part), dist: stone.t } : null; }
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if ((sailingRaft && b === sailingRaft) || (drivingTank && b === drivingTank)) continue;
@@ -3743,7 +3805,7 @@ async function boot() {
       if (player.consumeSwing(def.staCost ?? 7, def.atkSpeed ?? 0.30)) { triggerVmSwing(def, true); shotBird(aimTarget.node.bird); aimTarget = null; hudUI.setTarget(null); }
       hudUI.sync(); return;
     }
-    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'pet' && aimTarget.node.type !== 'harbor' && aimTarget.node.type !== 'landmark' && aimTarget.node.type !== 'sanctum_forge' && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'campfire' && aimTarget.node.type !== 'hearth' && aimTarget.node.type !== 'culinary_forge' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'boat' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'door' && aimTarget.node.type !== 'bed' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin' && aimTarget.node.type !== 'skeleton') {
+    if (aimTarget && !aimTarget.node.dead && aimTarget.node.type !== 'pet' && aimTarget.node.type !== 'city' && aimTarget.node.type !== 'harbor' && aimTarget.node.type !== 'landmark' && aimTarget.node.type !== 'sanctum_forge' && aimTarget.node.type !== 'machine' && aimTarget.node.type !== 'workbench' && aimTarget.node.type !== 'campfire' && aimTarget.node.type !== 'hearth' && aimTarget.node.type !== 'culinary_forge' && aimTarget.node.type !== 'hub' && aimTarget.node.type !== 'boat' && aimTarget.node.type !== 'tank' && aimTarget.node.type !== 'door' && aimTarget.node.type !== 'bed' && aimTarget.node.type !== 'booster' && aimTarget.node.type !== 'stardrive' && aimTarget.node.type !== 'alembic' && aimTarget.node.type !== 'plan_gate' && aimTarget.node.type !== 'sanctuary' && aimTarget.node.type !== 'planar_altar' && aimTarget.node.type !== 'ruin' && aimTarget.node.type !== 'skeleton') {
       const { chunk, node } = aimTarget;
       if (def.id === 'hands' && canPick(node)) { player.state.actionCooldown = 0.3; triggerVmSwing(def, true); pickFruit(chunk, node); return; }
       if (node.type === 'tree' && def.id === 'hands') {
@@ -4211,6 +4273,7 @@ async function boot() {
             break;
           }
           if (!invOpen && aimTarget?.node?.type === 'harbor') { const p = placeById(aimTarget.node.id); player.discoverPlace(p); playSfx('build'); toggleMach(aimTarget.node); break; }
+          if (!invOpen && aimTarget?.node?.type === 'city') { useCity(hereCity, aimTarget.node.part); break; }
           if (!invOpen && aimTarget?.node?.type === 'landmark') {
             const nd = aimTarget.node; if (nd.scanned || isHarvested(nd.id)) { nd.scanned = true; player.setStatus('You have surveyed the land from here', 1.6); break; }
             nd.scanned = true; markHarvested(nd.id); player.discoverPlace(placeById(nd.id)); revealFogAt(nd.x, nd.z, 1500); mapHud?.markDirty?.();
@@ -4896,7 +4959,7 @@ async function boot() {
         // Dynamic Spawners, Solitary Roamers, Mob Subtype AI & Enemy Bolts
         combatAI.tick({ dt, tNow, px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], canAggro, ciP, cjP, chunks, ckey,
           dark: isNightPred, lit: torchAt.on, lures: [...lightOrbs, ...buildings.filter((b) => b.type === 'campfire' && !b.out)] });
-        frameRaids();
+        frameCity(); frameRaids();
         frameHunters(dt, !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.noclip && !dev.god && F[CY] - EYE < -0.9 && !waterAt(F[CX], F[CZ]));
         frameReef(dt, !dev.god && F[CY] - EYE < -0.9 && !inSanctuary && calmTimer <= 0 && !invOpen && !machOpen);
         framePrey(dt, !dev.fly && !dev.noclip && !drivingTank, canAggro);
@@ -5092,7 +5155,7 @@ async function boot() {
           player.state.stamina = player.state.maxStamina;
           player.state.mana = player.state.maxMana;
           player.state.oxygen = player.state.maxOxygen;
-          const woke = wakeIn(player.state.beds, buildings, (b) => blaze.near(b.x, b.z, 25)), { bed } = woke;
+          const woke = wakeIn(player.state.beds, [...buildings, ...cityBeds()], (b) => blaze.near(b.x, b.z, 25)), { bed } = woke;
           player.state.beds = woke.beds;
           if (bed) {
             const baseY = max(bed.y + 0.6, landOver(bed.x, bed.y + 1.6, bed.z), 1.5);
@@ -5352,6 +5415,8 @@ async function boot() {
     if (saved.weather) { weather = createWeather(WORLD_SEED, saved.weather); weather.step(0.01, F[CX], F[CZ]); }
     burning = startBurning(saved.burnt); orchard = startOrchard(saved.picked); planting = startPlanting(saved.planted); flotsam = startFlotsam(saved.flotsam); raids = startRaids(saved.raids); pets = createPets(saved.pets); loot = startLoot(saved.loot);
     player.loadState(saved.player);
+    hereCity = citiesNear(F[CX], F[CZ], CITY_HALF * 1.5 + 60)[0] || null;
+    if (hereCity && !player.state.cities[hereCity.civ] && cityAt(F[CX], F[CZ])) { F[CX] = hereCity.x; F[CZ] = hereCity.z + CITY_HALF + 40; F[GND] = landH(F[CX], F[CZ]); F[CY] = F[GND] + EYE; F[WALK] = 1; } // a city has risen where they were
     if (Array.isArray(saved.buildings)) {
       buildings = saved.buildings; buildings.forEach(cleanFire);
       rebuildBuildingBuffers();

@@ -9,6 +9,7 @@ import {
   NY, VS, OY, CHK, CVX, MG, GN, CELLS, CELLW, NCHUNK,
   surfaceNets, sampler3,
 } from '../engine/math.js';
+import { cityAt } from './cities.js';
 import { wrecksNear } from './wrecks.js';
 import { caveCuts, cavesNear } from './caves.js';
 import { HUNTERS } from '../game/sharks.js';
@@ -853,7 +854,7 @@ export function* makeChunk(D, T, ci, cj) {
     for (let gz = Z0 + 4; gz < Z1; gz += 8) {
       const x = gx + rr(-3.2, 3.2), z = gz + rr(-3.2, 3.2), u = rnd(), sc = rr(0.65, 1.45), sd = rnd();
       const b = biomeAt(x, z), lh = b.h;
-      if (isStarterZone(x, z) || lh < 0.8 || nearSpawn(x, z, 10)) continue;
+      if (isStarterZone(x, z) || lh < 0.8 || nearSpawn(x, z, 10) || cityAt(x, z, 3)) continue;
       const chance = b.mystic > 0.42 ? 0.36 * sstep(0.42, 0.72, b.mystic) : (lh > 14 ? 0.035 : 0.008);
       if (u > chance) continue;
       const lo = topSurf(x, z);
@@ -882,7 +883,7 @@ export function* makeChunk(D, T, ci, cj) {
   if (maxLandY > -1.5) {
     let seqRk = 0;
     const stone = (x, z, sc, kind, lh, fallen = '') => {
-      if (!inC(x, z) || nearSpawn(x, z, 6)) return;
+      if (!inC(x, z) || nearSpawn(x, z, 6) || cityAt(x, z, 3)) return;
       const y = topSurf(x, z);
       if (y === null || abs(y - lh) > 2.2) return;
       const sy = y - sc * rr(0.2, 0.45);
@@ -1340,6 +1341,7 @@ export function* makeChunk(D, T, ci, cj) {
   const fauna = [...hunters]; // huntable & solid fauna metadata
   const chunkStarter = isStarterZone(X0 + CHK * 0.5, Z0 + CHK * 0.5);
   const landLoopOk = (cx, cz, R, kz, minH, maxH, allowMystic = false) => {
+    if (cityAt(cx, cz, R + 2)) return false;
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * TAU;
       const b = biomeAt(cx + R * cos(a), cz + R * kz * sin(a));
@@ -1579,7 +1581,7 @@ export function* makeChunk(D, T, ci, cj) {
           const rx = T.wp[k], ry = T.wp[k + 1], rz = T.wp[k + 2];
           if (ry < 2.2 || T.wn[k + 1] < 0.84) continue;
           const cAt = cardinalAt(rx, rz);
-          if (cAt.ring < 1) continue;
+          if (cAt.ring < 1 || cityAt(rx, rz, 6)) continue;
           const kind =
             cAt.dominant === 'north' ? 0 :
             cAt.dominant === 'south' ? 1 :
@@ -1726,7 +1728,7 @@ export function* makeChunk(D, T, ci, cj) {
     for (let t = 0; t < 24 && seqSp < wantSp; t++) {
       const x = X0 + rr(12, CHK - 12), z = Z0 + rr(12, CHK - 12);
       const sp = biomeSpec(x, z);
-      if (sp.h < 3.4 || sp.card.ring <= 0 || isWet(x, z, 3)) continue;
+      if (sp.h < 3.4 || sp.card.ring <= 0 || isWet(x, z, 3) || cityAt(x, z, 60)) continue; // no nests under a city's walls
       if (abs(landH(x + 2, z) - landH(x - 2, z)) > 2.2 || abs(landH(x, z + 2) - landH(x, z - 2)) > 2.2) continue;
       const kind = pickSpawnerKind(sp.card, sp.subBiome, rnd());
       if (kind < 0) continue;
@@ -1752,7 +1754,7 @@ export function* makeChunk(D, T, ci, cj) {
       for (let t = 0; t < 12; t++) {
         const x = X0 + rr(14, CHK - 14), z = Z0 + rr(14, CHK - 14);
         const sp = biomeSpec(x, z);
-        if (sp.h < 3.6 || sp.card.ring <= 0 || isWet(x, z, 1)) continue;
+        if (sp.h < 3.6 || sp.card.ring <= 0 || isWet(x, z, 1) || cityAt(x, z, 20)) continue;
         const mobId = pickSolitaryMob(sp.card, sp.subBiome, rnd());
         if (!mobId) continue;
         solitarySpawns.push({ id: `sol:${ci}:${cj}:0`, mobId, x, z, ring: sp.card.ring, spawned: false });

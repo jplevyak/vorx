@@ -6,6 +6,7 @@
 // to a bank around it, by carveLand(). landH() has it in, rawH() does not
 import { CHK, TAU, clamp, cos, floor, hypot, max, min, mix, sin } from '../engine/math.js';
 import { cavesNear } from './caves.js';
+import { SKIRT, cityAt, fromCity, levelLand } from './cities.js';
 import { isInsideDungeon } from './dungeons.js';
 import { memo } from './memo.js';
 import { biomeAt, findSpawn, hash2u, isStarterZone, landH, rawH } from './terrain.js';
@@ -30,7 +31,7 @@ function onReach(s, x, z) {
 // ---------------------------------------------------------------- where it lies
 const still = memo('still'), running = memo('running');
 const near = (s, x, z) => { const q = onReach(s, x, z); return q[1] - q[2]; };
-const clearOf = (x, z, r) => !isInsideDungeon(x, z, r + 4), caved = (x, z, r) => cavesNear(x, z, r + 45).length > 0; // caves are slow to find: ask about them last
+const clearOf = (x, z, r) => !isInsideDungeon(x, z, r + 4) && !cityAt(x, z, r + SKIRT + 6), caved = (x, z, r) => cavesNear(x, z, r + 45).length > 0; // caves are slow to find: ask about them last
 
 let spring; // the pool on the first island, so there is always water within a short walk of where you start
 function firstPool() {
@@ -246,12 +247,12 @@ export function current(x, z) {
 // where a creature's feet are: on the land, or swimming with its back out of the water
 export const footing = (x, z) => { const h = landH(x, z), w = h > 0 ? waterAt(x, z) : null; return w ? max(h, w.level - 0.55) : h; };
 
-// The ground of nx by nz columns from ox, oz, `step` metres apart: for each the height of the land, and how far it is from fresh water (99: further than its banks reach).
+// The ground of nx by nz columns from ox, oz, `step` metres apart: for each the height of the land, and how far it is from fresh water (99: further than its banks reach). A city counts as water does: about it the rock lies smooth.
 // The one source of it for dens() in wgsl.js, so what is seen and what the game reckons with cannot differ
 export function groundMap(nx, nz, ox, oz, step) {
   const out = new Float32Array(nx * nz * 2);
   for (let j = 0, n = 0; j < nz; j++) for (let i = 0; i < nx; i++, n += 2) {
-    const x = ox + i * step, z = oz + j * step, h = rawH(x, z); let off = 99;
+    const x = ox + i * step, z = oz + j * step, h = levelLand(rawH(x, z), x, z); let off = fromCity(x, z);
     if (h >= BED) for (const s of reachesAt(x, z)) { const q = onReach(s, x, z), o = q[1] - q[2]; if (q[2] >= 0 && o < BANK) off = min(off, o); }
     out[n] = carveLand(h, x, z); out[n + 1] = off;
   }

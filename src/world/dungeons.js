@@ -2,6 +2,7 @@
 // Procedural Civilization-Tier Dungeons, Building Complexes & Mazes
 // ============================================================================
 import { abs, cos, floor, hypot, max, mix, PI, qAxis, round, sin } from '../engine/math.js';
+import { cityAt } from './cities.js';
 import { rawH as landH, WORLD_SEED } from './terrain.js';
 import { RING_R } from './rings.js';
 import { onPlace } from './places.js';
@@ -143,7 +144,7 @@ export function isInsideDungeon(x, z, pad = 3.0) {
     const half = s.gridN * s.cellSize * 0.5 + pad;
     if (abs(x - s.x) < half && abs(z - s.z) < half) return true;
   }
-  return onPlace(x, z, pad); // nor where a harbour or a landmark stands
+  return onPlace(x, z, pad) || !!cityAt(x, z, pad); // nor where a harbour, a landmark or a capital stands
 }
 
 // Generate a deterministic maze + central sanctum chamber for any dungeon site overlapping this chunk

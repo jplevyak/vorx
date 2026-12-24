@@ -3,6 +3,7 @@
 // ============================================================================
 import { abs, ceil, clamp, cos, floor, mix, PI, round, sin, sstep, TAU } from '../engine/math.js';
 import { mob } from '../engine/quality.js';
+import { HALF, cityAt } from '../world/cities.js';
 import { biomeAt, regionName, WORLD_SEED } from '../world/terrain.js';
 import { isWet } from '../world/water.js';
 import { RING_R, ringMid } from '../world/rings.js';
@@ -255,7 +256,7 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
       mmT = 0;
       let hd = (st.yaw * 180 / PI) % 360; if (hd < 0) hd += 360;
       const y = st.y;
-      mmTxt.textContent = `${regionName(px, pz)} · ${fmtClock(st.dayTime)}\nx ${num(px)} z ${num(pz)} · ${y < 0 ? `${round(-y)}m deep` : `${y.toFixed(1)}m`} · ${COMPASS[round(hd / 45) % 8]}`;
+      mmTxt.textContent = `${cityAt(px, pz)?.name || regionName(px, pz)} · ${fmtClock(st.dayTime)}\nx ${num(px)} z ${num(pz)} · ${y < 0 ? `${round(-y)}m deep` : `${y.toFixed(1)}m`} · ${COMPASS[round(hd / 45) % 8]}`;
     }
   }
 
@@ -319,6 +320,11 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
       bg.fillStyle = '#031520d0'; bg.beginPath(); bg.arc(sx, sy, 8 * dp, 0, TAU); bg.fill();
       bg.fillStyle = p.type === 'harbor' ? '#ffd58a' : '#e8fbff'; bg.fillText(p.type === 'harbor' ? '⚓' : p.type === 'isles' ? '◆' : '▲', sx, sy);
       if (BMR < 5000) { bg.fillStyle = '#031520cc'; bg.fillRect(sx - 56 * dp, sy + 9 * dp, 112 * dp, 14 * dp); bg.fillStyle = '#e8fbff'; bg.fillText(p.name, sx, sy + 16 * dp); }
+    }
+    for (const q of st.cities || []) {
+      const sx = c + (q.x - px) * s, sy = c + (q.z - pz) * s; if (sx < 14 || sx > S - 14 || sy < 14 || sy > S - 14) continue;
+      const k = Math.max(7 * dp, HALF * s); bg.fillStyle = '#031520a0'; bg.fillRect(sx - k, sy - k, 2 * k, 2 * k); bg.strokeStyle = '#ffd58a'; bg.lineWidth = 2 * dp; bg.strokeRect(sx - k, sy - k, 2 * k, 2 * k);
+      bg.fillStyle = '#ffd58a'; bg.fillText('♜', sx, sy); bg.fillStyle = '#031520cc'; bg.fillRect(sx - 40 * dp, sy + k + 2 * dp, 80 * dp, 14 * dp); bg.fillStyle = '#ffd58a'; bg.fillText(q.name, sx, sy + k + 9 * dp);
     }
     // Permanent pins for discovered Fixed Sanctum Forges
     const forges = st.discoveredForges || [];
