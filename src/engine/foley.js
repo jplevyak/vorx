@@ -1,7 +1,7 @@
 // The sounds of doing things, worked out as samples: noise through filters, the ringing of struck wood, stone and metal,
 // and the patter of grains. No recordings. Pure numbers in and out; audio.js plays them.
 import { abs, clamp, cos, exp, max, min, PI, pow, sin, sqrt, TAU } from './math.js';
-import { CALLS } from './calls.js';
+import { CALLS, WORKS } from './calls.js';
 
 export const RATE = 32000;
 
@@ -122,11 +122,11 @@ const S = {
   land: [0.3, 0.8, 3, (b) => { b.thump(0, 1, 100, 42, 0.06); b.hiss(0, 0.35, 'lo', 600, 0.8, 0.004, 0.035); }],
 };
 
-Object.assign(S, CALLS);
+Object.assign(S, CALLS, WORKS);
 
 const BLEND = 0.4; // seconds over which the end of a loop runs into its beginning
 // carry: metres at which it has lost about half its strength
-export const SOUNDS = Object.fromEntries(Object.entries(S).map(([k, [secs, gain, n, , carry = 9, loop = 0]]) => [k, { secs, gain, n, carry, loop, call: k in CALLS }]));
+export const SOUNDS = Object.fromEntries(Object.entries(S).map(([k, [secs, gain, n, , carry = 9, loop = 0]]) => [k, { secs, gain, n, carry, loop, call: k in CALLS || k in WORKS }]));
 
 // one version of a sound, evened out so that `gain` alone says how loud it is
 export function render(kind, version = 0) {

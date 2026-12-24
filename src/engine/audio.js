@@ -146,7 +146,7 @@ function mkSound(ac) {
     g.setTargetAtTime(0, t + att, (dur - att) / 5);
   };
 
-  const due = Object.entries(SOUNDS).filter(([k, q]) => !q.call || q.loop || k === 'song').flatMap(([k, { n }]) => Array.from({ length: n }, (_, i) => [k, i])).sort((a, b) => a[1] - b[1]); // made ready one at a time, so that no first blow costs a frame
+  const due = Object.entries(SOUNDS).filter(([k, q]) => !q.call || k === 'brook' || k === 'crickets' || k === 'song').flatMap(([k, { n }]) => Array.from({ length: n }, (_, i) => [k, i])).sort((a, b) => a[1] - b[1]); // made ready one at a time, so that no first blow costs a frame
   const NOTES = [0, 2, 5, 7, 9, 12, 14, 17, 19];
   let lt = ac.currentTime, tB = lt + 1.5, tC = lt + 6;
   let [lx, ly, lz] = getPos();
@@ -232,6 +232,23 @@ export function mute() {
   if (!AC || !OUT) return;
   muted = !muted;
   OUT.gain.setTargetAtTime(level(), AC.currentTime, 0.08);
+}
+
+// what goes on for as long as something runs: { sound: [loudness, [x, y, z], speed] }, all there is at the moment, told again and again. Anything left out dies away
+const held = new Map();
+export function holdSounds(all) {
+  if (!AC || !BUS || AC.state !== 'running') return;
+  const now = AC.currentTime, [x, y, z, yaw] = getPos();
+  for (const k in all) if (!held.has(k)) {
+    const p = new StereoPannerNode(AC), f = new BiquadFilterNode(AC, { type: 'lowpass', Q: 0.3 }), g = new GainNode(AC, { gain: 0 }), s = new AudioBufferSourceNode(AC, { buffer: take(k, 0), loop: true });
+    s.connect(g).connect(f).connect(p).connect(BUS); s.start(); held.set(k, { s, g, f, p, off: 0 });
+  }
+  for (const [k, c] of held) {
+    const q = all[k];
+    if (!q) { c.off ||= now; c.g.gain.setTargetAtTime(0, now, 0.25); if (now - c.off > 3) { c.s.stop(); c.p.disconnect(); held.delete(k); } continue; }
+    const h = hear([x, y, z], yaw, q[1], SOUNDS[k].carry); c.off = 0;
+    c.g.gain.setTargetAtTime(0.95 * q[0] * h.loud * SOUNDS[k].gain, now, 0.2); c.p.pan.setTargetAtTime(h.pan, now, 0.1); c.f.frequency.setTargetAtTime(h.cut, now, 0.2); c.s.playbackRate.setTargetAtTime(q[2] ?? 1, now, 0.3);
+  }
 }
 
 const made = new Map(), last = {};

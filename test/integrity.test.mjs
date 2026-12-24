@@ -1,5 +1,6 @@
 import { RATE, SOUNDS, endSound, hear, peak, render, setSound, struckSound } from '../src/engine/foley.js';
 import { createSteps, surfaceOf } from '../src/game/steps.js';
+import { AT_WORK, createHelm, createWorkshop } from '../src/game/workshop.js';
 import { CRY, FRIGHT, HUNT, PAIN, WAR, createCallers, createSurvey, leavesOf, sideOf } from '../src/game/earshot.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -2523,7 +2524,32 @@ describe('The living world to the ear', () => {
     assert.ok(sideOf(1, 0, 0) > 0.7 && sideOf(1, 0, Math.PI) < -0.7);
   });
   it('makes loops that join up, and lets a howl carry further than a chirp', () => {
-    for (const k of ['brook', 'crickets']) { const d = render(k, 0), rough = d.reduce((m, v, i) => (i ? Math.max(m, Math.abs(v - d[i - 1])) : m), 0); assert.ok(peak(d) < 1 && Math.abs(d[0] - d[d.length - 1]) <= rough, `${k} clicks`); assert.equal(d.length, SOUNDS[k].secs * RATE); }
+    for (const k of Object.keys(SOUNDS).filter((q) => SOUNDS[q].loop)) { const d = render(k, 0), rough = d.reduce((m, v, i) => (i ? Math.max(m, Math.abs(v - d[i - 1])) : m), 0); assert.ok(peak(d) < 1 && Math.abs(d[0] - d[d.length - 1]) <= rough, `${k} clicks`); assert.equal(d.length, SOUNDS[k].secs * RATE); }
     const at = (k, m) => hear([0, 0, 0], 0, [0, 0, -m], SOUNDS[k].carry).loud; assert.ok(at('howl', 180) > 0.1 && at('song', 180) < 0.02 && at('song', 15) > 0.4);
+  });
+});
+
+describe('The sounds of your base and boats', () => {
+  const far = { dt: 1 / 60, x: 0, y: 2, z: 0, powered: () => true, spin: 0, wind: 0.6, sun: 1 };
+  const run = (list, secs, tick = () => {}, more = {}) => { const step = createWorkshop(() => 0.5), n = {}; let loops; for (let i = 0; i < secs * 60; i++) { tick(i); const o = step({ ...far, list, spin: (i / 60 * 2.3) % (Math.PI * 2), ...more }); loops = o.loops; for (const [k, l, at] of o.shots) { assert.ok(SOUNDS[k] && l > 0 && at.length === 3); n[k] = (n[k] || 0) + 1; } } return { n, loops }; };
+  const make = (type, x = 4, o = {}) => ({ id: type + x, type, x, y: 1, z: 0, state: { progress: 0, ...o } });
+  it('knows every machine that makes something', () => {
+    for (const k of Object.keys(MACHINE_RECIPES)) { const w = AT_WORK[k]; assert.ok(w && (w.loop || w.shot), k); if (w.loop) assert.ok(SOUNDS[w.loop].loop, k); if (w.shot) assert.ok(w.every > 0 && SOUNDS[w.shot] && !SOUNDS[w.shot].loop, k); }
+  });
+  it('is quiet where no work goes on', () => {
+    const h = make('trip_hammer'), m = make('miner', 6), idle = run([h, m], 6); assert.deepEqual(idle, { n: {}, loops: {} });
+    const busy = run([h, m], 10, () => { h.state.progress += 0.001; m.state.progress += 0.001; }); assert.ok(busy.n.hammer >= 7 && busy.n.hammer <= 9 && busy.loops.drill[0] > 0.9, JSON.stringify(busy));
+    const stopped = run([h, m], 10, (i) => { if (i < 300) h.state.progress += 0.001; }); assert.ok(stopped.n.hammer < 6);
+    assert.deepEqual(run([make('fission', 300)], 1).loops, {}, 'nor far away');
+    const one = run([make('fission')], 0.1).loops.hum[0], four = run([4, 4.1, 4.2, 4.3].map((x) => make('fission', x)), 0.1).loops.hum[0]; assert.ok(four > one * 1.7 && four <= one * 2.01, 'four are louder than one, but not four times');
+  });
+  it('swishes as each turbine blade comes by', () => { const n = run([make('generator')], 10).n.blade; assert.ok(Math.abs(n - 10 * 2.3 / (Math.PI * 2 / 3)) <= 1, `${n}`); });
+  it('gives a boat its wash, oars, sails and timbers', () => {
+    const sail = (o, secs = 30) => { let q = 5; const step = createHelm(() => (q = (q * 16807) % 2147483647) / 2147483647), n = {}; let loops; for (let t = 0; t < secs; t += 1 / 60) { const r = step({ dt: 1 / 60, t, boat: { sailVis: 1 }, spec: BOATS.longship, speed: 10, at: [0, 0, 0], wind: 0.7, power: 0.8, rowing: false, sea: 0.4, moored: [], tank: null, ...o }); loops = r.loops; for (const [k] of r.shots) { assert.ok(SOUNDS[k]); n[k] = (n[k] || 0) + 1; } } return { n, loops }; };
+    const fast = sail({}), slow = sail({ speed: 1 }), luff = sail({ power: 0 }), canoe = sail({ boat: {}, spec: BOATS.canoe, speed: 5, rowing: true, power: 0 });
+    assert.ok(fast.loops.hull[0] > 3 * slow.loops.hull[0] && fast.loops.canvas[0] > 0.4 && fast.n.timbers > 5 && !fast.n.sail && !fast.n.lap);
+    assert.ok(luff.n.sail > 20 && canoe.n.stroke > 20 && canoe.n.stroke < 28 && !canoe.loops.canvas, JSON.stringify([luff.n, canoe.n]));
+    const ashore = sail({ boat: null, spec: null, at: null, moored: [[5, 0, 5]] }); assert.ok(ashore.n.lap > 5 && !Object.keys(ashore.loops).length);
+    assert.ok(sail({ boat: null, spec: null, tank: { at: [0, 0, 0], speed: 8 } }, 1).loops.engine[2] > 1.2);
   });
 });

@@ -63,7 +63,8 @@ import { LEAF_ATLAS, LEAF_HIGH, LEAF_STRIDE, makeLeafAtlas } from './world/folia
 import { endSound, setSound, struckSound } from './engine/foley.js';
 import { createSteps, surfaceOf } from './game/steps.js';
 import { FRIGHT, HUNT, PAIN, createCallers, createSurvey, leavesOf, sideOf } from './game/earshot.js';
-import { initAudio, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
+import { createHelm, createWorkshop } from './game/workshop.js';
+import { holdSounds, initAudio, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
 import { FED } from './game/hunger.js';
 import { WET } from './game/thirst.js';
@@ -553,10 +554,20 @@ async function boot() {
     if (leafN-- <= 0) { leafN = 9; const l = []; for (const c of chunksNear(x, z)) for (const n of c.nodes || []) if (n.type === 'tree' && !n.dead && abs(n.x - x) < 38 && abs(n.z - z) < 38) l.push([n.x - x, n.z - z, n.h]); lv = leavesOf(l); }
     W.shore = ears.shore; W.shorePan = sideOf(ears.shoreX, ears.shoreZ, yaw); W.brook = ears.brook; W.brookPan = sideOf(ears.brookX, ears.brookZ, yaw); W.leaves = lv.leaves; W.leavesPan = sideOf(lv.x, lv.z, yaw);
     W.crickets = F[CY] > 0 ? insectMood(UB[63], h, weather.state.str).night * min(1, insectHome(x, z, snowLine(x, z, h.cold)) + 0.25 * lv.leaves) : 0;
-    if (menu) return;
+    if (menu) { holdSounds({}); return; }
     callMobs.length = 0; for (const m of dynMobs) if (hypot(m.x - x, m.z - z) < 45) { m.fam ??= MOB_DEFS[m.mobId]?.fam; callMobs.push(m); }
     caller.day = UB[63]; caller.dawn = dayTime > 0.22 && dayTime < 0.34; caller.fair = clamp(1 - h.rain * 1.6, 0, 1) * (1 - h.storm); caller.cold = h.cold; caller.indoors = W.under || W.cave;
     for (const [kind, loud, at] of callers(step, caller)) playSfx(kind, loud, at);
+  }
+  // machines, turbines, boats and the tank (workshop.js)
+  const workshop = createWorkshop(), helm = createHelm(); let oars = false, holdT = 0;
+  function frameWorks(dt) {
+    const x = F[CX], y = F[CY], z = F[CZ], at = (b) => [b.x, b.y + 0.3, b.z];
+    const a = workshop({ dt, x, y, z, list: buildings, powered: (b) => (lastGrid.nodeGrid?.get(b.id)?.eff || 0) >= ENOUGH, spin: UB[128], wind: windStr, sun: lastGrid.daylight || 0 });
+    const b = helm({ dt, t: F[TIME], boat: sailingRaft, spec: sailingRaft && BOATS[sailingRaft.type], speed: raftSpeed, at: sailingRaft && at(sailingRaft), wind: windStr, power: sailPowerPct, rowing: oars, sea: min(1, sea.k / SEA_MAX),
+      moored: buildings.filter((q) => BOATS[q.type] && q !== sailingRaft && hypot(q.x - x, q.z - z) < 30 && landH(q.x, q.z) < q.y).map(at), tank: drivingTank && { at: at(drivingTank), speed: tankSpeed } });
+    for (const s of [...a.shots, ...b.shots]) playSfx(...s);
+    if ((holdT += dt) > 0.1) { holdT = 0; holdSounds({ ...a.loops, ...b.loops }); }
   }
   // your footsteps, and your strokes in the water (steps.js)
   const steps = createSteps();
@@ -4477,7 +4488,7 @@ async function boot() {
         sailingRaft.sailVis = (sailingRaft.sailVis ?? targetVis) + (targetVis - (sailingRaft.sailVis ?? targetVis)) * (1 - exp(-dt * 6));
         const rfx = -sin(sailingRaft.rot), rfz = -cos(sailingRaft.rot);
         const dr = driveBoat(sailingRaft, [windX, windZ], windStr, kf > 0 ? 1 : kb > 0 ? -1 : 0, F[TIME], sea.k / SEA_MAX);
-        sailPowerPct = dr.power; sailWindLbl = dr.label;
+        sailPowerPct = dr.power; oars = !(sailingRaft.sail > 0) && kf + kb > 0; sailWindLbl = dr.label;
         sailingRaft.swing = (sailingRaft.swing || 0) + (boomAt(sailingRaft, [windX, windZ], sailingRaft.swing) - (sailingRaft.swing || 0)) * (1 - exp(-dt * 2.5));
         raftDrift += (dr.drift - raftDrift) * (1 - exp(-dt * boat.gain));
         raftSpeed += (dr.speed * moveMult * (skb.sailSpeedMult || 1) - raftSpeed) * (1 - exp(-dt * boat.gain));
@@ -4622,7 +4633,7 @@ async function boot() {
           sunFactor: sunFactor * skyYield(weather.here),
           windFactor: windYield(windStr),
         });
-        lastGrid.daylight = sunFactor; lastGrid.windMph = round(5 + windStr * 17);
+        lastGrid.daylight = sunFactor; frameWorks(dt); lastGrid.windMph = round(5 + windStr * 17);
         tickFires(dt); tickBurns(dt); if ((mendT += dt) > 1) { regrow(buildings, mendT); mendT = 0; }
         uploadBeltItems(lastGrid.beltItems);
         hudUI.syncPower(lastGrid);
