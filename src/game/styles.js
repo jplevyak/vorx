@@ -5,6 +5,9 @@ import { TAU, cos, hypot, max, min, sin } from '../engine/math.js';
 
 export const STYLE = {
   rivet_hound: 'pack', bramble_lynx: 'pack', ash_hound: 'pack', alpha_wolf: 'pack',
+  scout_skimmer: 'pack', ash_stalker: 'stalker', glass_mantis: 'stalker', sand_viper: 'buried', moss_adder: 'buried', mortar_crab: 'buried',
+  sniper_node: 'skirmisher', hex_lantern: 'skirmisher', spore_spitter: 'skirmisher', arc_welder: 'skirmisher', goblin_slinger: 'skirmisher',
+  crag_griffin: 'territorial', mirror_strider: 'territorial', cinder_cobra: 'territorial', moss_stag: 'territorial',
   heavy_loader: 'guard', prism_sentinel: 'guard', obsidian_golem: 'guard', briar_warden: 'guard',
   siege_walker: 'roamer', scrap_hulk: 'roamer', dread_scorpion: 'roamer', void_reaver: 'roamer', giant_basilisk: 'roamer', ash_wyvern: 'roamer',
 };
@@ -34,7 +37,7 @@ export function stepGuard(m, dt, dYou) {
 // Where one that is after nobody walks to: [x, z, speed], or null to stand. dry(x, z): ground for it
 export function stroll(m, style, dt, dry, rnd = Math.random) {
   m.post ||= [m.x, m.z];
-  if (style === 'guard') return hypot(m.x - m.post[0], m.z - m.post[1]) > 1.2 ? [m.post[0], m.post[1], 0.7] : null;
+  if (style === 'guard' || style === 'territorial') return hypot(m.x - m.post[0], m.z - m.post[1]) > 1.2 ? [m.post[0], m.post[1], 0.7] : null;
   if (style !== 'roamer') return null;
   if (m.rest > 0) { m.rest -= dt; return null; }
   const w = m.way;

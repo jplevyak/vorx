@@ -1478,7 +1478,7 @@ async function boot() {
   const combatAI = createCombatAI({
     device, queue: Q, BU, player, playSfx,
     onDamageFlash: (v) => { player.state.damagePulse = max(player.state.damagePulse || 0, v); },
-    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who), onPet: (p, n, by, type) => foeHurt(p, n, by, type), wilds, packs, onBreak: (m) => packBreaks(m, [m.x, m.y + 1, m.z]), gates: (c) => gatesOf(c),
+    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who), onPet: (p, n, by, type) => foeHurt(p, n, by, type), wilds, packs, onWarn: (m) => player.setStatus(`⚠️ ${m.name} warns you off. Back away!`, 1.8), onBreak: (m) => packBreaks(m, [m.x, m.y + 1, m.z]), gates: (c) => gatesOf(c),
   });
   const { dynMobs, enemyBolts, dynMobBufs, spawnDynMob, spawnDevSpawner } = combatAI;
   const beltSegBuf = { n: 0, buf: null };
@@ -5344,7 +5344,7 @@ async function boot() {
         for (const [ch, f] of nearPreds) { const p = faunaPos(f, tNow), w = (f.asFoe ||= { r: 0.6, wild: f }); w.x = p[0]; w.y = p[1] - midY(f); w.z = p[2]; w.dead = f.dead; w.ch = ch; wilds.push(w); }
         if ((quarrelT -= dt) <= 0) {
           quarrelT = 0.3; const about = [], add = (m, foe, roused, asleep) => { const dP = hypot(foe.x - F[CX], foe.z - F[CZ]); if (dP < BRAWL + 15) about.push({ m, foe, x: foe.x, z: foe.z, dP, roused, asleep }); };
-          for (const m of dynMobs) if (!m.dead && m.hp > 0 && !m.hidden && !apart(m)) add(m, m, m.aggro || !!m.foe, false);
+          for (const m of dynMobs) if (!m.dead && m.hp > 0 && !m.hidden && !(m.sunk > 0.5) && !apart(m)) add(m, m, m.aggro || !!m.foe, false);
           for (const w of wilds) if (w.wild.hp > 0) add(w.wild, w, hunting(w.wild), !w.wild.ai);
           for (const f of quarrel(about, 0.3)) { startAggro(f); f.ai.brawl = true; }
           const a = about.find(({ m }) => m.foe && m.foe.type !== 'pet' && m.foeT > 0); if (a && tNow > brawlT) { brawlT = tNow + 90; player.setStatus(`⚔️ ${a.m.name} and ${(a.m.foe.wild || a.m.foe).name} turn on each other!`, 2.4); }

@@ -3090,9 +3090,10 @@ describe('Ways of hunting, and the coats of the wild', async () => {
     const m = { x: 100, z: 50 }; let far = 0, gone = 0; for (let t = 0; t < 600; t += 0.1) { const w = stroll(m, 'roamer', 0.1, (x) => x > 90, rnd); if (w) { const d = Math.hypot(w[0] - m.x, w[1] - m.z); m.x += (w[0] - m.x) / d * 0.15; m.z += (w[1] - m.z) / d * 0.15; gone += 0.15; } far = Math.max(far, Math.hypot(m.x - 100, m.z - 50)); assert.ok(m.x > 89); } assert.ok(gone > 300 && far > ROAM.least && far <= ROAM.most + 1, `${gone} ${far}`);
     const held = { x: 0, z: 0 }; let ways = new Set(); for (let t = 0; t < 60; t += 0.1) { stroll(held, 'roamer', 0.1, () => true, rnd); if (held.way) ways.add(held.way[0]); } assert.ok(ways.size > 10); // against a wall, it thinks of somewhere else
   });
-  it('has wolves and cats the right way out, back lit from above', async () => {
-    const { meshLeopard, meshWolf } = await import('../src/world/meshes.js');
-    for (const mesh of [meshWolf, meshLeopard]) { const m = mesh(); let up = 0, all = 0; for (let t = 0; t < m.i.length; t += 3) { const [a, b, c] = [0, 1, 2].map((k) => m.p.slice(m.i[t + k] * 3, m.i[t + k] * 3 + 3)), x = (a[0] + b[0] + c[0]) / 3, y = (a[1] + b[1] + c[1]) / 3; if (Math.abs(x) < 0.3 && y > 0.7) { all++; if ((b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0) up++; } } assert.ok(all > 10 && up === all, `${up}/${all}`); }
+  it('has wolves, cats, deer and rabbits the right way out, back lit from above', async () => {
+    const { meshDeer, meshLeopard, meshRabbit, meshWolf } = await import('../src/world/meshes.js');
+    for (const mesh of [meshWolf, meshLeopard, meshDeer, meshRabbit]) { const m = mesh(), was = [...m.i]; m.outward(); assert.deepEqual([...m.i], was, mesh.name); }
+    for (const mesh of [meshWolf, meshLeopard]) { const m = mesh(); let up = 0, all = 0; for (let t = 0; t < m.i.length; t += 3) { const [a, b, c] = [0, 1, 2].map((k) => m.p.slice(m.i[t + k] * 3, m.i[t + k] * 3 + 3)); if (Math.abs(a[0] + b[0] + c[0]) < 0.9 && a[1] + b[1] + c[1] > 2.1) { all++; if ((b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0) up++; } } assert.ok(all > 10 && up === all, `${up}/${all}`); }
   });
   it('names real enemies, and leaves raids, dungeons and capitals alone', () => {
     for (const k of [...Object.keys(STYLE), ...Object.keys(FOLLOWERS)]) assert.ok(MOB_DEFS[k], k); assert.equal(styleOf({ mobId: 'heavy_loader', spawnerId: 'spw:1:1:0' }), 'guard');
@@ -3104,5 +3105,36 @@ describe('Ways of hunting, and the coats of the wild', async () => {
       if (dominant !== 'warzone') assert.ok(w.size > 1 && w.size + c.size > 2, dominant + ring); if (ring === 1) for (const big of ['dire', 'tiger', 'lion']) assert.ok(!w.has(big) && !c.has(big)); else assert.ok(w.has('dire'));
     }
     for (const b of [...WOLVES, ...CATS]) { assert.ok(TAME[b.kind]); for (const r of [0, 0.5, 0.9999]) assert.equal(breedOf(b.kind, coatSeed(b, r)), b); } assert.ok(coatSeed(WOLVES[4], 0) >= 4.45);
+  });
+});
+
+describe('Those that lie in wait, keep off, or warn you', async () => {
+  const { BURIED, LIE, SKIRT, TERRITORY, skirt, stepBuried, stepTerritory } = await import('../src/game/tactics.js'), { STYLE } = await import('../src/game/styles.js');
+  const lie = (mobId, secs, walk) => { // walk(t, m, p): how you go
+    const m = { mobId, x: 0, z: 0, hp: 50, maxHp: 50, speed: 7, yaw: 0 }, p = { x: 20, z: 0 }, log = []; let fights = 0;
+    for (let t = 0; t < secs; t += 1 / 60) {
+      const [vx, vz] = walk(t, m, p); p.x += vx / 60; p.z += vz / 60;
+      const did = stepBuried(m, 1 / 60, { d: Math.hypot(p.x - m.x, p.z - m.z), x: p.x, z: p.z, vx, vz, bold: true, rnd: () => 0.5, go: (x, z) => { m.x += x; m.z += z; } });
+      if (did === 'fight') fights++; else if (did) log.push([did, t, Math.hypot(p.x - m.x, p.z - m.z), m.sunk]);
+    }
+    return { m, log, fights };
+  };
+  it('has every one of a kind known to its table', () => { for (const [k, s] of Object.entries(STYLE)) assert.equal(s === 'buried', !!BURIED[k], k); });
+  it('keeps a snake hidden until you tread near, and gives you time to turn aside', () => {
+    assert.deepEqual(lie('sand_viper', 20, () => [0, 0]).log, []); assert.equal(lie('sand_viper', 5, () => [0, 0]).m.sunk, 1);
+    const on = lie('sand_viper', 12, (t, m, p) => (p.x > -4 ? [-3, 0] : [0, 0])).log; assert.deepEqual(on.slice(0, 3).map((l) => l[0]), ['rises', 'hit', 'digs']); assert.ok(on[0][2] > BURIED.sand_viper.near - 0.3 && on[1][1] - on[0][1] > LIE.rise && on[2][2] > 12);
+    const off = lie('moss_adder', 7, (t, m) => (['rise', 'dart'].includes(m.lie?.state) ? [0, 5] : [-3, 0])).log; assert.ok(off.length && !off.some((l) => l[0] === 'hit'));
+    const m = { mobId: 'sand_viper', x: 0, z: 0, hp: 50, maxHp: 50, speed: 7 }, e = { d: 15, x: 15, z: 0, vx: 0, vz: 0, bold: true, go() {}, rnd: () => 0 }; stepBuried(m, 0.1, e); m.hp = 30; assert.equal(stepBuried(m, 0.1, e), 'rises'); // found out
+  });
+  it('has the crab come up, shell you, and dig itself another place', () => { const { log, fights } = lie('mortar_crab', 40, (t, m, p) => (p.x > 12 && t < 5 ? [-4, 0] : [0, 0])); assert.ok(log.filter((l) => l[0] === 'rises').length >= 3 && log.some((l) => l[0] === 'digs') && !log.some((l) => l[0] === 'hit')); assert.ok(fights > 20 * 60 && fights < 35 * 60, String(fights)); });
+  it('has a skirmisher keep off, run when rushed, and tire', () => {
+    const run = (chase, secs) => { const m = { atkRange: 20, swingT: 0 }; let d = 18, least = 99, shots = 0, cd = 0; for (let t = 0; t < secs; t += 0.05) { const s = skirt(m, 0.05, d); d += s.away * s.pace * 5.2 * 0.05 - chase * 0.05; cd -= 0.05; m.swingT = Math.max(0, m.swingT - 0.05); if (s.fires && d < 20 && cd <= 0) { shots++; cd = 2; m.swingT = 0.3; } least = Math.min(least, d); if (d < 2) return { caught: t, shots }; } return { d, least, shots }; };
+    const still = run(0, 30); assert.ok(still.d > 20 * SKIRT.keep[0] - 1 && still.d <= 20 && still.shots > 9); assert.ok(run(6.5, 30).caught < 12); assert.equal(run(2, 30).caught, undefined);
+  });
+  it('has the territorial warn you, and let you go if you go', () => {
+    const at = (ds, m = { x: 0, z: 0, hp: 9, aggroR: 30 }) => { const log = []; ds.forEach((d) => { for (let k = 0; k < 10; k++) { const did = stepTerritory(m, 0.1, d, true); if (did) log.push(did); } }); return { log, m }; };
+    assert.deepEqual(at(Array(20).fill(29)).log, []); const pass = at([26, 22, 18, 22, 26, 30, 34, 34, 34]); assert.ok(pass.log.includes('warns') && !pass.log.includes('charges')); assert.ok(pass.m.temper < 0.2);
+    assert.ok(at(Array(9).fill(17)).log.includes('charges')); assert.ok(at([26, 10]).log.includes('charges')); const shot = at([25]); shot.m.hp = 5; assert.equal(stepTerritory(shot.m, 0.1, 25, true), 'charges');
+    shot.m.x = TERRITORY.far + 1; assert.equal(stepTerritory(shot.m, 0.1, 15, true), 'leaves'); assert.ok(!shot.m.aggro && stepTerritory(shot.m, 0.1, 11, true) !== 'charges');
   });
 });

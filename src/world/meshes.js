@@ -1021,7 +1021,7 @@ export function meshRabbit() {
       [-0.01, 0.015, s * 0.090],
     ], (k) => [0.036, 0.026, 0.024, 0.020][k], 6, true, (k) => 0.72 + 0.09 * k);
   }
-  return m;
+  return m.outward();
 }
 
 export function meshDeer(buck = 0) {
@@ -1139,7 +1139,7 @@ export function meshDeer(buck = 0) {
       [-0.48, 0.00, s * 0.125],
     ], (k) => [0.088, 0.056, 0.036, 0.028, 0.032][k], 7, true, (k) => 0.48 + 0.13 * k);
   }
-  return m;
+  return m.outward();
 }
 
 // timber wolf (feet at y = 0, nose at +x): deep chest, pointed muzzle, alert ears, bushy tail
