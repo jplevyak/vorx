@@ -53,7 +53,7 @@ export function onPress(el, what, act) {
 export function createTouch({ canvas, turned, look, onStick, onTouch }) {
   const root = document.createElement('div'); root.id = 'touch';
   root.innerHTML = '<div id="t-stick"><i></i></div><div id="t-more"></div><button id="t-pack" type="button" aria-label="Pack">🎒</button>'
-    + '<button id="t-act" type="button">Act</button><button id="t-jump" type="button">Jump</button><button id="t-use" type="button">Use</button>';
+    + '<button id="t-act" type="button">Act</button><button id="t-jump" type="button">Jump</button><button id="t-block" type="button">Block</button><button id="t-use" type="button">Use</button>';
   document.body.appendChild(root); document.documentElement.classList.add('touch');
   const $ = (id) => document.getElementById(id), base = $('t-stick'), knob = base.firstChild, more = $('t-more');
   const at = (t) => (turned() ? [t.clientY, innerWidth - t.clientX] : [t.clientX, t.clientY]);
@@ -86,7 +86,7 @@ export function createTouch({ canvas, turned, look, onStick, onTouch }) {
     if (on) { onTouch(); el.classList.add('on'); down.set(code, el); } else { el.classList.remove('on'); down.delete(code); }
     press(code, on);
   });
-  hold($('t-act'), 'KeyE'); hold($('t-jump'), 'Space'); hold($('t-pack'), 'Tab');
+  hold($('t-act'), 'KeyE'); hold($('t-jump'), 'Space'); hold($('t-block'), 'KeyB'); hold($('t-pack'), 'Tab');
   listen($('t-use'), (e) => { // the thumb that swings can turn you as well
     e.preventDefault(); const el = $('t-use');
     if (e.type === 'touchmove') { for (const t of e.changedTouches) turn(t); return; }

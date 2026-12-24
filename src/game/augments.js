@@ -166,19 +166,19 @@ export const AUGMENTS = {
   oh_buckler: {
     id: 'oh_buckler', slot: 'offhand', name: 'Timber Buckler', icon: '🛡', axis: 'neutral', load: 0,
     cost: { wood: 6, copper_ingot: 2 }, alt: [{ wood: 6, hide: 2, shell_scallop: 2 }, { wood: 8, hide: 4 }],
-    desc: 'Sturdy off-hand shield: +25 Max HP & 15% damage reduction (1H only).',
-    fx: { maxHp: 25, dmgReduce: 0.15, resist: { blunt: 0.10, pierce: 0.10 } },
+    desc: 'Sturdy off-hand shield: +25 Max HP & 5% damage reduction. Block to keep off 75% (1H only).',
+    fx: { maxHp: 25, dmgReduce: 0.05, resist: { blunt: 0.10, pierce: 0.10 } },
   },
   oh_iron_kite: {
     id: 'oh_iron_kite', slot: 'offhand', name: 'Dominion Iron Kite Shield', icon: '🛡️', axis: 'tech', load: 1.0,
     cost: { steel_plate: 3, copper_ingot: 2 },
-    desc: 'North heavy tower shield: +40 Max HP & 22% damage reduction (1H only).',
-    fx: { maxHp: 40, dmgReduce: 0.22, resist: { blunt: 0.10, pierce: 0.15, ballistic: 0.15 } },
+    desc: 'North heavy tower shield: +40 Max HP & 8% damage reduction. Block to keep off 88% (1H only).',
+    fx: { maxHp: 40, dmgReduce: 0.08, resist: { blunt: 0.10, pierce: 0.15, ballistic: 0.15 } },
   },
   oh_dagger: {
     id: 'oh_dagger', slot: 'offhand', name: 'Obsidian Parrying Dagger', icon: '🗡️', axis: 'magic', load: 0.8,
     cost: { stone_brick: 3, mana_shard: 2, void_salt: 1 },
-    desc: 'Swift West off-hand blade: +18% melee dmg & +10% move speed (1H only).',
+    desc: 'Swift West off-hand blade: +18% melee dmg, +10% move speed & half as long again to parry (1H only).',
     fx: { toolMult: 0.18, moveMult: 0.10 },
   },
   oh_fang_dagger: {
@@ -190,8 +190,8 @@ export const AUGMENTS = {
   oh_aegis: {
     id: 'oh_aegis', slot: 'offhand', name: 'Aegis Energy Buckler', icon: '💠', axis: 'tech', load: 1.0,
     cost: { steel_plate: 3, copper_wire: 3, optic_chip: 1 }, alt: [{ silicon: 6, copper_wire: 4, optic_chip: 1 }],
-    desc: 'Solaris deflector shield: +45 Max HP, +20 Max STA & 25% dmg reduction (1H only).',
-    fx: { maxHp: 45, maxSta: 20, dmgReduce: 0.25, resist: { fire: 0.20, electric: 0.20, arcane: 0.15 } },
+    desc: 'Solaris deflector shield: +45 Max HP, +20 Max STA & 10% dmg reduction. Block to keep off 92% (1H only).',
+    fx: { maxHp: 45, maxSta: 20, dmgReduce: 0.10, resist: { fire: 0.20, electric: 0.20, arcane: 0.15 } },
   },
 
   // Rings (expandable up to 10)

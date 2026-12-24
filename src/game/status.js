@@ -4,6 +4,7 @@
 // Kept in `fx` on whoever was hit, be it a creature or the player's state: { burn: { rem, pool }, ... }.
 // dot: this much of the damage that got through is done again over `dur` seconds, and a further hit adds to what is left.
 // rest: how long before the same can take hold again. Creatures immune to the damage never get the effect, since none gets through.
+import { GUARD } from './guard.js';
 import { DMG_TYPE_META, resolveHit } from './damage.js';
 
 export const STATUS = {
@@ -56,7 +57,7 @@ export const statusText = (who) => afflicted(who).map((id) => `${statusIcon(id)}
 
 // A hit on a creature or a nest, with what it leaves behind. A nest is no living thing: nothing takes hold of it
 export function strike(node, amount, type) {
-  node.lastBlow = type; const hit = resolveHit(node.kind, amount * vulnOf(node) * (node.guard ?? 1) * (node.veil ?? 1), type); // guard, veil: a shield in the way, locked armour, or the field of a capital's reactor (conquest.js)
+  node.lastBlow = type; const hit = resolveHit(node.kind, amount * vulnOf(node) * (node.guard ?? 1) * (node.veil ?? 1) * (node.reel > 0 ? GUARD.hurt : 1), type); // guard, veil: a shield in the way, locked armour, or the field of a capital's reactor (conquest.js)
   const began = node.type === 'spawner' ? '' : inflict(node, type, hit.dmg);
   const stops = node.type === 'spawner' ? ((node.guard ?? 1) < 1 ? ' · 🛡️ Its warden guards it: bring that down first' : '') : node.special === 'charges' && node.bare > 0 ? ' · 🔥 Its firebox is open!' : node.special === 'shade' || node.mobId === 'gate_lord' ? ((node.guard ?? 1) < 1 ? ' · 🌑 The dark takes the blow' : '') : node.under ? ' · 🌱 It is under the ground' : node.sung ? ' · 🎵 The song holds it up' : node.mobId === 'hollow_elder' && node.locked ? ' · 🌳 The roots mend him' : (node.veil ?? 1) < 0.99 ? ' · ⚡ Shielded by the reactor' : (node.guard ?? 1) < 0.1 ? ' · 🔒 His armour is locked' : (node.guard ?? 1) < 1 ? ' · 🛡️ On the shield' : '';
   return { ...hit, note: stops + (began ? ` · ${statusIcon(began)} ${STATUS[began].label}!` : '') };

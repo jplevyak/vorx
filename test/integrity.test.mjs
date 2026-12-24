@@ -3172,3 +3172,29 @@ describe('Swarms', async () => {
     const few = run('rootling', 8, 25, { each: (t, all) => { if (t > 6) all.slice(2).forEach((m) => { m.hp = 0; }); } }); assert.ok(few.all.slice(0, 2).every((m) => m.gone)); assert.ok(!few.bites.some((b) => b[0] > 6.1));
   });
 });
+
+describe('Blows, and how to meet them', async () => {
+  const { BLOW, GUARD, SHIELDS, coverOf, createGuard, reel, stepBlow, windOf } = await import('../src/game/guard.js'), { ITEMS } = await import('../src/game/items.js');
+  const you = { x: 0, z: 0, fx: 0, fz: 1 }, ahead = { x: 0, z: 2 }, sword = coverOf(ITEMS.steel_sword, ''), kite = coverOf(ITEMS.steel_sword, 'oh_iron_kite');
+  const up = (secs) => { const g = createGuard(); g.step(1, false, true); g.step(0.01, true, true); g.step(secs, true, true); return g; };
+  it('are kept off in part from in front, for stamina, and not at all from behind', () => {
+    const g = up(1), r = g.meet(20, ahead, you, sword, 100); assert.equal(r.did, 'blocks'); assert.ok(r.take === 10 && r.cost > 0); assert.equal(g.meet(20, { x: 0, z: -2 }, you, sword, 100).take, 20); assert.equal(g.meet(20, { x: 2, z: 0 }, you, sword, 100).did, '');
+    const s = g.meet(20, ahead, you, kite, 100); assert.ok(s.take < 4 && s.cost < r.cost); assert.ok(g.meet(20, ahead, you, kite, 100, true).take > 10); assert.equal(createGuard().meet(20, ahead, you, kite, 100).take, 20);
+    for (const id of Object.keys(SHIELDS)) assert.ok(AUGMENTS[id].fx.dmgReduce <= 0.1 && AUGMENTS[id].desc.includes(`${Math.round(SHIELDS[id] * 100)}%`), id); assert.ok(!coverOf(Object.values(ITEMS).find((i) => i.twoHanded), 'oh_iron_kite').shield);
+  });
+  it('break a guard with no breath behind it, for a while', () => {
+    const g = up(1), r = g.meet(30, ahead, you, sword, 5); assert.equal(r.did, 'breaks'); assert.ok(r.take > 15 && r.take < 30); g.step(0.1, true, true); assert.ok(!g.up); g.step(GUARD.open, true, true); assert.ok(g.up);
+  });
+  it('are parried only just after the guard goes up, not by tapping, and never a ram or a slam', () => {
+    assert.deepEqual(up(0.1).meet(40, ahead, you, sword, 100), { take: 0, cost: 0, did: 'parries' }); assert.equal(up(0.3).meet(40, ahead, you, sword, 100).did, 'blocks'); assert.equal(up(0.1).meet(40, ahead, you, sword, 100, true).did, 'blocks'); assert.equal(up(0.3).meet(40, ahead, you, coverOf(ITEMS.steel_sword, 'oh_dagger'), 100).did, 'parries');
+    const g = up(0.1); for (let i = 0; i < 3; i++) { g.step(0.1, false, true); g.step(0.1, true, true); } assert.equal(g.meet(40, ahead, you, sword, 100).did, 'blocks');
+    const m = { stun: 0, maxHp: 90, wind: 0.2 }; reel(m); assert.ok(m.stun > 1 && m.wind === 0); const big = { maxHp: 2000 }; reel(big); assert.ok(big.stun < 1);
+  });
+  it('give warning, and miss one who has stepped away', () => {
+    assert.ok(windOf({ role: 'melee' }) < windOf({ role: 'brute' })); const m = { role: 'melee', cd: 1.2 }; assert.equal(stepBlow(m, 0.1), 'draws'); assert.equal(stepBlow(m, 0.1), 'hold'); assert.equal(stepBlow(m, 0.4), 'lands'); assert.ok(Math.abs(m.atkT + BLOW.wind - 1.2) < 1e-9);
+    let x = 0, z = 0; for (let i = 0; !x && i < 3600; i++) { const u = (i % 60) * 8 - 240, v = Math.floor(i / 60) * 8 - 240; if ([0, 8, -8].every((d) => landH(u + d, v) > 3 && landH(u, v + d) > 3) && Math.abs(landH(u + 6, v) - landH(u - 6, v)) < 2) { x = u; z = v; } }
+    const fight = (away, stay, at = 2.2) => { const got = [], heard = [], player = { ...createPlayer(), takeDamage: (n) => { got.push(n); } }, ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player, playSfx: (k) => heard.push(k), onDamageFlash() {}, onMeet: (n) => (stay === 'parry' ? 0 : n) });
+      const m = ai.spawnDynMob('scrap_jack', x + at, z, 1, null, 0); m.aggro = true; m.atkT = 0; let px = x, first = 0, drew = 0; for (let t = 0; t < 3; t += 1 / 30) { if (m.wind > 0 && !drew) drew = t; if (away && m.wind > 0) px -= 4.4 / 30; ai.tick({ dt: 1 / 30, tNow: t, px, py: landH(px, z) + 1.7, pz: z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (i, j) => `${i},${j}` }); if (got.length && !first) first = t; } return { got, heard, first, drew }; };
+    const still = fight(false); assert.ok(still.got.length >= 2); assert.ok(still.first - still.drew > 0.3, `${still.drew} ${still.first}`); const back = fight(true); assert.equal(back.got.length, 0); assert.ok(back.heard.includes('swing')); assert.ok(fight(true, '', 1.2).got.length, 'too near to walk out of it'); const off = fight(false, 'parry'); assert.equal(off.got.length, 0); assert.ok(!off.heard.includes('hit'));
+  });
+});

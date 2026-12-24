@@ -159,6 +159,7 @@ p { margin: 0; }
 }
 #crosshair::before { width: 12px; height: 2px; }
 #crosshair::after { width: 2px; height: 12px; }
+.guard #crosshair { border: 2px solid #7ff3ffcc; border-radius: 50%; margin: -2px; }
 
 /* Survival HUD Dock (Vitals + Dual Hotbars) */
 #hud {
@@ -751,6 +752,7 @@ p { margin: 0; }
 #t-use { right: 18px; bottom: 26px; width: 88px; height: 88px; font-size: 17px !important; }
 #t-jump { right: 116px; bottom: 16px; width: 62px; height: 62px; }
 #t-act { right: 104px; bottom: 88px; width: 62px; height: 62px; }
+#t-block { right: 188px; bottom: 98px; width: 62px; height: 62px; }
 #touch #t-pack { top: .6em; right: 3.6em; width: 42px; height: 34px; border-radius: 9px; font-size: 18px; z-index: 10; }
 #t-more { position: absolute; right: 14px; bottom: 156px; width: 168px; display: flex; flex-wrap: wrap-reverse; gap: 5px; justify-content: flex-end; pointer-events: none; z-index: 9; }
 #touch #t-more button { position: static; width: 80px; height: 34px; padding: 0 9px; border-radius: 10px; pointer-events: auto; }
@@ -807,6 +809,7 @@ p { margin: 0; }
   #t-use { bottom: 100px; width: 76px; height: 76px; }
   #t-jump { right: 26px; bottom: 28px; width: 60px; height: 60px; }
   #t-act { right: 90px; bottom: 150px; width: 54px; height: 54px; }
+  #t-block { right: 100px; bottom: 34px; width: 54px; height: 54px; }
   #t-more { bottom: 210px; right: 10px; }
   .touch .inv-body > .inv-col:last-child { order: -1; }
   .touch .inv-col { min-height: auto; }

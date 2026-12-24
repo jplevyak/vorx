@@ -21,6 +21,7 @@ import { PACK } from './packs.js';
 import { STALKER, stepAmbush } from './ambush.js';
 import { BURIED, LIE, skirt, stepBuried, stepTerritory } from './tactics.js';
 import { WAR } from './earshot.js';
+import { BLOW, drawn, lean, stepBlow } from './guard.js';
 import { SWARM, SWARMS, comeOut, stepSwarm, swarmSize } from './swarm.js';
 import { FOLLOWERS, GUARD, LESSER, stepGuard, stroll, styleOf } from './styles.js';
 import { DMG_TYPE_META } from './damage.js';
@@ -42,12 +43,15 @@ export function walkTo(m, x, z) {
   const [cx, cz] = upCliff(m.x, m.z, x, z); [m.x, m.z] = roundRocks(m.x, m.z, cx, cz, m);
 }
 
-export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {}, onBreak = () => {}, onWarn = () => {}, onSwarm = () => {}, wilds = [], packs = null, gates = () => () => false }) { // onPet(foe, damage, by, type): one of yours, or a rival, is hurt; wilds: the beasts about, as foes; packs: packs.js; gates(city): which of its bars are up
+export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {}, onBreak = () => {}, onWarn = () => {}, onSwarm = () => {}, onMeet = (n) => n, wilds = [], packs = null, gates = () => () => false }) { // onPet(foe, damage, by, type): one of yours, or a rival, is hurt; wilds: the beasts about, as foes; packs: packs.js; gates(city): which of its bars are up
   const dynMobs = [];
   const enemyBolts = [];
   const bodies = []; // of those killed a moment ago (bodies.js)
   let dynMobSeq = 1;
-  const hit = (amount, type, what) => player.takeDamage(amount, (n) => `${what} (-${n} HP ${DMG_TYPE_META[type].icon})`, type);
+  let kept = false; // was the last blow kept off altogether
+  // from: { x, z }, by: whoever struck, heavy: too much to parry. onMeet (guard.js) says how much of it gets by your guard
+  const hit = (amount, type, what, from, { heavy = false, by = from } = {}) => { const n = onMeet(amount, from, by, heavy); kept = n <= 0; return !kept && player.takeDamage(n, (k) => `${what} (-${k} HP ${DMG_TYPE_META[type].icon})`, type); };
+  const flash = (v) => { if (!kept) onDamageFlash(v); }, ouch = (k) => { if (!kept) playSfx(k); };
   const dynMobBufs = Object.fromEntries(DYN_MOB_KEYS.map((k) => [
     k,
     { n: 0, buf: device.createBuffer({ size: MAX_DYN_MOBS * 48, usage: BU.VERTEX | BU.COPY_DST }), data: new Float32Array(MAX_DYN_MOBS * 12) },
@@ -76,7 +80,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
   const line = (from, a, long, n, sz, run = 0) => { for (let k = 0; k < n; k++) { const s = (k + 1 - run) / n * long; motes.push({ x: from[0] + a.x * s, y: from[1] + a.y * s, z: from[2] + a.z * s, sz, mat: 20 }); } };
   function burst(m, px, py, pz, canAggro) {
     m.hp = 0; m.dead = true; m.gone = true; puffs.push({ x: m.x, y: m.y + 0.6, z: m.z, t: 0 }); playSfx('erupt', 1.5, [m.x, m.y + 0.5, m.z]);
-    const d = burstDmg(m.dmg, hypot(px - m.x, py - 0.9 - m.y, pz - m.z)); if (d > 0 && canAggro && !shelter(m, px, py, pz) && !barred(m.x, m.y + 0.8, m.z, px, py, pz)) { hit(round(d), m.atk, `${m.name} burst over you!`); onDamageFlash(1); }
+    const d = burstDmg(m.dmg, hypot(px - m.x, py - 0.9 - m.y, pz - m.z)); if (d > 0 && canAggro && !shelter(m, px, py, pz) && !barred(m.x, m.y + 0.8, m.z, px, py, pz)) { hit(round(d), m.atk, `${m.name} burst over you!`, m, { heavy: true }); flash(1); }
     for (const q of dynMobs) if (!q.dead && q !== m) { const e = burstDmg(m.dmg, hypot(q.x - m.x, q.y - m.y, q.z - m.z)) * BURST.friends; if (e <= 0) continue; if (q.special === 'bursts') q.fuse = min(q.fuse ?? 9, 0.2); else if ((q.hp -= e * (q.guard ?? 1)) <= 0) { q.hp = q.part ? 1 : 0; q.dead = !q.part; } }
   }
   function trick(m, dt, px, py, pz, canAggro, tNow) {
@@ -86,7 +90,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       if (did === 'winds') { m.swingT = m.swingDur = RAM.wind; playSfx('steam', 1.2, at); } else if (did === 'runs') playSfx('grind', 1.4, at);
       if (m.run?.left > 0 && did === 'hold') {
         const step = RAM.speed * dt, x = m.x, z = m.z, r = m.run; go(m, x + r.x * step, z + r.z * step); const by = m.stopped;
-        if (!r.hit && d < RAM.hits + m.r * 0.5 && abs(py - 1.7 - m.y) < 2.2 && canAggro) { r.hit = true; hit(round(m.dmg * RAM.hurt), m.atk, `${m.name} ran you down!`); onDamageFlash(1); playSfx('hurt'); }
+        if (!r.hit && d < RAM.hits + m.r * 0.5 && abs(py - 1.7 - m.y) < 2.2 && canAggro) { r.hit = true; hit(round(m.dmg * RAM.hurt), m.atk, `${m.name} ran you down!`, m, { heavy: true }); flash(1); ouch('hurt'); }
         if (crashed(m, m.x - x, m.z - z, step)) { if (by) onBatter(by, m.dmg * SIEGE * 2, m.atk, m.name); playSfx('hammer', 1.6, at); }
       }
       return true;
@@ -96,7 +100,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       if (did === 'aims') playSfx('glint', 1.1, at);
       if (did === 'fires') {
         const a = m.shone, far = hypot(px - from[0], py - from[1], pz - from[2]), wall = buildings().length ? between(buildings(), ...from, from[0] + a.x * min(far, RAY.long), from[1] + a.y * min(far, RAY.long), from[2] + a.z * min(far, RAY.long)) : null; m.swingT = m.swingDur = 0.32; playSfx('bolt', 1.4, from);
-        if (wall) onBatter(wall, m.dmg, m.atk, m.name); else if (canAggro && sees() && (onRay(from, a, eye) || onRay(from, a, [px, py - 1, pz]))) { hit(m.dmg, m.atk, `${m.name} burned you!`); onDamageFlash(1); playSfx('hurt'); }
+        if (wall) onBatter(wall, m.dmg, m.atk, m.name); else if (canAggro && sees() && (onRay(from, a, eye) || onRay(from, a, [px, py - 1, pz]))) { hit(m.dmg, m.atk, `${m.name} burned you!`, m, { heavy: true }); flash(1); ouch('hurt'); }
       } else { const a = m.aim, still = a.t <= RAY.locks; line(from, a, min(d + 2, RAY.long), still ? 34 : 26, still ? 0.1 : 0.055, still ? 0 : (tNow * 1.5) % 1); }
       return true;
     }
@@ -139,7 +143,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       steer: (x, z, s) => step(atan2((z ?? m.post[1]) - m.z, (x ?? m.post[0]) - m.x), min(s, m.speed * 1.15) * dt), leap: (s) => step(a.yaw, s) }, STALKER);
     m.yaw = TAU / 4 - a.yaw;
     if (did === 'growl') { playSfx(WAR[MOB_DEFS[m.mobId].fam] || 'growl', 1.3, [m.x, m.y + 1, m.z]); m.swingT = m.swingDur = STALKER.coil + STALKER.air; }
-    else if (did === 'hit') { hit(round(m.dmg * STALKER.hurt), m.atk, `${m.name} sprang on you!`); onDamageFlash(1); playSfx('hit'); }
+    else if (did === 'hit') { hit(round(m.dmg * STALKER.hurt), m.atk, `${m.name} sprang on you!`, m); flash(1); ouch('hit'); }
     else if (did === 'home') { m.amb = null; m.aggro = false; m.cowed = STALKER.shy; }
   }
 
@@ -283,7 +287,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       const all = dynMobs.filter((m) => m.clutch === id), live = all.filter((m) => !m.dead && m.hp > 0); g.lost = all.filter((m) => m.dead && m.hp <= 0); if (!live.length) { swarms.delete(id); continue; }
       const after = live.filter((m) => m.aggro && !(m.stun > 0) && !(m.foe && m.foeT > 0));
       if (canAggro && after.length) stepSwarm(g, after, time, { x: px, z: pz, lit, lures, rnd: Math.random, go, gone: (m) => { m.dead = true; m.left = true; },
-        bite: (m) => { if (abs(py - 1.7 - (m.y - m.hoverY)) > 2.2 || shelter(m, px, py, pz) || barred(m.x, m.y + 0.5, m.z, px, py - 0.3, pz)) return false; hit(m.dmg, m.atk, `${m.name}s swarm over you!`); onDamageFlash(0.6); playSfx('bite', 0.7, [m.x, m.y, m.z]); m.swingT = m.swingDur = 0.42; return true; } });
+        bite: (m) => { if (abs(py - 1.7 - (m.y - m.hoverY)) > 2.2 || shelter(m, px, py, pz) || barred(m.x, m.y + 0.5, m.z, px, py - 0.3, pz)) return false; hit(m.dmg, m.atk, `${m.name}s swarm over you!`, m); flash(0.6); playSfx('bite', 0.7, [m.x, m.y, m.z]); m.swingT = m.swingDur = 0.42; return true; } });
     }
 
     // 2) Update all living dynamic mobs & pack GPU instance buffers
@@ -295,6 +299,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         dynMobs.splice(i, 1); if (m.hp <= 0 && !m.gone) { bodies.push(layBody(m, MOB_DEFS[m.mobId]?.fam)); if (bodies.length > MAX_BODIES) bodies.shift(); } // those with life left have only gone away
         continue;
       }
+      if (m.reel > 0) m.reel = max(0, m.reel - time); if (m.wind > 0 && (m.stun > 0 || !m.aggro || !canAggro)) m.wind = 0; // put off its blow
       if (m.stun > 0) { m.stun = max(0, m.stun - time); m.atkT = max(m.atkT, 0.3); m.rangedCd = max(m.rangedCd || 0, 0.3); }
       const dt = m.stun > 0 ? 0 : time * paceOf(m); // for one chilled or shocked, time goes slowly
       const dxP = px - m.x, dzP = pz - m.z;
@@ -329,10 +334,10 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         const did = stepMoth(m, { dt, px, py, pz, dark, lit, canAggro, landH, lures, sfx: playSfx });
         if (did === 'gone') { m.nest.spawned = false; dynMobs.splice(i, 1); continue; }
         if (did === 'hit' && !shelter(m, px, py, pz) && !barred(m.x, m.y, m.z, px, py, pz)) {
-          hit(m.dmg, m.atk, `${m.name} swept down on you!`);
-          onDamageFlash(1.0); playSfx('hurt');
+          hit(m.dmg, m.atk, `${m.name} swept down on you!`, m);
+          flash(1.0); ouch('hurt');
         }
-      } else if (quarry(m, m.x, m.z, dt, 7)) { // turned on the animal that bit it (pets.js)
+      } else if (quarry(m, m.x, m.z, dt, 7)) { m.wind = 0; // turned on the animal that bit it (pets.js)
         const ex = m.foe.x - m.x, ez = m.foe.z - m.z, d = hypot(ex, ez) || 1, about = roundTo(m, m.foe.x, m.y + 0.8, m.foe.z, dt); if (!about) m.yaw = atan2(ex, ez);
         const shoots = m.role === 'ranged' && m.foeR && d > 4, wall = m.foeR && m.atkT <= 0 && shelter(m, m.foe.x, (m.foe.y ?? m.y) + 1.2, m.foe.z);
         if (shoots && d < m.atkRange * 0.8) { if (m.atkT <= 0 && !about && !wall) shootAt(m, m.foe, d); }
@@ -342,7 +347,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       } else if (style === 'buried' && !(m.stun > 0) && (() => { // under the ground, or on its way in or out
         const did = stepBuried(m, dt, { d: dP, x: px, z: pz, vx, vz, bold: canAggro && !barred(m.x, m.y + 1.2, m.z, px, py, pz), rnd: Math.random, go: (x, z) => go(m, m.x + x, m.z + z) }), at = [m.x, m.y + 0.5, m.z];
         if (did === 'rises') { playSfx(BURIED[m.mobId].bites ? 'hiss' : 'grind', 1.4, at); m.swingT = m.swingDur = LIE.rise + LIE.dart; } else if (did === 'digs') playSfx('rustle', 0.8, at);
-        else if (did === 'hit' && abs(py - 1.7 - m.y) < 2.5 && !shelter(m, px, py, pz)) { hit(round(m.dmg * LIE.hurt), m.atk, `${m.name} struck from the ground!`); onDamageFlash(1); playSfx('hit'); }
+        else if (did === 'hit' && abs(py - 1.7 - m.y) < 2.5 && !shelter(m, px, py, pz)) { hit(round(m.dmg * LIE.hurt), m.atk, `${m.name} struck from the ground!`, m); flash(1); ouch('hit'); }
         return did !== 'fight';
       })()) { // nothing else this step
       } else if (style === 'stalker' && m.aggro && !(m.stun > 0) && m.hp > m.maxHp * 0.5 && dP > 0.1) { stalk(m, dt, px, py, pz, dP, canAggro); // badly hurt, it fights as others do
@@ -408,7 +413,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             }
             m.atkT = m.cd;
           }
-        } else if (style === 'pack' && m.order?.go === 'round') { // it is another's turn
+        } else if (style === 'pack' && m.order?.go === 'round' && !(m.wind > 0)) { // it is another's turn
           const ex = m.order.x - m.x, ez = m.order.z - m.z, d = hypot(ex, ez) || 1;
           if (d > 0.6) go(m, m.x + ex / d * min(m.speed, 1.5 + d * 1.5) * dt, m.z + ez / d * min(m.speed, 1.5 + d * 1.5) * dt);
         } else {
@@ -432,7 +437,17 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
               m.rangedCd = 4.6 + Math.random() * 2.4;
             }
           }
-          if (dP > m.atkRange * 0.82) {
+          if (m.wind > 0) { // it has drawn back, and the blow falls whether you are still there or not
+            if (dP > m.atkRange * 0.6) go(m, m.x + nx * m.speed * BLOW.creep * dt, m.z + nz * m.speed * BLOW.creep * dt);
+            if (stepBlow(m, dt) === 'lands') {
+              m.landed = true;
+              if (dP <= m.atkRange * BLOW.reach && !shelter(m, px, py, pz) && !barred(m.x, m.y + 1.2, m.z, px, py - 0.3, pz)) {
+                if (m.special === 'slam') hit(round(m.dmg * 1.25), m.atk, `💥 ${m.name} ground-slam!`, m, { heavy: true });
+                else hit(m.dmg, m.atk, `${m.name} struck you!`, m);
+                flash(1.0); ouch('hit');
+              } else playSfx('swing', 0.8, [m.x, m.y + 1, m.z]);
+            }
+          } else if (dP > m.atkRange * 0.82) {
             const spdMul = (m.jumpY > 0 ? 1.75 : 1.0) * (m.sprintT > 0 ? 1.62 : 1.0);
             const flankW = (dP > 3.2 && dP < 15.0 && m.jumpY <= 0) ? 0.48 : 0.10;
             const mx = nx + tx * flankW, mz = nz + tz * flankW;
@@ -444,13 +459,8 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           } else if (m.atkT <= 0) {
             const wall = shelter(m, px, py, pz), shut = !wall && barred(m.x, m.y + 1.2, m.z, px, py - 0.3, pz);
             if (wall) bash(m, wall);
-            else if (!shut) {
-              if (m.special === 'slam') hit(round(m.dmg * 1.25), m.atk, `💥 ${m.name} ground-slam!`);
-              else hit(m.dmg, m.atk, `${m.name} struck you!`);
-              onDamageFlash(1.0); playSfx('hit');
-            }
-            m.atkT = m.cd;
-            if (!shut) m.swingT = m.swingDur = 0.42; m.landed = true;
+            else if (!shut) stepBlow(m, dt);
+            else { m.atkT = m.cd; m.landed = true; }
           }
         }
       }
@@ -481,7 +491,8 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         let q = qAxis(0, 1, 0, m.yaw);
         if (m.role === 'swoop') q = qMul(q, qMul(qAxis(0, 0, 1, m.bank), qAxis(1, 0, 0, m.tilt)));
         else if (m.creature && !m.hoverY) { const e = 0.8 * m.scale, k = UPRIGHT.has(m.mesh) ? 0.35 : 1, gx = (landH(m.x + e, m.z) - landH(m.x - e, m.z)) / (2 * e) * k, gz = (landH(m.x, m.z + e) - landH(m.x, m.z - e)) / (2 * e) * k, l = hypot(gx, 1, gz); q = qMul(qFromY(-gx / l, 1 / l, -gz / l), q); } // stands along the slope
-        const animCode = m.role === 'swoop' ? -2 - m.pose : (m.swingT || 0) > 0 ? -4 - min(0.98, 1 - m.swingT / (m.swingDur || 0.42)) : (moved ? -3.0 : -2.0);
+        if (m.reel > 0) q = qMul(q, qAxis(1, 0, 0, -lean(m)));
+        const animCode = m.role === 'swoop' ? -2 - m.pose : m.wind > 0 ? -4 - drawn(m) : (m.swingT || 0) > 0 ? -4 - min(0.98, 1 - m.swingT / (m.swingDur || 0.42)) : (moved ? -3.0 : -2.0);
         bSlot.data[o] = m.x; bSlot.data[o + 1] = m.y; bSlot.data[o + 2] = m.z; bSlot.data[o + 3] = m.scale * (m.swell || 1);
         bSlot.data[o + 4] = q[0]; bSlot.data[o + 5] = q[1]; bSlot.data[o + 6] = q[2]; bSlot.data[o + 7] = q[3];
         bSlot.data[o + 8] = m.creature ? 28 : m.mat; bSlot.data[o + 9] = m.creature ? m.cseed : m.seed; bSlot.data[o + 10] = m.mat === 21 || m.creature ? m.scale : 1; bSlot.data[o + 11] = animCode;
@@ -511,9 +522,9 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       const other = eb.by && inWay(eb); if (other) { onPet(other, eb.dmg, eb.by, eb.dmgType); enemyBolts.splice(i, 1); continue; }
       if (hypot(eb.x - px, eb.z - pz) < 1.15 && abs(eb.y - py) < 1.35) {
         if (canAggro) {
-          hit(eb.dmg, eb.dmgType, `Hit by ${eb.src || 'enemy bolt'}!`);
-          onDamageFlash(0.85);
-          playSfx('hit');
+          hit(eb.dmg, eb.dmgType, `Hit by ${eb.src || 'enemy bolt'}!`, { x: px - eb.vx, z: pz - eb.vz }, { by: eb.by });
+          flash(0.85);
+          ouch('hit');
         }
         enemyBolts.splice(i, 1);
       } else if (eb.life <= 0 || eb.y < landH(eb.x, eb.z) || barred(x0, y0, z0, eb.x, eb.y, eb.z)) {
