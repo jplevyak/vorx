@@ -244,6 +244,16 @@ export function playSfx(kind, loud = 1) {
   } else if (kind === 'chop') {
     tone('triangle', 175, 58, 0.11, 1.1);
     tone('square', 95, 42, 0.07, 0.35);
+  } else if (kind === 'creak') { // a trunk giving way
+    [0, 0.13, 0.24, 0.42, 0.5].forEach((d, i) => tone('sawtooth', 210 - i * 14 + Math.random() * 30, 120 - i * 8, 0.09 + 0.03 * i, 0.22, d));
+    tone('square', 78, 52, 0.5, 0.12, 0.2);
+  } else if (kind === 'timber') { // and coming down
+    const n = (AC.sampleRate * 0.9) | 0, b = new AudioBuffer({ length: n, sampleRate: AC.sampleRate }), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.min(1, i / 500) * Math.exp(-i / n * 6);
+    const s = new AudioBufferSourceNode(AC, { buffer: b }), f = new BiquadFilterNode(AC, { type: 'bandpass', frequency: 900, Q: 0.4 }), g = new GainNode(AC, { gain: 1.1 * v });
+    s.connect(f); f.connect(g); g.connect(OUT); s.start(now); // leaves and twigs
+    tone('sine', 88, 30, 0.42, 1.5);
+    tone('triangle', 130, 44, 0.2, 0.7, 0.02);
   } else if (kind === 'mine') {
     tone('triangle', 920, 420, 0.12, 0.7);
     tone('sine', 1650, 1180, 0.09, 0.45);

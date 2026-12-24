@@ -8,6 +8,7 @@ import { footing as landH } from '../world/water.js';
 import { roundRocks } from '../world/outcrops.js';
 import { upCliff } from '../world/relief.js';
 import { stepMoth } from './moth.js';
+import { MAX_BODIES, layBody, stepBody } from './bodies.js';
 import { ITEMS } from './items.js';
 import { SIEGE, between, stopAt } from './siege.js';
 import { quarry } from './pets.js';
@@ -31,6 +32,7 @@ export function walkTo(m, x, z) {
 export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {} }) {
   const dynMobs = [];
   const enemyBolts = [];
+  const bodies = []; // of those killed a moment ago (bodies.js)
   let dynMobSeq = 1;
   const hit = (amount, type, what) => player.takeDamage(amount, (n) => `${what} (-${n} HP ${DMG_TYPE_META[type].icon})`, type);
   const dynMobBufs = Object.fromEntries(DYN_MOB_KEYS.map((k) => [
@@ -156,7 +158,10 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     for (const k of DYN_MOB_KEYS) dynMobBufs[k].n = 0;
     for (let i = dynMobs.length - 1; i >= 0; i--) {
       const m = dynMobs[i];
-      if (m.dead) { dynMobs.splice(i, 1); continue; }
+      if (m.dead) {
+        dynMobs.splice(i, 1); if (m.hp <= 0) { bodies.push(layBody(m, MOB_DEFS[m.mobId]?.fam)); if (bodies.length > MAX_BODIES) bodies.shift(); } // those with life left have only gone away
+        continue;
+      }
       const dt = time * paceOf(m); // for one chilled or shocked, time goes slowly
       const dxP = px - m.x, dzP = pz - m.z;
       const dP = hypot(dxP, dzP);
@@ -315,6 +320,12 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         bSlot.n++;
       }
     }
+    for (let i = bodies.length - 1; i >= 0; i--) {
+      const b = bodies[i], { m } = b, at = stepBody(b, time, landH), slot = dynMobBufs[m.mesh];
+      if (!at) { bodies.splice(i, 1); continue; }
+      b.at = at; if (!slot || slot.n >= MAX_DYN_MOBS) continue;
+      slot.data.set([at.x, at.y, at.z, m.scale, ...at.q, m.creature ? 28 : m.mat, m.creature ? m.cseed : m.seed, m.mat === 21 || m.creature ? m.scale : 1, at.code], slot.n++ * 12);
+    }
     for (const k of DYN_MOB_KEYS) {
       if (dynMobBufs[k].n > 0) queue.writeBuffer(dynMobBufs[k].buf, 0, dynMobBufs[k].data.subarray(0, dynMobBufs[k].n * 12));
     }
@@ -342,6 +353,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
   return {
     dynMobs,
     enemyBolts,
+    bodies,
     dynMobBufs,
     spawnDynMob,
     spawnDevSpawner,

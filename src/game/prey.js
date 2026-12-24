@@ -21,6 +21,8 @@ const damage = (f) => PREY[f.kind].dmg * (f.kind === 'deer' && f.variant ? 1.75 
 
 export const newPrey = (f, x, y, z, yaw) => ({ state: 'shy', x, y, z, yaw, t: 2, wind: PREY[f.kind].wind, scared: 0, clock: f.sd * 9, side: f.sd > 0.5 ? 1 : -1, speed: 0, phase: 0, strike: 0, brave: 0, dash: 0, stuck: 0, landed: false });
 const bolt = (f, a, secs) => { a.scared = max(a.scared, secs); if (a.state !== 'turn' && a.state !== 'strike' && a.state !== 'spent') a.state = 'run'; };
+// the way an animal on its loop faces when it is at (x, z), also while it stands still
+export const loopYaw = (f, x, z) => { const k = f.kind === 'deer' ? 0.72 : f.kind === 'shoreCrab' ? 0.7 : 0.75, d = f.spd < 0 ? -1 : 1; return Math.atan2((x - f.ax) * k * d, -(z - f.az) / k * d); };
 export const alarm = (f, a) => bolt(f, a, 3.5); // another of its kind has taken fright
 // struck: it runs, or, if whoever did it is within arm's length, may round on them
 export function hurtPrey(f, a, near, rnd) {

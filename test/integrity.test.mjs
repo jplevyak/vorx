@@ -80,6 +80,9 @@ import { FRUITS, REGROW, TREE_SHAPES, canPick, createOrchard, fruitsAt } from '.
 import { meshFruit, meshFruitTree } from '../src/world/fruitMeshes.js';
 import { GROW, createPlanting, seedKind } from '../src/world/planting.js';
 import { makeLeafAtlas, LEAF_ATLAS, LEAF_STRIDE, CELLS } from '../src/world/foliage.js';
+import { loopYaw } from '../src/game/prey.js';
+import { MAX_FALLING, createFelling, fallWay, restAngle } from '../src/world/felling.js';
+import { CARCASS, DYING, carcassAt, carcassMatrix, layBody, layCarcass, stepBody } from '../src/game/bodies.js';
 
 describe('Item, recipe, building, and drop reference integrity', () => {
   const assertItemExists = (id, where) => {
@@ -2369,5 +2372,64 @@ describe('the screen settings', () => {
       r.btn[1].onclick(); r.btn[0].onclick(); assert.ok(!r.doc.fullscreenElement); assert.equal(r.btn[0].className, 'on');
     }
     const row = {}; initFullscreen(row, [{}, {}], { documentElement: {} }, {}).enter(); assert.ok(row.hidden, 'no button where it cannot be done');
+  });
+});
+
+describe('Trees that fall and the bodies of the dead', () => {
+  const nd = { id: 't', x: 10, y: 4, z: 0, h: 7, r: 0.6 }, inst = [10, 4, 0, 1, 0, 0, 0, 1, 14, 0.3, 0, 0];
+  const top = (o, h) => { const p = qRot([o[4], o[5], o[6], o[7]], 0, h, 0); return [o[0] + p[0], o[1] + p[1], o[2] + p[2]]; };
+  it('drops a tree away from whoever cut it, lets it lie, and is done with it', () => {
+    const c = {}, shown = [], log = [];
+    const f = createFelling({ ground: () => 4, blocked: () => false, show: (_, n, o) => shown.push(Float32Array.from(o)), gone: () => log.push('gone'), landed: (n, x) => log.push(x > 12 ? 'landed' : 'astray') });
+    f.fell(c, nd, inst, 7, 0);
+    let t = 0, hit = 0; while (f.live.length && t < 20) { f.update(1 / 60); t += 1 / 60; if (log.length === 1 && !hit) hit = t; }
+    assert.deepEqual(log, ['landed', 'gone']); assert.ok(hit > 1 && hit < 4, `down after ${hit}`); assert.ok(t < 8, `gone after ${t}`);
+    const far = shown.map((o) => top(o, 7)).reduce((a, b) => (b[0] > a[0] ? b : a));
+    assert.ok(far[0] > 16 && Math.abs(far[2]) < 0.01, `its top reached ${far}`);
+    for (const o of shown) { assert.ok(o.every(Number.isFinite)); assert.ok(Math.abs(Math.hypot(o[4], o[5], o[6], o[7]) - 1) < 1e-4); assert.ok(o[8] === 14); }
+  });
+  it('keeps falling the same way however the frames come', () => {
+    const run = (dt) => { let t = 0, hit = 0; const f = createFelling({ ground: () => 4, blocked: () => false, show() {}, gone() {}, landed: () => { hit = t; } }); f.fell({}, nd, inst, 7, 0); while (f.live.length) { t += dt; f.update(dt); } return hit; };
+    assert.ok(Math.abs(run(1 / 120) - run(1 / 20)) < 0.25);
+  });
+  it('turns aside from what is built, never towards you, and follows the slope', () => {
+    const [x] = fallWay(nd, 7, 0, (a, b, z) => Math.abs(z) < 1); assert.ok(x > 0 && x < 0.95);
+    assert.deepEqual(fallWay(nd, 7, 0, () => true).map(Math.round), [1, 0]);
+    const up = restAngle(nd, 1, 0, (a) => 4 + (a - 10) * 0.5), flat = restAngle(nd, 1, 0, () => 4), down = restAngle(nd, 1, 0, (a) => 4 - (a - 10) * 0.5);
+    assert.ok(up < flat && flat < Math.PI / 2 && down > Math.PI / 2 && down <= 2);
+  });
+  it('lets no more than a few fall at once, and forgets those whose land has gone', () => {
+    let gone = 0, here = true; const f = createFelling({ ground: () => 4, blocked: () => false, show() {}, gone: () => gone++, loaded: () => here });
+    for (let i = 0; i < MAX_FALLING + 3; i++) f.fell({}, nd, inst, 7, 0);
+    assert.equal(f.live.length, MAX_FALLING); assert.equal(gone, 3); here = false; f.update(0.1); assert.equal(f.live.length, 0); assert.equal(gone, 3);
+  });
+  it('lays every raider down on the ground, and takes it away', () => {
+    for (const [id, d] of Object.entries(MOB_DEFS)) {
+      const m = { mobId: id, mesh: d.mesh, scale: d.scale, x: 0, y: 5 + (d.hoverY || 0), z: 0, yaw: 1, strafeDir: 1 }, b = layBody(m, d.fam); let at, last, n = 0;
+      while ((at = stepBody(b, 1 / 30, () => 5)) && n < 400) { n++; last = at; assert.ok(at.code <= DYING && at.code > DYING - 1, id); assert.ok(at.q.every(Number.isFinite) && Number.isFinite(at.y), id); if (b.t > b.dur + 0.3 && b.t < b.dur + b.lie) assert.ok(at.y > 4.4 && at.y < 5 + 4 * d.scale, `${id} lies at ${at.y}`); }
+      assert.ok(n > 40 && n < 260, `${id} lasts ${n}`); assert.ok(last.y < 5 + 3 * d.scale);
+    }
+  });
+  it('knows which way an animal on its loop faces, moving or not', () => {
+    for (const [kind, k] of [['deer', 0.72], ['wolf', 0.75], ['shoreCrab', 0.7]]) for (const spd of [0.1, -0.1]) for (let ta = 0; ta < 6.3; ta += 0.7) {
+      const at = (a) => [5 + 9 * Math.cos(a), 3 + 9 * k * Math.sin(a)], [x, z] = at(ta), [x2, z2] = at(ta + spd * 0.01), d = loopYaw({ kind, ax: 5, az: 3, spd }, x, z) - Math.atan2(z2 - z, x2 - x);
+      assert.ok(Math.cos(d) > 0.9999, `${kind} ${ta}`);
+    }
+  });
+  it('knows how every wild animal falls, and turns it about where it stood', () => {
+    for (const kind of Object.keys(FAUNA)) assert.ok(CARCASS[kind], kind);
+    const c = layCarcass({ kind: 'deer', variant: 1, sz: 1.2, sd: 0.7 }, [50, 6, -20], 0.8), m0 = carcassMatrix(c, carcassAt(c)).m;
+    const put = (m, x, y, z) => [0, 1, 2].map((r) => m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r]);
+    assert.ok(Math.hypot(...put(m0, 51, 7, -20).map((v, i) => v - [51, 7, -20][i])) < 1e-3, 'nothing moves at first');
+    c.t = 1.5; const m = carcassMatrix(c, carcassAt(c)).m, back = put(m, 50, 7.2, -20); assert.ok(back[1] < 6.6 && back[1] > 5.9, `its back is at ${back[1]}`);
+    const hill = layCarcass({ kind: 'leopard', sz: 1, sd: 0.7 }, [0, 0, 0], 0, -1e9, (x, z) => 0.6 * x + 0.5 * z); hill.t = 1.5; const h = carcassMatrix(hill, carcassAt(hill)).m, base = put(h, 0, 0, 0);
+    const nose = put(h, 1, 0.6, 0).map((v, i) => v - base[i]), foot = put(h, 0, -1, 0).map((v, i) => v - base[i]);
+    assert.ok(Math.abs(nose[1] / Math.hypot(...nose) - 0.514) < 0.12, 'it keeps to the slope'); assert.ok(Math.abs(foot[1] - (0.6 * foot[0] + 0.5 * foot[2])) < 0.45, `legs along the ground: ${foot}`);
+    for (const land of [(x, z) => 0.6 * x + 0.5 * z, (x, z) => 0.8 * Math.abs(z), (x, z) => -0.8 * Math.abs(z)]) for (const kind of ['leopard', 'deer', 'coconutCrab']) for (const sd of [0.2, 0.7]) {
+      const b = layCarcass({ kind, sz: 1, sd }, [0, 0, 0], 0.4, -1e9, land); b.t = 1.5; const mid = put(carcassMatrix(b, carcassAt(b)).m, 0, kind === 'coconutCrab' ? 0.25 : 0.55, 0), over = mid[1] - land(mid[0], mid[2]);
+      assert.ok(over > 0.1 && over < 0.75, `${kind} lies ${over} above the ground`);
+    }
+    c.t = 60; assert.equal(carcassAt(c), null);
+    const s = layCarcass({ kind: 'reefShark', sz: 1, sd: 0.2 }, [0, -5, 0], 0, -6); s.t = 5; assert.ok(Math.abs(carcassAt(s).dy + 0.7) < 1e-6, 'it comes to rest on the sea floor');
   });
 });

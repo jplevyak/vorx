@@ -493,10 +493,11 @@ const CRCLOTH = array<vec3f, ${KINDS.length}>(${KINDS.map((k) => { const c = { g
 fn crBone(aux: f32, sp: u32) -> i32 { return CRBASE[sp] + i32(round(aux * 127.)) + 127; }
 fn crTurn(q: vec3f, ax: vec3f, a: f32) -> vec3f { let c = cos(a); let s = sin(a); return q * c + cross(ax, q) * s + ax * dot(ax, q) * (1. - c); }
 struct CP { p: vec3f, n: vec3f };
-// w: -2 standing, -3 going, -4 - p attacking (p from 0 to 1). Each bone turns about its joint, then its parent's, and so on up
+// w: -2 standing, -3 going, -4 - p attacking, -6 - p dying (p from 0 to 1): it stops, and its limbs give way. Each bone turns about its joint, then its parent's, and so on up
 fn creaturePose(p0: vec3f, n0: vec3f, aux: f32, sd: f32, w: f32) -> CP {
   let sp = min(u32(sd * 64.), ${KINDS.length - 1}u); let vr = fract(sd * 64.) * 6.283; let t = g.cam.w;
-  let moveA = clamp(-w - 2., 0., 1.); let atk = select(0., 1., w < -3.95); let ap = clamp(-w - 4., 0., 1.);
+  let gone = w < -5.95; let limp = select(0., ss(0., .8, -w - 6.), gone); let live = 1. - limp;
+  let moveA = select(clamp(-w - 2., 0., 1.), 0., gone); let atk = select(0., 1., w < -3.95 && !gone); let ap = clamp(-w - 4., 0., 1.);
   let ga = CRGAIT[sp]; let gp = t * ga.x + vr;
   let wind = ss(0., .3, ap) * (1. - ss(.3, .45, ap)); let strike = ss(.3, .45, ap) * (1. - ss(.7, 1., ap));
   let k0 = (strike - .5 * wind) * atk; let k1 = ss(0., .3, ap) * (1. - ss(.38, .48, ap)) * atk; let k2 = sin(ap * 3.14159) * atk;
@@ -505,8 +506,8 @@ fn creaturePose(p0: vec3f, n0: vec3f, aux: f32, sd: f32, w: f32) -> CP {
   for (var d = 0; d < 12; d++) {
     let r0 = CR[b * 4]; let r1 = CR[b * 4 + 1]; let r2 = CR[b * 4 + 2]; let r3 = CR[b * 4 + 3];
     let ph = gp + r2.x; let ka = select(select(select(k3, k2, r3.w < 2.5), k1, r3.w < 1.5), k0, r3.w < .5);
-    let spin = select(0., t * r3.z + vr * 3., r3.w > 3.5); // rotors, saws and rings turn on and on
-    let a = r2.w + moveA * (r2.y * sin(ph) + r2.z * max(0., -cos(ph))) + r3.y * sin(t * r3.z + r2.x + vr) + r3.x * ka * f32(r3.w < 3.5) + spin;
+    let spin = select(0., select(t * r3.z, 2. * limp, gone) + vr * 3., r3.w > 3.5); // rotors, saws and rings turn on and on
+    let a = r2.w + moveA * (r2.y * sin(ph) + r2.z * max(0., -cos(ph))) + limp * (r2.z * 1.1 + r2.y * .9 * sin(r2.x * 1.7 + vr)) + r3.y * live * sin(t * r3.z + r2.x + vr) + r3.x * ka * f32(r3.w < 3.5) + spin;
     if (abs(a) > 1e-4) { p = r0.xyz + crTurn(p - r0.xyz, r1.xyz, a); n = crTurn(n, r1.xyz, a); }
     if (r0.w < -.5) { break; }
     b = CRBASE[sp] + i32(r0.w);
@@ -1204,6 +1205,7 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
         emi = vec3f(.7, .15, 1.5) * mk * pul * (.4 + .8 * night); alb = mix(alb, vec3f(.5, .2, .8), mk);
       }
     }
+    emi *= 1. - ss(5.95, 6.6, -i.m.w); // the light goes out of the dead
   } else if (mat == 25) { // food plants (world/herbs.js): ao says which part
     let part = i32(i.ao * 10. + .5); let night = 1. - ss(.05, .5, g.skyH.w); gloss = .25; bump = .35;
     if (part == 0) { alb = mix(vec3f(.26, .44, .22), vec3f(.44, .58, .32), B.h) * (.85 + .3 * C.h); gloss = .16; } // cactus pad

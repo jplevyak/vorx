@@ -18,7 +18,7 @@ import { FRUITS, TREE_SHAPES, canPick, createOrchard } from './world/fruits.js';
 import { meshFruit, meshFruitTree } from './world/fruitMeshes.js';
 import { createPlanting, homeOf, seedKind } from './world/planting.js';
 import { FLOWER_MESHES, MAX_SHOWN, clearFlowers, createShow, meshFlower } from './world/flowers.js';
-import { NIP, PREY, alarm, hurtPrey, newPrey, noise, posePrey, preyDamage, stepPrey } from './game/prey.js';
+import { NIP, PREY, alarm, hurtPrey, loopYaw, newPrey, noise, posePrey, preyDamage, stepPrey } from './game/prey.js';
 import { FAR as SIGHT, GIANT, MAST, allMasts, ashore, berth, chestsNear, partNearest, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
 import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
 import { lightAt } from './world/sunlight.js';
@@ -55,6 +55,8 @@ import { createFlotsam, mapPiece, meshCrate, wayTo } from './world/flotsam.js';
 import { meshHand } from './world/hand.js';
 import { MAX_FIRES, createFires, flicker } from './world/fire.js';
 import { createBurning } from './world/burning.js';
+import { FALL_FAR, createFelling, reachOf } from './world/felling.js';
+import { CARCASS, MAX_CARCASSES, carcassAt, carcassMatrix, layCarcass, matMul, wreckFire } from './game/bodies.js';
 import { burnAux, cleanFire, createBlaze, refundPart } from './world/blaze.js';
 import { FIRE_FLOATS, SMOKE_PUFFS, SPARKS, W_FIRE } from './shaders/fire.js';
 import { LEAF_ATLAS, LEAF_HIGH, LEAF_STRIDE, makeLeafAtlas } from './world/foliage.js';
@@ -363,6 +365,8 @@ async function boot() {
     wolf: pWolf, leopard: pLeopard, deer: pDeer, rabbit: pRabbit, turkey: pTurkey, lizard: pLizard, shoreCrab: pShoreCrab, coconutCrab: pCoconut,
   };
   const unseen = (f) => !pipes.there(DRAWN_BY[f.kind]);
+  const mWipe = mod('@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i & 1u) * 4. - 1., f32(i >> 1u) * 4. - 1., 1., 1.); }');
+  const pWipe = pipes.need({ layout: 'auto', vertex: { module: mWipe, entryPoint: 'vs' }, primitive: { topology: 'triangle-list' }, depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'always' } }); // takes the shadows off a spot
   const pSolidSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid]);
   const pFolSh = shadowPipe(mSolid, 'vsFol', [vbFol, ibSolid], { layout: plFol, fsE: 'fsFolSh' });
   const pTerrSh = shadowPipe(mSolid, 'vs', [vbSolid, ibSolid], { cull: 'front' });
@@ -542,15 +546,23 @@ async function boot() {
   } });
   // trees struck by lightning
   let burning = null;
-  const TREE_BUF = { oaks: (c, v) => c.oaks[v]?.buf, pines: (c, v) => c.pines[v]?.buf, palms: (c) => c.palms.buf, fanPalms: (c) => c.fanPalms.buf, fruitTrees: (c, v) => c.fruitTrees[v]?.buf };
+  const TREE_LIST = { oaks: (c, v) => c.oaks[v], pines: (c, v) => c.pines[v], palms: (c) => c.palms, fanPalms: (c) => c.fanPalms, fruitTrees: (c, v) => c.fruitTrees[v] };
+  const setTree = (c, nd, at, vals) => { const t = TREE_LIST[nd.bufKind](c, nd.variant), i = (nd.finalIdx ?? nd.instIdx) * 12 + at; if (t?.buf) { t.data.set(vals, i); Q.writeBuffer(t.buf, i * 4, t.data, i, vals.length); } }; // some of its twelve numbers
   const startBurning = (saved) => createBurning({
     rain: (x, y, z) => { const w = weather.at(x, z); return isSnow(w, x, y, z) ? 0 : w.rain; },
-    paint: (c, nd, v) => { if (v % 2 > 0.12) dropClimbers(c, nd.id); const b = TREE_BUF[nd.bufKind](c, nd.variant); if (b && !nd.dead) Q.writeBuffer(b, (nd.finalIdx ?? nd.instIdx) * 48 + 44, new Float32Array([v])); },
+    paint: (c, nd, v) => { if (v % 2 > 0.12) dropClimbers(c, nd.id); if (!nd.dead) setTree(c, nd, 11, [v]); },
     crown: (c, nd) => { const [cell, o] = nd.capRefs[nd.capRefs.length - 1], a = c.propCol.cap[cell]; return [a[o + 3], a[o + 4], a[o + 5]]; },
   }, saved);
   burning = startBurning();
-  const startOrchard = (saved) => createOrchard((c, nd) => { const b = c.fruitTrees[nd.variant].buf; if (b && !nd.dead) Q.writeBuffer(b, nd.instIdx * 48 + 40, new Float32Array([+nd.ripe])); }, saved);
+  const startOrchard = (saved) => createOrchard((c, nd) => { if (!nd.dead) setTree(c, nd, 10, [+nd.ripe]); }, saved);
   let orchard = startOrchard(), orchardT = 0;
+  // trees that have just been cut through (felling.js)
+  const thud = (nd, x, z) => playSfx('timber', max(0, 1 - hypot(x - F[CX], z - F[CZ]) / FALL_FAR) * clamp(nd.h / 7, 0.35, 1.3));
+  const felling = createFelling({
+    ground: (x, z) => landH(x, z), blocked: (x, y, z) => buildingsD(buildings, x, y, z) > -0.3, loaded: (c) => chunks.get(c.key) === c, landed: thud,
+    show: (c, nd, inst) => { setTree(c, nd, 0, inst); patchShadow(nd.id, nd.x, nd.y, nd.z, reachOf(nd)); },
+    gone: (c, nd) => { setTree(c, nd, 0, ZERO_INST); patchShadow(nd.id, nd.x, nd.y, nd.z, reachOf(nd), true); },
+  });
   const reshade = (c) => { for (const s of shS) s.set.delete(c.key); }; // its shadows are drawn again over the old ones
   const startPlanting = (saved) => createPlanting({
     chunkAt: (x, z) => chunkAt(x, z), burnt: (id) => burning.marked(id),
@@ -559,15 +571,15 @@ async function boot() {
       if (t.n >= cap) { // a bigger buffer; the old one goes with the chunk
         const b = buf(new Float32Array((cap + 8) * 12), BU.VERTEX | BU.COPY_SRC);
         if (t.n) { const e = device.createCommandEncoder(); e.copyBufferToBuffer(t.buf, 0, b, 0, t.n * 48); Q.submit([e.finish()]); }
+        const d = new Float32Array((cap + 8) * 12); d.set(t.data); t.data = d;
         t.buf = b; c.bufs.push(b);
       }
-      Q.writeBuffer(t.buf, t.n * 48, new Float32Array(inst));
+      t.data.set(inst, t.n * 12); Q.writeBuffer(t.buf, t.n * 48, new Float32Array(inst));
       reshade(c);
       return t.n++;
     },
     resize: (c, nd, sc, bears) => {
-      const b = c.fruitTrees[nd.variant].buf;
-      Q.writeBuffer(b, nd.instIdx * 48 + 12, new Float32Array([sc])); Q.writeBuffer(b, nd.instIdx * 48 + 40, new Float32Array([+bears]));
+      setTree(c, nd, 3, [sc]); setTree(c, nd, 10, [+bears]);
       reshade(c);
     },
   }, saved);
@@ -743,7 +755,8 @@ async function boot() {
       torchAt.lz += (clamp(UB[77] * open - F[VZ] * 0.13, -1.1, 1.1) - torchAt.lz) * k;
       fires.add(torchAt.x, torchAt.y, torchAt.z, 0.036, 0.21, { seed: 4.2, lx: torchAt.lx, lz: torchAt.lz, open: 0.3, sound: 0.12, held: true });
     }
-    burning.update(dt);
+    burning.update(dt); felling.update(dt);
+    for (const b of combatAI.bodies) { const k = wreckFire(b), s = b.m.scale; if (b.at && k > 0.02) fires.add(b.at.x, b.at.y + 0.35 * s, b.at.z, 0.22 * s, 0.7 * s, { on: k * 0.8, seed: b.m.cseed * 97 % 10, smoke: 0.8 * k, sound: 0.3 * k, wild: true, top: 40 }); } // a machine burns out
     if ((orchardT += dt) > 1) { growTrees(orchardT); orchardT = 0; }
     burning.emit(fires, F[TIME], [UB[76], UB[77]], UB[63] * UB[99]);
     blaze.emit(fires, F[TIME], [UB[76], UB[77]], UB[63] * UB[99], [F[CX], F[CY], F[CZ]]);
@@ -1845,8 +1858,8 @@ async function boot() {
     c.big = inst(Wd.big, new Uint8Array(Wd.big.buf));
     c.bigF = inst(Wd.bigF, new Uint8Array(Wd.bigF.buf));
     c.small = inst(Wd.small, new Uint8Array(Wd.small.buf));
-    const list = (data, w) => ({ n: data.length / w, buf: data.length ? mk(data, BU.VERTEX) : null });
-    const crawlers = (data) => ({ ...list(data, 8), data }); // kept, to choose a mesh by distance (drawCrawlers, drawHerd)
+    const list = (data, w) => ({ n: data.length / w, data, buf: data.length ? mk(data, BU.VERTEX) : null });
+    const crawlers = (data) => list(data, 8); // their numbers are kept, to choose a mesh by distance (drawCrawlers, drawHerd)
     c.fish = crawlers(Wd.fish); c.mantas = list(Wd.mantas, 8); c.sharks = crawlers(Wd.sharks); c.whites = crawlers(Wd.whites);
     c.dolphins = crawlers(Wd.dolphins); c.tunas = crawlers(Wd.tunas);
     c.crawl = Wd.crawl.map(crawlers); c.barras = Wd.barras.map(crawlers); c.den = Wd.den.map(crawlers);
@@ -1854,7 +1867,7 @@ async function boot() {
     c.bubbles = list(Wd.bubbles, 8); c.palms = list(Wd.palms, 12);
     c.fanPalms = list(Wd.fanPalms || [], 12); c.ferns = list(Wd.ferns || [], 12);
     c.elephantEars = list(Wd.elephantEars || [], 12); c.fronds = Wd.fronds.map((f) => list(f, 12)); c.branches = Wd.branches.map((b) => list(b, 12));
-    c.herbs = Wd.herbs.map((h) => list(h, 12)); c.flowerHosts = Wd.flowerHosts; c.fruitTrees = Wd.fruitTrees.map((t) => ({ n: t.length / 12, buf: t.length ? mk(t, BU.VERTEX | BU.COPY_SRC) : null })); // copied from, when one is planted
+    c.herbs = Wd.herbs.map((h) => list(h, 12)); c.flowerHosts = Wd.flowerHosts; c.fruitTrees = Wd.fruitTrees.map((t) => ({ n: t.length / 12, data: t, buf: t.length ? mk(t, BU.VERTEX | BU.COPY_SRC) : null })); // copied from, when one is planted
     c.flowers = Wd.flowers.map((data) => {
       const n = data.length / 12, f = { n, data, live: new Uint8Array(n).fill(1), sizes: Float32Array.from({ length: n }, (_, i) => data[i * 12 + 3]) };
       if (n) clearFlowers(f, buildings);
@@ -1939,8 +1952,33 @@ async function boot() {
   shS[0].view = tShadow[0].createView(); shS[1].view = tShadow[1].createView();
   let shAct = 0, shPend = -1;
 
-  function bakeChunk(e, k, c) {
+  // a spot whose shadows have changed: wiped, and drawn again by the chunks that reach it, now or within the twentieth of a second
+  const patches = new Map();
+  function patchShadow(id, x, y, z, r, now = false) { const p = patches.get(id); if (p) { p.now ||= now; p.r = max(p.r, r); } else patches.set(id, { x, y, z, r, now }); }
+  let patchT = 0;
+  function patchShadows(e) {
+    if (!patches.size || (F[TIME] - patchT < 0.05 && F[TIME] >= patchT && ![...patches.values()].some((p) => p.now))) return;
+    patchT = F[TIME];
+    for (const p of patches.values()) for (const k of [shAct, shPend]) {
+      const s = shS[k]; if (!s || s.clear) continue;
+      const m = UBS[k], on = (i, x, y, z) => m[i] * x + m[i + 4] * y + m[i + 8] * z, w = p.r / 225;
+      const u = on(16, p.x, p.y, p.z) + m[28], v = on(17, p.x, p.y, p.z) + m[29], px = (t) => clamp(round((t * 0.5 + 0.5) * SHADOW), 0, SHADOW);
+      const x0 = px(u - w), x1 = px(u + w), y0 = px(-v - w), y1 = px(-v + w); if (x1 <= x0 || y1 <= y0) continue;
+      const rect = [x0, y0, x1 - x0, y1 - y0], h = CHK / 2 + 4;
+      const r = e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: s.view, depthLoadOp: 'load', depthStoreOp: 'store' } });
+      r.setPipeline(pWipe.gpu); r.setScissorRect(...rect); r.draw(3); r.end();
+      for (const c of chunks.values()) {
+        if (!s.set.has(c.key)) continue;
+        const cx = (c.ci + 0.5) * CHK, cz = (c.cj + 0.5) * CHK, reach = (i) => abs(m[i]) * h + abs(m[i + 4]) * 48 + abs(m[i + 8]) * h + w;
+        if (abs(on(16, cx, 28, cz) + m[28] - u) < reach(16) && abs(on(17, cx, 28, cz) + m[29] - v) < reach(17)) bakeChunk(e, k, c, rect);
+      }
+    }
+    patches.clear();
+  }
+
+  function bakeChunk(e, k, c, rect = null) {
     const r = e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: shS[k].view, depthLoadOp: 'load', depthStoreOp: 'store' } });
+    if (rect) r.setScissorRect(...rect);
     r.setBindGroup(0, bg0s[k]);
     if (c.nv) { r.setPipeline(pTerrSh.gpu); r.setVertexBuffer(0, c.vbT); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(c.ibT, 'uint32'); r.drawIndexed(c.nIdx, 1, 0, 0, c.nSolid); }
     r.setPipeline(pSolidSh.gpu); r.setVertexBuffer(0, vbMesh); r.setVertexBuffer(1, c.ibS); r.setIndexBuffer(ibMesh, 'uint32');
@@ -2238,7 +2276,7 @@ async function boot() {
 
     framePlaces();
     const e = device.createCommandEncoder();
-    updateShadow(e, blocking ? 1e9 : 3);
+    updateShadow(e, blocking ? 1e9 : 3); patchShadows(e);
     let tsSlot = null;
     if (hasTS) { for (let i = 0; i < qRead.length; i++) if (!qRead[i].busy) { tsSlot = qRead[i]; break; } }
     waterPass[0].timestampWrites = tsSlot ? tsBegin : undefined;
@@ -2249,7 +2287,7 @@ async function boot() {
     clouds.update(e, cloudFrame, weather, UB, 80);
     const wdt = min(F[TIME] - rainT, 0.1); rainT = F[TIME];
     raining = frameRain(e, wdt); striking = frameStorm(wdt); frameSound(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameFlotsam();
-    Q.writeBuffer(ubo, 0, UB);
+    Q.writeBuffer(ubo, 0, UB); frameCarcasses(wdt);
 
     flora.gather(vis.filter((c) => c.dist < 110 * 110), { x: cx, y: cy, z: cz, f: [fx, fy, fz], r: [rx, 0, rz], u: [ux, uy, uz], tx: TANH * asp, ty: TANH, det });
     if (flora.n) Q.writeBuffer(floraBuf, 0, flora.data, 0, flora.n * 12);
@@ -2365,6 +2403,7 @@ async function boot() {
       }
       r.setPipeline(pLeopard.gpu); for (const c of vis) if (c.leopards.n) { r.setVertexBuffer(1, c.leopards.buf); r.drawIndexed(LEOPARD.ib.length, c.leopards.n, LEOPARD.i0, LEOPARD.v0, 0); }
     }
+    drawCarcasses(r);
     r.setPipeline(pFish.gpu); for (const c of vis) drawHerd(r, c.fish, HERD.fish, 0.6, 6, true);
     r.setPipeline(pLeaf.gpu); for (const c of vis) if (c.big.n) { r.setVertexBuffer(0, c.big.buf); drawCells(r, c, c.big.start, c.big.lo, c.big.hi, 5, false, 18, 0, 24); }
     r.setPipeline(pLeaf5.gpu); for (const c of vis) if (c.big.n) { r.setVertexBuffer(0, c.big.buf); drawCells(r, c, c.big.start, c.big.lo, c.big.hi, 5, false, 10, 24, 58); }
@@ -2535,11 +2574,10 @@ async function boot() {
 
   // ---------------------------------------------------------------- prey (game/prey.js)
   let handTips = 3; // how many more times to say that fists are a poor way to hunt
-  const preyBuf = (ch, f) => (f.kind === 'rabbit' ? ch.rabbits : f.kind === 'turkey' ? ch.turkeys : ch.deer[f.variant])?.buf;
   function wake(f) { // from where it is on its loop, facing the way it was going
     if (f.ai) return f.ai;
-    const [x2, , z2] = faunaPos(f, F[TIME] + 0.2), [x, , z] = faunaPos(f, F[TIME]);
-    return (f.ai = newPrey(f, x, landH(x, z), z, atan2(z2 - z, x2 - x)));
+    const [x, , z] = faunaPos(f, F[TIME]);
+    return (f.ai = newPrey(f, x, landH(x, z), z, loopYaw(f, x, z)));
   }
   function scareHerd(ch, f) { for (const o of ch.fauna) if (o !== f && !o.dead && o.kind === f.kind) { const p = faunaPos(o, F[TIME]); if (hypot(p[0] - f.ai.x, p[2] - f.ai.z) < PREY[f.kind].herd) alarm(o, wake(o)); } }
   // an animal has been hit and lives: from a distance, or within its own reach
@@ -2568,7 +2606,7 @@ async function boot() {
       if (what === 'home' || (a.state === 'home' && hypot(a.x - e.px, a.z - e.pz) > 110)) { f.ai = null; PRED_INST.set([f.ax, 0, f.az, f.R, f.ph, f.spd, f.sz, f.sd]); } else posePrey(f, a, PRED_INST);
       if (what === 'fled') scareHerd(ch, f);
       if (what === 'hit') { player.takeDamage(round(preyDamage(f)), (n) => `${f.name} ${f.kind === 'deer' ? (f.variant ? 'gored' : 'kicked') : f.kind === 'turkey' ? 'pecked' : 'scratched'} you! (-${n} HP)`, f.variant && f.kind === 'deer' ? 'pierce' : FAUNA[f.kind].atk); playSfx('hurt'); }
-      const buf = preyBuf(ch, f); if (buf) Q.writeBuffer(buf, f.instIdx * 32, PRED_INST);
+      const list = herdOf(ch, f); if (list?.buf) { list.data.set(PRED_INST, f.instIdx * 8); Q.writeBuffer(list.buf, f.instIdx * 32, PRED_INST); }
     }
   }
 
@@ -3055,6 +3093,7 @@ async function boot() {
     return true;
   }
   function removeNodeFromChunk(ch, nd) {
+    if (nd.type === 'fauna' && nd.hp <= 0) layDown(ch, nd); // not one that was tamed
     nd.dead = true;
     if (nd.type === 'dynMob') return;
     if (nd.type === 'tree') dropClimbers(ch, nd.id);
@@ -3075,6 +3114,15 @@ async function boot() {
       if (gpuBuf) Q.writeBuffer(gpuBuf, nd.instIdx * 32, ZERO_ANIM);
       return;
     }
+    if (ch.propCol) {
+      for (const [cell, off] of nd.sphRefs) ch.propCol.sph[cell][off + 3] = 0;
+      for (const [cell, off] of nd.capRefs) ch.propCol.cap[cell][off + 6] = 0;
+    }
+    const tree = nd.type === 'tree' && nd.hp <= 0 && TREE_LIST[nd.bufKind]?.(ch, nd.variant);
+    if (tree?.buf && hypot(nd.x - F[CX], nd.z - F[CZ]) < FALL_FAR) {
+      const o = (nd.finalIdx ?? nd.instIdx) * 12, inst = tree.data.slice(o, o + 12); if (nd.bufKind === 'fruitTrees') inst[10] = 0; // its fruit is in the bag
+      felling.fell(ch, nd, inst, F[CX], F[CZ]); playSfx('creak'); return;
+    }
     let gpuBuf = null;
     if (nd.bufKind === 'palms') gpuBuf = ch.palms.buf;
     else if (nd.bufKind === 'fanPalms') gpuBuf = ch.fanPalms.buf;
@@ -3089,11 +3137,34 @@ async function boot() {
     else if (nd.bufKind === 'crystals') gpuBuf = ch.crystals.buf;
     else if (nd.bufKind === 'spawners') gpuBuf = ch.spawners?.[nd.variant]?.buf;
     else if (nd.bufKind === 'solid') gpuBuf = ch.ibS;
-    if (gpuBuf) Q.writeBuffer(gpuBuf, (nd.finalIdx ?? nd.instIdx) * 48, ZERO_INST);
-    if (ch.propCol) {
-      for (const [cell, off] of nd.sphRefs) ch.propCol.sph[cell][off + 3] = 0;
-      for (const [cell, off] of nd.capRefs) ch.propCol.cap[cell][off + 6] = 0;
+    if (gpuBuf) { Q.writeBuffer(gpuBuf, (nd.finalIdx ?? nd.instIdx) * 48, ZERO_INST); patchShadow(nd.id, nd.x, nd.y, nd.z, max(nd.h || 0, 2 * (nd.r || 1)) + 1, true); }
+  }
+
+  // ---- wild animals just killed (bodies.js): each drawn with numbers of its own, in which time stands still and the view is turned instead of the body
+  const carcasses = [], carcassBuf = device.createBuffer({ size: MAX_CARCASSES * 32, usage: BU.VERTEX | BU.COPY_DST }), carcassU = new Float32Array(UB.length);
+  const carcassSlot = Array.from({ length: MAX_CARCASSES }, () => { const u = device.createBuffer({ size: UB.byteLength, usage: BU.UNIFORM | BU.COPY_DST }); return { u, bg: [0, 1].map((k) => mkBG0(u, tShadow[k], tRain)) }; });
+  const herdOf = (ch, f) => (HUNTERS[f.kind] || REEFLIFE[f.kind] ? hunterList(ch, f) : f.kind === 'deer' ? ch.deer[f.variant] : ch[{ rabbit: 'rabbits', lizard: 'lizards', turkey: 'turkeys', shoreCrab: 'shoreCrabs', coconutCrab: 'coconutCrabs', wolf: 'wolves', leopard: 'leopards' }[f.kind]]);
+  const CARCASS_M = (c) => ({ rabbit: RABBIT, lizard: LIZARD_M, turkey: TURKEY_M[0], deer: DEER[c.variant], wolf: WOLF, leopard: LEOPARD, shoreCrab: CRAWL[0][0], coconutCrab: CRAWL[2][0], reefShark: SHARK, greatWhite: WHITE_M[0], barracuda: BARRA[0], chevron: BARRA[1], moray: DEN_M[0][0], octopus: DEN_M[1][0], cuttlefish: DEN_M[2][0] })[c.kind];
+  function layDown(ch, f) {
+    const list = herdOf(ch, f), C = CARCASS[f.kind]; if (!list?.buf || !C || unseen(f)) return;
+    const [x, y, z] = faunaPos(f, F[TIME]); if (hypot(x - F[CX], z - F[CZ]) > 90) return;
+    const yaw = f.ai?.yaw ?? loopYaw(f, x, z), used = new Set(carcasses.map((c) => c.slot));
+    if (carcasses.length >= MAX_CARCASSES) used.delete(carcasses.shift().slot);
+    const c = layCarcass(f, [x, C.sea ? y : landH(x, z), z], yaw, C.sea ? seabedUnder(x, y, z) ?? -1e9 : -1e9, C.sea ? null : (x, z) => { const h = landH(x, z); if (rockD(x, h + 0.05, z) <= 0) return h; let y = h; while (y < h + 2 && rockD(x, y, z) > 0) y += 0.1; return y; }); // rough rock stands a little above the lie of the land
+    c.slot = carcassSlot.findIndex((_, i) => !used.has(i)); c.time = F[TIME]; carcasses.push(c);
+    Q.writeBuffer(carcassBuf, c.slot * 32, list.data, f.instIdx * 8, 8);
+  }
+  function frameCarcasses(dt) {
+    for (let i = carcasses.length - 1; i >= 0; i--) {
+      const c = carcasses[i], at = carcassAt(c); c.t += dt; if (!at) { carcasses.splice(i, 1); continue; }
+      const { m, q } = carcassMatrix(c, at), U = carcassU; U.set(UB); matMul(UB, m, U);
+      U[35] = c.time; U.set(qRot([-q[0], -q[1], -q[2], q[3]], UB[48], UB[49], UB[50]), 48); // the sun, as the turned body sees it
+      Q.writeBuffer(carcassSlot[c.slot].u, 0, U);
     }
+  }
+  function drawCarcasses(r) {
+    for (const c of carcasses) { const M = CARCASS_M(c), s = carcassSlot[c.slot]; r.setPipeline(DRAWN_BY[c.kind].gpu); r.setBindGroup(0, s.bg[shAct]); r.setVertexBuffer(1, carcassBuf); r.drawIndexed(M.ib.length, 1, M.i0, M.v0, c.slot); }
+    if (carcasses.length) r.setBindGroup(0, bg0[shAct]);
   }
 
   function landFish(f) { // out of the school and into the bag
@@ -4899,7 +4970,7 @@ async function boot() {
                 PRED_INST[0] = f.ax; PRED_INST[1] = 0; PRED_INST[2] = f.az; PRED_INST[3] = f.R;
                 PRED_INST[4] = f.ph; PRED_INST[5] = f.spd; PRED_INST[6] = f.sz; PRED_INST[7] = f.sd;
                 Q.writeBuffer(gpuBuf, f.instIdx * 32, PRED_INST);
-                if (f.kind === 'coconutCrab') ch.coconutCrabs.data.set(PRED_INST, f.instIdx * 8);
+                herdOf(ch, f).data.set(PRED_INST, f.instIdx * 8);
               }
               continue;
             } else {
@@ -4925,8 +4996,8 @@ async function boot() {
               const want = ai.state === 'telegraph' || ai.state === 'lunge' ? 1 : ai.state === 'return' ? 0 : dPlayer < 9 ? 0.45 : 0.15;
               ai.rear += (want - ai.rear) * (1 - exp(-dt * 9));
               PRED_INST[1] = ai.walked; PRED_INST[5] = ai.rear;
-              ch.coconutCrabs.data.set(PRED_INST, f.instIdx * 8);
             }
+            herdOf(ch, f).data.set(PRED_INST, f.instIdx * 8);
             Q.writeBuffer(gpuBuf, f.instIdx * 32, PRED_INST);
           }
         }
