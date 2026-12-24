@@ -8,7 +8,7 @@ import { block, bolt, corrugated, gem, glyph, hoop, pipe, plate, rod, spin, turn
 
 export const MORTAR = -60 / 127, SLATE = -62 / 127, IRON = 0.95; // stone (16). Single blocks take -6 to -56, each a shade of its own
 export const tone = () => -(6 + floor(rnd() * 51)) / 127;
-export const BRONZE = 0.4, ROUGH = -0.12, DRY = -0.2, RUNE = -0.35, LEAF = -0.95, VEIL = 0.6, POTION = 0.7, GLOW = 1; // obsidian and heartwood (17)
+export const BRONZE = 0.4, ROUGH = -0.12, DRY = -0.2, RUNE = -0.35, LEAF = -0.95, FOLIAGE = -1, WILT = -0.87, BLIGHT = -0.82, VEIL = 0.6, POTION = 0.7, GLOW = 1; // obsidian and heartwood (17)
 export const PLATE = 0.1, STEEL = 0.31, COPPER = 0.5, CONCRETE = -0.12, DARK = -0.3, CELL = -0.38, CERAMIC = -0.42, AMBER = 0.85, SCREEN = 0.953, INLET = -0.9; // steel and alloy (18)
 const X = 0, Y = 1, Z = 2, SLOPE = 3, PITCH = 0.4534;
 const roofAt = (s, lift) => [1.56 - s * 1.52 + lift * 0.899, -1.54 + s * 3.12 + lift * 0.438]; // s: 0 at the ridge, 1 at the eave

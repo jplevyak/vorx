@@ -5,7 +5,7 @@ import { CHK, abs, floor, hypot, max, min } from '../engine/math.js';
 import { KINDS, citiesNear, cityParts, isBelow, turnQ } from './cities.js';
 import { CITY_KINDS, FINE, SEEN, meshCity } from './citymesh.js';
 
-const FAR = 3150, MAX = 900, HIGH = { base: 42, mid: 66, crown: 98, pylon: 8, cooler: 36, ladle: 23, furnace: 12, keep: 145, tower: 30, hall: 42, gate: 30, wall: 16, drain: 16, barrow: 26, obelisk: 13, chapel: 9, lining: 10, steps: 14, column: 10, pillar: 22, dwelling: 10, temple: 17, deadgate: 17, portal: 11, greatlamp: 8 };
+const FAR = 3150, MAX = 900, HIGH = { base: 42, mid: 66, crown: 98, pylon: 8, cooler: 36, ladle: 23, furnace: 12, keep: 145, tower: 30, hall: 42, gate: 30, wall: 16, drain: 16, barrow: 26, obelisk: 13, chapel: 9, lining: 10, steps: 14, column: 10, pillar: 22, dwelling: 10, temple: 17, deadgate: 17, portal: 11, greatlamp: 8, turf: 1, hedge: 11, gaphedge: 11, bower: 15, treehome: 27, longhall: 8, rootstair: 14, deck: 31, walk: 25, hearttree: 29, worldtree: 150, bloom: 2 };
 
 export function createCityDraw({ device, queue, BU, buf, onReady }) {
   const made = new Map(), queueUp = CITY_KINDS.flatMap((k) => [[k, 1], [k, 0]]); // the coarse ones first
@@ -13,10 +13,10 @@ export function createCityDraw({ device, queue, BU, buf, onReady }) {
   const runs = []; let near = [], at = [1e9, 0], still = null; // still: every part once, by chunk, for the shadows
   const lifts = new Map(); // how far up each set of bars is, 0 to 1
   const keyOf = (kind, far) => kind + (far ? '~' : '');
-  const put = (D, o, p, lift, s, yaw) => { const q = yaw === undefined ? turnQ(p.turn) : [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)]; D[o] = p.x; D[o + 1] = p.y + lift * (p.id === 'rubble' ? -8.7 : 8.6); D[o + 2] = p.z; D[o + 3] = 1; D[o + 4] = q[0]; D[o + 5] = q[1]; D[o + 6] = q[2]; D[o + 7] = q[3]; D[o + 8] = p.mat[0]; D[o + 9] = p.mat[1]; D[o + 10] = s; D[o + 11] = 0; };
+  const put = (D, o, p, lift, s, yaw) => { const q = yaw === undefined ? turnQ(p.turn) : [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)]; D[o] = p.x; D[o + 1] = p.y + lift * (p.id === 'rubble' || p.sinks ? -9.2 : 8.6); D[o + 2] = p.z; D[o + 3] = 1; D[o + 4] = q[0]; D[o + 5] = q[1]; D[o + 6] = q[2]; D[o + 7] = q[3]; D[o + 8] = p.mat[0]; D[o + 9] = p.mat[1]; D[o + 10] = s; D[o + 11] = 0; };
   function layShadows() {
     const by = new Map(), all = [];
-    for (const c of near) for (const p of cityParts(c)) if (!(p.up < 0) && p.kind !== 'slab' && p.kind !== 'pave' && p.kind !== 'beacon' && p.kind !== 'barrel') { const k = `${floor(p.x / CHK)},${floor(p.z / CHK)}`; if (!by.has(k)) by.set(k, []); by.get(k).push({ ...p, mat: c.mat }); }
+    for (const c of near) for (const p of cityParts(c)) if (!(p.up < 0) && p.kind !== 'slab' && p.kind !== 'pave' && p.kind !== 'turf' && p.kind !== 'bloom' && p.kind !== 'beacon' && p.kind !== 'barrel') { const k = `${floor(p.x / CHK)},${floor(p.z / CHK)}`; if (!by.has(k)) by.set(k, []); by.get(k).push({ ...p, mat: c.mat }); }
     const cast = new Map();
     for (const [k, l] of by) { l.sort((a, b) => (a.kind < b.kind ? -1 : 1)); cast.set(k, l.map((p) => { all.push(p); return [p.kind, p.id, all.length - 1]; })); }
     const D = new Float32Array(max(1, all.length) * 12); all.forEach((p, i) => put(D, i * 12, p, 0, 1));

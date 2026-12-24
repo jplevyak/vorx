@@ -57,7 +57,8 @@ export function batterGate(city, war, id, dmg) {
 }
 export const SPOILS = { gate: { steel_plate: 8, mech_frame: 2, copper_wire: 6 }, foundry: { steel_sheet: 8, tungsten_plate: 3 }, reactor: { uranium_rod: 3, copper_wire: 10 }, silo: { launch_core: 1, mech_frame: 2 },
   court: { prism_panel: 6, optic_chip: 2, silicon: 10 }, hall: { photonic_lattice: 2, optic_chip: 3 }, garden: { prism_panel: 6, mana_core: 1 }, observatory: { photonic_lattice: 4, optic_chip: 4 }, summit: { star_lens: 1, mana_core: 2 },
-  field: { obsidian_slab: 4, void_salt: 6 }, crypt: { obsidian_slab: 6, mana_core: 1 }, deep: { void_alloy: 3, mana_shard: 12 }, tombs: { void_alloy: 3, mana_core: 2 }, vault: { gate_keystone: 1, void_alloy: 2 } };
+  field: { obsidian_slab: 4, void_salt: 6 }, crypt: { obsidian_slab: 6, mana_core: 1 }, deep: { void_alloy: 3, mana_shard: 12 }, tombs: { void_alloy: 3, mana_core: 2 }, vault: { gate_keystone: 1, void_alloy: 2 },
+  market: { laminate: 4, spirit_dew: 4 }, weavers: { laminate: 6, resin: 10 }, choir: { spirit_dew: 6, mana_core: 1 }, nursery: { root_heart: 2, spirit_dew: 6, mana_core: 1 }, heart: { world_seed: 1, laminate: 4 } };
 export const FEED = { optic_chip: 2, copper_wire: 6 }; // what will light an eye without any light
 
 
@@ -128,6 +129,33 @@ export function stepKeeper(m, dt, alight) {
   m.locks ??= 0; if (m.bared > 0) m.bared = max(0, m.bared - dt); let did = null;
   if (!m.locked && m.locks < LOCKS.length && m.hp > 0 && m.hp <= m.maxHp * LOCKS[m.locks]) { m.locks++; m.locked = true; m.bared = 0; did = 'dark'; } else if (m.locked && alight >= KEEPER.needs) { m.locked = false; m.stun = KEEPER.stun; m.bared = KEEPER.stun + 2; did = 'bared'; }
   m.guard = m.locked ? 0.06 : m.bared > 0 ? 1.5 : 1; return did;
+}
+
+// ---------------------------------------------------------------- the blight on Elderbough. Living water keeps its virtue a minute out of the spring, and less with each blow you take. A tree that is healed heals who stands under it
+export const WATER = { lasts: 60, spills: 6, dew: 3 }, HEALED = { reach: 26, hp: 4 }, KNOT = 420, CORD = 260;
+export const BURNS_ROOT = { slash: 1.5, fire: 2, acid: 1.5, dark: 1.2, blunt: 0.8, ballistic: 0.7, pierce: 0.5, holy: 1.2, poison: 0.3, bleed: 0.8 };
+// a blow at a knot: { cut } once it is through, or { left }; null if there is nothing to cut
+export function cutKnot(war, id, dmg) { if (war.done.includes(id)) return null; war.hurt[id] = (war.hurt[id] || 0) + dmg; const left = KNOT - war.hurt[id]; if (left > 0) return { left }; delete war.hurt[id]; war.done.push(id); return { cut: true }; }
+// the choir: whoever fights near a singer is held up by the song. A blow stops its breath for a while, and near a healed tree nobody hears it. calm(m): is it near one?
+export const SONG = { reach: 14, hush: 4, keeps: 0.35 };
+export function chorus(list, dt, calm) {
+  const on = list.filter((m) => { if (m.special !== 'sings' || m.dead) return false; if (m.hp < (m.heardHp ?? m.hp)) m.hushT = SONG.hush; m.heardHp = m.hp; m.hushT = max(0, (m.hushT || 0) - dt); return !m.hushT && !(m.stun > 0) && m.aggro && !calm(m); });
+  for (const m of list) if (!m.dead && m.special !== 'burrows' && m.special !== 'sings' && m.mobId !== 'hollow_elder') { m.sung = on.some((s) => hypot(s.x - m.x, s.z - m.z) < SONG.reach); m.guard = m.sung ? SONG.keeps : 1; }
+  return on;
+}
+// a strangler goes under the ground and comes up at your feet. Fire, a blow that stuns, and the ground about a healed tree keep it up. d: how far off you are. 'grabs' as it comes up, 'under' as it goes down
+export const ROOTS = { grab: 2.6, up: 6, holds: 1.5 };
+export function burrow(m, d, dt, calm) {
+  const kept = calm || m.fx?.burn || m.fx?.fire || m.stun > 0; m.upT = max(0, (m.upT || 0) - dt); let did = null;
+  if (m.under) { if (kept) { m.under = false; m.upT = ROOTS.up; } else if (d < ROOTS.grab && m.aggro) { m.under = false; m.upT = ROOTS.up; m.atkT = 1.1; did = 'grabs'; } else m.atkT = max(m.atkT || 0, 0.3); } else if (!m.upT && !kept && d > 3.4) { m.under = true; did = 'under'; }
+  m.guard = m.under ? 0.1 : 1; return did;
+}
+// the Hollow Elder: twice he takes root, and the four cords he drinks through grow back; he mends until three of them are cut. grown: how many there are
+export const ELDER = { left: 1, stun: 5, mends: 0.008 };
+export function stepElder(m, dt, grown) {
+  m.locks ??= 0; if (m.bared > 0) m.bared = max(0, m.bared - dt); let did = null;
+  if (!m.locked && m.locks < LOCKS.length && m.hp > 0 && m.hp <= m.maxHp * LOCKS[m.locks]) { m.locks++; m.locked = true; m.bared = 0; did = 'roots'; } else if (m.locked && grown <= ELDER.left) { m.locked = false; m.stun = ELDER.stun; m.bared = ELDER.stun + 2; did = 'torn'; }
+  if (m.locked) m.hp = min(m.maxHp * (LOCKS[m.locks - 1] + 0.12), m.hp + m.maxHp * ELDER.mends * dt); m.guard = m.locked ? 0.06 : m.bared > 0 ? 1.5 : 1; return did;
 }
 
 // ---------------------------------------------------------------- a trooper behind its shield: it turns slowly, and lays itself open as it strikes

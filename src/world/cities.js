@@ -83,6 +83,24 @@ export const KINDS = {
   dwelling: { r: 8, solid: [[-5, 5, -1, 6, -4, 4], [-4, 3, 6, 10, -3, 3]] },
   temple: { r: 14, solid: [[-9, 9, -1, 11, -7, -6], [-9, 9, 11, 14, -7, 7], ...[-8, 8].flatMap((x) => [-2, 5.8].map((z) => [x - 1, x + 1, -1, 11, z - 1, z + 1])), [-4, -2.4, -1, 11, 5, 6.6], [2.4, 4, -1, 11, 5, 6.6]] },
   deadgate: { r: 11, solid: [[-9, -6, -1, 17, -1.5, 1.5], [6, 9, -1, 17, -1.5, 1.5], [-9, 9, 13, 17, -1.5, 1.5]] },
+  // the living city of the east: hedges for walls, houses in trees and walks from bough to bough, a heart-tree to each district and the world-tree over all
+  turf: { r: 17, solid: [] },
+  hedge: { r: 11, solid: [[-6, 6, -3, 10, -2, 2]] },
+  gaphedge: { r: 11, solid: [[-6, -1.6, -3, 10, -2, 2], [1.6, 6, -3, 10, -2, 2], [-1.6, 1.6, 2.7, 10, -2, 2]] },
+  bower: { r: 23, solid: [[-18, -5, -3, 11, -2.6, 2.6], [5, 18, -3, 11, -2.6, 2.6], [-5, 5, 9, 12, -2.6, 2.6]] },
+  treehome: { r: 14, solid: [[-2.6, 2.6, -1, 22, -2.6, 2.6]] },
+  longhall: { r: 14, solid: [[-9, 9, -1, 6.5, -5, 5]] },
+  stall: { r: 5, solid: [[-2.2, 2.2, -1, 1.1, -0.9, 0.9]] },
+  rootstair: { r: 17, solid: [[-2, 2, 0, 12, -12, 12, 1], [-2, 2, -1, 12, 11.8, 12.5]] },
+  deck: { r: 16, solid: [[-6, 6, 11.4, 12, -6, 6], [-1.7, 1.7, -1, 26, -1.7, 1.7]] },
+  walk: { r: 13, solid: [[-12.2, 12.2, 11.5, 12, -2, 2]] },
+  hearttree: { r: 24, solid: [[-2.8, 2.8, -1, 24, -2.8, 2.8]] },
+  knot: { r: 4, solid: [[-1.2, 1.2, -1, 2.1, -1.2, 1.2]] },
+  cord: { r: 5, solid: [[-0.9, 0.9, -1, 1.7, -0.9, 0.9]] },
+  spring: { r: 4, solid: [[-1.6, 1.6, -1, 1.2, -1.6, 1.6]] },
+  bloom: { r: 5, solid: [] },
+  // hollow, with one door
+  worldtree: { r: 100, solid: [[-30, -22, -3, 40, -30, 30], [22, 30, -3, 40, -30, 30], [-30, 30, -3, 40, -30, -22], [-30, -5, -3, 40, 22, 30], [5, 30, -3, 40, 22, 30], [-5, 5, 9, 40, 22, 30], [-30, 30, 28, 44, -30, 30], [-17, 17, 44, 112, -17, 17], ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => [a > 0 ? 15 : -22, a > 0 ? 22 : -15, -1, 28, b > 0 ? 15 : -22, b > 0 ? 22 : -15])] },
 };
 
 // the fortress of the north, its gate to the south, whence you come. A part: [kind, u east, v south, quarter turns, id]. Turned 0 its front (z) is to the south, 1 east, 2 north, 3 west
@@ -260,9 +278,55 @@ const RESTS = [
 const SEALS = { barrow: { name: 'The Barrow Door', hp: 2600, by: 'said-barrow' }, rubble: { name: 'The Choked Passage', hp: 900 }, names: { name: 'The Door of Names', hp: 3200, by: 'said-names' }, tombs: { name: 'The Kings’ Door', hp: 3200, by: 'said-tombs' }, vault: { name: 'The Vault Door', needs: ['deep', 'tombs'] } };
 // by: the eye that has to be lit
 const LIGHTS = { door: { name: 'The Glass Door', hp: 2600, by: 'eye1' }, lift1: { name: 'The Garden Lift', by: 'eye2' }, bridge: { name: 'The Bridge of Light', by: 'eye3' }, lift2: { name: 'The Observatory Lift', by: 'eye4' }, lift3: { name: 'The Summit Lift', by: 'eye5', needs: ['garden', 'observatory'] } };
+// the city of the east, its gate to the west. A district is healed by cutting the knots that choke its heart-tree and carrying living water to it (conquest.js)
+function elderbough() {
+  const P = [], put = (kind, u, v, turn = 0, id = null, up = 0, more = {}) => P.push({ kind, u, v, turn, id, up, ...more });
+  for (let i = -8; i <= 8; i++) for (let j = -8; j <= 8; j++) put('turf', i * 24, j * 24, (i * 3 + j * 5) & 3);
+  const gate = (id, u, v, turn) => { put('bower', u, v, turn); put('bars', u, v, turn, id, 0, { sinks: true }); };
+  for (let k = -15; k <= 15; k++) { const a = k * 12; put('hedge', a, -WALL, 2); put('hedge', a, WALL, 0); put('hedge', WALL, a, 1); if (abs(k) > 1) { put(a === 132 ? 'gaphedge' : 'hedge', -WALL, a, 3); put('hedge', -66, a, 3); } }
+  for (let a = -60; a <= 180; a += 12) if (abs(a - 12) > 12) for (const s of [-1, 1]) put('hedge', a, s * 66, s < 0 ? 2 : 0); for (let a = -60; a <= 60; a += 12) if (abs(a) > 12) put('hedge', 90, a, 1);
+  gate('gate', -WALL, 0, 3); gate('plaza', -66, 0, 3); gate('weavers', 12, -66, 2); gate('choir', 12, 66, 0); gate('nursery', 90, 0, 1);
+  put('worldtree', 12, 0, 3); put('bars', -14, 0, 3, 'heart', 0, { sinks: true }); put('desk', 31, 0, 3, 'heart-desk', 0, { ward: 'heart' });
+  [[0, -11], [0, 11], [24, -11], [24, 11]].forEach(([u, v], k) => put('cord', u, v, 0, `cord${k + 1}`, 0, { ward: 'heart' }));
+  // the walks: up from the market, over the hedge to the weavers' rows and on to the nursery; and over the other to the choir
+  for (const [u, v] of [[-96, -120], [-36, -120], [24, -120], [108, -120], [108, -36], [-96, 120], [-36, 120]]) put('deck', u, v, 0);
+  for (const u of [-78, -54, -18, 6, 42, 66, 90]) put('walk', u, -120, 0); for (const v of [-102, -78, -54]) put('walk', 108, v, 1); for (const u of [-78, -54]) put('walk', u, 120, 0);
+  put('rootstair', -96, -102, 2); put('rootstair', 24, -138, 0); put('rootstair', 126, -36, 3); put('rootstair', -96, 102, 0); put('rootstair', -36, 138, 2);
+  // heart-trees, their knots, a bed under each, and the springs: none in the nursery, where the ground is dead
+  const heart = (ward, u, v, turn, knots, [a, b, t]) => { put('hearttree', u, v, turn, `${ward}-desk`, 0, { ward }); knots.forEach(([x, z], k) => put('knot', x, z, k & 3, `${ward}-knot${k + 1}`, 0, { ward })); put('bunk', a, b, t, `${ward}-bunk`, 0, { ward }); };
+  heart('market', -126, -52, 0, [[-138, -34], [-108, -38]], [-134, -58, 0]); heart('weavers', 122, -150, 0, [[96, -158], [140, -92], [60, -92]], [130, -158, 0]);
+  heart('choir', 112, 130, 2, [[84, 156], [142, 104], [44, 100]], [104, 138, 2]); heart('nursery', 154, 34, 3, [[136, 12], [168, -14], [118, 44]], [164, 42, 3]);
+  put('spring', -126, 92, 0, 'spring1', 0); put('spring', -38, -92, 0, 'spring2', 0); put('spring', -30, 98, 0, 'spring3', 0); put('spring', 64, 40, 0, 'spring4', 0);
+  // lamps down the two avenues and in the lanes, and stalls in the market
+  const lamp = (ward, l) => l.forEach(([u, v]) => put('lamp', u, v, 0, null, 0, { ward }));
+  lamp('market', [[-170, 9], [-170, -9], [-140, 9], [-140, -9], [-108, 9], [-108, -9], [-82, 9], [-82, -9], [-112, -56], [-140, 80], [-84, -90], [-84, 90], [-160, 128]]);
+  lamp('weavers', [[3, -84], [21, -84], [3, -104], [21, -104], [108, -140], [136, -140], [-50, -86], [66, -106]]); lamp('choir', [[3, 84], [21, 84], [3, 110], [21, 110], [98, 122], [126, 122], [-44, 88], [60, 112]]);
+  lamp('nursery', [[104, 9], [104, -9], [130, 9], [130, -9], [144, 24], [164, 24], [170, -40]]); lamp('heart', [[-28, 10], [-28, -10], [-50, 10], [-50, -10], [54, 48], [70, -30], [74, 9]]);
+  for (const v of [-24, 24]) for (const u of [-160, -148, -102, -90]) put('stall', u, v, v < 0 ? 0 : 2); for (const [u, v, t] of [[-150, 60, 1], [-150, 72, 1], [-104, 66, 3], [-104, 78, 3]]) put('stall', u, v, t);
+  // and wherever there is room, houses: in the trees, and long halls among them
+  const REACH = { turf: 0, hedge: 6, gaphedge: 7, bower: 18, worldtree: 36, treehome: 9, longhall: 11, stall: 4, rootstair: 12, deck: 7, walk: 10, hearttree: 14, knot: 6, spring: 7, bunk: 4, lamp: 2, cord: 0, bars: 0, desk: 0, bloom: 0 };
+  const lane = (u, v) => (abs(v) < 12 && abs(u - 12) > 20) || (abs(u - 12) < 12 && abs(v) > 30), room = (u, v, r) => max(abs(u), abs(v)) < 176 && !lane(u, v) && P.every((p) => !REACH[p.kind] || max(abs(p.u - u), abs(p.v - v)) > REACH[p.kind] + r);
+  for (let i = -7; i <= 7; i++) for (let j = -7; j <= 7; j++) { const h = (k) => hash2u(i * 3 + k, j * 5 - k, 7717), u = floor(i * 23 + (h(0) - 0.5) * 10), v = floor(j * 23 + (h(1) - 0.5) * 10), hall = h(2) < 0.3; if (room(u, v, hall ? 9 : 5)) put(hall ? 'longhall' : 'treehome', u, v, floor(h(3) * 4)); }
+  for (let i = -11; i <= 11; i++) for (let j = -11; j <= 11; j++) { const h = (k) => hash2u(i * 7 + k, j * 11 - k, 7719), u = floor(i * 15 + (h(0) - 0.5) * 9), v = floor(j * 15 + (h(1) - 0.5) * 9); if (h(2) < 0.6 && room(u, v, 2)) put('bloom', u, v, floor(h(3) * 4)); }
+  return P;
+}
+const GROVES = [
+  { id: 'market', name: 'The Root Market', opens: 'plaza', desk: 'market-desk', bunk: 'market-bunk', jobs: ['market-knot1', 'market-knot2'], spring: 'spring1',
+    guard: men([['m1', 'briar_brute', -112, -66, 1, 'The Toll-Keeper'], ['m2', 'blight_singer', -122, -38], ['m3', 'rootling', -150, 6], ['m4', 'rootling', -146, -8], ['m5', 'bramble_lynx', -110, 30], ['m6', 'spore_spitter', -92, 44], ['m7', 'root_strangler', -128, 80], ['m8', 'bramble_lynx', -160, 104], ['m9', 'spore_spitter', -100, 2]]) },
+  { id: 'weavers', name: 'The Weavers’ Rows', desk: 'weavers-desk', bunk: 'weavers-bunk', jobs: ['weavers-knot1', 'weavers-knot2', 'weavers-knot3'], remakes: 35, spring: 'spring2',
+    guard: men([['w1', 'briar_warden', 112, -140, 1, 'The Loom-Warden'], ['w2', 'root_strangler', 12, -96], ['w3', 'root_strangler', 82, -106], ['w4', 'blight_singer', 54, -98], ['w5', 'bramble_lynx', 40, -106], ['w6', 'bramble_lynx', 140, -108], ['w7', 'rootling', -20, -100], ['w8', 'spore_spitter', 146, -86]]) },
+  { id: 'choir', name: 'The Choir Court', desk: 'choir-desk', bunk: 'choir-bunk', jobs: ['choir-knot1', 'choir-knot2', 'choir-knot3'], remakes: 35, spring: 'spring3',
+    guard: men([['c1', 'blight_singer', 108, 118, 2, 'The First Voice'], ['c2', 'blight_singer', 80, 142], ['c3', 'blight_singer', 128, 112], ['c4', 'briar_brute', 98, 118], ['c5', 'briar_brute', 40, 112], ['c6', 'choir_bloom', 12, 94], ['c7', 'briar_brute', 126, 142], ['c8', 'spore_spitter', 146, 90]]) },
+  { id: 'nursery', name: 'The High Nursery', desk: 'nursery-desk', bunk: 'nursery-bunk', jobs: ['nursery-knot1', 'nursery-knot2', 'nursery-knot3'], remakes: 35, spring: 'spring4',
+    guard: men([['n1', 'briar_warden', 144, 26, 2, 'The Withered Nurse'], ['n2', 'root_strangler', 110, 0], ['n3', 'root_strangler', 130, 30], ['n4', 'root_strangler', 160, 6], ['n5', 'blight_singer', 170, 22], ['n6', 'bramble_lynx', 160, -30], ['n7', 'choir_bloom', 128, -14]]) },
+  { id: 'heart', name: 'The Heart of the World-Tree', desk: 'heart-desk', guard: men([['elder', 'hollow_elder', 18, 0], ['e1', 'root_strangler', 4, -9], ['e2', 'root_strangler', 4, 9]]) },
+];
+// asks: what a hedge will part for: living water in your hands, or an offering of the dew it is made from
+const THORNS = { gate: { name: 'The Hedge Gate', hp: 2400, asks: true }, plaza: { name: 'The Thorns of the Court', hp: 2600, asks: true }, weavers: { name: 'The Weavers’ Thorns', hp: 2600, asks: true }, choir: { name: 'The Choir’s Thorns', hp: 2600, asks: true }, nursery: { name: 'The Nursery Thorns', hp: 2600, asks: true }, heart: { name: 'The Bark Door', needs: ['weavers', 'choir', 'nursery'] } };
 const MADE = { north: { name: 'Ironhold', title: 'Capital of the Iron Dominion', way: [0, -1], mat: [18, 0.42], plan: ironhold, wards: WARDS, gates: GATES, prize: { item: 'launch_core', piece: 'booster', cap: 'north', last: 'silo' } },
   south: { name: 'Meridian', title: 'Capital of the Solaris Lattice', way: [0, 1], mat: [18, 0.88], plan: meridian, wards: TIERS, gates: LIGHTS, prize: { item: 'star_lens', piece: 'stardrive', cap: 'south', last: 'summit' } },
-  west: { name: 'Gravendeep', title: 'Capital of the Obsidian Conclave', way: [-1, 0], mat: [17, 0.42], plan: gravendeep, wards: RESTS, gates: SEALS, delved: DELVED, rise: [12, 39, 34, 34], prize: { item: 'gate_keystone', piece: 'plan_gate', cap: 'west', last: 'vault' } } };
+  west: { name: 'Gravendeep', title: 'Capital of the Obsidian Conclave', way: [-1, 0], mat: [17, 0.42], plan: gravendeep, wards: RESTS, gates: SEALS, delved: DELVED, rise: [12, 39, 34, 34], prize: { item: 'gate_keystone', piece: 'plan_gate', cap: 'west', last: 'vault' } },
+  east: { name: 'Elderbough', title: 'Capital of the Verdant Communion', way: [1, 0], mat: [17, 0.88], plan: elderbough, wards: GROVES, gates: THORNS, prize: { item: 'world_seed', piece: 'planar_altar', cap: 'east', last: 'heart' } } };
 
 // the levellest dry ground well inland, near the middle of that people's third ring, with nothing else standing there
 export function seat(civ) {
@@ -283,7 +347,7 @@ export function seat(civ) {
   return null;
 }
 // what seat() finds, kept here because it takes a tenth of a second and would be asked for in the middle of a walk (a test holds the two together)
-const SEATS = { north: { x: 2555, z: -21348, y: 20 }, south: { x: -5124, z: 20691, y: 15.354135362623653 }, west: { x: -22187, z: 3450, y: 34 } };
+const SEATS = { north: { x: 2555, z: -21348, y: 20 }, south: { x: -5124, z: 20691, y: 15.354135362623653 }, west: { x: -22187, z: 3450, y: 34 }, east: { x: 22647, z: 3555, y: 8.396249443995417 } };
 const built = new Map();
 export function cityOf(civ) {
   if (built.has(civ)) return built.get(civ);
@@ -395,7 +459,7 @@ export function cityStep(c, m, ox, oz, r, open) {
   }
   m.x = ox; m.z = oz; m.round = -side;
 }
-const ROOMS = { command: [-10.3, 10.3, -7.3, 7.3, 5.4], drain: [-1.5, 1.5, -4, 4, 2.6], gate: [-5, 5, -8, 8, 9], keep: [-24, 24, -24, 30, 30], base: [-44, 44, -44, 48, 24], mid: [-24, 24, -26, 24, 50, 34], barrow: [-6, 6, -24, 24, 9], chapel: [-10.3, 10.3, -7.3, 7.3, 5.4] };
+const ROOMS = { command: [-10.3, 10.3, -7.3, 7.3, 5.4], drain: [-1.5, 1.5, -4, 4, 2.6], gate: [-5, 5, -8, 8, 9], keep: [-24, 24, -24, 30, 30], base: [-44, 44, -44, 48, 24], mid: [-24, 24, -26, 24, 50, 34], barrow: [-6, 6, -24, 24, 9], chapel: [-10.3, 10.3, -7.3, 7.3, 5.4], worldtree: [-22, 22, -22, 30, 28] };
 // under a roof there?
 export function cityRoof(c, x, y, z) {
   if (isBelow(c, x, y + 1, z) && y < c.y - 5) return true;

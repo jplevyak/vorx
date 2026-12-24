@@ -2797,3 +2797,52 @@ describe('the capital of the west, under the ground', async () => {
     m.hp = 300; assert.equal(W.stepKeeper(m, 0.1, 4), 'dark'); assert.equal(W.stepKeeper(m, 0.1, 4), 'bared'); assert.equal(W.stepKeeper(m, 0.1, 4), null); assert.equal(PIECE_MAP.plan_gate.cost.gate_keystone, 1);
   });
 });
+
+describe('the capital of the east, in its trees', async () => {
+  const C = await import('../src/world/cities.js'), W = await import('../src/game/conquest.js'), T = await import('../src/world/terrain.js'), M = await import('../src/world/citymesh.js'), { MOB_DEFS } = await import('../src/game/encounters.js'), { ITEMS } = await import('../src/game/items.js'), { creatureSeed, KINDS } = await import('../src/world/creatures.js');
+  const c = C.cityOf('east'), P = C.cityParts(c), shut = () => false, every = () => true, D = (u, y, v, open = shut) => C.cityD(c, c.x + u, c.y + y, c.z + v, open);
+  const flood = (u0, v0, up, open) => {
+    const S = 0.5, N = 900, at = (k) => (k - N / 2) * S, id = (u, v) => Math.round(u / S + N / 2) * N + Math.round(v / S + N / 2), seen = new Uint8Array(N * N), todo = [id(u0, v0)]; seen[todo[0]] = 1;
+    while (todo.length) { const k = todo.pop(), i = Math.floor(k / N), j = k % N; for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) { const q = a * N + b; if (a < 1 || b < 1 || a >= N - 1 || b >= N - 1 || seen[q]) continue; seen[q] = 1; if (D(at(a), up + 0.9, at(b), open) < -0.4 && (up < 1 || D(at(a), up - 0.2, at(b), open) > -0.01)) todo.push(q); else seen[q] = 2; } }
+    return (u, v) => seen[id(u, v)] === 1;
+  };
+  const by = (F, p, r = 3.5) => [[0, r], [r, 0], [0, -r], [-r, 0]].some(([a, b]) => F(p.u + a, p.v + b));
+  it('stands on dry, level land in the third ring', () => {
+    assert.deepEqual(C.seat('east'), { x: c.x, z: c.z, y: c.y }); const at = T.cardinalAt(c.x, c.z); assert.ok(at.ring === 3 && at.dominant === 'east'); for (let u = -200; u <= 200; u += 50) assert.equal(T.landH(c.x + u, c.z - u), c.y);
+  });
+  it('is shut off by hedges, but for a gap, and its quarters from one another, but for the boughs', () => {
+    const all = flood(-160, 0, 0, every), market = flood(-160, 0, 0, shut), out = flood(-215, 0, 0, shut), high = flood(-91, -120, 12, shut), low = flood(-91, 120, 12, shut);
+    assert.ok(out(-160, 0), 'the gap'); for (const [u, v] of [[-40, 0], [12, -90], [12, 90], [104, 4], [12, 0]]) assert.ok(all(u, v) && !market(u, v), `${u}, ${v}`); assert.ok(high(24, -115) && high(108, -31) && low(-36, 115));
+    for (const w of c.wards) for (const g of w.guard) assert.ok(all(g.u, g.v), `${g.id} of ${w.id} stands in a wall`); for (const p of P) if (p.id && p.kind !== 'bars') assert.ok(by(all, p), `${p.id} cannot be reached`);
+    for (const p of P) if (p.kind === 'treehome' || p.kind === 'longhall') assert.ok(by(all, p, 11), 'a house walled in');
+  });
+  it('has stairs up to its boughs, with no step too high', () => {
+    const top = (x, z, y) => { while (C.cityD(c, x, y, z, every) <= 0 && y > c.y - 2) y -= 0.05; return y - c.y; };
+    for (const p of P.filter((q) => q.kind === 'rootstair')) { let last = 0; for (let z = -13; z <= 14; z += 0.25) { const [x, y] = C.outOf(p, 0, z), h = top(x, y, c.y + 14); assert.ok(Math.abs(h - last) < 0.6, `${h - last} at ${z}`); last = h; } assert.ok(Math.abs(last - 12) < 0.2); }
+  });
+  it('has in each quarter all it takes to heal it, before the water goes flat', () => {
+    for (const w of c.wards.filter((q) => q.spring)) {
+      const F = flood(C.partOf(c, w.desk).u + 5, C.partOf(c, w.desk).v, 0, (id) => ['market', 'heart'].includes(w.id) ? false : id === 'nursery'), S = C.partOf(c, w.spring), H = C.partOf(c, w.desk); assert.equal(H.kind, 'hearttree'); assert.ok(by(F, S), `${w.id} has no spring within reach`); assert.ok(Math.hypot(S.u - H.u, S.v - H.v) < W.WATER.lasts * 4.4 * 0.75, w.id); for (const k of w.jobs) assert.ok(C.partOf(c, k).kind === 'knot' && by(F, C.partOf(c, k)), k);
+    }
+    for (const w of c.wards) { for (const g of w.guard) assert.ok(MOB_DEFS[g.mob], g.mob); for (const id of [w.desk, w.bunk, ...(w.jobs || [])].filter(Boolean)) assert.equal(C.partOf(c, id)?.ward, w.id); for (const id of Object.keys(W.SPOILS[w.id])) assert.ok(ITEMS[id], id); }
+  });
+  it('is made of parts that all have a mesh, well and sick', () => {
+    for (const p of P) assert.ok(C.KINDS[p.kind], p.kind); for (const k of ['turf', 'hedge', 'gaphedge', 'bower', 'thorns', 'barkdoor', 'treehome', 'treehome_sick', 'longhall', 'longhall_sick', 'stall', 'rootstair', 'deck', 'walk', 'hearttree', 'hearttree_well', 'knot', 'knot_cut', 'cord', 'cord_grown', 'spring', 'bloom', 'worldtree', 'glowpod', 'glowpod_dim', 'mossbed', 'seedbed', 'seedbed_full']) for (const far of [false, true]) { const b = M.meshCity(k, far).build(), f = new Float32Array(b.vb); assert.ok(b.nv > 0, k); for (let i = 0; i < b.nv * 4; i++) if (i % 4 !== 3) assert.ok(Number.isFinite(f[i]), k); }
+  });
+  it('gives way to an edge or to fire, and opens the heart when the three quarters are healed', () => {
+    const w = W.freshWar(); assert.ok(W.BURNS_ROOT.fire > W.BURNS_ROOT.slash && W.BURNS_ROOT.slash > W.BURNS_ROOT.pierce); assert.ok(W.cutKnot(w, 'market-knot1', 100).left === W.KNOT - 100 && W.undone(w, W.wardOf(c, 'market')).length === 2); assert.ok(W.cutKnot(w, 'market-knot1', 1e3).cut && W.cutKnot(w, 'market-knot1', 1) === null && W.undone(w, W.wardOf(c, 'market')).length === 1); assert.deepEqual(w.hurt, {});
+    assert.ok(!W.isOpen(c, w, 'plaza')); w.won.push('market'); assert.ok(W.isOpen(c, w, 'plaza') && W.batterGate(c, w, 'heart', 1e5) === null); w.won.push('weavers', 'choir'); assert.ok(!W.isOpen(c, w, 'heart')); w.won.push('nursery'); assert.ok(W.isOpen(c, w, 'heart')); assert.deepEqual(W.readWars(JSON.parse(JSON.stringify({ east: w }))).east, w);
+  });
+  it('has singers that hold up those about them, until struck or drowned out', () => {
+    const s = { special: 'sings', x: 0, z: 0, hp: 50, aggro: true }, a = { special: '', x: 5, z: 0, hp: 9 }, b = { special: '', x: 40, z: 0, hp: 9 }, no = () => false; assert.equal(W.chorus([s, a, b], 0.1, no).length, 1); assert.ok(a.guard < 0.5 && b.guard === 1 && a.sung && !b.sung);
+    s.hp = 40; assert.equal(W.chorus([s, a, b], 0.1, no).length, 0); assert.equal(a.guard, 1); for (let t = 0; t < W.SONG.hush; t += 0.1) W.chorus([s, a, b], 0.1, no); assert.ok(a.sung); W.chorus([s, a, b], 0.1, () => true); assert.ok(!a.sung);
+  });
+  it('has stranglers that come up at your feet, and cannot go under near a healed tree or on fire', () => {
+    const m = { aggro: true, fx: {} }; assert.equal(W.burrow(m, 12, 0.1, false), 'under'); assert.ok(m.under && m.guard < 0.2); assert.equal(W.burrow(m, 8, 0.1, false), null); assert.equal(W.burrow(m, 2, 0.1, false), 'grabs'); assert.ok(!m.under && m.guard === 1); assert.equal(W.burrow(m, 9, 0.1, false), null); for (let t = 0; t < W.ROOTS.up; t += 0.1) W.burrow(m, 2, 0.1, false); assert.equal(W.burrow(m, 9, 0.1, false), 'under');
+    m.fx.burn = { rem: 1 }; W.burrow(m, 9, 0.1, false); assert.ok(!m.under); assert.equal(W.burrow({ aggro: true }, 12, 0.1, true), null);
+  });
+  it('sets an Elder in its heart who mends until his cords are cut, and whose seed the altar needs', () => {
+    const m = { hp: 1000, maxHp: 1000 }; assert.equal(W.stepElder(m, 0.1, 0), null); m.hp = 600; assert.equal(W.stepElder(m, 0.1, 0), 'roots'); const was = m.hp; assert.equal(W.stepElder(m, 1, 4), null); assert.ok(m.hp > was && m.guard < 0.1); for (let t = 0; t < 99; t++) W.stepElder(m, 1, 4); assert.ok(m.hp < 800); assert.equal(W.stepElder(m, 0.1, 1), 'torn'); assert.ok(m.guard > 1 && m.stun > 0); assert.equal(W.stepElder(m, 0.1, 0), null);
+    m.hp = 300; assert.equal(W.stepElder(m, 0.1, 0), 'roots'); assert.equal(PIECE_MAP.planar_altar.cost.world_seed, 1); for (const k of KINDS) for (const r of [0, 0.5, 1]) assert.equal(Math.floor(Math.fround(creatureSeed(k, r)) * 128), KINDS.indexOf(k)); assert.ok(KINDS.length <= 128);
+  });
+});

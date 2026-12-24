@@ -6,6 +6,7 @@ import { AMBER, CELL, CERAMIC, CONCRETE, COPPER, DARK, PLATE, SCREEN, STEEL } fr
 import { block, bolt, corrugated, gem, hoop, pipe, rod, turned } from './shapes.js';
 import { HALL_PIERS, WALK } from './cities.js';
 import { UNDER, UNDER_FINE, UNDER_SEEN } from './cryptmesh.js';
+import { GROVE, GROVE_FINE, GROVE_SEEN } from './grovemesh.js';
 
 const B = (m, x0, x1, y0, y1, z0, z1, aux, bev = 0.06) => block(m, [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], [(x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2], aux, { bev });
 // rows of slit windows on a face at z, looking along s
@@ -196,10 +197,10 @@ const MAKE = {
   dish(m, far) { turned(m, [0, -0.5, 0], [[0.8, 0], [0.8, 0.8], [0.3, 1.1], [0.22, 4]], (k) => (k < 2 ? CERAMIC : COPPER), { sides: far ? 6 : 12 }); block(m, [0, 4.2, 0], [3, 2.2, 0.12], 0.2, { tilt: -0.75, bev: 0.04 }); block(m, [0, 4.15, -0.08], [3.12, 2.32, 0.08], COPPER, { tilt: -0.75, bev: 0.04 }); if (!far) for (const x of [-1, 1]) block(m, [x, 4.24, 0.05], [0.04, 2.2, 0.14], COPPER, { tilt: -0.75 }); },
   beam: (m, far) => rod(m, [0, 0, 0], [0, 0, 8], 0.07, GOLD, { sides: far ? 4 : 6 }), beam1: (m) => rod(m, [0, 0, 0], [0, 0, 1], 0.07, GOLD, { sides: 6 }),
   won(m, far) { MAKE.beacon(m, far, 0.935); }, // the same light once the ward is yours
-  ...UNDER,
+  ...UNDER, ...GROVE,
 };
 export const CITY_KINDS = Object.keys(MAKE);
 export function meshCity(kind, far) { rseed(5100 + CITY_KINDS.indexOf(kind) * 17); rr(0, 1); const m = new Mesh(); MAKE[kind](m, far); return m; }
 // which mesh is drawn for a part at a distance d; fine: how far the near ones are used
-export const FINE = { slab: 46, desk: 60, winch: 60, bunk: 60, vent: 60, breaker: 60, mid: 150, base: 130, crown: 120, ...UNDER_FINE };
-export const SEEN = { mirror: 220, eye: 220, eye_lit: 220, lantern: 260, sunglass: 200, lift: 260, lift_on: 260, planter: 260, beam: 330, beam1: 330, dish: 760, glasshouse: 1200, furnace: 760, furnace_off: 760, gun: 300, barrel: 300, breaker: 190, breaker_off: 190, vent: 60, slab: 760, desk: 60, winch: 80, bunk: 60, crates: 190, barrier: 190, lamp: 190, stair: 760, barrack: 760, command: 760, drain: 3100, wall: 3100, ...UNDER_SEEN };
+export const FINE = { slab: 46, desk: 60, winch: 60, bunk: 60, vent: 60, breaker: 60, mid: 150, base: 130, crown: 120, ...UNDER_FINE, ...GROVE_FINE };
+export const SEEN = { mirror: 220, eye: 220, eye_lit: 220, lantern: 260, sunglass: 200, lift: 260, lift_on: 260, planter: 260, beam: 330, beam1: 330, dish: 760, glasshouse: 1200, furnace: 760, furnace_off: 760, gun: 300, barrel: 300, breaker: 190, breaker_off: 190, vent: 60, slab: 760, desk: 60, winch: 80, bunk: 60, crates: 190, barrier: 190, lamp: 190, stair: 760, barrack: 760, command: 760, drain: 3100, wall: 3100, ...UNDER_SEEN, ...GROVE_SEEN };
