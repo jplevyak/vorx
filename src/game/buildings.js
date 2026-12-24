@@ -87,6 +87,7 @@ export const BUILD_PIECES = [
   { id: 'plan_gate', name: 'Planetary Gate', icon: '🌀', mat: 17, cost: { gate_keystone: 1, obsidian_slab: 6, void_alloy: 4, mana_core: 2, void_salt: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'West Capstone, built round the Gate Keystone kept in the vault under Gravendeep, the capital of the west: instant teleport between your placed Gates (pair with East Altar).' },
   { id: 'sanctuary', name: 'Spirit Sanctuary', icon: '🌳', mat: 17, cost: { wood: 8, mana_shard: 4, spirit_dew: 1 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Shrine: 20 m peace & renewal aura (+6 HP/s, +12 MP/s, repels predators).' },
   { id: 'scrying_dish', name: 'Dew Scrying Dish', icon: '🥣', mat: 17, cost: { laminate: 2, mana_shard: 6, spirit_dew: 3, shell_scallop: 4 }, snap: 'prop', cat: 'magic', desc: 'East Magic: pour in 2 Spirit Dew and the map shows the land about it, with nests, herds, prowlers and coming raids, for 5 minutes.' },
+  { id: 'scrying_mirror', name: 'Obsidian Scrying Mirror', icon: '🪞', mat: 17, cost: { obsidian_slab: 4, void_alloy: 2, mana_core: 2 }, snap: 'prop', cat: 'magic', desc: 'West Magic: shows a place you have been to, as it is now. 20 Mana to open and 4 a second. You cannot see what is behind you meanwhile, and a blow breaks the view.' },
   { id: 'planar_altar', name: 'Planar Altar', icon: '✨', mat: 17, cost: { world_seed: 1, stone_brick: 6, laminate: 6, mana_core: 2, spirit_dew: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Capstone, grown from the Seed of the World-Tree kept in the heart of Elderbough, the capital of the east: communes with distant planes of existence (pair with West Gate).' },
   { id: 'torch_post', name: 'Standing Torch', icon: '🔥', mat: 15, cost: { wood: 2, fiber: 1, resin: 1 }, snap: 'prop', cat: 'struct', desc: 'A pitch torch on a stake: warm light for 18 m. Burns on through rain.' },
   { id: 'outrigger', name: 'Outrigger Canoe', icon: '🛶', mat: 15, cost: { board: 4, wood: 4, fiber: 10, resin: 2 }, snap: 'prop', cat: 'factory', desc: 'Slim hull between two floats: quick to turn, the fastest to row, and steadier than a raft. Its crab-claw sail is fastest across the wind and points well up into it.' },
@@ -632,6 +633,8 @@ export function buildingPieceD(b, px, py, pz) {
       return boxD(lx, ly, lz, 0, 2.5, 0, 2.2, 2.5, 0.65);
     case 'sanctuary':
       return boxD(lx, ly, lz, 0, 1.5, 0, 1.4, 1.5, 1.4);
+    case 'scrying_mirror':
+      return boxD(lx, ly, lz, 0, 1.15, 0, 0.72, 1.15, 0.3);
     case 'scrying_dish':
       return boxD(lx, ly, lz, 0, 0.5, 0, 0.62, 0.5, 0.62);
     case 'planar_altar':

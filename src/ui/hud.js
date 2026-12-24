@@ -29,7 +29,7 @@ export const BUILD_PAGES = [
   { name: 'Factory', ids: ['workbench', 'lantern', 'generator', 'pole', 'miner', 'smelter', 'assembler', 'storage', 'conveyor'] },
   { name: 'Tech & Craft', ids: ['splitter', 'hub', 'faraday_wall', 'raft', 'outrigger', 'longship', 'clipper', 'foilship', 'canoe', 'fission', 'turret', 'tank', 'booster', 'solar'] },
   { name: 'Tools', ids: ['shaving_horse', 'trip_hammer', 'sand_kiln', 'ash_retort', 'sash_saw', 'rolling_mill', 'prism_saw', 'wire_saw', 'living_loom', 'fission_press', 'laser_cutter', 'void_crucible'] },
-  { name: 'Magic', ids: ['drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate', 'sanctuary', 'scrying_dish', 'planar_altar'] },
+  { name: 'Magic', ids: ['drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate', 'sanctuary', 'scrying_dish', 'scrying_mirror', 'planar_altar'] },
 ].map((pg) => ({ ...pg, idxs: pg.ids.map((id) => PIECE_MAP[id].idx) }));
 
 export function findBuildPage(pieceIdx) {
@@ -37,7 +37,7 @@ export function findBuildPage(pieceIdx) {
   return p >= 0 ? p : 0;
 }
 
-export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiece, onSelectBuildMat, onMachineClose, onMachineChanged, onQuickStack, onGateTeleport, onVoyage, voyages, dishLooks, getBuildings, onNewWorld } = {}) {
+export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiece, onSelectBuildMat, onMachineClose, onMachineChanged, onQuickStack, onGateTeleport, onVoyage, voyages, dishLooks, mirrorPlaces, onMirror, getBuildings, onNewWorld } = {}) {
   const hpFill = document.getElementById('hp-fill');
   const hpVal = document.getElementById('hp-val');
   const staFill = document.getElementById('sta-fill');
@@ -1553,6 +1553,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'alembic' ? '[E] Distil & Brew' :
         node.type === 'plan_gate' ? '[E] Open Planetary Gate' :
         node.type === 'sanctuary' ? '[E] Commune with Spirits' :
+        node.type === 'mirror' ? '[E] Look into the Mirror' :
         node.type === 'dish' ? (dishLooks() ? '[E] Look into the Water' : '[E] Pour 2 Spirit Dew and Look') :
         node.type === 'planar_altar' ? '[E] Planar Communion Altar' :
         node.type === 'harbor' ? '[E] Ring the Harbour Bell' :
@@ -1915,6 +1916,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       }
       return;
     }
+    if (btn.dataset.mirror) { const at = openMachine; onMachineClose?.(); onMirror?.(at, btn.dataset.mirror); return; }
     if (btn.dataset.voyage) { onMachineClose?.(); onVoyage?.(btn.dataset.voyage); return; }
     if (btn.dataset.gateTp) {
       player.state.capstones.west = true;
@@ -2141,6 +2143,13 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         lastMachHtml = html;
         drawMach(html);
       }
+      return;
+    }
+    if (b.type === 'scrying_mirror') {
+      machTitle.textContent = '🪞 Obsidian Scrying Mirror'; setSub('20 Mana to open, then 4 a second · moving, or a blow, ends it · E / Esc to close');
+      const to = mirrorPlaces(b), icon = { harbor: '⚓', landmark: '🗿', isles: '🏝', bed: '🛏️', home: '🏝', forge: '🔨' };
+      const html = to.length ? `<div style="display:flex;flex-direction:column;gap:7px;max-height:54vh;overflow-y:auto">${to.map((d) => `<button class="m-btn primary" data-mirror="${d.id}" style="text-align:left">${icon[d.kind] || '◆'} ${d.name} · ${d.dist < 1000 ? `${Math.round(d.dist)} m` : `${(d.dist / 1000).toFixed(1)} km`} ${d.way}</button>`).join('')}</div>` : '<div class="m-sec">It shows only places you have been to, and there are none far enough off yet.</div>';
+      if (html !== lastMachHtml) { lastMachHtml = html; drawMach(html); }
       return;
     }
     if (b.type === 'harbor') {

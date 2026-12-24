@@ -316,6 +316,13 @@ const MADE = {
     turned(m, [0, 0.62, 0], [[0, 0], [0.2, 0.02], [0.42, 0.12], [0.55, 0.28], [0.58, 0.34], [0.53, 0.34], [0.49, 0.26], [0, 0.24]], BRONZE, { sides: 28, smooth: true }); turned(m, [0, 0.62, 0], [[0.51, 0.292], [0.3, 0.3], [0, 0.302]], VEIL, { sides: 28 });
     hoop(m, [0, 0.965, 0], 0.555, 0.014, GLOW, { n: 32, sides: 5 }); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + 0.5; glyph(m, [0.55 * cos(a), 0.8, 0.55 * sin(a)], 0.05, PI / 2 - a, RUNE, i); }
   },
+  scrying_mirror(m) { // a tall plate of black glass between two carved horns, on a stepped foot
+    for (const [y, w, d] of [[0.07, 0.72, 0.42], [0.2, 0.56, 0.3]]) block(m, [0, y, 0], [w, 0.065, d], 0.05, { bev: 0.03 });
+    const rim = (r, h) => Array.from({ length: 28 }, (_, i) => { const a = i / 28 * TAU; return [r * cos(a), 1.3 + h * sin(a)]; });
+    plate(m, rim(0.5, 0.94), 0.05, (a, b, t) => [a, b, t], 0.05); sides((s) => plate(m, rim(0.43, 0.86), 0.008, (a, b, t) => [a, b, s * 0.054 + t], VEIL)); m.tube(Array.from({ length: 41 }, (_, i) => [0.5 * cos(i / 40 * TAU), 1.3 + 0.94 * sin(i / 40 * TAU), 0]), () => 0.045, 8, false, () => BRONZE);
+    sides((s) => { pipe(m, [[s * 0.44, 0.22, 0], [s * 0.64, 0.7, 0], [s * 0.68, 1.4, 0], [s * 0.56, 2.05, 0], [s * 0.3, 2.42, 0], [s * 0.12, 2.5, 0]], (k) => 0.085 - k * 0.0032, 0.05, 7); for (let i = 0; i < 4; i++) sides((f) => glyph(m, [s * (0.63 + 0.05 * sin(i)), 0.75 + i * 0.32, f * 0.085], 0.05, f > 0 ? 0 : PI, RUNE, i + (s > 0 ? 0 : 3))); });
+    gem(m, [0, 2.42, 0], 0.07, 0.15, GLOW);
+  },
 };
 // a standing stone, rough and leaning a little, moss at its foot
 function monolith(m, x, z, w, h, d, yaw, k, cut = true) {

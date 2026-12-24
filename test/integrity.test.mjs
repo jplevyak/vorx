@@ -3283,3 +3283,16 @@ describe('the Dew Scrying Dish', async () => {
     assert.equal(came, other); const s = make({ rest: 0 }); let o = null; while (!o) { o = s.foresee(base); if (!o) s.dusk(base); } assert.equal(s.dusk([]), null, 'the base is gone');
   });
 });
+
+describe('the Obsidian Scrying Mirror', async () => {
+  const { MIRROR, placesFor, viewOf } = await import('../src/game/mirror.js');
+  it('is built of western goods', () => { for (const id of Object.keys(PIECE_MAP.scrying_mirror.cost)) assert.ok(ITEMS[id], id); assert.ok(PIECE_MAP.scrying_mirror.desc.includes(`${MIRROR.cost} Mana`) && PIECE_MAP.scrying_mirror.desc.includes(`${MIRROR.drain} a second`)); });
+  it('offers each place once, the nearest first, and not what stands beside it', () => {
+    const l = placesFor([{ id: 'a', x: 900, z: 0 }, { id: 'b', x: 200, z: 0 }, { id: 'a', x: 900, z: 0 }, { id: 'c', x: 20, z: 0 }], 0, 0); assert.deepEqual(l.map((p) => [p.id, p.dist]), [['b', 200], ['a', 900]]);
+  });
+  it('looks at a place from above ground, facing it, round a hill in the way', () => {
+    const face = (v, p) => { const dx = p.x - v.x, dz = p.z - v.z, d = Math.hypot(dx, dz); assert.ok(Math.abs(Math.sin(v.yaw) * dx / d - Math.cos(v.yaw) * dz / d - 1) < 1e-6); return d; };
+    const hill = (x, z) => (Math.hypot(x - 1015, z) < 9 ? 60 : 3); for (const kind of ['harbor', 'landmark', 'forge']) { const p = { x: 1000, z: 0, kind }, v = viewOf(hill, p); assert.ok(face(v, p) > 20); assert.ok(v.y > hill(v.x, v.z) + 5 && v.y < 30); }
+    const sea = viewOf(() => -20, { x: 0, z: 0, kind: 'isles' }); assert.ok(sea.y > 5);
+  });
+});

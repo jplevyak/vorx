@@ -32,7 +32,7 @@ export const DEFAULT_BUILD_HOTBARS = [
   'turret', 'tank', 'booster', 'solar', 'drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate',
   'sanctuary', 'planar_altar', 'torch_post', 'outrigger', 'longship', 'clipper', 'foilship', 'shaving_horse', 'trip_hammer',
   'sand_kiln', 'ash_retort', 'sash_saw', 'rolling_mill', 'prism_saw', 'wire_saw',
-  'living_loom', 'fission_press', 'laser_cutter', 'void_crucible', 'scrying_dish', ...new Array(3 * 9 - 11).fill(null),
+  'living_loom', 'fission_press', 'laser_cutter', 'void_crucible', 'scrying_dish', 'scrying_mirror', ...new Array(3 * 9 - 12).fill(null),
 ];
 
 export function createPlayer() {

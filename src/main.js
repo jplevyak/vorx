@@ -89,6 +89,7 @@ import { GUARD, SHAKE, coverOf, createDodge, createGuard, reel, shake, weightOf 
 import { AUGMENTS } from './game/augments.js';
 import { GLASSES, GOGGLES, PACE, clearness, frameOf, landClear, lookedAt, nextStep, nightGain } from './game/sight.js';
 import { DISH, chunksAbout, gathered, minutes, readVision } from './game/dish.js';
+import { MIRROR, placesFor, viewOf } from './game/mirror.js';
 import { PACK, createPacks } from './game/packs.js';
 import { FAIR, NEAR as BRAWL, apart, maul, quarrel, spoils, yourShare } from './game/rivals.js';
 import { FOOD, MAX_PETS, TAME, canTame, createPets, hunting, posePet, quarry, turnOn, fairGame } from './game/pets.js';
@@ -435,7 +436,7 @@ async function boot() {
   // what the weather overhead does to the light, the haze and the wind-blown things
   function frameWeather() {
     weather.putSea(sea);
-    const w = weather.here, st = weather.state;
+    const w = away?.shown ? away.sky : weather.here, st = weather.state;
     const lid = sstep(0.5, 0.95, w.cover), sheet = sstep(0.5, 0.95, w.mid);
     const over = max(lid, sheet * 0.8), lum = 1 - (0.1 * over + 0.28 * w.dark * lid) * mix(0.2, 1, UB[63]);
     adaptEyes(over, lum, w.fog);
@@ -463,7 +464,7 @@ async function boot() {
   // rain and snow: how it falls, and the map of what stops it
   const WRAP = 144, fall = new Float64Array(6), rain = { x: 0, z: 0, sx: 0, sz: 0, at: -1e9, on: false, n: 0 };
   function frameRain(e, dt) {
-    const w = weather.here, st = weather.state, ms = windMs(st.str), wx = sin(st.ang) * ms, wz = -cos(st.ang) * ms;
+    const w = away?.shown ? away.sky : weather.here, st = weather.state, ms = windMs(st.str), wx = sin(st.ang) * ms, wz = -cos(st.ang) * ms;
     const p = w.rain > 0.04 ? w.rain : 0, V = 10.5, sx = wx * 0.6 / V, sz = wz * 0.6 / V;
     [wx * 0.6, -V, wz * 0.6, wx * 0.45, -1.5, wz * 0.45].forEach((v, i) => { fall[i] = ((fall[i] + v * dt) % WRAP + WRAP) % WRAP; });
     const on = p > 0 || st.wet > 0.002 || st.snow > 0.002;
@@ -714,6 +715,31 @@ async function boot() {
     if (r.came) for (const g of guards) g.hp = max(1, round(g.hp * 0.6));
     if (r.lost.length) { for (const b of r.lost) buildings.splice(buildings.indexOf(b), 1); rebuildBuildingBuffers(); }
     endRaid(force.length ? () => report(r, baseWay(p)) : null);
+  }
+  // ---- the Obsidian Scrying Mirror (mirror.js)
+  const mirrorEl = $('mirror'), mirrorTag = $('mirror-tag');
+  const mirrorPlaces = (b) => placesFor([{ id: 'home', kind: 'home', name: 'The Starting Islands', x: SPAWN_XZ[0], z: SPAWN_XZ[1] }, ...player.state.beds.map(([x, y, z]) => ({ id: `bed:${round(x)},${round(z)}`, kind: 'bed', name: 'Where you slept', x, y, z })),
+    ...player.state.places.map(placeById).filter(Boolean).map((p) => ({ id: p.id, kind: p.type, name: p.name, x: p.x, z: p.z })), ...player.state.discoveredForges.map((f) => ({ id: `forge:${f.siteId}`, kind: 'forge', name: f.name, x: f.x, z: f.z }))], b.x, b.z).map((p) => ({ ...p, way: wayTo(p.x - b.x, p.z - b.z) }));
+  function openMirror(b, id) {
+    const p = mirrorPlaces(b).find((q) => q.id === id); if (!p || away) return;
+    if (player.state.mana < MIRROR.cost) { player.setStatus(`The mirror wants ${MIRROR.cost} Mana`, 2); return; }
+    player.state.mana -= MIRROR.cost; setGlass(null); release(); const v = viewOf(landH, p);
+    away = { x: v.x, y: v.y, z: v.z, name: p.name, look: [v.yaw, v.pitch], face: [F[YAW], F[PIT]], hp: player.state.health, sky: {}, shown: false }; mirrorTag.textContent = `The black glass stirs… ${p.name}`; playSfx('mana');
+  }
+  function closeMirror(why) {
+    const a = away; away = null; mirrorEl.hidden = true; if (a.shown) { [F[YAW], F[PIT]] = a.face; lkx = lky = l2x = l2y = 0; placesAt = [1e9, 0]; windowAt(F[CX], F[CZ]); }
+    if (why) player.setStatus(why, 2.2);
+  }
+  function frameMirror(dt) {
+    if (!away) return;
+    if (dead || player.state.health < away.hp - 0.5) { closeMirror(dead ? '' : '🪞 A blow breaks the view!'); return; }
+    if (kf || kb || kl || kr || kj || kd || menu || invOpen || machOpen) { closeMirror(''); return; }
+    away.hp = player.state.health; mirrorEl.hidden = false; mirrorEl.classList.toggle('dim', !away.shown);
+    if (!away.shown) { // until the land just about it is there
+      const ci = floor(away.x / CHK), cj = floor(away.z / CHK); for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (!chunks.has(ckey(ci + i, cj + j))) return;
+      away.shown = true; [F[YAW], F[PIT]] = away.look; lkx = lky = l2x = l2y = 0; windowAt(away.x, away.z); mirrorTag.textContent = mob ? away.name : `${away.name} · E: look away`; return;
+    }
+    player.state.manaDelay = max(player.state.manaDelay, 0.5); player.state.mana = max(0, player.state.mana - MIRROR.drain * dt); if (player.state.mana <= 0) closeMirror('🪞 Your mana is spent, and the glass goes black');
   }
   // ---- the Dew Scrying Dish (dish.js). vision: what it shows now, { x, z, left, marks, todo }
   let vision = null;
@@ -2055,7 +2081,7 @@ async function boot() {
   });
   player.setStations(() => stationsNear(buildings, F[CX], F[CY] - EYE, F[CZ]));
   const hudUI = createHud(player, {
-    dishLooks: () => !!vision,
+    dishLooks: () => !!vision, mirrorPlaces: (b) => mirrorPlaces(b), onMirror: (b, id) => openMirror(b, id),
     onCraft: () => { playSfx('craft'); scheduleSave(); },
     onInventoryClose: () => toggleInv(false),
     onSelectBuildPiece: (idx) => { beltStart = null; buildPieceIdx = idx; hudUI.syncBuild(true, buildPieceIdx, false, buildMode, buildLocked, buildYOff, null, activeBuildMat().id); },
@@ -2275,6 +2301,7 @@ async function boot() {
   const ckey = (i, j) => (i + 32768) * 65536 + (j + 32768);
   const slot = (i) => ((i % KS) + KS) % KS;
   let building = false, chunkVer = 0;
+  let away = null; // what the Scrying Mirror shows: { x, y, z, name, shown, sky, face }
 
   // Off-thread Web Worker for procedural chunk meshing, flora, fauna & collision
   let chunkWorker = null;
@@ -2340,6 +2367,14 @@ async function boot() {
     return uploadChunk(ci, cj, col, T, Wd);
   }
 
+  // the light, the ground and its height near the eye are windows of KS by KS chunks that wrap round (wgsl.js), so only one place at a time can be in them
+  const beside = (c, x, z) => abs(c.ci - floor(x / CHK)) <= RAD + 1 && abs(c.cj - floor(z / CHK)) <= RAD + 1;
+  function putMaps({ ci, cj, maps: [vol, gm, hm] }) {
+    Q.writeTexture({ texture: tVol, origin: [slot(ci) * CVX / 2, 0, slot(cj) * CVX / 2] }, vol, { bytesPerRow: CVX, rowsPerImage: NY / 2 }, [CVX / 2, NY / 2, CVX / 2]);
+    Q.writeTexture({ texture: tMap, origin: [slot(ci) * 128, slot(cj) * 128] }, gm, { bytesPerRow: 512 }, [128, 128]);
+    Q.writeTexture({ texture: tLand, origin: [slot(ci) * 128, slot(cj) * 128] }, hm, { bytesPerRow: 512 }, [128, 128]);
+  }
+  const windowAt = (x, z) => { for (const c of chunks.values()) if (beside(c, x, z)) putMaps(c); };
   function uploadChunk(ci, cj, col, T, Wd) {
     const c = { ci, cj, key: ckey(ci, cj), col, propCol: Wd.propCol, nodes: Wd.nodes, fauna: Wd.fauna, bufs: [], nv: T.nv, nIdx: T.ib.length, size: CHK, T: { start: T.start, lo: T.lo, hi: T.hi }, dist: 0 };
     const mk = (data, usage) => { const b = buf(data, usage); c.bufs.push(b); return b; };
@@ -2396,9 +2431,7 @@ async function boot() {
     c.dungeonOf = Wd.dungeonPillars?.length ? (Wd.dungeonPillars[9] > 0.78 ? { 18: 'solaris', 17: 'heartwood' } : { 18: 'steel', 17: 'obsidian' })[Wd.dungeonPillars[8]] : null;
     c.sanctumForges = (Wd.sanctumForges || [[], [], [], []]).map((s) => list(s, 12));
     c.solitarySpawns = Wd.solitarySpawns || [];
-    Q.writeTexture({ texture: tVol, origin: [slot(ci) * CVX / 2, 0, slot(cj) * CVX / 2] }, Wd.volD, { bytesPerRow: CVX, rowsPerImage: NY / 2 }, [CVX / 2, NY / 2, CVX / 2]);
-    Q.writeTexture({ texture: tMap, origin: [slot(ci) * 128, slot(cj) * 128] }, Wd.gm, { bytesPerRow: 512 }, [128, 128]);
-    Q.writeTexture({ texture: tLand, origin: [slot(ci) * 128, slot(cj) * 128] }, Wd.hm, { bytesPerRow: 512 }, [128, 128]);
+    c.maps = [Wd.volD, Wd.gm, Wd.hm]; const eye = away?.shown ? away : { x: F[CX], z: F[CZ] }; if (beside(c, eye.x, eye.z)) putMaps(c);
     return c;
   }
 
@@ -2421,10 +2454,9 @@ async function boot() {
   }
 
   function stream() {
-    const ci = floor(F[CX] / CHK), cj = floor(F[CZ] / CHK);
-    for (const c of [...chunks.values()]) if (abs(c.ci - ci) > RAD + 1 || abs(c.cj - cj) > RAD + 1) dropChunk(c);
+    for (const c of [...chunks.values()]) if (!beside(c, F[CX], F[CZ]) && !(away && beside(c, away.x, away.z))) dropChunk(c);
     if (building) return;
-    const w = wanted(F[CX], F[CZ]);
+    const w = wanted(F[CX], F[CZ]) || (away && wanted(away.x, away.z));
     if (!w && vision?.todo.length && chunkWorker) { building = true; askWhoLives(vision.todo.shift()).catch((e) => console.warn('[vorx] the dish:', e)).finally(() => { building = false; }); }
     if (!w) return;
     building = true;
@@ -2437,7 +2469,7 @@ async function boot() {
   let placeOwner = [], placesAt = [1e9, 0];
   function framePlaces() {
     const cx = F[CX], cz = F[CZ];
-    if (hypot(cx - placesAt[0], cz - placesAt[1]) > 60) { placesAt = [cx, cz]; const all = placesNear(cx, cz, SIGHT); seenPlaces = all; closePlaces = all.filter((p) => hypot(p.x - cx, p.z - cz) < 320); }
+    if (hypot(cx - placesAt[0], cz - placesAt[1]) > 60) { placesAt = [cx, cz]; const all = placesNear(cx, cz, SIGHT); seenPlaces = all; if (!away?.shown) closePlaces = all.filter((p) => hypot(p.x - cx, p.z - cz) < 320); }
     const parts = seenPlaces.flatMap((p) => partsOf(p).map((q) => [p, ...q])).sort((a, b) => a[1] - b[1]).slice(0, MAX_PARTS), night = UB[67];
     placeParts.length = 0; placeOwner = parts.map((q) => q[0]);
     parts.forEach(([p, k, mat, seed], i) => {
@@ -2725,6 +2757,8 @@ async function boot() {
   const vis = [], HERB_FAR = 130 * 130, flora = createShow(), floraBuf = device.createBuffer({ size: MAX_SHOWN * 48, usage: BU.VERTEX | BU.COPY_DST }); // food plants are too small to see beyond this
   const treeLod = (c) => (c.dist < 55 * 55 ? 0 : c.dist < 115 * 115 ? 1 : 2); // c.dist is squared
   function render() {
+    let home = null; // through the Scrying Mirror only the picture is of another place: all else goes on about you
+    if (away?.shown) { home = F.slice(); F[CX] = away.x; F[CY] = away.y; F[CZ] = away.z; weather.at(away.x, away.z, away.sky); }
     const cx = F[CX], cy = F[CY], cz = F[CZ], pitch = F[PIT], yaw = F[YAW];
     const cp = cos(pitch), fy = sin(pitch), rx = cos(yaw), rz = sin(yaw), fx = cp * rz, fz = -cp * rx;
     const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
@@ -2794,8 +2828,9 @@ async function boot() {
     for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16.gpu); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
     clouds.update(e, cloudFrame, weather, UB, 80);
     const wdt = min(F[TIME] - rainT, 0.1); rainT = F[TIME];
-    raining = frameRain(e, wdt); striking = frameStorm(wdt); frameSound(wdt); frameEars(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameCritters(wdt); frameFlotsam();
-    Q.writeBuffer(ubo, 0, UB); frameCarcasses(wdt);
+    raining = frameRain(e, wdt); const eyeF = home && F.slice(); if (home) F.set(home);
+    striking = frameStorm(wdt); frameSound(wdt); frameEars(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameCritters(wdt); frameFlotsam();
+    Q.writeBuffer(ubo, 0, UB); frameCarcasses(wdt); if (home) { home = F.slice(); F.set(eyeF); }
 
     flora.gather(vis.filter((c) => c.dist < 110 * 110), { x: cx, y: cy, z: cz, f: [fx, fy, fz], r: [rx, 0, rz], u: [ux, uy, uz], tx: viewT * asp, ty: viewT, det });
     if (flora.n) Q.writeBuffer(floraBuf, 0, flora.data, 0, flora.n * 12);
@@ -2987,6 +3022,7 @@ async function boot() {
     submitList[0] = e.finish();
     Q.submit(submitList);
     if (tsSlot) { tsSlot.busy = true; tsSlot.b.mapAsync(GPUMapMode.READ).then(tsSlot.done); }
+    if (home) F.set(home);
   }
 
   // ---------------------------------------------------------------- terrain collision
@@ -3511,7 +3547,7 @@ async function boot() {
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if ((sailingRaft && b === sailingRaft) || (drivingTank && b === drivingTank)) continue;
-      if (!isMachineType(b.type) && b.type !== 'scrying_dish' && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && !BOATS[b.type] && b.type !== 'tank' && b.type !== 'door' && b.type !== 'bed' && b.type !== 'crude_bed') continue;
+      if (!isMachineType(b.type) && b.type !== 'scrying_dish' && b.type !== 'scrying_mirror' && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && !BOATS[b.type] && b.type !== 'tank' && b.type !== 'door' && b.type !== 'bed' && b.type !== 'crude_bed') continue;
       const bx = b.x - ox, bz = b.z - oz;
       const reach = maxDist + (BOATS[b.type]?.reach || 3) + (b.length || 0) * 0.6;
       if (bx * bx + bz * bz > reach * reach) continue;
@@ -3536,6 +3572,7 @@ async function boot() {
             b.type === 'plan_gate' ? 'plan_gate' :
             b.type === 'sanctuary' ? 'sanctuary' :
             b.type === 'scrying_dish' ? 'dish' :
+            b.type === 'scrying_mirror' ? 'mirror' :
             b.type === 'planar_altar' ? 'planar_altar' :
             'machine';
           best = { chunk: null, node: { id: b.id + (b.open || b.out ? '_o' : ''), name: PIECE_MAP[b.type].name, type: nt, hp: 1, maxHp: 1, building: b }, dist: s };
@@ -3544,7 +3581,7 @@ async function boot() {
       }
     }
     aimTarget = best;
-    hudUI.setTarget(glassUp ? null : best ? best.node : soilTarget());
+    hudUI.setTarget(glassUp || away ? null : best ? best.node : soilTarget());
   }
 
   function uploadBeltItems(items) {
@@ -4001,7 +4038,7 @@ async function boot() {
       else if ((gogLeft -= dt) <= 0 && !freshCell()) { gog = -1; gogLeft = 0; player.setStatus('The goggles go dark: no more cells', 2.4); }
     }
     const on = gog >= 0, to = on ? nightGain(UB[63], isBelow(hereCity, F[CX], F[CY], F[CZ])) : 1; gogGain += (to - gogGain) * (1 - exp(-dt * 9)); if (abs(gogGain - to) < 0.01) gogGain = to;
-    gogEl.hidden = !on || !!glassUp; if (gogEl.hidden) { gogSeen = []; return; }
+    gogEl.hidden = !on || !!glassUp || !!away; if (gogEl.hidden) { gogSeen = []; return; }
     if ((gogT -= dt) <= 0) { // whom they see is worked out now and then, and where those are for every picture
       gogT = 0.2; gogSize = [gogEl.clientWidth, gogEl.clientHeight]; const eye = { x: F[CX], y: F[CY], z: F[CZ] }, far = GOGGLES.far * clearness(weather.here, 1), away = (t) => hypot(t.x - eye.x, t.z - eye.z);
       const ahead = living(far).map((t) => [away(t), t]).filter(([d, t]) => d < far && (t.x - eye.x) * F[FX] + (t.y + t.h / 2 - eye.y) * F[FY] + (t.z - eye.z) * F[FZ] > 0).sort((a, b) => b[1].foe - a[1].foe || a[0] - b[0]); gogSeen = []; // those that bite come first
@@ -4058,6 +4095,7 @@ async function boot() {
     return player.findBestAmmo(type, (a) => ((def.huntDmg || 50) + (a.ammoDmg || 0) / per) * dmgMult(kind, a.dmgType || def.dmgType || 'pierce'));
   };
   function primaryAction() {
+    if (away) return;
     if (drivingTank) {
       if (player.state.actionCooldown > 0) return;
       player.state.actionCooldown = 0.55;
@@ -4636,6 +4674,7 @@ async function boot() {
       case 'KeyD': kr = v; break;
       case 'KeyE':
         if (v && !e.repeat) {
+          if (away) { closeMirror(''); break; }
           if (glassUp) { chartSeen(); break; }
           if (!sailingRaft && !drivingTank && !invOpen && !machOpen && player.getSelectedDef()?.kind === 'build' && repairAimed()) { hudUI.sync(); break; }
           if (sailingRaft) {
@@ -4755,6 +4794,7 @@ async function boot() {
             break;
           }
           if (!invOpen && (aimTarget?.node?.type === 'machine' || aimTarget?.node?.type === 'workbench' || aimTarget?.node?.type === 'campfire' || aimTarget?.node?.type === 'hearth' || aimTarget?.node?.type === 'culinary_forge' || aimTarget?.node?.type === 'hub' || aimTarget?.node?.type === 'booster' || aimTarget?.node?.type === 'stardrive' || aimTarget?.node?.type === 'alembic' || aimTarget?.node?.type === 'plan_gate' || aimTarget?.node?.type === 'sanctuary' || aimTarget?.node?.type === 'planar_altar')) { toggleMach(aimTarget.node.building); break; }
+          if (!invOpen && aimTarget?.node?.type === 'mirror') { toggleMach(aimTarget.node.building); break; }
           if (!invOpen && aimTarget?.node?.type === 'dish') { lookInDish(aimTarget.node.building); break; }
           if (!invOpen && plantSeed()) break;
         }
@@ -4805,7 +4845,8 @@ async function boot() {
           }
           else if (e.code === 'Escape') {
             e.preventDefault();
-            if (machOpen) toggleMach(null, false);
+            if (away) closeMirror('');
+            else if (machOpen) toggleMach(null, false);
             else if (invOpen) toggleInv(false, false);
             else if (beltStart) { beltStart = null; player.setStatus('Belt cancelled', 1.1); }
             else { doSave(false); ui(true); if (document.pointerLockElement) document.exitPointerLock?.(); } // in full screen the browser leaves this to us
@@ -4928,6 +4969,7 @@ async function boot() {
     const nd = aimTarget?.node, list = [], riding = sailingRaft || drivingTank;
     if (!bmBox.hidden) list.push(['Equal', 'Zoom In'], ['Minus', 'Zoom Out'], ['KeyM', 'Close Map']);
     else if (beltStart) list.push(['Escape', 'Cancel']);
+    else if (away) list.push(['KeyE', 'Look Away']);
     else if (glassUp) { if (glassOf?.thing.place) list.push(['KeyE', 'Mark']); }
     else if (riding) { if (sailingRaft) list.push(['KeyR', sailingRaft.type === 'canoe' ? 'Pick Up' : 'Sail']); }
     else if (nd?.building?.type === 'canoe') list.push(['KeyR', 'Pick Up']);
@@ -5916,6 +5958,7 @@ async function boot() {
       }
     }
 
+    frameMirror(dt); // once you have turned and moved
     render();
     minimap(dtr);
     windGauge(dtr);

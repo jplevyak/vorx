@@ -172,6 +172,12 @@ p { margin: 0; }
 #goggles .gog i b { display: block; height: 100%; background: #6fe39a; transform-origin: left; }
 #goggles .gog.foe i b { background: #ff7a4d; }
 
+/* Before the Scrying Mirror: dark until it clears, then the far place in a dark oval */
+#mirror { position: absolute; inset: 0; pointer-events: none; z-index: 5; background: radial-gradient(ellipse 56% 62% at center, #0000 0 72%, #1a0b2ecc 90%, #07030f 100%); }
+#mirror[hidden] { display: none; }
+#mirror.dim { background: radial-gradient(ellipse at center, #2a1548, #07030f 75%); }
+#mirror-tag { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); padding: 5px 12px; border-radius: 9px; background: #12071fd9; color: #e9d8ff; font: 700 13px/1.35 system-ui, sans-serif; text-align: center; white-space: nowrap; }
+
 /* Looking through a glass: all is dark but the round of it */
 #glass { position: absolute; inset: 0; pointer-events: none; z-index: 5; background: radial-gradient(circle at center, #0000 0 40vmin, #0009 42.5vmin, #02060a 44vmin); }
 #glass[hidden] { display: none; }
