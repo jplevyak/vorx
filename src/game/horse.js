@@ -6,6 +6,7 @@
 import { abs, atan2, clamp, cos, floor, hypot, max, min, mix, PI, qAxis, qFromY, qMul, sin, sstep, TAU } from '../engine/math.js';
 import { creatureSeed } from '../world/creatures.js';
 import { hash2u } from '../world/terrain.js';
+import { goOn, settle } from './mounts.js';
 
 // walk, trot, run: m/s; wind: seconds at a gallop; need: helpings to win one over; ford: deepest water it will enter; eye: how high a rider sees from; most: how many you can keep
 export const HORSE = { walk: 1.6, trot: 6.2, run: 13, hp: 160, wind: 36, need: 3, ford: 1.3, eye: 2.35, r: 0.62, mid: 1.2, most: 3, drops: { raw_meat: 5, hide: 4, bone: 3, sinew: 2 } };
@@ -197,11 +198,11 @@ export function createHorses({ ground, ready, height, spec, gone, stop = (h, x, 
 
 export const mountUp = (h) => { h.state = 'ride'; h.vy = 0; h.goal = null; h.bow = 0; h.arrive = 0; h.air = false; h.speed = 0; };
 export const getDown = (h) => { h.state = 'graze'; h.post = [h.x, h.z]; h.goal = null; h.t = 3; h.hold = 8; h.air = false; };
-// ridden. e: fwd -1..1, turn -1..1 (right is more), look: the way you look, as its yaw, gallop, jump, pace: how fast you are let go (1);
-// floor(x, y, z): what it would stand on there, no more than a step above y, or null; water(x, z): its depth; bar(x, y, z): that point is in something solid; cliff(x, z, nx, nz): too steep to go up; ready(x, z)
+const LIMITS = { ford: HORSE.ford, step: 0.75, drop: DROP, nose: 0.85, chest: 1.15, eye: HORSE.eye };
+// ridden. e as in mounts.js, and: fwd -1..1, turn -1..1 (right is more), look: the way you look, as its yaw, gallop, jump, pace: how fast you are let go (1)
 // Returns { turned: how far it turned you, radians to the right, landed: the speed it came down with, stopped: why it will not go on }
 export function rideStep(h, dt, e) {
-  const wet = e.water(h.x, h.z), run = topOf(h), out = { turned: 0, landed: 0, stopped: '' }, spent = h.wind <= 0 || h.blown;
+  const wet = e.water(h.x, h.z, h.y), run = topOf(h), out = { turned: 0, landed: 0, stopped: '' }, spent = h.wind <= 0 || h.blown;
   h.blown = h.wind <= 0 || (h.blown && h.wind < 0.25); // once out of breath it needs a while
   const can = e.gallop && e.fwd > 0.3 && !spent && h.fed > 0.02;
   let want = e.fwd > 0 ? (can ? run : e.fwd < 0.5 ? HORSE.walk * 1.4 : HORSE.trot) : e.fwd < 0 ? (h.speed > 1 ? 0 : -1.3) : 0; want *= (e.pace ?? 1) * (1 - 0.55 * clamp(wet / HORSE.ford, 0, 1));
@@ -209,22 +210,9 @@ export function rideStep(h, dt, e) {
   if (can && h.speed > HORSE.trot) { h.wind = max(0, h.wind - dt / (HORSE.wind * h.tough)); h.fed = max(0, h.fed - dt * 2 / FULL); } else { h.wind = min(1, h.wind + dt / (abs(h.speed) > 2 ? 40 : 15)); if (abs(h.speed) > 1) h.fed = max(0, h.fed - dt / FULL); }
   const rate = mix(2.5, 1.35, clamp(abs(h.speed) / run, 0, 1));
   if (e.turn) { const by = clamp(e.turn, -1, 1) * rate * dt; h.yaw = wrap(h.yaw - by); out.turned = by; } else if (e.fwd > 0) h.yaw = wrap(h.yaw + clamp(wrap(e.look - h.yaw), -rate * dt, rate * dt)); // it goes where you look
-  // on, or along what is in the way
-  const step = h.speed * dt, dir = Math.sign(step) || 1; let done = abs(step) < 1e-6;
-  const why = (x, z) => {
-    if (!e.ready(x, z)) return 'land'; const deep = e.water(x, z); if (deep > HORSE.ford && deep > wet - 1e-4) return 'deep';
-    if (!h.air && e.cliff(h.x, h.z, x, z)) return 'steep'; const sx = sin(h.yaw) * dir * 0.85, sz = cos(h.yaw) * dir * 0.85, was = (y) => e.bar(h.x + sx, h.y + y, h.z + sz);
-    if ((e.bar(x + sx, h.y + 1.15, z + sz) && !was(1.15)) || e.bar(x, h.y + 1.15, z) || (e.bar(x, h.y + HORSE.eye + 0.1, z) && !e.bar(h.x, h.y + HORSE.eye + 0.1, h.z))) return 'wall';
-    const g = e.floor(x, h.y, z); if (g === null) return h.air ? '' : 'drop'; return g > h.y + 0.75 + 1.3 * abs(step) ? 'wall' : !h.air && g < h.y - DROP ? 'drop' : '';
-  };
-  for (const s of done ? [] : [0, 0.45, -0.45, 0.9, -0.9]) {
-    const a = h.yaw + s, k = cos(s), x = h.x + sin(a) * step * k, z = h.z + cos(a) * step * k, no = why(x, z); if (no) { out.stopped ||= no; continue; }
-    h.x = x; h.z = z; done = true; h.phase = (h.phase + step * k / (strideOf(abs(h.speed)) * h.size) + 8) % 1; if (s) h.speed *= 1 - min(1, dt * 3 * abs(s)); else out.stopped = ''; break;
-  }
-  if (!done) h.speed = 0;
-  const g = e.floor(h.x, h.y, h.z) ?? -1e9;
+  const g = goOn(h, h.speed * dt, e, LIMITS), pace = strideOf(abs(h.speed)) * h.size; h.phase = (h.phase + g.went / pace + 8) % 1; out.stopped = g.s ? '' : g.stopped;
+  if (g.s) h.speed *= 1 - min(1, dt * 3 * abs(g.s)); else if (g.stopped) h.speed = 0;
   if (e.jump && !h.air && h.speed > 3) { h.air = true; h.vy = LEAP; h.wind = max(0, h.wind - 0.04); }
-  if (!h.air && g < h.y - 0.6) { h.air = true; h.vy = 0; } // over an edge
-  if (h.air) { h.vy -= FALL * dt; h.y += h.vy * dt; if (h.vy < 0 && h.y <= g) { out.landed = -h.vy; h.y = g; h.air = false; h.vy = 0; } } else if (g > -1e8) h.y += (g - h.y) * (1 - Math.exp(-dt * 16));
+  out.landed = settle(h, dt, e, FALL);
   return out;
 }

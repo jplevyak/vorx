@@ -228,7 +228,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     for (const dm of dynMobs) if (!dm.dead && dm.spawnerId === spawnerId) dm.aggro = true;
   }
 
-  function tick({ shaded = () => false, dt: time, tNow, px, py, pz, vx, vz, canAggro, fx = 1, fz = 0, ciP, cjP, chunks, ckey, dark = true, lit = false, lures = [] }) {
+  function tick({ shaded = () => false, dt: time, tNow, px, py, pz, vx, vz, canAggro, fx = 1, fz = 0, ciP, cjP, chunks, ckey, dark = true, lit = false, lures = [], loud = 1 }) {
     // 1) Spawner wave ticks & Solitary Roamer activation in nearby chunks
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       const ch = chunks.get(ckey(ciP + di, cjP + dj));
@@ -311,7 +311,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         if (did === 'warns' || did === 'charges') { playSfx(WAR[MOB_DEFS[m.mobId].fam] || 'growl', did === 'warns' ? 0.9 : 1.4, [m.x, m.y + 1, m.z]); m.swingT = m.swingDur = 0.9; if (did === 'warns') onWarn(m); }
         if (m.warning) m.yaw = turnTo(m.yaw, atan2(dxP, dzP), 4 * dt);
       }
-      if (canAggro && !m.aggro && style !== 'territorial' && !(style === 'buried' && m.lie) && !(m.cowed > 0) && !m.homing && dP < (style === 'buried' ? 0 : m.aggroR * (style === 'guard' ? GUARD.sees : 1)) && !barred(m.x, m.y + 1.4, m.z, px, py, pz)) m.aggro = true;
+      if (canAggro && !m.aggro && style !== 'territorial' && !(style === 'buried' && m.lie) && !(m.cowed > 0) && !m.homing && dP < (style === 'buried' ? 0 : m.aggroR * loud * (style === 'guard' ? GUARD.sees : 1)) && !barred(m.x, m.y + 1.4, m.z, px, py, pz)) m.aggro = true;
       if (!canAggro || (m.raid && dP > m.aggroR * 1.6)) m.aggro = false; // raiders go back to what they came for
       if (m.atkT > 0) m.atkT = max(0, m.atkT - dt);
       if (m.swingT > 0) m.swingT = max(0, m.swingT - dt);

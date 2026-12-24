@@ -2178,6 +2178,38 @@ describe('horses', () => {
   });
 });
 
+describe('the motorbike', () => {
+  const flat = { floor: () => 5, water: () => 0, bar: () => false, cliff: () => false, ready: () => true, slope: () => 0, look: 0, turn: 0, fwd: 0, ground: 'step_gravel', thick: false, more: () => 0 };
+  const load = async () => ({ ...(await import('../src/game/motorbike.js')) });
+  const ride = (M, secs, e, coal = 8) => { const b = { x: 0, y: 5, z: 0, rot: Math.PI, coal }, m = M.mountBike(b); let far = null; for (let i = 0; i < secs * 60; i++) far = M.bikeStep(m, 1 / 60, { ...flat, ...(typeof e === 'function' ? e(m, i / 60) : e) }); return [m, b, far]; };
+  it('is as fast as its ground: hard, grass, sand, snow, woods and hills', async () => {
+    const M = await load(), top = (e) => ride(M, 14, { fwd: 1, gallop: true, ...e })[0].speed;
+    assert.ok(top({}) > 23 && top({}) <= M.BIKE.run + 0.1, `${top({})}`); assert.ok(Math.abs(ride(M, 14, { fwd: 1 })[0].speed - M.BIKE.cruise) < 0.5);
+    const l = ['step_gravel', 'step_grass', 'step_sand', 'step_snow'].map((ground) => top({ ground })); for (let i = 1; i < l.length; i++) assert.ok(l[i] < l[i - 1] * 0.95, l.join()); assert.ok(l[3] < 11);
+    assert.ok(top({ thick: true }) < 18); assert.ok(top({ slope: () => 0.5 }) < 13); for (const g of Object.values(M.GRIP)) assert.ok(g[0] > 0 && g[1] > 0);
+  });
+  it('burns coal from your pack, and can only be pushed without', async () => {
+    const M = await load(), [m, b] = ride(M, 20, { fwd: 1, gallop: true }); assert.ok(b.coal < 7.7 && b.coal > 7.4, `${b.coal}`); assert.ok(m.x === b.x && m.z === b.z && b.z > 300);
+    const [n] = ride(M, 5, { fwd: 1, gallop: true }, 0); assert.ok(n.speed <= M.BIKE.push); let took = 0; const [o, c] = ride(M, 5, { fwd: 1, more: () => (took++, 1) }, 0); assert.ok(o.speed > 10 && took === 1 && c.coal > 0.8);
+    for (const id in M.COALS) assert.ok(ITEMS[id]); assert.equal(M.lumps({}), 0); assert.ok(M.loudness({ gas: 1 }) > 2 && M.loudness({ gas: 0 }) === 1);
+  });
+  it('turns wide at speed and wider in snow, brakes, and backs', async () => {
+    const M = await load(), turn = (e) => { const [m] = ride(M, 8, { fwd: 1, gallop: true, ...e }); const y = m.yaw; for (let i = 0; i < 30; i++) M.bikeStep(m, 1 / 60, { ...flat, fwd: 1, gallop: true, turn: 1, ...e }); return y - m.yaw; };
+    assert.ok(turn({}) > 0.15 && turn({}) < 0.6, `${turn({})}`); const [m] = ride(M, 8, { fwd: 1 }); const z = m.z; for (let i = 0; i < 90; i++) M.bikeStep(m, 1 / 60, { ...flat, fwd: -1 }); assert.ok(m.speed < 0.5 && m.z - z < 12, `${m.z - z}`);
+    for (let i = 0; i < 120; i++) M.bikeStep(m, 1 / 60, { ...flat, fwd: -1 }); assert.ok(Math.abs(m.speed + M.BIKE.back) < 0.1); const [r] = ride(M, 5, { fwd: 1, look: 1 }); assert.ok(Math.abs(r.yaw - 1) < 0.05);
+  });
+  it('stops at a wall and at the water, flies off an edge, and hurts by how fast it went', async () => {
+    const M = await load(); let crash = 0; const run = (e) => { const b = { x: 0, y: 5, z: 0, rot: Math.PI, coal: 8 }, m = M.mountBike(b); let land = 0, up = 0; crash = 0; for (let i = 0; i < 360; i++) { const r = M.bikeStep(m, 1 / 60, { ...flat, fwd: 1, gallop: true, ...e }); crash = Math.max(crash, r.crash); land = Math.max(land, r.landed); up = Math.max(up, m.y); } return { m, land, up }; };
+    assert.ok(run({ bar: (x, y, z) => z > 40 }).m.z < 40.1 && crash > 10, `${crash}`); assert.ok(run({ water: (x, z) => (z > 30 ? 2 : 0) }).m.z <= 30.1);
+    const off = run({ floor: (x, y, z) => (z > 40 ? 0 : 5) }); assert.ok(off.land > 8 && off.m.y === 0 && off.m.z > 60); assert.ok(run({ floor: (x, y, z) => (z > 40 ? -30 : 5) }).m.z < 41, 'but not into a chasm');
+    assert.ok(run({ floor: (x, y, z) => (z < 20 ? 5 : z < 35 ? 5 + (z - 20) * 0.35 : 5) }).up > 10.5, 'a ramp throws it up');
+    assert.equal(M.crashHurt(5), 0); assert.ok(M.crashHurt(24) > 25 && M.crashHurt(24) < 60); assert.equal(M.ramHurt(5), 0); assert.ok(M.ramHurt(20) > 60); assert.equal(M.landHurt(10), 0); assert.ok(M.landHurt(20) > 20);
+  });
+  it('is no wall to who rides it', async () => {
+    const { RIDDEN } = await import('../src/game/buildings.js'), b = { id: 1, type: 'motorbike', x: 0, y: 0, z: 0, rot: 0 }; assert.ok(buildingPieceD(b, 0, 0.5, 0) > 0); RIDDEN.b = b; assert.ok(buildingPieceD(b, 0, 0.5, 0) < -100); RIDDEN.b = null;
+  });
+});
+
 describe('trained animals', () => {
   it('are not shot by turrets, drones or imps while wild and peaceful, or while you win them over', () => {
     const f = (o) => ({ kind: 'wolf', ai: { state: 'chase' }, ...o });

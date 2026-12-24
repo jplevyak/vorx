@@ -323,6 +323,40 @@ const MADE = {
     sides((s) => { pipe(m, [[s * 0.44, 0.22, 0], [s * 0.64, 0.7, 0], [s * 0.68, 1.4, 0], [s * 0.56, 2.05, 0], [s * 0.3, 2.42, 0], [s * 0.12, 2.5, 0]], (k) => 0.085 - k * 0.0032, 0.05, 7); for (let i = 0; i < 4; i++) sides((f) => glyph(m, [s * (0.63 + 0.05 * sin(i)), 0.75 + i * 0.32, f * 0.085], 0.05, f > 0 ? 0 : PI, RUNE, i + (s > 0 ? 0 : 3))); });
     gem(m, [0, 2.42, 0], 0.07, 0.15, GLOW);
   },
+  motorbike(m) { // its nose at -z, as the tank's
+    const wheel = (z, w) => {
+      hoop(m, [0, 0.34, z], 0.285, 0.056 * w, DARK, { dir: [1, 0, 0], n: 30, sides: 9 }); hoop(m, [0, 0.34, z], 0.236, 0.02, STEEL, { dir: [1, 0, 0], n: 26, sides: 6 }); rod(m, [-0.09, 0.34, z], [0.09, 0.34, z], 0.045, STEEL, { sides: 12 });
+      for (let k = 0; k < 14; k++) { const a = k / 14 * TAU, b = a + (k & 1 ? 0.5 : -0.5), s = k & 1 ? 1 : -1; rod(m, [s * 0.045, 0.34 + 0.04 * sin(b), z + 0.04 * cos(b)], [0, 0.34 + 0.232 * sin(a), z + 0.232 * cos(a)], 0.0045, STEEL, { sides: 4 }); }
+      for (let k = 0; k < 26; k++) { const a = k / 26 * TAU; block(m, [0, 0.34 + 0.34 * sin(a), z + 0.34 * cos(a)], [0.036 * w, 0.011, 0.016], DARK, { tilt: PI / 2 - a, bev: 0.004 }); }
+    };
+    wheel(-0.76, 0.95); wheel(0.7, 1.15);
+    // the frame: a loop under the engine, the spine, the stays to the back wheel
+    pipe(m, [[0, 0.93, -0.42], [0, 0.6, -0.36], [0, 0.26, -0.2], [0, 0.22, 0.2], [0, 0.42, 0.36], [0, 0.76, 0.3]], 0.024, PLATE, 9, 6); rod(m, [0, 0.92, -0.42], [0, 0.78, 0.32], 0.032, PLATE, { sides: 9 });
+    sides((s) => {
+      rod(m, [s * 0.05, 0.74, 0.3], [s * 0.1, 0.34, 0.7], 0.014, PLATE, { sides: 7 }); rod(m, [s * 0.05, 0.3, 0.28], [s * 0.1, 0.34, 0.7], 0.02, PLATE, { sides: 7 });
+      for (let k = 0; k < 9; k++) hoop(m, [s * 0.1, 0.42 + k * 0.026, 0.62 - k * 0.013], 0.028, 0.006, STEEL, { n: 10, sides: 5 }); // the spring over it
+      // the fork and what is on it
+      rod(m, [s * 0.085, 0.34, -0.76], [s * 0.085, 0.98, -0.47], 0.02, STEEL, { sides: 10 }); rod(m, [s * 0.085, 0.52, -0.678], [s * 0.085, 0.99, -0.466], 0.029, PLATE, { sides: 10 });
+      pipe(m, [[0, 1.02, -0.45], [s * 0.12, 1.07, -0.44], [s * 0.26, 1.08, -0.38], [s * 0.4, 1.03, -0.26]], 0.013, STEEL, 8, 5); rod(m, [s * 0.29, 1.073, -0.355], [s * 0.42, 1.022, -0.243], 0.02, DARK, { sides: 9 }); pipe(m, [[s * 0.27, 1.07, -0.4], [s * 0.36, 1.05, -0.36], [s * 0.41, 1.03, -0.3]], 0.006, STEEL, 5, 3);
+      rod(m, [s * 0.05, 0.27, 0.08], [s * 0.25, 0.27, 0.08], 0.016, DARK, { sides: 7 }); // where your feet go
+      block(m, [s * 0.155, 0.56, 0.66], [0.055, 0.13, 0.17], ROUGH, { bev: 0.03 }); for (const z of [0.58, 0.74]) board(m, [s * 0.213, 0.58, z], [0.004, 0.12, 0.012], BRONZE); // saddlebags
+    });
+    for (const y of [0.78, 0.97]) block(m, [0, y, y > 0.9 ? -0.475 : -0.562], [0.115, 0.018, 0.035], STEEL, { tilt: -0.42, bev: 0.008 });
+    // mudguards
+    for (const [z, a0, a1, w] of [[-0.76, 0.5, 2.5, 0.06], [0.7, 0.2, 2.6, 0.075]]) for (let k = 0; k < 12; k++) { const a = a0 + (a1 - a0) * (k + 0.5) / 12; block(m, [0, 0.34 + 0.395 * sin(a), z + 0.395 * cos(a)], [w, 0.006, 0.4 * (a1 - a0) / 23], PLATE, { tilt: PI / 2 - a, bev: 0.003 }); }
+    // the engine: a crankcase, one finned cylinder leaning forward, a firebox behind it, and the pipe
+    turned(m, [-0.1, 0.37, 0.0], [[0.1, 0], [0.145, 0.02], [0.145, 0.18], [0.1, 0.2], [0, 0.2]], STEEL, { sides: 20, dir: [1, 0, 0] }); turned(m, [0.1, 0.37, 0.0], [[0.075, 0], [0.07, 0.025], [0, 0.026]], COPPER, { sides: 16, dir: [1, 0, 0] });
+    const lean = -0.26, up = (t) => [0, 0.48 + t * cos(lean), -0.03 + t * sin(lean)]; turned(m, up(0), [[0.062, 0], [0.062, 0.24], [0.075, 0.25], [0.07, 0.3], [0, 0.31]], STEEL, { sides: 14, dir: [0, cos(lean), sin(lean)] });
+    for (let k = 0; k < 8; k++) turned(m, up(0.03 + k * 0.026), [[0.1, 0], [0.1, 0.009], [0.06, 0.01]], PLATE, { sides: 16, dir: [0, cos(lean), sin(lean)] });
+    turned(m, [0, 0.4, 0.2], [[0.09, 0], [0.105, 0.02], [0.105, 0.2], [0.07, 0.24], [0, 0.245]], PLATE, { sides: 16 }); for (let k = 0; k < 3; k++) sides((s) => board(m, [s * 0.105, 0.45 + k * 0.045, 0.2], [0.004, 0.012, 0.04], AMBER)); // the fire, through its louvres
+    pipe(m, [[0.05, 0.7, -0.12], [0.14, 0.62, -0.2], [0.15, 0.3, -0.12], [0.15, 0.24, 0.1], [0.16, 0.27, 0.45]], 0.022, COPPER, 9, 6); turned(m, [0.16, 0.27, 0.42], [[0.022, 0], [0.045, 0.06], [0.05, 0.44], [0.034, 0.5], [0.028, 0.44]], STEEL, { sides: 14, dir: [0, 0.12, 1] });
+    // tank, saddle, lamps
+    plate(m, [[-0.4, 0.9], [-0.36, 1.03], [-0.18, 1.09], [0.02, 1.0], [0.1, 0.86], [-0.05, 0.82], [-0.3, 0.84]], 0.125, (a, b, t) => [t, b, a], COPPER, 0.72); turned(m, [0, 1.075, -0.18], [[0.04, 0], [0.04, 0.025], [0, 0.03]], STEEL, { sides: 12 });
+    plate(m, [[0.02, 0.87], [0.1, 0.92], [0.3, 0.88], [0.5, 0.95], [0.54, 0.9], [0.34, 0.8], [0.1, 0.82]], 0.13, (a, b, t) => [t, b, a], DARK, 0.75); for (const [x, z] of [[0.07, 0.42], [-0.07, 0.42]]) for (let k = 0; k < 5; k++) hoop(m, [x, 0.7 + k * 0.024, z], 0.022, 0.005, STEEL, { n: 9, sides: 4 });
+    turned(m, [0, 0.93, -0.5], [[0.03, 0], [0.09, 0.05], [0.1, 0.12], [0.1, 0.15]], PLATE, { sides: 18, dir: [0, 0, -1], smooth: true }); turned(m, [0, 0.93, -0.64], [[0.09, 0], [0.06, 0.015], [0, 0.02]], AMBER, { sides: 18, dir: [0, 0, -1] }); hoop(m, [0, 0.93, -0.648], 0.096, 0.009, COPPER, { dir: [0, 0, 1], n: 20 });
+    gauge(m, [0, 1.05, -0.47], [0, 0.8, 0.6], 0.05); block(m, [0, 0.615, 1.005], [0.035, 0.022, 0.018], AMBER, { bev: 0.006 });
+    rod(m, [-0.06, 0.27, 0.14], [-0.3, 0.01, 0.2], 0.012, STEEL, { sides: 6 }); // its stand
+  },
 };
 // a standing stone, rough and leaning a little, moss at its foot
 function monolith(m, x, z, w, h, d, yaw, k, cut = true) {

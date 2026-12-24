@@ -93,6 +93,7 @@ import { MIRROR, placesFor, viewOf } from './game/mirror.js';
 import { PACK, createPacks } from './game/packs.js';
 import { FAIR, NEAR as BRAWL, apart, maul, quarrel, spoils, yourShare } from './game/rivals.js';
 import { COATS, HORSE, MAX_HORSES, TREATS, createHorses, getDown, mountUp, paces, rideStep } from './game/horse.js';
+import { BIKE, COALS, bikeStep, crashHurt, landHurt, loudness, lumps, mountBike, parkBike, ramHurt } from './game/motorbike.js';
 import { FOOD, MAX_PETS, TAME, canTame, createPets, hunting, posePet, quarry, turnOn, fairGame } from './game/pets.js';
 import { enclosure, natural } from './game/enclosure.js';
 import { AT_HAND, MAX_CHESTS, createLoot, timeLeft } from './game/loot.js';
@@ -105,7 +106,7 @@ import { getDungeonSites, findNearestDungeon, mazeOf, mazeStep, mazeStruck, maze
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectHome, insectMood } from './world/insects.js';
 import { BOATS, SAILS, boatQ, boomAt, driveBoat, packSail, hullPoints, onBoat, stepBoat } from './game/boats.js';
-import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, spareOf, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, mastOf, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
+import { BUILD_PIECES, PIECE_MAP, RIDDEN, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, spareOf, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, mastOf, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
 import { ENOUGH, nightPower, TOOLS, POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, skyYield, tickFactory, windYield } from './game/factory.js';
 import { createHud } from './ui/hud.js';
 import { createDevConsole } from './ui/devconsole.js';
@@ -584,7 +585,7 @@ async function boot() {
     const x = F[CX], y = F[CY], z = F[CZ], at = (b) => [b.x, b.y + 0.3, b.z];
     const a = workshop({ dt, x, y, z, list: buildings, powered: (b) => (lastGrid.nodeGrid?.get(b.id)?.eff || 0) >= ENOUGH, spin: UB[128], wind: windStr, sun: lastGrid.daylight || 0 });
     const b = helm({ dt, t: F[TIME], boat: sailingRaft, spec: sailingRaft && BOATS[sailingRaft.type], speed: raftSpeed, at: sailingRaft && at(sailingRaft), wind: windStr, power: sailPowerPct, rowing: oars, sea: min(1, sea.k / SEA_MAX),
-      moored: buildings.filter((q) => BOATS[q.type] && q !== sailingRaft && hypot(q.x - x, q.z - z) < 30 && landH(q.x, q.z) < q.y).map(at), tank: drivingTank && { at: at(drivingTank), speed: tankSpeed } });
+      moored: buildings.filter((q) => BOATS[q.type] && q !== sailingRaft && hypot(q.x - x, q.z - z) < 30 && landH(q.x, q.z) < q.y).map(at), tank: drivingTank && { at: at(drivingTank), speed: tankSpeed }, bike: mount?.kind === 'bike' && { at: [mount.x, mount.y + 0.5, mount.z], speed: mount.speed, gas: mount.gas, lit: lumps(mount.b) > 0 } });
     const c = hereCity && forge({ dt, x, y, z, parts: cityParts(hereCity), near: (p) => (p.kind === 'furnace' ? 1.5 * (cityLook(hereCity, p) === p.kind) : p.kind === 'ladle' ? +!warOf(hereCity).won.includes('foundry') : p.kind === 'cooler' ? 1.6 : 0.7) }) || { shots: [], loops: {} };
     for (const s of [...a.shots, ...b.shots, ...c.shots]) playSfx(...s);
     if ((holdT += dt) > 0.1) { holdT = 0; holdSounds({ ...c.loops, ...a.loops, ...b.loops }); }
@@ -592,7 +593,7 @@ async function boot() {
   // your footsteps, and your strokes in the water (steps.js)
   const steps = createSteps();
   function underfoot() {
-    const x = F[CX], z = F[CZ], y = F[CY] - EYE, land = landH(x, z), w = waterAt(x, z), snowy = y > UB[106] + 1 && UB[115] > 0.3;
+    const x = F[CX], z = F[CZ], y = mount ? mount.y : F[CY] - EYE, land = landH(x, z), w = waterAt(x, z), snowy = y > UB[106] + 1 && UB[115] > 0.3;
     let on = null; for (const b of buildings) if (abs(b.x - x) < 4 && abs(b.z - z) < 4 && buildingPieceD(b, x, y - 0.12, z) > -0.08) { on = b; break; }
     return surfaceOf({
       built: on && (matOf(on)?.id || { 15: 'wood', 16: 'stone' }[PIECE_MAP[on.type]?.mat] || 'steel'), over: y - land, y, snow: snowy, cave: inCave(x, y + 1, z) || isBelow(hereCity, x, y, z), rock: inOutcrop(x, z, 0.3) || !!cityAt(x, z),
@@ -696,7 +697,7 @@ async function boot() {
   // ---------------------------------------------------------------- night raids (game/raids.js)
   const startRaids = (saved) => createRaids(saved, { landH: footing, cardinalAt });
   let pets = createPets(); // trained animals (game/pets.js)
-  let mount = null; const offHorse = () => { if (mount) { getDown(mount); mount = null; } }; // the horse you are on (game/horse.js)
+  let mount = null; const offMount = () => { if (!mount) return; if (mount.kind === 'bike') { parkBike(mount); RIDDEN.b = null; updateBuildingGroupInPlace('motorbike'); } else getDown(mount); mount = null; }; // what you are riding: a horse (game/horse.js) or a motorbike (game/motorbike.js)
   const petHurt = (p, n) => { if (pets.hurt(p, n)) { player.showLoot(`🐾 ${p.name} is down! It will be up again at dawn`, 3.5); scheduleSave(); } };
   let raids = startRaids(), raiders = null, lastDay = null, news = null; // raiders: those in the field, when it is fought in earnest
   const baseWay = (p) => (hypot(p.x - F[CX], p.z - F[CZ]) < 60 ? 'here' : `to the ${wayTo(p.x - F[CX], p.z - F[CZ])}`);
@@ -964,7 +965,7 @@ async function boot() {
   const treatHeld = () => { const d = player.getSelectedDef(); return d && TREATS.has(d.id) && player.hasIngredients({ [d.id]: 1 }) ? d : null; };
   function frameHorses(dt) {
     horseFoes.length = 0; for (const m of dynMobs) if (!m.dead && (m.aggro || m.raid)) horseFoes.push(m); for (const [, f] of nearPreds) if (hunting(f)) horseFoes.push(f.ai);
-    horses.update(min(dt, 0.05), { x: F[CX], z: F[CZ], yaw: PI - F[YAW], v: mount ? 2 : hypot(F[VX], F[VZ]), treat: !mount && !!treatHeld(), threat: !dev.fly && !dev.noclip, foes: horseFoes });
+    horses.update(min(dt, 0.05), { x: F[CX], z: F[CZ], yaw: PI - F[YAW], v: mount && mount.kind !== 'bike' ? 2 : hypot(F[VX], F[VZ]), treat: !mount && !!treatHeld(), threat: !dev.fly && !dev.noclip, foes: horseFoes });
     for (const h of [...horses.mine, ...horses.wild]) { // hooves
       const v = abs(h.speed), n = v > 9 ? [0, 0.1, 0.5, 0.6] : [0, 0.25, 0.5, 0.75], k = n.findLastIndex((q) => h.phase % 1 >= q); if (v < 0.4 || h.air || h.beat === k) { h.beat = k; continue; }
       h.beat = k; const own = h === mount; if (!own && hypot(h.x - F[CX], h.z - F[CZ]) > 45) continue; playSfx('hoof', (own ? 0.5 : 0.9) * (0.5 + 0.04 * v), own ? undefined : [h.x, h.y, h.z]); if (own && k % 2 === 0) playSfx(underfoot(), 0.35);
@@ -991,16 +992,16 @@ async function boot() {
     mountUp(h); mount = h; horseHp = player.state.health; F[YAW] = PI - h.yaw; F[VX] = F[VY] = F[VZ] = 0; aimTarget = null; hudUI.setTarget(null); playSfx('snort', 0.7);
     player.setStatus(mob ? `Riding ${h.name} · push the stick right up to gallop` : `Riding ${h.name} · it goes where you look`, 2.4);
   }
-  let horseHp = 0, horseSaid = -1e9; // your health a moment ago, for what your horse takes of a blow; when it last said why it will not go on
+  let horseHp = 0, horseSaid = -1e9; // your health a moment ago, for what your horse takes of a blow; when what you ride last said why it will not go on
   // down beside it, on whichever side there is room
   function dismount() {
-    const h = mount; if (!h) return; if (h.air) return; offHorse();
+    const h = mount; if (!h || h.air) return; const bike = h.kind === 'bike'; if (bike && abs(h.speed) > 4) { player.setStatus('Brake first', 1); return; } offMount(); // out of the saddle
     for (const [side, back] of [[1, 0], [-1, 0], [0, -1.9], [0, 2.1]]) {
       const x = h.x + cos(h.yaw) * side * 1.25 + sin(h.yaw) * back, z = h.z - sin(h.yaw) * side * 1.25 + cos(h.yaw) * back, g = ground(x, h.y + 1.2, z, 5);
       if (abs(g - h.y) > 1.1 || rockD(x, g + 0.9, z) > -0.3 || rockD(x, g + EYE, z) > -0.3) continue;
       F[CX] = x; F[CZ] = z; F[GND] = g; F[CY] = g + EYE; break;
     }
-    F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; player.setStatus(`${h.name} waits here · ${mob ? 'Whistle' : '[Y]'} to call`, 1.6); scheduleSave();
+    F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; player.setStatus(bike ? '🏍️ On its stand' : `${h.name} waits here · ${mob ? 'Whistle' : '[Y]'} to call`, 1.6); scheduleSave();
   }
   function hurtHorse(h, n) {
     const at = [h.x, h.y + 1.4, h.z], r = horses.hurt(h, n); playSfx('neigh', r ? 1.3 : 0.9, at);
@@ -1021,9 +1022,35 @@ async function boot() {
   }
   const saddle = {
     floor: (x, y, z) => { const g = ground(x, y + 0.95, z, 14); return g < -1e8 ? null : g; }, bar: (x, y, z) => rockD(x, y, z) > 0, ready: (x, z) => !!chunkAt(x, z) && !cityAt(x, z, 1),
-    water(x, z) { const h = landH(x, z), w = waterAt(x, z), l = w ? w.level : 0; if (h >= l) return 0; const g = ground(x, mount.y + 0.95, z, 4); return max(0, l - (g > -1e8 && g < 1e8 ? max(g, h) : h)); },
-    cliff(x, z, nx, nz) { if (mount.y > landH(x, z) + 0.25) return false; const s = upCliff(x, z, nx, nz); return s[0] !== nx || s[1] !== nz; },
+    water(x, z, y) { const h = landH(x, z), w = waterAt(x, z), l = w ? w.level : 0; if (h >= l) return 0; const g = ground(x, y + 0.95, z, 4); return max(0, l - (g > -1e8 && g < 1e8 ? max(g, h) : h)); },
+    cliff(x, z, nx, nz, y) { if (y > landH(x, z) + 0.25) return false; const s = upCliff(x, z, nx, nz); return s[0] !== nx || s[1] !== nz; },
   };
+  // ---- the motorbike (game/motorbike.js)
+  let bikeOn = 'step_gravel', bikeThick = false, bikeT = 0, ramT = 0, bikeSaid = false;
+  function rideBike(b) {
+    mount = mountBike(b); RIDDEN.b = b; horseHp = player.state.health; bikeT = 0; bikeSaid = false; F[YAW] = PI - mount.yaw; F[VX] = F[VY] = F[VZ] = 0; aimTarget = null; hudUI.setTarget(null); playSfx('setmetal');
+    player.setStatus(lumps(b) > 0 || Object.keys(COALS).some((id) => player.hasIngredients({ [id]: 1 })) ? (mob ? 'Riding · push the stick right up for full throttle' : 'Riding · it goes where you look · [SHIFT] full throttle') : '🏍️ No coal: you can only push it', 2.4);
+  }
+  const bikeRoad = {
+    slope: (x, z, yaw) => (abs(landH(x, z) - mount.y) > 0.7 ? 0 : (landH(x + sin(yaw) * 0.7, z + cos(yaw) * 0.7) - landH(x - sin(yaw) * 0.7, z - cos(yaw) * 0.7)) / 1.4),
+    more() { for (const id in COALS) if (dev.creative || player.consumeIngredients({ [id]: 1 })) { bikeSaid = false; hudUI.sync(); return COALS[id]; } if (!bikeSaid) { bikeSaid = true; player.setStatus('🏍️ Out of coal: you can only push it', 2.5); } return 0; },
+  };
+  function frameBike(dt, o) { // o: fwd, turn, look, gallop. Returns how far it turned you
+    const m = mount; let turned = 0, crash = 0, landed = 0, why = '';
+    if ((bikeT -= dt) <= 0) { bikeT = 0.2; bikeOn = underfoot(); bikeThick = false; for (const c of chunksNear(m.x, m.z)) for (const n of c.nodes || []) if (n.type === 'tree' && !n.dead && hypot(n.x - m.x, n.z - m.z) < 4.5) { bikeThick = true; break; } }
+    for (let i = 0, n = ceil(max(1, abs(m.speed) * dt / 0.3)); i < n; i++) { const r = bikeStep(m, dt / n, { ...saddle, ...bikeRoad, ...o, ground: bikeOn, thick: bikeThick, pace: dev.speed }); turned += r.turned; if (r.stopped) why = r.stopped; crash = max(crash, r.crash); landed = max(landed, r.landed); }
+    const hurt = crashHurt(crash) + landHurt(landed); if (crash > 3) playSfx('clunk', min(1.6, 0.5 + crash / 12), [m.x, m.y + 0.6, m.z]); else if (landed > 3) playSfx('land', 0.9);
+    if (hurt) player.takeDamage(hurt, (n) => (crash > landed ? `You ran into it at ${round(crash * 3.6)} km/h! (-${n} HP)` : `A hard landing! (-${n} HP)`), 'blunt');
+    ramT = max(0, ramT - dt); const hit = ramT <= 0 && ramHurt(m.speed); // what is before the wheel
+    if (hit) for (const d of dynMobs) {
+      if (d.dead || abs(d.y - m.y) > 2.5) continue; const dx = d.x - m.x, dz = d.z - m.z, on = dx * sin(m.yaw) + dz * cos(m.yaw), off = abs(dx * cos(m.yaw) - dz * sin(m.yaw)); if (on < 0 || on > 1.1 + (d.r || 0.5) || off > 0.45 + (d.r || 0.5)) continue;
+      const h = strike(d, hit, 'blunt'); d.hp = max(0, d.hp - h.dmg); d.aggro = true; shook(d, h.dmg, 1.5); playSfx(struckSound(d), 1.4, [d.x, d.y + 1, d.z]); m.speed *= (d.r || 0.5) > 0.9 ? 0.25 : 0.72; ramT = 0.6; // one with no life left is seen to in the main loop
+      if (d.hp > 0) player.setStatus(`🏍️ ${d.name}: -${round(h.dmg)} (${ceil(d.hp)}/${d.maxHp} HP)`, 1); break;
+    }
+    if (why && o.fwd && performance.now() - horseSaid > 2500) { const said = cityAt(m.x + sin(m.yaw) * 2, m.z + cos(m.yaw) * 2, 1) ? 'No engines in there' : { deep: 'Too deep to ride through', steep: 'Too steep', drop: 'It is a long way down' }[why]; if (said) { horseSaid = performance.now(); player.setStatus(`🏍️ ${said}`, 1.6); } }
+    updateBuildingGroupInPlace('motorbike'); return turned;
+  }
+  const bikeLamp = () => { const m = mount; if (m?.kind !== 'bike' || !(lumps(m.b) > 0) || UB[63] > 0.6) return; for (const [d, k, r] of [[5, 0.9, 11], [15, 1.3, 18]]) { const x = m.x + sin(m.yaw) * d, z = m.z + cos(m.yaw) * d; fires.light(x, max(landH(x, z), m.y - 3) + 1.8, z, r, [2.2, 1.9, 1.3, 0.05], k * (1 - UB[63] / 0.6)); } }; // its headlamp, on the road ahead
   const BALK = { deep: 'It will not swim', steep: 'Too steep for it', drop: 'It will not go over the edge' };
   // struck by hand or by a shot
   function hitCritter(q, dmg) {
@@ -1039,7 +1066,7 @@ async function boot() {
   const startLoot = (saved) => createLoot(saved, { landH });
   let loot = startLoot(); // what fell far off (game/loot.js)
   const lootBuf = device.createBuffer({ size: MAX_CHESTS * 48, usage: BU.VERTEX | BU.COPY_DST }), GOLD = [2.4, 1.5, 0.45, 0.05];
-  const frameLoot = () => { if (loot.pack([F[CX], F[CY], F[CZ]], F[TIME], (x, z) => boatLevel(x, z, F[TIME]), (x, y, z, k) => fires.light(x, y, z, 12, GOLD, k * (1.3 - 0.85 * UB[63] * UB[99])))) Q.writeBuffer(lootBuf, 0, loot.data, 0, loot.count * 12); };
+  const frameLoot = () => { bikeLamp(); if (loot.pack([F[CX], F[CY], F[CZ]], F[TIME], (x, z) => boatLevel(x, z, F[TIME]), (x, y, z, k) => fires.light(x, y, z, 12, GOLD, k * (1.3 - 0.85 * UB[63] * UB[99])))) Q.writeBuffer(lootBuf, 0, loot.data, 0, loot.count * 12); };
   // what (x, y, z) leaves: into the pack if you are by, else into a chest there. Returns what to say of it, or '' for nothing
   function reward(drops, x, y, z) {
     if (hypot(x - F[CX], y - F[CY], z - F[CZ]) > AT_HAND) {
@@ -1740,6 +1767,7 @@ async function boot() {
   const auxOf = (b) => (BOATS[b.type] ? packSail(b) : b.type === 'campfire' ? (b.out ? -1 : 0) : burnAux(b));
   const drawnAt = new WeakMap(); // building -> [its instance list, its place there]
   const paintBuilding = (b) => { const [g, i] = drawnAt.get(b) || []; if (g?.buf && i < g.n) Q.writeBuffer(g.buf, i * 48 + 44, new Float32Array([auxOf(b)])); };
+  const bikeQ = (b) => qMul(qAxis(0, 1, 0, b.rot), qMul(qAxis(1, 0, 0, b.nose || 0), qAxis(0, 0, 1, -(b.lean ?? -0.14)))); // its nose is at -z
   function updateBuildingGroupInPlace(type) {
     const def = PIECE_MAP[type];
     if (!def) return;
@@ -1751,7 +1779,7 @@ async function boot() {
       if (b.type !== type) continue;
       if (count >= 256) break;
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
-      const q = BOATS[b.type] ? boatQ(b) : qAxis(0, 1, 0, rot);
+      const q = BOATS[b.type] ? boatQ(b) : b.type === 'motorbike' ? bikeQ(b) : qAxis(0, 1, 0, rot);
       const auxW = auxOf(b);
       const mt = b.matTier ? BUILD_MAT_MAP[b.matTier] : null;
       const o = count * 12;
@@ -1781,7 +1809,7 @@ async function boot() {
         continue;
       }
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
-      const q = BOATS[b.type] ? boatQ(b) : qAxis(0, 1, 0, rot);
+      const q = BOATS[b.type] ? boatQ(b) : b.type === 'motorbike' ? bikeQ(b) : qAxis(0, 1, 0, rot);
       const auxW = auxOf(b);
       const matTierId = b.matTier || def.defaultMat || null;
       const mt = matTierId ? BUILD_MAT_MAP[matTierId] : null;
@@ -1936,17 +1964,17 @@ async function boot() {
     tpIsles: (nth) => {
       const p = allMasts().slice().sort((a, b) => hypot(a.x - F[CX], a.z - F[CZ]) - hypot(b.x - F[CX], b.z - F[CZ]))[nth - 1]; if (!p) return null;
       const [x, z] = fromPlace(p, 0, 9), y = landH(x, z);
-      sailingRaft = null; drivingTank = null; offHorse(); F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; F[YAW] = -p.rot; placesAt = [1e9, 0]; revealFogAt(x, z);
+      sailingRaft = null; drivingTank = null; offMount(); F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; F[YAW] = -p.rot; placesAt = [1e9, 0]; revealFogAt(x, z);
       return `Teleported to ${p.name} → (${round(x)}, ${round(z)})`;
     },
     tpPlace: (what, dir, ring, second) => {
       const p = placeById(`${what === 'port' ? 'harbor' : 'landmark'}:${dir}${ring}${second ? 'b' : 'a'}`); if (!p) return null;
       const [x, y, z] = p.type === 'harbor' ? ashore(p) : [...fromPlace(p, 0, -48), 0].map((v, i, a) => (i === 1 ? landH(a[0], a[1]) : i === 2 ? a[1] : v));
-      sailingRaft = null; drivingTank = null; offHorse(); F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; F[YAW] = p.type === 'harbor' ? -p.rot : PI - p.rot; placesAt = [1e9, 0]; revealFogAt(x, z); return `Teleported to ${p.name} → (${round(x)}, ${round(z)})`;
+      sailingRaft = null; drivingTank = null; offMount(); F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; F[YAW] = p.type === 'harbor' ? -p.rot : PI - p.rot; placesAt = [1e9, 0]; revealFogAt(x, z); return `Teleported to ${p.name} → (${round(x)}, ${round(z)})`;
     },
     tpCity: (dir) => {
       const c = cityOf({ N: 'north', S: 'south', E: 'east', W: 'west' }[dir]); if (!c) return null; const W = c.civ === 'west' ? 1 : c.civ === 'east' ? -1 : 0, x = c.x + W * (CITY_HALF + 40), z = c.z + (W ? 0 : CITY_HALF + 40), y = landH(x, z);
-      sailingRaft = null; drivingTank = null; offHorse(); F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; F[YAW] = W * -PI / 2; F[PIT] = 0.1; revealFogAt(x, z); return `Teleported before ${c.name} → (${round(x)}, ${round(z)})`;
+      sailingRaft = null; drivingTank = null; offMount(); F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; F[YAW] = W * -PI / 2; F[PIT] = 0.1; revealFogAt(x, z); return `Teleported before ${c.name} → (${round(x)}, ${round(z)})`;
     },
     tpForge: (dir, ring) => {
       const cmap = { N: 'north', S: 'south', E: 'east', W: 'west', NORTH: 'north', SOUTH: 'south', EAST: 'east', WEST: 'west' };
@@ -1977,7 +2005,7 @@ async function boot() {
     },
     setSpeed: (v) => { dev.speed = v; },
     teleport: (tx, tz, ty) => {
-      sailingRaft = null; drivingTank = null; offHorse(); raftSpeed = 0; tankSpeed = 0;
+      sailingRaft = null; drivingTank = null; offMount(); raftSpeed = 0; tankSpeed = 0;
       let bx = tx, bz = tz, gy = landH(tx, tz);
       if (ty === null && gy < 2.2) {
         // Spiral search nearby for solid dry inland ground (well above surf/waves)
@@ -2180,7 +2208,7 @@ async function boot() {
     },
     onVoyage: (id) => voyage(id),
     onGateTeleport: (tx, ty, tz) => {
-      sailingRaft = null; drivingTank = null; offHorse(); raftSpeed = 0; tankSpeed = 0;
+      sailingRaft = null; drivingTank = null; offMount(); raftSpeed = 0; tankSpeed = 0;
       const gy = landH(tx, tz);
       F[CX] = tx; F[CY] = max(ty, max(gy, 0.5) + EYE); F[CZ] = tz;
       F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = max(gy, 0);
@@ -3624,8 +3652,8 @@ async function boot() {
     { const far = min(bestT, faunaDist), k = mazeStruck(ox, oy, oz, ox + dx * far, oy + dy * far, oz + dz * far); if (k !== null && k * far < bestT - 0.1) { bestT = k * far; best = null; } } // nor through a dungeon's
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if ((sailingRaft && b === sailingRaft) || (drivingTank && b === drivingTank)) continue;
-      if (!isMachineType(b.type) && b.type !== 'scrying_dish' && b.type !== 'scrying_mirror' && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && !BOATS[b.type] && b.type !== 'tank' && b.type !== 'door' && b.type !== 'bed' && b.type !== 'crude_bed') continue;
+      if ((sailingRaft && b === sailingRaft) || (drivingTank && b === drivingTank) || b === mount?.b) continue;
+      if (!isMachineType(b.type) && b.type !== 'scrying_dish' && b.type !== 'scrying_mirror' && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && !BOATS[b.type] && b.type !== 'tank' && b.type !== 'motorbike' && b.type !== 'door' && b.type !== 'bed' && b.type !== 'crude_bed') continue;
       const bx = b.x - ox, bz = b.z - oz;
       const reach = maxDist + (BOATS[b.type]?.reach || 3) + (b.length || 0) * 0.6;
       if (bx * bx + bz * bz > reach * reach) continue;
@@ -3642,6 +3670,7 @@ async function boot() {
             b.type === 'hub' ? 'hub' :
             BOATS[b.type] ? 'boat' :
             b.type === 'tank' ? 'tank' :
+            b.type === 'motorbike' ? 'motorbike' :
             b.type === 'door' ? 'door' :
             (b.type === 'bed' || b.type === 'crude_bed') ? 'bed' :
             b.type === 'booster' ? 'booster' :
@@ -4787,6 +4816,7 @@ async function boot() {
             if (w === 'salt' && player.state.wet < WET.full * 0.6) { player.setStatus('🌊 Salt water. It would only make you thirstier', 1.8); break; }
           }
           if (!invOpen && canPick(aimTarget?.node)) { pickFruit(aimTarget.chunk, aimTarget.node); break; }
+          if (!invOpen && aimTarget?.node?.type === 'motorbike') { rideBike(aimTarget.node.building); break; }
           if (!invOpen && aimTarget?.node?.type === 'tank') {
             drivingTank = aimTarget.node.building;
             tankSpeed = 0;
@@ -5131,7 +5161,7 @@ async function boot() {
       windAngle = weather.state.ang; windStr = weather.state.str; weather.putSea(sea);
       const windX = sin(windAngle), windZ = -cos(windAngle);
       let sailWindLbl = '';
-      if (mount && (dev.fly || dev.noclip)) offHorse();
+      if (mount && (dev.fly || dev.noclip)) offMount();
       if (dev.fly || dev.noclip) {
         const sp = (fast ? 26 : 12) * dev.speed;
         const mu = (ku || kj) - kd;
@@ -5211,6 +5241,9 @@ async function boot() {
         vx = rfx * raftSpeed - rfz * raftDrift + (cur ? cur.vx * push : 0); vy = 0; vz = rfz * raftSpeed + rfx * raftDrift + (cur ? cur.vz * push : 0);
         F[WALK] = 1; F[GND] = sailingRaft.y + boat.deck;
         if (swamp > 14) { swamp = 0; sailingRaft = null; raftSpeed = 0; F[WALK] = 0; playSfx('splash'); player.showLoot('🌊 A wave tips you out of your canoe', 3); }
+      } else if (mount?.kind === 'bike') {
+        const m = mount; yaw += frameBike(dt, { fwd: kf - kb, turn: kr - kl, look: PI - yaw, gallop: fast });
+        x = m.x; y = m.y + BIKE.eye; z = m.z; vx = sin(m.yaw) * m.speed; vz = cos(m.yaw) * m.speed; vy = 0; F[WALK] = 1; F[GND] = m.y; wadeWas = 0;
       } else if (mount) {
         const h = mount, out = { turned: 0 }, n = ceil(max(1, abs(h.speed) * dt / 0.3)), lost = horseHp - player.state.health; horseHp = player.state.health;
         for (let i = 0; i < n; i++) { const o = rideStep(h, dt / n, { ...saddle, fwd: kf - kb, turn: kr - kl, look: PI - yaw, gallop: fast, jump: !!kj, pace: dev.speed }); yaw += o.turned; if (o.stopped) out.stopped = o.stopped; if (o.landed) out.landed = o.landed; }
@@ -5597,7 +5630,7 @@ async function boot() {
         const ciP = floor(F[CX] / CHK), cjP = floor(F[CZ] / CHK);
         const isNightPred = dayTime < 0.25 || dayTime > 0.73;
         // Dynamic Spawners, Solitary Roamers, Mob Subtype AI & Enemy Bolts
-        combatAI.tick({ dt, tNow, px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], shaded, canAggro, fx: F[FX], fz: F[FZ], ciP, cjP, chunks, ckey,
+        combatAI.tick({ dt, tNow, loud: mount?.kind === 'bike' ? loudness(mount) : 1, px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], shaded, canAggro, fx: F[FX], fz: F[FZ], ciP, cjP, chunks, ckey,
           dark: isNightPred, lit: torchAt.on, lures: [...lightOrbs, ...buildings.filter((b) => b.type === 'campfire' && !b.out)] });
         frameCity(dt); frameRaids();
         frameHunters(dt, !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.noclip && !dev.god && F[CY] - EYE < -0.9 && !waterAt(F[CX], F[CZ]));
@@ -5819,7 +5852,7 @@ async function boot() {
         }
         // Safe respawn if HP drops to 0 (predators or drowning)
         if (player.state.health <= 0) {
-          sailingRaft = null; drivingTank = null; offHorse(); raftSpeed = 0; tankSpeed = 0;
+          sailingRaft = null; drivingTank = null; offMount(); raftSpeed = 0; tankSpeed = 0;
           calmTimer = 3.5; // brief respawn grace while chunks settle
           passNight();
           player.state.fed = max(player.state.fed, FED.respawn); player.state.starve = 0;
@@ -5879,6 +5912,8 @@ async function boot() {
           const ctrl = (sailingRaft.sail || 0) === 0 ? '[W/S] Row Fwd/Back · [SPACE] Raise Sail' : '[SPACE] Sail · [A/D] Steer';
           if (BOATS[sailingRaft.type].paddled) hudUI.syncActionHint(`🛶 CANOE · ${hypot(F[VX], F[VZ]).toFixed(1)} m/s · [W/S] Paddle · [A/D] Steer · [E] Get Out · [R] Pick Up`);
           else hudUI.syncActionHint(`${PIECE_MAP[sailingRaft.type].icon} ${sName} · ${abs(raftSpeed).toFixed(1)} m/s · 🌬 Wind ${wDir} (${sailWindLbl}) · ${ctrl} · [E] Disembark`);
+        } else if (mount?.kind === 'bike') {
+          hudUI.syncActionHint(`🏍️ ${round(abs(mount.speed) * 3.6)} km/h · Coal ${lumps(mount.b).toFixed(1)}${bikeThick ? ' · Undergrowth' : bikeOn === 'step_snow' ? ' · Snow' : bikeOn === 'step_sand' ? ' · Loose sand' : ''} · ${mob ? '' : '[SHIFT] Full Throttle · '}[E] Get Off`);
         } else if (mount) {
           hudUI.syncActionHint(`🐴 ${mount.name.toUpperCase()} · ${abs(mount.speed).toFixed(1)} m/s · Breath ${round(mount.wind * 100)}%${mount.fed < 0.2 ? ` · ${mount.fed <= 0.02 ? 'Too hungry to gallop' : 'Hungry'}` : ''} · ${mob ? '' : '[SHIFT] Gallop · [SPACE] Jump · '}[E] Get Down`);
         } else if (gliding) {

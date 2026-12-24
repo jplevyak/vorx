@@ -77,6 +77,7 @@ export const BUILD_PIECES = [
   { id: 'fission', name: 'Fission Reactor (+220W)', icon: '☢️', mat: 18, cost: { steel_plate: 6, copper_wire: 4, uranium_rod: 1 }, snap: 'prop', cat: 'north', machine: true, desc: 'Heavy Northern nuclear reactor generating +220 W across your power grid.' },
   { id: 'turret', name: 'Gun Emplacement (-20W)', icon: '🎯', mat: 18, cost: { steel_plate: 4, copper_wire: 2, iron_fitting: 2 }, snap: 'prop', cat: 'north', machine: true, desc: 'Automated bunker autocannon (-20 W) that fires at enemies, and at wolves and leopards hunting you or your animals, within 28 m. Leaves peaceful ones, and any you are taming, alone.' },
   { id: 'tank', name: 'Armored Tank', icon: '🚜', mat: 18, cost: { steel_sheet: 10, mech_frame: 2, coal: 4, iron_fitting: 6 }, snap: 'prop', cat: 'north', desc: 'Press [E] to drive tracked heavy war-rig & fire 160-dmg cannon shells.' },
+  { id: 'motorbike', name: 'Motorbike', icon: '🏍️', mat: 18, cost: { mech_frame: 1, steel_sheet: 4, iron_fitting: 6, hide: 4 }, alt: [{ mech_frame: 2, steel_plate: 8, hide: 6 }], snap: 'prop', cat: 'north', desc: 'Press [E] to ride: 86 km/h on hard ground, less on sand and in woods, very little in snow. Burns Coal or Charcoal from your pack, and every enemy about hears it.' },
   { id: 'booster', name: 'Orbital Booster', icon: '🚀', mat: 18, cost: { launch_core: 1, steel_sheet: 8, tungsten_plate: 6, mech_frame: 3, uranium_rod: 2 }, snap: 'prop', cat: 'north', machine: true, desc: 'North Capstone, built round the Launch Core kept in the silo of Ironhold, the capital of the north: launches local orbital/lunar surveys (pair with South Star-Drive).' },
   // Milestone 12: South — Solaris Lattice (Solar, Precision Lasers, Autonomous Drones & Star-Drive)
   { id: 'solar', name: 'Solar Array (+85W)', icon: '☀️', mat: 18, cost: { prism_panel: 3, copper_wire: 3, steel_plate: 2 }, alt: [{ prism_panel: 4, copper_wire: 6, sun_quartz: 2 }], snap: 'prop', cat: 'south', machine: true, desc: 'Solaris photovoltaic array rated +85 W at noon: more under a clear sky, far less under heavy cloud, none at night.' },
@@ -619,6 +620,8 @@ export function buildingPieceD(b, px, py, pz) {
       return boxD(lx, ly, lz, 0, 1.15, 0, 1.0, 1.15, 1.0);
     case 'tank':
       return boxD(lx, ly, lz, 0, 1.05, 0, 1.55, 1.05, 2.15);
+    case 'motorbike':
+      return RIDDEN.b === b ? -1e3 : boxD(lx, ly, lz, 0, 0.55, 0, 0.32, 0.55, 1.0);
     case 'booster':
       return boxD(lx, ly, lz, 0, 3.8, 0, 1.85, 3.8, 1.85);
     case 'solar':
@@ -646,6 +649,7 @@ export function buildingPieceD(b, px, py, pz) {
   }
 }
 
+export const RIDDEN = { b: null }; // the one you are on is not in your way
 export function buildingsD(list, px, py, pz) {
   let best = -1e3;
   for (let i = 0; i < list.length; i++) {
