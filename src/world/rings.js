@@ -12,6 +12,12 @@ export const INNER_R = 620; // up to here they lie close together; further out t
 export const RING_R = [ARCHIPELAGO_R];
 for (const v of RING_PACE) RING_R.push(Math.round((RING_R[RING_R.length - 1] + v * DAY_LEN * DAYS_PER_RING) / 10) * 10);
 export const ringOf = (dist) => (dist < RING_R[0] ? 0 : dist < RING_R[1] ? 1 : dist < RING_R[2] ? 2 : 3);
+// which ring's kind of tree grows this far out, for a draw u of 0..1: each ring's own, and the two mixed for a stretch either side of a border
+const MIXED = 700;
+export function treeRingAt(dist, u) {
+  const past = (edge) => { const t = Math.min(1, Math.max(0, (dist - edge + MIXED) / (2 * MIXED))); return t * t * (3 - 2 * t); };
+  return u < past(RING_R[2]) ? 3 : u < past(RING_R[1]) ? 2 : 1;
+}
 export const ringMid = (ring) => (ring ? (RING_R[ring - 1] + RING_R[ring]) / 2 : 0);
 export const LAND = `rings-${RING_R.join('-')}-relief`; // which lie of the land a save was made on
 

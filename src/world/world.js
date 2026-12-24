@@ -15,7 +15,7 @@ import { HUNTERS } from '../game/sharks.js';
 import { REEF, REEF_KINDS } from '../game/reeflife.js';
 import { fbm2, hash2u, landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone, isleWay } from './terrain.js';
 import { inOutcrop, outcropCuts, outcropsNear } from './outcrops.js';
-import { ARCHIPELAGO_R } from './rings.js';
+import { ARCHIPELAGO_R, treeRingAt } from './rings.js';
 import { isWet, waterAt } from './water.js';
 import { isHarvested } from '../engine/save.js';
 import { pickLoreForLocation, CASTAWAY_JOURNALS } from '../game/lore.js';
@@ -718,13 +718,8 @@ export function* makeChunk(D, T, ci, cj) {
   const shed = []; // every tree here, felled or not, that may have dropped branches
   // Smooth ring-to-ring tree type transition (30% overlap across ring borders) with stand clustering
   const rollTreeRing = (dist, x, z) => {
-    const t12 = sstep(1235, 1950, dist);
-    const t23 = sstep(2550, 3450, dist);
     const standN = fbm(x * 0.022, 109, z * 0.022, 2);
-    const r = clamp(standN * 0.65 + rnd() * 0.35, 0, 1);
-    if (r < t23) return 3;
-    if (r < t12) return 2;
-    return 1;
+    return treeRingAt(dist, clamp(standN * 0.65 + rnd() * 0.35, 0, 0.999));
   };
   const rollPrimaryAge = (dens) => {
     const a = rnd();

@@ -35,7 +35,7 @@ import { meshBuilding, meshOak, meshPine, meshFern } from '../src/world/meshes.j
 import { BRIGHT, brightOf, gammaOf, initFullscreen } from '../src/ui/screen.js';
 import { CELLS as RC, CELLW, GN, NY, CHK, MG, VS, OY, SEA_MAX, SWELL, SWELL_Q, qRot, sea, seaGain, swellY } from '../src/engine/math.js';
 import { isleWay, chainIsles, chainName, isleAt, regionName, cardinalAt, findSpawn, inlandOf, landH, rawH, ringCentre } from '../src/world/terrain.js';
-import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells } from '../src/world/rings.js';
+import { ARCHIPELAGO_R, DAY_LEN, DAYS_PER_RING, LAND, RING_PACE, RING_R, packCells, ringMid, ringOf, unpackCells, treeRingAt } from '../src/world/rings.js';
 import { walkTo } from '../src/game/combatAI.js';
 import { keepNews, learn, takeNews } from '../src/world/memo.js';
 import { groupOf, inOutcrop, outcropCuts, roundRocks } from '../src/world/outcrops.js';
@@ -2596,5 +2596,14 @@ describe('The music', () => {
     const after = go('isles', 25); assert.equal(after.length, 1); assert.ok(after[0][1].fade && !after[0][1].play);
     go('isles', 200); assert.ok(go('north', 40).some(([, o]) => o.play === 'north'), 'a new country is greeted');
     const dip = go('deep', 5); assert.equal(dip.length, 0); const again = go('north', 15); assert.equal(again.length, 0, 'a dip in the sea changes nothing');
+  });
+});
+
+describe('The woods of each ring', () => {
+  it('grow that ring\'s own trees, mixed only near a border', () => {
+    for (const u of [0, 0.3, 0.6, 0.99]) {
+      for (const [from, to, ring] of [[0, RING_R[1] - 700, 1], [RING_R[1] + 700, RING_R[2] - 700, 2], [RING_R[2] + 700, RING_R[3], 3]]) for (let d = from; d <= to; d += 100) assert.equal(treeRingAt(d, u), ring, `${d} m`);
+    }
+    for (const k of [1, 2]) assert.deepEqual([treeRingAt(RING_R[k], 0.3), treeRingAt(RING_R[k], 0.7)], [k + 1, k]);
   });
 });
