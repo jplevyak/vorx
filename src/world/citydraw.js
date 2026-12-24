@@ -5,7 +5,7 @@ import { CHK, abs, floor, hypot, max, min } from '../engine/math.js';
 import { KINDS, citiesNear, cityParts, turnQ } from './cities.js';
 import { CITY_KINDS, FINE, SEEN, meshCity } from './citymesh.js';
 
-const FAR = 3150, MAX = 700, HIGH = { cooler: 36, ladle: 23, furnace: 12, keep: 145, tower: 30, hall: 42, gate: 30, wall: 16, drain: 16 };
+const FAR = 3150, MAX = 900, HIGH = { base: 42, mid: 66, crown: 98, pylon: 8, cooler: 36, ladle: 23, furnace: 12, keep: 145, tower: 30, hall: 42, gate: 30, wall: 16, drain: 16 };
 
 export function createCityDraw({ device, queue, BU, buf, onReady }) {
   const made = new Map(), queueUp = CITY_KINDS.flatMap((k) => [[k, 1], [k, 0]]); // the coarse ones first
@@ -23,7 +23,8 @@ export function createCityDraw({ device, queue, BU, buf, onReady }) {
     still?.buf.destroy(); still = { buf: buf(D, BU.VERTEX), cast };
   }
   // cam: { x, y, z, sees(x, y, z, r) }. open(city, id): whether bars are up; look(city, part): which mesh it has now; yawOf(part): of a gun
-  function frame(cam, dt, open, look, yawOf) {
+  // more: parts of the moment, in the same form (the light)
+  function frame(cam, dt, open, look, yawOf, more = []) {
     runs.length = 0;
     if (hypot(cam.x - at[0], cam.z - at[1]) > 60) {
       at = [cam.x, cam.z]; const was = near; near = citiesNear(cam.x, cam.z, FAR + 300);
@@ -35,15 +36,15 @@ export function createCityDraw({ device, queue, BU, buf, onReady }) {
       made.set(keyOf(k, far), { vb: buf(new Uint8Array(m.vb), BU.VERTEX), ib: buf(ib, BU.INDEX), n: ib.length }); if (!queueUp.length) onReady();
     }
     const lists = new Map(); let n = 0; // 1.5: seen from afar (fogFar in wgsl.js)
-    for (const c of near) for (const p of cityParts(c)) {
+    for (const c of near) for (const p of more.length && c === more[0].city ? [...cityParts(c), ...more] : cityParts(c)) {
       const d = hypot(p.x - cam.x, p.z - cam.z), far = d > (SEEN[p.kind] ?? FAR); if (far) continue;
-      const h = (HIGH[p.kind] || 8) / 2; if (!cam.sees(p.x, p.y + h, p.z, KINDS[p.kind].r + h)) continue;
-      const kind = look(c, p), fine = d - KINDS[p.kind].r < (FINE[p.kind] ?? 95);
+      const h = p.kind === 'pylon' ? -20 : (HIGH[p.kind] || 8) / 2; if (!cam.sees(p.x, p.y + h, p.z, (KINDS[p.kind]?.r ?? 9) + abs(h))) continue;
+      const kind = look(c, p), fine = d - (KINDS[p.kind]?.r ?? 9) < (FINE[p.kind] ?? 95);
       const k = made.has(keyOf(kind, !fine)) ? keyOf(kind, !fine) : keyOf(kind, 1); if (!made.has(k)) continue;
       let lift = 0; if (p.kind === 'bars') { lift = lifts.get(p) || 0; const to = +open(c, p.id); lift = lift < to ? min(to, lift + dt / 5) : to; lifts.set(p, lift); }
       if (!lists.has(k)) lists.set(k, []); lists.get(k).push([p, c.mat, lift, (SEEN[p.kind] ?? FAR) > 192 ? 1.5 : 1]);
     }
-    for (const [k, l] of lists) { const first = n; for (const [p, mat, lift, s] of l) if (n < MAX) put(data, n++ * 12, { ...p, mat }, lift, s, p.kind === 'barrel' ? yawOf(p) : undefined); if (n > first) runs.push([made.get(k), first, n - first]); }
+    for (const [k, l] of lists) { const first = n; for (const [p, mat, lift, s] of l) if (n < MAX) put(data, n++ * 12, { ...p, mat }, lift, s, yawOf(p)); if (n > first) runs.push([made.get(k), first, n - first]); }
     if (n) queue.writeBuffer(inst, 0, data, 0, n * 12);
   }
   // what is drawn: with the solid pipeline set. Leaves its own buffers bound

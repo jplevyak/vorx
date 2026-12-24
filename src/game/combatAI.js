@@ -10,7 +10,7 @@ import { upCliff } from '../world/relief.js';
 import { stepMoth } from './moth.js';
 import { MAX_BODIES, layBody, stepBody } from './bodies.js';
 import { ITEMS } from './items.js';
-import { SHIELD, shieldOf, turnTo } from './conquest.js';
+import { SHIELD, shieldOf, turnTo, unveiled } from './conquest.js';
 import { SIEGE, between, stopAt } from './siege.js';
 import { cityAt, cityBars, cityStep } from '../world/cities.js';
 import { quarry } from './pets.js';
@@ -20,7 +20,7 @@ import { has, paceOf } from './status.js';
 import { SPAWNER_DEFS, MOB_DEFS, nestlings, rollStars, starStats } from './encounters.js';
 
 export const DYN_MOB_KEYS = ['moth', ...CREATURES];
-const BIG = { colossus: 1.2, gatekeeper: 1.25, elder: 1.0, archon: 0.9, basilisk: 0.9, wyvern: 1.2, griffin: 1, chimera: 1.1, golem: 1.15, brute: 1.05, siege: 1.3, strider: 1.2, loader: 1.1, briar: 1.1, walker: 1.15, dragon: 1.15, stag: 1, hulk: 1.1, scorpion: 1, spider: 1.1, mortar: 1, choir: 0.8 }; // how far round them they block, at scale 1
+const BIG = { colossus: 1.2, gatekeeper: 1.25, elder: 1.0, archon: 0.9, basilisk: 0.9, wyvern: 1.2, griffin: 1, chimera: 1.1, golem: 1.15, brute: 1.05, siege: 1.3, strider: 1.2, heliarch: 0.95, loader: 1.1, briar: 1.1, walker: 1.15, dragon: 1.15, stag: 1, hulk: 1.1, scorpion: 1, spider: 1.1, mortar: 1, choir: 0.8 }; // how far round them they block, at scale 1
 const UPRIGHT = new Set(['husk', 'reaver']); // tall ones lean only a little with the slope
 export const MAX_DYN_MOBS = 24;
 
@@ -86,7 +86,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       hoverY: def.hoverY || 0,
       r: (BIG[def.mesh] || 0.72) * st.scale,
       creature: CREATURES.includes(def.mesh), cseed: creatureSeed(def.mesh, Math.random()),
-      h: (['golem', 'brute', 'briar', 'siege', 'strider', 'loader', 'dragon', 'wyvern', 'chimera', 'colossus', 'archon', 'gatekeeper', 'elder', 'husk', 'reaver'].includes(def.mesh) ? 2.4 : 1.5) * st.scale,
+      h: (['golem', 'brute', 'briar', 'siege', 'strider', 'loader', 'dragon', 'wyvern', 'chimera', 'colossus', 'archon', 'gatekeeper', 'elder', 'husk', 'reaver', 'heliarch'].includes(def.mesh) ? 2.4 : 1.5) * st.scale,
       drops,
       stars,
       spawnerId,
@@ -205,7 +205,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       } else if (m.aggro && dP > 0.1) {
         const nx = dxP / dP, nz = dzP / dP;
         const tx = -nz * (m.strafeDir || 1), tz = nx * (m.strafeDir || 1);
-        m.yaw = m.special === 'shield' ? turnTo(m.yaw, atan2(nx, nz), SHIELD.turn * dt) : m.stun > 0 ? m.yaw : atan2(nx, nz); // one behind a shield turns slowly: go round it
+        m.yaw = m.special === 'shield' || m.special === 'mirror' ? turnTo(m.yaw, atan2(nx, nz), SHIELD.turn * dt) : m.stun > 0 ? m.yaw : atan2(nx, nz); // one behind a shield turns slowly: go round it
         const fireBolt = (spd, dmgMul = 1.0, spread = 0) => {
           const bx = m.x, by = m.y + 1.25 * m.scale, bz = m.z;
           const tFlight = clamp(dP / spd, 0.18, 1.35);
@@ -315,9 +315,11 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       }
       if (m.special === 'shield') m.guard = shieldOf(m.yaw, px - m.x, pz - m.z, m.swingT > 0);
       const moved = hypot(m.x - oxM, m.z - ozM) > 0.005;
-      if (m.role !== 'swoop') m.y = landH(m.x, m.z) + m.hoverY + (m.jumpY || 0) + (m.hoverY > 0 ? sin(tNow * 2.6 + i) * 0.18 : 0);
+      if (m.role !== 'swoop') m.y = (m.base ?? landH(m.x, m.z)) + m.hoverY + (m.jumpY || 0) + (m.hoverY > 0 ? sin(tNow * 2.6 + i) * 0.18 : 0);
+      if (m.exposed > 0) m.exposed = max(0, m.exposed - time);
+      m.hidden = m.special === 'veil' && !unveiled(m, tNow, time);
       const bSlot = dynMobBufs[m.mesh];
-      if (bSlot && bSlot.n < MAX_DYN_MOBS) {
+      if (!m.hidden && bSlot && bSlot.n < MAX_DYN_MOBS) {
         const o = bSlot.n * 12;
         let q = qAxis(0, 1, 0, m.yaw);
         if (m.role === 'swoop') q = qMul(q, qMul(qAxis(0, 0, 1, m.bank), qAxis(1, 0, 0, m.tilt)));
@@ -330,7 +332,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       }
     }
     for (let i = bodies.length - 1; i >= 0; i--) {
-      const b = bodies[i], { m } = b, at = stepBody(b, time, landH), slot = dynMobBufs[m.mesh];
+      const b = bodies[i], { m } = b, at = stepBody(b, time, m.base === undefined ? landH : () => m.base), slot = dynMobBufs[m.mesh];
       if (!at) { bodies.splice(i, 1); continue; }
       b.at = at; if (!slot || slot.n >= MAX_DYN_MOBS) continue;
       slot.data.set([at.x, at.y, at.z, m.scale, ...at.q, m.creature ? 28 : m.mat, m.creature ? m.cseed : m.seed, m.mat === 21 || m.creature ? m.scale : 1, at.code], slot.n++ * 12);

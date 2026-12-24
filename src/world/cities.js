@@ -13,6 +13,10 @@ export const WALL = 186, WALK = 14; // how far out the middle of the outer wall 
 export const FLOOR = 0.06; // the paving, over the levelled ground
 
 const COS = [1, 0, -1, 0], SIN = [0, 1, 0, -1];
+// a floor h across each way from the middle, from y0 to y1, with a hole for a lift at x, z; and a parapet round one, open to the west for as much as gap each way
+const pierced = (h, y0, y1, x, z, r = 3) => [[-h, h, y0, y1, z + r, h], [-h, h, y0, y1, -h, z - r], [-h, x - r, y0, y1, z - r, z + r], [x + r, h, y0, y1, z - r, z + r]].filter((s) => s[1] > s[0] && s[5] > s[4]);
+const rim = (h, y0, y1, gap = 0) => [[-h, h, y0, y1, -h, 1 - h], [-h, h, y0, y1, h - 1, h], [h - 1, h, y0, y1, -h, h], ...(gap ? [[-h, 1 - h, y0, y1, -h, -gap], [-h, 1 - h, y0, y1, gap, h]] : [[-h, 1 - h, y0, y1, -h, h]])];
+export const HALL_PIERS = [[-30, 4], [16, 4], [16, -26], [0, -26], [34, 34], [-34, 34], [36, -30], [-16, 30]];
 // the solid parts of each kind in its own frame: [x0, x1, y0, y1, z0, z1], and with a seventh a slope rising along z from the height y0 to y1. r: how far it reaches, for culling
 export const KINDS = {
   slab: { r: 17, solid: [] },
@@ -42,6 +46,21 @@ export const KINDS = {
   crates: { r: 4, solid: [[-2.2, 0.2, -1, 2.2, -1.1, 1.1], [0.2, 2.2, -1, 1.1, -1, 1]] },
   barrier: { r: 3, solid: [[-2.4, 2.4, -1, 1.25, -0.5, 0.5]] },
   beacon: { r: 6, solid: [] },
+  // the tower of the south. base: its first storey, a hall 24 high with the garden on top at 40; mid: from there the observatory's floor at 74 and the summit at 104. Each has a hole where a lift goes up
+  base: { r: 69, solid: [[-48, -44, -3, 24, -48, 18], [-48, -44, -3, 24, 22, 48], [-48, -44, -3, 14, 18, 22], [-48, -44, 19, 24, 18, 22], [44, 48, -3, 24, -48, 48], [-48, 48, -3, 24, -48, -44], [-48, -5, -3, 24, 44, 48], [5, 48, -3, 24, 44, 48], [-5, 5, 9, 24, 44, 48],
+    ...pierced(48, 24, 40, -30, -30), ...rim(48, 40, 41.2, 2.5), ...HALL_PIERS.map(([x, z]) => [x - 1.8, x + 1.8, -1, 24, z - 1.8, z + 1.8])] },
+  mid: { r: 50, solid: [[-26, 26, 0, 30, -26, 26], ...pierced(34, 30, 34, 0, -30), ...rim(34, 34, 35.2), [-26, -24, 34, 50, -26, 26], [24, 26, 34, 50, -26, 26], [-26, 26, 34, 50, 24, 26], [-26, -3, 34, 50, -26, -24], [3, 26, 34, 50, -26, -24], [-3, 3, 41, 50, -26, -24], ...pierced(26, 50, 60, 18, 0), ...pierced(30, 60, 64, 18, 0), ...rim(30, 64, 65.2), [-5, 5, 34, 46, -5, 5]] },
+  crown: { r: 44, solid: [[-29.5, -26.5, 0, 22, -29.5, -26.5], [26.5, 29.5, 0, 22, -29.5, -26.5], [-29.5, -26.5, 0, 22, 26.5, 29.5], [26.5, 29.5, 0, 22, 26.5, 29.5]] },
+  pylon: { r: 18, solid: [[-12, 12, -43, 0, -12, 12], [-12, 12, 0, 1.2, -12, -11], [-12, 12, 0, 1.2, 11, 12], [-12, -11, 0, 1.2, -12, 12]] },
+  bridge: { r: 17, solid: [[-16.3, 16.3, -0.4, 0, -2.5, 2.5]] },
+  lift: { r: 5, solid: [[-3, 3, -0.4, 0.1, -3, 3], [2.3, 2.9, 0, 1.35, 2.3, 2.9]] },
+  mirror: { r: 2, solid: [[-0.75, 0.75, -0.5, 2.05, -0.75, 0.75]] },
+  eye: { r: 2, solid: [[-0.8, 0.8, -0.5, 1.9, -0.8, 0.8]] },
+  lantern: { r: 3, solid: [[-0.9, 0.9, -0.5, 2.6, -0.9, 0.9]] },
+  sunglass: { r: 3, solid: [[-1.2, 1.2, -0.5, 3.4, -1.2, 1.2]] },
+  planter: { r: 4, solid: [[-2, 2, -0.5, 4, -2, 2]] },
+  glasshouse: { r: 16, solid: [[-13, 13, -1, 7, -6, 6]] },
+  dish: { r: 5, solid: [[-0.4, 0.4, -1, 4.5, -0.4, 0.4]] },
 };
 
 // the fortress of the north, its gate to the south, whence you come. A part: [kind, u east, v south, quarter turns, id]. Turned 0 its front (z) is to the south, 1 east, 2 north, 3 west
@@ -103,7 +122,55 @@ const WARDS = [
 ];
 // gates: those with hp can be beaten down; the silo's opens by itself once its two keepers have lost their wards
 const GATES = { gate: { name: 'The Main Gate', hp: 2400 }, inner: { name: 'The Inner Gate', hp: 3200 }, silo: { name: 'The Silo Door', needs: ['foundry', 'reactor'] } };
-const MADE = { north: { name: 'Ironhold', title: 'Capital of the Iron Dominion', way: [0, -1], mat: [18, 0.42], plan: ironhold, wards: WARDS, gates: GATES } };
+
+// the tower of the south, in an open court of glass and mirrors. Light is led from a lantern by mirrors, an eighth of a turn at a time, into an eye, and what is named after that opens (beams.js)
+const GARDEN = 40, OBSERVATORY = 74, SUMMIT = 104;
+function meridian() {
+  const P = [], put = (kind, u, v, turn = 0, id = null, up = 0, more = {}) => P.push({ kind, u, v, turn, id, up, ...more });
+  for (let i = -8; i <= 8; i++) for (let j = -8; j <= 8; j++) if (max(abs(i), abs(j)) > 1) put('slab', i * 24, j * 24, (i * 3 + j * 5) & 3);
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) put('slab', i * 24, j * 24, 0);
+  put('base', 0, 0); put('mid', 0, 0, 0, null, GARDEN); put('crown', 0, 0, 0, null, SUMMIT); put('pylon', -92, 0, 0, null, GARDEN); put('bridge', -64, 0, 0, 'bridge', GARDEN);
+  put('bars', 0, 46, 0, 'door'); put('winch', 8, 41.5, 2, 'door-winch', 0, { lifts: 'door' }); put('stair', -64, 20, 1);
+  const lift = (id, u, v, from, to) => { put('lift', u, v, 0, id, from, { to, gate: id }); put('lift', u, v, 0, `${id}-top`, to, { to: from, gate: id }); };
+  lift('lift1', -30, -30, 0, GARDEN); lift('lift2', 0, -30, GARDEN, OBSERVATORY); lift('lift3', 18, 0, OBSERVATORY, SUMMIT);
+  // a stage: its lantern, its mirrors [u, v, how each stands at first], and its eyes [id, u, v, turn, what it opens]
+  const stage = (n, up, [u, v, t], mirrors, eyes) => { put('lantern', u, v, t, `lantern${n}`, up); mirrors.forEach(([a, b, k], i) => put('mirror', a, b, 0, `m${n}${i}`, up, { first: k })); for (const [id, a, b, q, gate] of eyes) put('eye', a, b, q, id, up, { gate }); };
+  stage(1, 0, [-110, 130, 1], [[-50, 130, 0], [-50, 170, 1], [-10, 170, 2], [40, 170, 1], [40, 130, 3]], [['eye1', -10, 51, 0, 'door']]);
+  stage(2, 0, [0, 40, 2], [[0, 18, 0], [30, 18, 3], [30, -10, 1], [-12, -10, 0], [-12, -36, 2], [-30, 18, 1]], [['eye2', -22, -36, 1, 'lift1']]);
+  stage(3, GARDEN, [-41, 38, 1], [[-32, 38, 2], [38, 38, 3], [38, 12, 0], [44, 12, 2], [44, -14, 1], [38, -14, 0], [38, -38, 1]], [['eye3', -32, -8, 0, 'bridge'], ['eye4', 8, -38, 1, 'lift2']]);
+  stage(4, OBSERVATORY, [-21, -19, 1], [[12, -19, 1], [12, -10, 2], [-14, -10, 0], [-14, 16, 1], [10, 16, 3], [-14, -19, 0]], [['eye5', 10, 5, 0, 'lift3']]);
+  // the posts of the wards
+  put('command', 78, 100, 3); const post = (ward, up, [a, b, t], [c, d, q], [e, f], tag = `${ward}-`) => { put('desk', a, b, t, `${tag}desk`, up, { ward }); put('bunk', c, d, q, `${tag}bunk`, up, { ward }); put('beacon', e, f, 0, `${tag}beacon`, up, { ward }); };
+  post('court', 0, [85, 100, 3], [84, 108.5, 1], [78, 100]); P[P.length - 1].up = 6;
+  post('hall', 0, [38, -41, 0], [41, -20, 0], [30, -40]); post('garden', GARDEN, [-100, 0, 1], [-96, -8, 1], [-100, 8]); post('observatory', OBSERVATORY, [-8, 22, 2], [21, 19, 0], [-20, 20]);
+  put('desk', 0, -26, 0, 'summit-desk', SUMMIT, { ward: 'summit' });
+  for (const [i, [u, v]] of [[-22, 0], [22, -8], [0, 24], [0, -17]].entries()) put('sunglass', u, v, 0, `sun${i + 1}`, SUMMIT, { ward: 'summit' });
+  for (const [u, v] of [[38, 0], [-20, 44], [10, 44], [-38, -42], [24, -44], [-42, 24]]) put('planter', u, v, 0, null, GARDEN);
+  // the court about it
+  for (const [u, v] of [[-80, 150], [-120, 150], [-150, 110], [-100, 104], [-170, 170], [80, 150], [120, 150], [130, 110], [160, 80], [170, 170], [-110, 60], [-160, 60], [110, 60], [84, 186], [-90, 190]]) put('glasshouse', u, v, 0);
+  for (const u of [-168, -140, -112, 84, 112, 140, 168]) for (const v of [-160, -132, -104, -76, -20, 10]) if (u !== -112 || v < -30) put('dish', u, v, 0);
+  for (const u of [-70, -42, -14, 14, 42, 66]) for (const v of [-160, -132, -104, -76]) put('dish', u, v, 0);
+  for (const s of [-1, 1]) for (const v of [62, 86, 112, 150, 190]) put('lamp', s * 18, v, 0); for (const [u, v] of [[-64, 90], [62, 74], [-132, 130], [100, 130], [140, 40], [-140, 34], [62, -60], [-62, -60]]) put('lamp', u, v, 0);
+  for (const [u, v] of [[-24, 40], [24, 40], [-40, 12], [40, 6], [-40, -14], [26, -40], [-6, 6]]) put('lamp', u, v, 0, null, 0, { inside: true }); for (const [u, v] of [[-20, -4], [20, -20], [18, 21], [-3, 8]]) put('lamp', u, v, 0, null, OBSERVATORY, { inside: true });
+  for (const [u, v] of [[44, 26], [-28, 45], [30, -45], [-45, -24]]) put('lamp', u, v, 0, null, GARDEN);
+  for (const [u, v, t] of [[-26, 100, 0], [26, 120, 0], [58, 140, 1], [-70, 112, 0], [4, 76, 0]]) put('barrier', u, v, t);
+  return P;
+}
+const TIERS = [
+  { id: 'court', name: 'The Mirror Court', opens: 'door', desk: 'court-desk', bunk: 'court-bunk',
+    guard: men([['c1', 'mirror_sentry', -4, 66, 1, 'The Door-Warden'], ['c2', 'mirror_sentry', 62, 96], ['c3', 'glass_mantis', -60, 144], ['c4', 'glass_mantis', 24, 150], ['c5', 'veil_drone', -28, 118], ['c6', 'veil_drone', 60, 120], ['c7', 'corona_drone', -96, 122], ['c8', 'mirror_strider', 100, 134], ['c9', 'veil_drone', -76, 60]]) },
+  { id: 'hall', name: 'The Lens Hall', desk: 'hall-desk', bunk: 'hall-bunk',
+    guard: men([['l1', 'mirror_sentry', 28, -34, 2, 'The Lens-Keeper'], ['l2', 'mirror_sentry', -22, -20], ['l3', 'glass_mantis', 6, -14], ['l4', 'veil_drone', -36, 22], ['l5', 'veil_drone', 38, 22], ['l6', 'corona_drone', 22, 8], ['l7', 'glass_mantis', -8, 14]]) },
+  { id: 'garden', name: 'The Hanging Garden', desk: 'garden-desk', bunk: 'garden-bunk', up: GARDEN,
+    guard: men([['h1', 'mirror_sentry', -91, 0, 2, 'The Gardener of Glass'], ['h2', 'veil_drone', 30, 32], ['h3', 'veil_drone', -36, -20], ['h4', 'glass_mantis', 36, -26], ['h5', 'mirror_sentry', 10, 34], ['h6', 'corona_drone', 32, 6], ['h7', 'glass_mantis', -38, 6]]) },
+  { id: 'observatory', name: 'The Observatory', desk: 'observatory-desk', bunk: 'observatory-bunk', up: OBSERVATORY,
+    guard: men([['o1', 'prism_sentinel', -14, 4, 1, 'The Astronomer'], ['o2', 'mirror_sentry', 6, -16], ['o3', 'mirror_sentry', 0, 14], ['o4', 'veil_drone', -18, -14], ['o5', 'veil_drone', 14, 10], ['o6', 'glass_mantis', 18, -14]]) },
+  { id: 'summit', name: 'The Summit', desk: 'summit-desk', up: SUMMIT, guard: men([['heliarch', 'heliarch', 0, -9], ['z1', 'mirror_sentry', -10, -14], ['z2', 'mirror_sentry', 10, -14]]) },
+];
+// by: the eye that has to be lit
+const LIGHTS = { door: { name: 'The Glass Door', hp: 2600, by: 'eye1' }, lift1: { name: 'The Garden Lift', by: 'eye2' }, bridge: { name: 'The Bridge of Light', by: 'eye3' }, lift2: { name: 'The Observatory Lift', by: 'eye4' }, lift3: { name: 'The Summit Lift', by: 'eye5', needs: ['garden', 'observatory'] } };
+const MADE = { north: { name: 'Ironhold', title: 'Capital of the Iron Dominion', way: [0, -1], mat: [18, 0.42], plan: ironhold, wards: WARDS, gates: GATES, prize: { item: 'launch_core', piece: 'booster', cap: 'north', last: 'silo' } },
+  south: { name: 'Meridian', title: 'Capital of the Solaris Lattice', way: [0, 1], mat: [18, 0.88], plan: meridian, wards: TIERS, gates: LIGHTS, prize: { item: 'star_lens', piece: 'stardrive', cap: 'south', last: 'summit' } } };
 
 // the levellest dry ground well inland, near the middle of that people's third ring, with nothing else standing there
 export function seat(civ) {
@@ -123,13 +190,13 @@ export function seat(civ) {
   return null;
 }
 // what seat() finds, kept here because it takes a tenth of a second and would be asked for in the middle of a walk (a test holds the two together)
-const SEATS = { north: { x: 2555, z: -21348, y: 20 } };
+const SEATS = { north: { x: 2555, z: -21348, y: 20 }, south: { x: -5124, z: 20691, y: 15.354135362623653 } };
 const built = new Map();
 export function cityOf(civ) {
   if (built.has(civ)) return built.get(civ);
   built.set(civ, null); // while it is sought there is none
   const at = MADE[civ] && (SEATS[civ] || seat(civ)); if (!at) return null;
-  const c = { id: `city:${civ}`, civ, type: 'city', ring: 3, name: MADE[civ].name, title: MADE[civ].title, mat: MADE[civ].mat, wards: MADE[civ].wards, gates: MADE[civ].gates, ...at };
+  const c = { id: `city:${civ}`, civ, type: 'city', ring: 3, name: MADE[civ].name, title: MADE[civ].title, mat: MADE[civ].mat, wards: MADE[civ].wards, gates: MADE[civ].gates, prize: MADE[civ].prize, ...at };
   built.set(civ, c); return c;
 }
 const partsOfCity = new WeakMap();
@@ -179,7 +246,7 @@ export function cityD(c, x, y, z, open = () => false) {
   const l = max(abs(x - c.x), abs(z - c.z)); if (l > HALF || y > c.y + 130) return -1e3;
   let best = l < 204 ? min(FLOOR + c.y - y, 204 - l) : -1e3;
   for (const { p, s } of gridOf(c).get((floor((x - c.x) / CELL) + 64) * 128 + floor((z - c.z) / CELL) + 64) || []) {
-    if (p.kind === 'bars' && open(p.id)) continue;
+    if ((p.kind === 'bars' && open(p.id)) || (p.kind === 'bridge' && !open(p.id))) continue;
     const dx = x - p.x, dz = z - p.z, u = COS[p.turn] * dx - SIN[p.turn] * dz, v = SIN[p.turn] * dx + COS[p.turn] * dz, h = y - p.y;
     let d = min(u - s[0], s[1] - u, v - s[4], s[5] - v);
     if (s[6]) { const top = mix(s[2], s[3], (v - s[4]) / (s[5] - s[4])); d = min(d, (top - h) * 0.9); } else d = min(d, h - s[2], s[3] - h);
@@ -199,9 +266,9 @@ export function cityStruck(c, ax, ay, az, bx, by, bz, open) {
   for (let k = 1; k <= n; k++) { const t = k / n, x = mix(ax, bx, t), y = mix(ay, by, t), z = mix(az, bz, t); if (cityD(c, x, y, z, open) > 0) return [x, y, z]; }
   return null;
 }
-// a step for one who walks in a city: along a wall that is in the way, or round its corner. m keeps which way it turned
+// a step for one who walks in a city: along a wall that is in the way, or round its corner. m keeps which way it turned; m.base: the height of the storey it is on, whose edge it does not step over
 export function cityStep(c, m, ox, oz, r, open) {
-  const free = (x, z) => cityD(c, x, c.y + 0.9, z, open) < -r;
+  const y = m.base ?? c.y, free = (x, z) => cityD(c, x, y + 0.9, z, open) < -r && (y - c.y < 1 || cityD(c, x, y - 0.25, z, open) > -0.01);
   if (free(m.x, m.z) || !free(ox, oz)) return;
   const dx = m.x - ox, dz = m.z - oz, side = (m.round ||= 1);
   for (const s of [side, -side]) for (const a of [0.6, 1.2, 1.7, 2.3]) {
@@ -210,8 +277,8 @@ export function cityStep(c, m, ox, oz, r, open) {
   }
   m.x = ox; m.z = oz; m.round = -side;
 }
-const ROOMS = { command: [-10.3, 10.3, -7.3, 7.3, 5.4], drain: [-1.5, 1.5, -4, 4, 2.6], gate: [-5, 5, -8, 8, 9], keep: [-24, 24, -24, 30, 30] };
+const ROOMS = { command: [-10.3, 10.3, -7.3, 7.3, 5.4], drain: [-1.5, 1.5, -4, 4, 2.6], gate: [-5, 5, -8, 8, 9], keep: [-24, 24, -24, 30, 30], base: [-44, 44, -44, 48, 24], mid: [-24, 24, -26, 24, 50, 34] };
 // under a roof there?
 export function cityRoof(c, x, y, z) {
-  return cityParts(c).some((p) => { const R = ROOMS[p.kind]; if (!R || abs(p.x - x) > 31 || abs(p.z - z) > 31) return false; const dx = x - p.x, dz = z - p.z, u = COS[p.turn] * dx - SIN[p.turn] * dz, v = SIN[p.turn] * dx + COS[p.turn] * dz; return u > R[0] && u < R[1] && v > R[2] && v < R[3] && y - p.y < R[4]; });
+  return cityParts(c).some((p) => { const R = ROOMS[p.kind]; if (!R || abs(p.x - x) > 49 || abs(p.z - z) > 49) return false; const dx = x - p.x, dz = z - p.z, u = COS[p.turn] * dx - SIN[p.turn] * dz, v = SIN[p.turn] * dx + COS[p.turn] * dz; return u > R[0] && u < R[1] && v > R[2] && v < R[3] && y - p.y < R[4] && y - p.y > (R[5] ?? -9); });
 }
