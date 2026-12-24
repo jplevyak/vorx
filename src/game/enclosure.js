@@ -15,7 +15,7 @@ const ROOM = 4;                            // m² shut in that make a yard, wher
 export const natural = (x, z, about = false) => (about ? steepness(x, z, 1) > STEEP * 0.4 || inOutcrop(x, z, 1.5) : steepness(x, z) >= STEEP || inOutcrop(x, z, 0.4));
 
 // base: { x, z, r, sx, sz }, raiders gathering at (sx, sz). Returns { shut: 0..1, the part of the floor nobody can walk to; how: null when all is shut,
-// or 'door' (one stands open), 'gap', 'bare' (no walls at all); face: the pieces that can be got at from outside }
+// or 'door' (one stands open), 'gap', 'bare' (no walls at all); face: the pieces that can be got at from outside; reached: whether one can walk up to its very middle }
 export function enclosure(base, buildings, ground = () => 0, barred = () => false) {
   const half = base.r + ROUND, n = ceil(half * 2 / CELL), x0 = base.x - half, z0 = base.z - half;
   const near = buildings.filter((b) => (SHUTS.has(b.type) || DECK.has(b.type)) && hypot(b.x - base.x, b.z - base.z) < half - 3);
@@ -49,17 +49,17 @@ export function enclosure(base, buildings, ground = () => 0, barred = () => fals
         if (!seen[q] && (feet.has(q) || (at(a, c) > -0.35 && !stone(a, c)))) { seen[q] = 1; todo.push(q); }
       }
     }
-    let kept = 0, all = 0;
+    let kept = 0, all = 0, reached = false; const o = floor(half / CELL); for (let j = o - 2; j <= o + 2; j++) for (let i = o - 2; i <= o + 2; i++) reached ||= seen[j * n + i] === 1;
     for (const k of feet.keys()) if (seen[k] !== 2) { all++; if (!seen[k]) kept++; }
     if (!all) { // no floor: a yard will do
       let yard = 0; const c = ceil((base.r + 2) / CELL), o = round(half / CELL);
       for (let j = max(0, o - c); j < o + c && j < n; j++) for (let i = max(0, o - c); i < o + c && i < n; i++) if (!seen[j * n + i] && at(i, j) > -0.35 && !stone(i, j)) yard++;
-      return { shut: yard * CELL * CELL >= ROOM ? 1 : 0, face };
+      return { shut: yard * CELL * CELL >= ROOM ? 1 : 0, face, reached };
     }
-    return { shut: kept / all, face };
+    return { shut: kept / all, face, reached };
   };
-  if (!walls.length) return { shut: 0, how: 'bare', face: new Set() };
-  const { shut, face } = walk(false);
-  if (shut > 0.95) return { shut: 1, how: null, face };
-  return { shut, how: walls.some((b) => b.open) && walk(true).shut > shut + 0.05 ? 'door' : 'gap', face };
+  if (!walls.length) return { shut: 0, how: 'bare', face: new Set(), reached: true };
+  const { shut, face, reached } = walk(false);
+  if (shut > 0.95) return { shut: 1, how: null, face, reached };
+  return { shut, reached, how: walls.some((b) => b.open) && walk(true).shut > shut + 0.05 ? 'door' : 'gap', face };
 }

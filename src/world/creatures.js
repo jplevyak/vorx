@@ -14,12 +14,12 @@ export const CREATURES = [...FIRST, ...LATER];
 // the nests the mobs come from, drawn the same way (not mobs: no buffers of their own in combatAI). KINDS: every body the shader knows, in order
 export const NESTS = ['totem', 'brazier', 'mound', 'hatch', 'relay', 'hive'];
 // small animals (game/critters.js), drawn the same way too; the owl has one body to sit in and another to fly in
-export const CRITTERS = ['fox', 'fennec', 'rat', 'frog', 'owl', 'owlwing'];
+export const CRITTERS = ['fox', 'fennec', 'rat', 'frog', 'owl', 'owlwing', 'raccoon', 'roach', 'bat'];
 export const KINDS = [...FIRST, ...NESTS, ...LATER, ...CRITTERS];
 // those of metal: the shader paints their plate, alloy and stripes by other rules than hide and bark
 export const MACHINES = ['jack', 'loader', 'siege', 'strider', 'skimmer', 'aegis', 'node', 'sentinel', 'colossus', 'archon', 'hatch', 'relay', 'welder', 'mortar', 'husk', 'mantis', 'corona', 'trooper', 'mender', 'marshal', 'sentry', 'veil', 'heliarch', 'ram', 'lancer'];
 // how fast each walks (gait radians a second) and how much its body bobs as it goes
-export const GAIT = { fox: [13, 0.025], fennec: [15, 0.02], rat: [24, 0.008], frog: [0, 0], owl: [0, 0], owlwing: [10, 0.05],
+export const GAIT = { fox: [13, 0.025], fennec: [15, 0.02], rat: [24, 0.008], frog: [0, 0], owl: [0, 0], owlwing: [10, 0.05], raccoon: [11, 0.03], roach: [38, 0.002], bat: [27, 0.03],
   wolf: [10.5, 0.03], hound: [12, 0.035], stag: [8.5, 0.035], hulk: [7.5, 0.04], beetle: [15, 0.012], scarab: [11, 0.015], wasp: [0, 0], scorpion: [13, 0.012], spider: [9.5, 0.02],
   goblin: [9.5, 0.04], slinger: [9.5, 0.04], stalker: [8, 0.035], rootling: [10, 0.035], spitter: [9, 0.03], rivet: [11.5, 0.03], brute: [6.5, 0.05], golem: [5, 0.05], briar: [5.5, 0.04], cinder: [0, 0], shaman: [0, 0],
   jack: [9, 0.03], loader: [6.5, 0.04], siege: [5, 0.06], strider: [4.5, 0.05], skimmer: [0, 0], aegis: [0, 0], node: [0, 0], sentinel: [0, 0],
@@ -1065,18 +1065,26 @@ function canine(o) {
   R.tube(jaw, [[0, hy - 0.05, 0.79], [0, hy - 0.07, 0.82 + 0.15 * sn]], [0.045, 0.026], { sides: 8, smooth: 1 });
   const tooth = R.bone(head, [0, hy, 0.8], { surf: S.IVORY }), tooth2 = R.bone(jaw, [0, hy - 0.03, 0.8], { surf: S.IVORY }), eyes = R.bone(head, [0, hy, 0.8], { surf: S.EYE });
   const ears = R.bone(head, [0, hy + 0.08, 0.73], { idle: 0.08, rate: 2.3, surf: o.socks ? S.DARK : undefined }), ruff = o.fox ? R.bone(head, [0, hy, 0.76], { surf: S.IVORY }) : -1;
-  if (o.fox) { const bib = R.bone(neck, [0, H + 0.1, 0.5], { surf: S.IVORY }); R.tube(bib, [[0, H + 0.13, 0.7], [0, H + 0.03, 0.61], [0, H - 0.09, 0.52]], [0.055, 0.085 * W, 0.05], { sides: 9 }); }
+  const mask = o.mask ? R.bone(head, [0, hy, 0.8], { surf: S.DARK }) : -1;
+  if (o.fox && !o.mask) { const bib = R.bone(neck, [0, H + 0.1, 0.5], { surf: S.IVORY }); R.tube(bib, [[0, H + 0.13, 0.7], [0, H + 0.03, 0.61], [0, H - 0.09, 0.52]], [0.055, 0.085 * W, 0.05], { sides: 9 }); }
   R.sides(() => {
     R.tube(tooth, [[0.022, hy - 0.04, 0.8 + 0.16 * sn], [0.022, hy - 0.075, 0.81 + 0.16 * sn]], [0.009, 0.001], { sides: 5, smooth: 1 });
     R.tube(tooth2, [[0.02, hy - 0.06, 0.79 + 0.14 * sn], [0.02, hy - 0.03, 0.8 + 0.14 * sn]], [0.008, 0.001], { sides: 5, smooth: 1 });
-    R.ell(eyes, [0.05, hy + 0.035, 0.85], [0.016, 0.014, 0.012], { n: 8, rows: 5 });
+    R.ell(eyes, o.mask ? [0.072, hy + 0.038, 0.878] : [0.05, hy + 0.035, 0.85], [0.016, 0.014, 0.012], { n: 8, rows: 5 });
+    if (o.mask) { // black across the eyes, white above it and all round the snout
+      R.ell(mask, [0.066, hy + 0.03, 0.81], [0.066, 0.036, 0.075], { n: 11, rows: 7 }); R.ell(ruff, [0.06, hy + 0.078, 0.8], [0.058, 0.03, 0.062], { n: 10, rows: 6 });
+      R.ell(ruff, [0.03, hy - 0.022, 0.865], [0.048, 0.034, 0.075], { n: 10, rows: 6 }); R.ell(ruff, [0.1, hy - 0.035, 0.765], [0.05, 0.055, 0.065], { n: 9, rows: 6 });
+    }
     if (o.fox) { // broad ears, dark behind, and white cheeks
       const w = o.fox, h = 0.17 * o.ear; R.tube(ears, [[0.062, hy + 0.06, 0.735], [0.075, hy + 0.06 + h * 0.4, 0.725], [0.088, hy + 0.06 + h * 0.75, 0.715], [0.096, hy + 0.06 + h, 0.71]], [0.05 * w, 0.052 * w, 0.032 * w, 0.002], { sides: 8, smooth: 2, flat: 0.32 });
       R.ell(ruff, [0.055, hy - 0.035, 0.775], [0.052, 0.05, 0.075], { n: 9, rows: 6 });
     } else R.tube(ears, [[0.055, hy + 0.07, 0.74], [0.065, hy + 0.14, 0.72 - 0.04 * o.earBack], [0.07, hy + 0.19 * o.ear, 0.7 - 0.09 * o.earBack]], [0.04, 0.025, 0.002], { sides: 4, smooth: 2, flat: 0.45 });
   });
   const tail = R.bone(body, [0, H, -0.53], { axis: [0, 1, 0], idle: 0.28, rate: 3.6, sw: 0.12 });
-  if (o.brush) { // a fox's: thick, held out behind, white at the end
+  if (o.rings) { // a raccoon's: thick and blunt, banded
+    const P = [[0, H, -0.5], [0, H - 0.03, -0.68], [0, H - 0.1, -0.9], [0, H - 0.17, -1.1]], at = (t) => { const u = min(2.999, t * 3), i = floor(u); return lerp(P[i], P[i + 1], u - i); }, r = (t) => 0.055 + 0.05 * sin(min(1, t * 1.5) * PI * 0.62), dark = R.bone(tail, [0, H, -0.6], { surf: S.DARK });
+    R.tube(tail, P, [0.05, 0.095, 0.095, 0.05], { sides: 9 }); for (const t of [0.24, 0.44, 0.64, 0.86]) { const e = t > 0.8 ? 0.15 : 0.085; R.tube(dark, [at(t), at(t + e / 2), at(t + e)], t > 0.8 ? [0.088, 0.075, 0.006] : [r(t) - 0.004, r(t) + 0.007, r(t + e) - 0.004], { sides: 9, smooth: 1 }); }
+  } else if (o.brush) { // a fox's: thick, held out behind, white at the end
     R.tube(tail, [[0, H, -0.5], [0, H - 0.05, -0.7], [0, H - 0.13, -0.95], [0, H - 0.17, -1.14]], [0.04, 0.1, 0.13, 0.085], { sides: 9 });
     R.tube(R.bone(tail, [0, H - 0.17, -1.12], { surf: S.IVORY }), [[0, H - 0.165, -1.11], [0, H - 0.18, -1.22], [0, H - 0.18, -1.34]], [0.087, 0.06, 0.004], { sides: 9 });
   } else if (o.whip) R.tube(tail, [[0, H, -0.52], [0, H - 0.02, -0.72], [0, H - 0.12, -0.92], [0, H - 0.28, -1.05]], [0.035, 0.026, 0.016, 0.004], { sides: 6 });
@@ -1881,7 +1889,33 @@ function owlwing() {
   return R;
 }
 
-const BUILD = { fox: () => canine({ leg: 0.8, lean: 0.95, snout: 1.15, ear: 1.15, earBack: 0, brush: true, socks: true, fox: 1.15 }), fennec: () => canine({ leg: 0.76, lean: 0.9, snout: 0.9, ear: 2, earBack: 0, brush: true, fox: 1.7 }), rat, frog, owl, owlwing,
+// flat and quick: a shell, a small head tucked under it, two long feelers, six legs
+function roach() {
+  const R = new Rig(), H = 0.014, body = R.bone(-1, [0, H, 0], { surf: S.CHITIN });
+  R.loft(body, [[0.042, H, 0.008, 0.004], [0.032, H + 0.001, 0.019, 0.008], [0.01, H + 0.002, 0.021, 0.009], [-0.02, H + 0.001, 0.02, 0.008], [-0.045, H - 0.001, 0.012, 0.005], [-0.054, H - 0.002, 0.003, 0.002]], { nk: 9, nr: 9 });
+  R.ell(R.bone(body, [0, H, 0.03], { surf: S.SHELL }), [0, H + 0.004, 0.026], [0.02, 0.008, 0.014], { n: 9, rows: 5 }); R.ell(R.bone(body, [0, H, 0.04], { surf: S.DARK }), [0, H - 0.001, 0.043], [0.009, 0.006, 0.007], { n: 7, rows: 4 });
+  R.sides((s) => {
+    const f = R.bone(body, [0.005, H + 0.002, 0.046], { surf: S.DARK, axis: [0, 1, 0], idle: 0.3, rate: 5, ph: s }); R.tube(f, [[0.005, H + 0.002, 0.046], [0.018, H + 0.016, 0.075], [0.034, H + 0.012, 0.112]], [0.0012, 0.0009, 0.0003], { sides: 3, smooth: 2 });
+    for (const [k, z, a] of [[0, 0.022, 0.6], [1, 0.0, 0.05], [2, -0.02, -0.7]]) { const leg = R.bone(body, [0.014, H - 0.002, z], { surf: S.DARK, axis: [0, 1, 0], ph: (k % 2 ? PI : 0) + (s > 0 ? 0 : PI), sw: 0.45 }); R.tube(leg, [[0.014, H - 0.002, z], [0.032, H + 0.004, z + 0.018 * a], [0.047, 0.001, z + 0.036 * a]], [0.003, 0.0022, 0.0008], { sides: 4, smooth: 1 }); }
+  });
+  return R;
+}
+// a furry scrap between two sails of skin, each on an arm and three long fingers
+function bat() {
+  const R = new Rig(), H = 0.05, body = R.bone(-1, [0, H, 0]);
+  R.tube(body, [[0, H, -0.05], [0, H, -0.01], [0, H, 0.035]], [0.012, 0.026, 0.022], { sides: 8, smooth: 2 }); R.ell(body, [0, H + 0.004, 0.05], [0.018, 0.017, 0.019], { n: 8, rows: 6 });
+  const ears = R.bone(body, [0, H, 0.05], { surf: S.WING });
+  R.sides(() => {
+    R.tube(ears, [[0.01, H + 0.014, 0.048], [0.015, H + 0.032, 0.048], [0.018, H + 0.046, 0.045]], [0.009, 0.008, 0.001], { sides: 5, smooth: 1, flat: 0.4 });
+    const sh = [0.018, H + 0.006, 0.025], el = [0.1, H + 0.01, 0.06], tip = [0.27, H + 0.01, 0.0];
+    const arm = R.bone(body, sh, { surf: S.WING, axis: [0, 0, 1], sw: 0.85, bias: 0.1 }), hand = R.bone(arm, el, { axis: [0, 0, 1], sw: 0.55, ph: -1.0 });
+    R.tube(arm, [sh, el], [0.005, 0.004], { sides: 5, smooth: 1 }); for (const f of [tip, [0.215, H + 0.008, -0.085], [0.135, H + 0.008, -0.1]]) R.tube(hand, [el, lerp(el, f, 0.5), f], [0.0035, 0.0025, 0.0008], { sides: 4, smooth: 1 });
+    R.sheet(arm, [0, H + 0.007, 0], [[0.018, 0.03], [0.1, 0.06], [0.135, -0.1], [0.085, -0.055], [0.02, -0.045]], [1, 0, 0], [0, 0, 1], 0.0012); R.sheet(hand, [0, H + 0.008, 0], [[0.1, 0.06], [0.19, 0.045], [0.27, 0.0], [0.225, -0.035], [0.215, -0.085], [0.17, -0.062], [0.135, -0.1]], [1, 0, 0], [0, 0, 1], 0.0012);
+  });
+  return R;
+}
+
+const BUILD = { raccoon: () => canine({ leg: 0.56, lean: 1.22, snout: 0.62, ear: 0.62, earBack: 0, rings: true, socks: true, mask: true, fox: 1.05 }), roach, bat, fox: () => canine({ leg: 0.8, lean: 0.95, snout: 1.15, ear: 1.15, earBack: 0, brush: true, socks: true, fox: 1.15 }), fennec: () => canine({ leg: 0.76, lean: 0.9, snout: 0.9, ear: 2, earBack: 0, brush: true, fox: 1.7 }), rat, frog, owl, owlwing,
   wolf: () => canine({ leg: 1, lean: 1, snout: 1, ear: 1, earBack: 0, mane: true }), hound: () => canine({ leg: 1.14, lean: 0.78, snout: 1.35, ear: 1.3, earBack: 1, spines: true, whip: true, tuck: 0.7 }),
   stag, hulk, beetle: () => beetle(false), scarab: () => beetle(true), wasp, scorpion, spider,
   goblin: () => goblin(false), slinger: () => goblin(true), stalker, rootling: () => rootling(false), spitter: () => rootling(true), rivet, brute, golem, briar, cinder, shaman, jack, loader, siege, strider, skimmer, aegis, node, sentinel,

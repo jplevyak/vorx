@@ -2089,7 +2089,7 @@ describe('raids by night', () => {
     const at = { x: 0, z: 0, r: 7, sx: 33, sz: 3 };
     for (const rot of [0, 0.3, Math.PI / 4, 1.2]) for (const g of [0, 1.7]) for (const floor of [true, false]) {
       if (!floor && !g) continue; // walls in the air
-      const how = (o) => { const e = enclosure(at, house('wood', { rot, floor, ...o }), () => g); assert.equal(e.shut, e.how ? 0 : 1, `${rot} ${g} ${floor} ${JSON.stringify(o)}`); return e.how; };
+      const how = (o) => { const e = enclosure(at, house('wood', { rot, floor, ...o }), () => g); assert.equal(e.shut, e.how ? 0 : 1, `${rot} ${g} ${floor} ${JSON.stringify(o)}`); assert.equal(e.reached, !!e.how); return e.how; };
       assert.deepEqual([how({}), how({ door: 'shut' }), how({ skip: 3 }), how({ door: 'none' }), how({ door: 'open' })], [null, null, 'gap', 'gap', 'door'], `${rot} ${g} ${floor}`);
     }
     assert.equal(enclosure(at, house('wood').filter((b) => b.type !== 'wall')).how, 'bare');
@@ -2981,5 +2981,24 @@ describe('the small animals of a place and an hour', () => {
   it('can be hit, fall and lie, and are then let go', async () => {
     const { createCritters } = await import('../src/game/critters.js'), C = createCritters(world()); C.call('fox', 0, 0); const q = C.all[0], hit = C.onLine([q.x, 5.3, q.z - 2], [q.x, 5.3, q.z + 2], 0.05); assert.equal(hit?.q, q); assert.equal(C.onLine([q.x, 8, q.z - 2], [q.x, 8, q.z + 2], 0.05), null);
     assert.equal(C.hurt(q, 10, [0, 6, 0]), false); assert.equal(q.state, 'flee'); assert.equal(C.hurt(q, 99, [0, 6, 0]), true); C.pack(); assert.ok(C.data[11] <= -6); assert.equal(C.onLine([q.x, 5.3, q.z - 2], [q.x, 5.3, q.z + 2], 0.05), null); run(C, 26, [0, 6, 20]); assert.equal(C.all.length, 0);
+  });
+  it('a raccoon goes round a wall to the crate, takes three things and makes off; shut in, lit or empty, it is left alone', async () => {
+    const { createCritters, pilfer, raccoonAt } = await import('../src/game/critters.js');
+    const items = { bread: { kind: 'food' }, brew: { kind: 'food', med: true }, wood: { kind: 'mat' } }; assert.equal(pilfer({ brew: 3, wood: 9, bread: 0 }, items), null); assert.equal(pilfer({ bread: 1, brew: 3 }, items), 'bread');
+    assert.equal(raccoonAt(0, 0), false); assert.equal(raccoonAt(0, 4500), false); assert.equal(raccoonAt(4500, 0), true);
+    const rob = (wall, k, dark = () => true) => {
+      const l = { key: 'c', x: 0, y: 5, z: 0 }, taken = []; let left = 5;
+      const C = createCritters(world({ rnd: gen(k * 77 + 1), ground: (x, z) => (wall(x, z) || Math.hypot(x, z) < 0.5 ? null : 5), larders: (x, z, r) => (left > 0 && dark() && Math.hypot(x, z) < r ? [l] : []), take: () => (left > 0 ? (left--, taken.push('bread'), 'bread') : null) }));
+      C.call('raccoon', 0, 20); const q = C.all[0]; q.kept = false; run(C, 90, [30, 6, 30], { threat: false }); return { taken: taken.length, q };
+    };
+    let open = 0, round = 0, shut = 0; for (let k = 1; k <= 20; k++) { open += rob(() => false, k).taken === 3; round += rob((x, z) => Math.abs(z - 5) < 0.3 && Math.abs(x) < 3, k).taken === 3; shut += rob((x, z) => Math.abs(Math.max(Math.abs(x), Math.abs(z)) - 3) < 0.3, k).taken; }
+    assert.ok(open >= 19, `${open}`); assert.ok(round >= 14, `${round}`); assert.equal(shut, 0); assert.equal(rob(() => false, 3, () => false).taken, 0);
+  });
+  it('roaches run from a light, and bats come out of a cave in a stream and are gone', async () => {
+    const { createCritters, MOST } = await import('../src/game/critters.js');
+    let C = createCritters(world()); assert.ok(C.call('roach', 0, 0) >= 5); run(C, 5, [0, 6.7, 4.5]); assert.ok(C.all.length >= 5, 'not of you, at that distance'); run(C, 5, [0, 6.7, 4.5], { lit: true }); assert.equal(C.all.length, 0);
+    C = createCritters(world({ height: () => 3, haunts: () => [{ what: 'bat', key: 'v', x: 0, y: 4, z: -20, dir: [1, 0] }] })); run(C, 1, [0, 6, 0], { day: 0.6 }); assert.equal(C.all.length, 0); const see = [];
+    run(C, 5, [0, 6, 0], { day: 0.73, t: 5 }, () => see.push(C.count)); assert.ok(C.all.length === 15 && C.all.length <= MOST.bat && see[0] < 6 && see.at(-1) === 15); assert.ok(C.all.every((q) => q.y > 3.5 && q.y < 25) && C.data.every(Number.isFinite));
+    run(C, 60, [0, 6, 0], { day: 0.74, t: 6 }); assert.equal(C.all.length, 0);
   });
 });

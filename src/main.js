@@ -53,7 +53,7 @@ import { CREATURES, CRITTERS, NESTS, meshCreature } from './world/creatures.js';
 import { meshSwimmer, FISH as FISH_K, IDOL, BUTTERFLY, BOXFISH, TUNA as TUNA_K, BARRACUDA, CHEVRON, SHARK as SHARK_K, DOLPHIN as DOLPHIN_K, GREAT_WHITE } from './world/fish.js';
 import { BIRDS, meshBird, meshTurkey } from './world/birds.js';
 import { createFlocks } from './world/flocks.js';
-import { MAX_CRITTERS, createCritters } from './game/critters.js';
+import { LIGHT, MAX_CRITTERS, WATCH, createCritters, pilfer, raccoonAt } from './game/critters.js';
 import { wreckD, wrecksNear } from './world/wrecks.js';
 import { cavesNear, inCave } from './world/caves.js';
 import { createFlotsam, mapPiece, meshCrate, wayTo } from './world/flotsam.js';
@@ -847,6 +847,12 @@ async function boot() {
       if (!chunkAt(x, z)) return null;
       if (q.base !== null && q.base !== undefined) return wallD(x, q.base + 0.22, z) < -0.1 && wallD(x, q.base - 0.2, z) > 0 ? q.base : null; // on a storey of a capital
       if (hereCity && cityAt(x, z)) return null;
+      if (q.rough) { for (let y = (q.y ?? 0) + 0.45, end = y - 1.3; y > end; y -= 0.05) if (groundD(x, y, z) > 0) return y > 0.12 && groundD(x, y + 0.35, z) < 0 ? y + 0.03 : null; return null; } // in a cave
+      if (q.w?.climb) { // up onto a floor, and in by an open door
+        if (isWet(x, z, 0.1) || inOutcrop(x, z, 0.4)) return null; let y = landH(x, z); const c = chunkAt(x, z);
+        for (const b of buildings) if ((b.type === 'foundation' || b.type === 'floor') && b.y > y && b.y < q.y + q.w.climb && abs(b.x - x) < 3 && abs(b.z - z) < 3 && buildingPieceD(b, x, b.y - 0.1, z) > 0) y = b.y;
+        return y < 0.4 || propDChunk(c, x, y + 0.45, z) > -0.1 || buildingsD(buildings, x, y + 0.45, z) > -0.15 || mazeStruck(q.x, q.y + 0.3, q.z, x, y + 0.3, z) !== null ? null : y;
+      }
       const y = q.frog ? (standClear(x, landH(x, z) + 0.4, z) ? landH(x, z) : null) : preyGround(x, z);
       return y === null || y < 0.4 || (q.x !== undefined && mazeStruck(q.x, q.y + 0.3, q.z, x, y + 0.3, z) !== null) ? null : y;
     },
@@ -856,31 +862,53 @@ async function boot() {
       const l = [];
       if (hereCity && cityAt(x, z)) { // about you, on the storey you are on
         const i = floor(x / 26), j = floor(z / 26); let y = null; for (let d = 0; d < 4 && y === null; d += 0.04) if (wallD(x, F[CY] - EYE + 0.2 - d, z) > 0) y = F[CY] - EYE + 0.22 - d; if (y === null) return l;
-        for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) l.push({ key: `c${a},${b},${round(y / 4)}`, x: (a + 0.5) * 26, z: (b + 0.5) * 26, y, r: 8 }); return l;
+        for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) l.push({ key: `c${a},${b},${round(y / 4)}`, x: (a + 0.5) * 26, z: (b + 0.5) * 26, base: y, r: 8, what: y < hereCity.y - 3 && (a + b) % 2 ? 'roach' : 'rat' }); return l;
       }
       for (const c of chunksNear(x, z)) for (const n of c.nodes || []) if (n.type === 'ruin' && hypot(n.x - x, n.z - z) < r) l.push({ key: n.id, x: n.x, z: n.z, r0: n.r * 0.8, r: n.r + 3.5, hole: [n.x, n.z, n.r * 0.75] });
-      for (const s of getDungeonSites()) if (hypot(s.x - x, s.z - z) < r + s.gridN * s.cellSize) { const { cs, ox, oz, N } = mazeOf(s); for (let j = 0; j < N; j++) for (let i = (j % 2); i < N; i += 2) { const px = ox + (i + 0.5) * cs, pz = oz + (j + 0.5) * cs; if (hypot(px - x, pz - z) < r) l.push({ key: `${s.siteId}:${i},${j}`, x: px, z: pz, r: cs * 0.35 }); } }
+      for (const s of getDungeonSites()) if (hypot(s.x - x, s.z - z) < r + s.gridN * s.cellSize) { const { cs, ox, oz, N } = mazeOf(s); for (let j = 0; j < N; j++) for (let i = (j % 2); i < N; i += 2) { const px = ox + (i + 0.5) * cs, pz = oz + (j + 0.5) * cs; if (hypot(px - x, pz - z) < r) l.push({ key: `${s.siteId}:${i},${j}`, x: px, z: pz, r: cs * 0.35, what: (i + j * 3) % 4 === 1 ? 'roach' : 'rat' }); }
+        if (s.civ === 'west') l.push({ what: 'bat', key: s.siteId, x: s.x, y: landH(s.x, s.z) + 3, z: s.z, dir: [sin(s.x), cos(s.x)] }); }
+      for (const c of cavesNear(x, z, r)) { l.push({ what: 'roach', key: c.id, x: c.box.x, z: c.box.z, y: c.box.y, r: 2.6, rough: true }); if (!c.dive) l.push({ what: 'bat', key: c.id, x: c.mouth[0], y: 1, z: c.mouth[1], dir: [-cos(c.yaw), -sin(c.yaw)] }); }
       return l;
     },
     quarry(x, z, r, only) {
       let best = null, far = r; for (const c of chunksNear(x, z)) for (const f of c.fauna || []) { if (f.kind !== 'rabbit' || f.dead || (only && f !== only) || unseen(f)) continue; const p = faunaPos(f, F[TIME]), d = hypot(p[0] - x, p[2] - z); if (d < far) { far = d; best = { f, x: p[0], z: p[2] }; } }
       return best;
     },
+    height: landH,
+    larders(x, z, r) { return larders(x, z, r); },
+    take(l, q) {
+      const st = ensureMachineState(l.b), id = buildings.includes(l.b) && pilfer(st.outBuf, ITEMS); if (!id) return null;
+      if (!--st.outBuf[id]) delete st.outBuf[id]; scheduleSave(); if (!q.loot && hypot(l.x - F[CX], l.z - F[CZ]) < 40) player.setStatus('🦝 Something is at your crate!', 2.5); return id;
+    },
     scare(f, q) { alarm(f, wake(f)); f.hunter = q; f.hunted = F[TIME] + 0.5; },
     caught(f) { const p = faunaPos(f, F[TIME]), at = [p[0], p[1], p[2]], c = chunkAt(f.ax, f.az); if (!c?.fauna?.includes(f)) return; playSfx(PAIN.rabbit, 0.9, at); f.hp = 0; f.taken = true; removeNodeFromChunk(c, f); }, // another will be there when you come back
   });
+  // crates with food in them that no light and no trained animal watches over
+  const guarded = (b) => buildings.some((o) => ['lantern', 'torch_post', 'campfire', 'hearth'].includes(o.type) && !o.out && hypot(o.x - b.x, o.y - b.y, o.z - b.z) < LIGHT) || pets.list.some((p) => !p.down && p.mode !== 'leave' && hypot(p.x - b.x, p.z - b.z) < WATCH);
+  const larders = (x, z, r) => buildings.filter((b) => b.type === 'storage' && hypot(b.x - x, b.z - z) < r && b.state?.outBuf && pilfer(b.state.outBuf, ITEMS) && !guarded(b)).map((b) => ({ key: b.id ?? `${b.x},${b.z}`, x: b.x, y: b.y, z: b.z, b }));
+  // while you sleep: what raccoons had out of the crates about you that can be walked up to
+  function nightThieves() {
+    const got = {}; if (!raccoonAt(F[CX], F[CZ])) return null;
+    for (const l of larders(F[CX], F[CZ], 60).slice(0, 4)) {
+      if (Math.random() > 0.5 || l.y - landH(l.x, l.z) > 2.2 || !enclosure({ x: l.x, z: l.z, r: 0, sx: l.x + 29, sz: l.z + 29 }, buildings, footing, natural).reached) continue;
+      for (let k = 0, n = 1 + floor(Math.random() * 3); k < n; k++) { const id = pilfer(l.b.state.outBuf, ITEMS); if (!id) break; if (!--l.b.state.outBuf[id]) delete l.b.state.outBuf[id]; got[id] = (got[id] || 0) + 1; }
+    }
+    const said = Object.entries(got).map(([id, n]) => `${n} ${ITEMS[id].name}`).join(' and '); return said && `🦝 Raccoons had ${said} out of your crates in the night. Walls, a light or a tamed animal would keep them off`;
+  }
   const critterBuf = device.createBuffer({ size: MAX_CRITTERS * 48, usage: BU.VERTEX | BU.COPY_DST });
   const groundUnder = (x, z) => { let y = landH(x, z); if (hereCity) for (let d = 0; d < 12; d += 0.2) if (wallD(x, y + 6 - d, z) > 0) return y + 6.2 - d; return y; };
   const critterSees = (x, y, z) => mazeStruck(F[CX], F[CY], F[CZ], x, y, z) === null && !(hereCity && cityStruck(hereCity, F[CX], F[CY], F[CZ], x, y + 0.15, z, gatesOf(hereCity)));
   function frameCritters(dt) {
     const { here } = weather, v = hypot(F[VX], F[VZ]);
-    critters.update(min(dt, 0.1), [F[CX], F[CY], F[CZ]], { t: F[TIME], day: dayTime, fair: here.storm < 0.5, cold: here.cold, threat: !dev.fly && !dev.noclip, loud: v < 1 ? 0.6 : v < 5.5 ? 1 : 1.5, sees: critterSees });
+    critters.update(min(dt, 0.1), [F[CX], F[CY], F[CZ]], { t: F[TIME], day: dayTime, fair: here.storm < 0.5, cold: here.cold, threat: !dev.fly && !dev.noclip, loud: v < 1 ? 0.6 : v < 5.5 ? 1 : 1.5, sees: critterSees, lit: torchAt.on });
     if (critters.pack()) Q.writeBuffer(critterBuf, 0, critters.data, 0, critters.count * 12);
   }
   // struck by hand or by a shot
   function hitCritter(q, dmg) {
-    const at = [q.x, q.y + 0.2, q.z]; playSfx('flesh', 1, at); if (!critters.hurt(q, dmg, [F[CX], F[CY], F[CZ]])) { if (q.kind !== 'owl') playSfx(q.w.r > 0.2 ? 'yelp' : 'squeak', 0.9, at); player.setStatus(`${q.w.name}: ${ceil(q.hp)}/${q.w.hp} HP`, 1); return; }
-    const got = reward(q.w.drops, q.x, q.y, q.z); player.gainSkillXp('combat', 4); playSfx('drop', 0.6);
+    const at = [q.x, q.y + 0.2, q.z]; playSfx('flesh', 1, at); if (!critters.hurt(q, dmg, [F[CX], F[CY], F[CZ]])) { if (q.kind !== 'owl') playSfx(q.kind === 'raccoon' ? 'churr' : q.w.r > 0.2 ? 'yelp' : 'squeak', 0.9, at); player.setStatus(`${q.w.name}: ${ceil(q.hp)}/${q.w.hp} HP`, 1); return; }
+    if (q.kind === 'roach') return;
+    const all = { ...q.w.drops }; for (const id in q.loot) all[id] = (all[id] || 0) + q.loot[id]; q.loot = null; // and what it had stolen
+    const got = reward(all, q.x, q.y, q.z); player.gainSkillXp('combat', 4); playSfx('drop', 0.6);
     player.showLoot(got ? (got[0] === '✨' ? got : `Hunted ${q.w.name}: ${got}`) : 'Inventory full!'); hudUI.sync(); scheduleSave();
   }
   const grazing = createGrazing((x, z) => chunksNear(x, z), (c, from, to) => Q.writeBuffer(c.grass.buf, from * GRASS_STRIDE, c.grass.data, from * GRASS_STRIDE, (to - from) * GRASS_STRIDE));
@@ -1251,7 +1279,8 @@ async function boot() {
     for (let left = secs; left > 0; left--) { weather.step(min(left, 1), F[CX], F[CZ]); tickFires(1, true); }
     growTrees(secs); clouds.redraw(); dayTime = DAWN;
     if (crossed(before, DAWN, DUSK)) duskFalls();
-    pets.pass(secs); reckonRaid(); pets.dawn(); lastDay = dayTime;
+    const thieves = crossed(before, DAWN, 0.02) ? nightThieves() : null;
+    pets.pass(secs); reckonRaid(); if (thieves) { const was = news; news = was ? () => `${typeof was === 'function' ? was() : was} · ${thieves}` : thieves; } pets.dawn(); lastDay = dayTime;
     st.fed = max(0, st.fed - secs * 0.4); st.wet = max(0, st.wet - secs * 0.35);
   }
   function tickFires(dt, asleep = false) {
