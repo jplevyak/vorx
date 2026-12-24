@@ -3249,3 +3249,14 @@ describe('Glasses to see far with', async () => {
     const q = createPlayer(); q.loadState(JSON.parse(JSON.stringify(p.exportState()))); assert.deepEqual(q.state.charted, [h.id]); assert.ok(q.discoverPlace(h)); assert.ok(!q.chartPlace(h));
   });
 });
+
+describe('Enhancement Goggles', async () => {
+  const { GOGGLES, frameOf, nextStep, nightGain } = await import('../src/game/sight.js');
+  it('are worn on the head and burn a cell there is', () => { assert.equal(AUGMENTS[GOGGLES.id].slot, 'head'); assert.equal(ITEMS[GOGGLES.cell].ammoType, 'cell'); assert.ok(AUGMENTS[GOGGLES.id].desc.includes(`${GOGGLES.lasts} seconds`)); });
+  it('go on, nearer, and off again', () => { const seen = []; for (let k = -1, i = 0; i < 4; i++) seen.push(k = nextStep(k)); assert.deepEqual(seen, [0, 1, -1, 0]); });
+  it('lift the dark, and leave the day alone', () => { assert.equal(nightGain(1, false), 1); assert.equal(nightGain(0, false), GOGGLES.gain); assert.ok(nightGain(1, true) > 3 && nightGain(0.5, false) < GOGGLES.gain); });
+  it('frame a creature where it is on the screen', () => {
+    const v = { x: 0, y: 0, z: 0, f: [0, 0, -1], r: [1, 0, 0], u: [0, 1, 0], tx: 1, ty: 0.5 }, at = (x, y, z) => frameOf(v, x, y, z, 1, 2, 1000, 500);
+    const m = at(0, -1, -20); assert.deepEqual([m.x, m.y], [500, 250]); assert.ok(at(5, -1, -20).x > 500 && at(0, 3, -20).y < 250 && at(0, -1, -10).h > m.h); assert.equal(at(0, 0, 20), null); assert.equal(at(50, 0, -20), null);
+  });
+});

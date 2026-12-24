@@ -77,7 +77,7 @@ import { WET } from './game/thirst.js';
 import { fishOnLine, shellOnLine, softWalk } from './world/shoal.js';
 import { HUNTERS, anger, notice, patrol, poseHunter, stepHunter } from './game/sharks.js';
 import { REEF as REEFLIFE, REEF_KINDS, heed, poseReef, reefPos, startle, stepReef, stir, tucked } from './game/reeflife.js';
-import { DMG_TYPE_META, FAUNA, weakText, dmgMult, hitText, profileText, resolveHit } from './game/damage.js';
+import { DMG_TYPE_META, FAUNA, weakText, dmgMult, hitText, profileOf, profileText, resolveHit } from './game/damage.js';
 import { batter, between, hpOf, matOf, regrow, repairCost, soundness, stopAt } from './game/siege.js';
 import { SWIM } from './game/skills.js';
 import { useBed, wakeIn, wakeText } from './game/beds.js';
@@ -87,7 +87,7 @@ import { breedOf } from './game/breeds.js';
 import { SWARMS as MOBBERS } from './game/swarm.js';
 import { GUARD, SHAKE, coverOf, createDodge, createGuard, reel, shake, weightOf } from './game/guard.js';
 import { AUGMENTS } from './game/augments.js';
-import { GLASSES, PACE, clearness, landClear, lookedAt } from './game/sight.js';
+import { GLASSES, GOGGLES, PACE, clearness, frameOf, landClear, lookedAt, nextStep, nightGain } from './game/sight.js';
 import { PACK, createPacks } from './game/packs.js';
 import { FAIR, NEAR as BRAWL, apart, maul, quarrel, spoils, yourShare } from './game/rivals.js';
 import { FOOD, MAX_PETS, TAME, canTame, createPets, hunting, posePet, quarry, turnOn, fairGame } from './game/pets.js';
@@ -2594,7 +2594,7 @@ async function boot() {
   }
 
   // ---------------------------------------------------------------- render pass
-  const TANH = 0.6; let viewT = TANH; // half of what is seen up and down, as a slope; less through a glass
+  const TANH = 0.6; let gogGain = 1, viewT = TANH; // half of what is seen up and down, as a slope; less through a glass
   const NEAR = 0.1, EXPO = 0.62, EXPO_A = 0.27, RAYS = 0.54;
   const submitList = [null];
   const rowOrd = new Uint8Array(CELLS);
@@ -2721,7 +2721,7 @@ async function boot() {
     m[56] = air ? EXPO_A : EXPO * (0.6 + 0.4 * ek); m[57] = RAYS; m[58] = det; m[59] = +air;
     updateSunUniforms();
     frameWeather();
-    m[56] *= eyes.gain;
+    m[56] *= eyes.gain * gogGain;
     // Held light source (Torch emits warm flickering firelight above water; Mana Focus emits cool cyan glow anywhere)
     const heldId = player.getSelectedDef()?.id;
     if (heldId === 'torch' && air) {
@@ -3954,17 +3954,58 @@ async function boot() {
     if (!player.chartPlace(p)) { player.setStatus(`${p.name} is on your map already`, 1.4); return; }
     revealFogAt(p.x, p.z, 160); mapHud?.markDirty?.(); scheduleSave(); playSfx('build', 0.7); glassT = 0; player.showLoot(`🗺️ ${p.name} marked on your map${p.type === 'harbor' ? '. Go there to be able to sail to it' : ''}`, 3);
   }
+  // the living things within `far` m, as sight.js wants them; of: the creature itself
+  function living(far) {
+    const list = [];
+    for (const m of dynMobs) if (!m.dead && !m.hidden && !(m.sunk > 0.5)) list.push({ x: m.x, y: m.y, z: m.z, r: m.r, h: m.h, far, name: m.name, near: 2, of: m, foe: true });
+    for (const c of chunks.values()) for (const f of c.fauna || []) if (!f.dead && !unseen(f) && hypot(f.ax - F[CX], f.az - F[CZ]) < far + 40) { const p = faunaPos(f, F[TIME]); list.push({ x: p[0], y: p[1] - 0.5, z: p[2], r: 0.6, h: 1.2, far, name: f.name, near: 2, of: f, foe: !!HUNTERS[f.kind] }); }
+    return list;
+  }
+  const plain = (eye, t, d) => landClear(landH, eye, t.x, t.y + (t.h || 1) * 0.85, t.z, t.near || (t.r + 4)) && (d > 300 || !between(buildings, eye.x, eye.y, eye.z, t.x, t.y + 0.8, t.z));
+  // ---- the Enhancement Goggles. gog: which of their steps they are at, -1 off; gogLeft: seconds left in the cell
+  let gog = -1, gogLeft = 0, gogT = 0, gogSaid = '', gogSeen = [], gogSize = [1, 1]; const gogEl = $('goggles'), gogTag = $('goggles-tag'), gogBoxes = [], gogWorn = () => player.state.augments.head === GOGGLES.id;
+  function stepGoggles() {
+    if (!gogWorn()) return; const to = nextStep(gog);
+    if (gog < 0 && gogLeft <= 0 && !freshCell()) { player.setStatus(`The goggles need a ${ITEMS[GOGGLES.cell].name}`, 2); return; }
+    gog = to; gogT = 0; playSfx('glint', 0.4);
+  }
+  function freshCell() { if (!player.consumeIngredients({ [GOGGLES.cell]: 1 })) return false; gogLeft = GOGGLES.lasts; hudUI.sync(); return true; }
+  function frameGoggles(dt) {
+    if (gog >= 0) {
+      if (!gogWorn() || dead) gog = -1;
+      else if ((gogLeft -= dt) <= 0 && !freshCell()) { gog = -1; gogLeft = 0; player.setStatus('The goggles go dark: no more cells', 2.4); }
+    }
+    const on = gog >= 0, to = on ? nightGain(UB[63], isBelow(hereCity, F[CX], F[CY], F[CZ])) : 1; gogGain += (to - gogGain) * (1 - exp(-dt * 9)); if (abs(gogGain - to) < 0.01) gogGain = to;
+    gogEl.hidden = !on || !!glassUp; if (gogEl.hidden) { gogSeen = []; return; }
+    if ((gogT -= dt) <= 0) { // whom they see is worked out now and then, and where those are for every picture
+      gogT = 0.2; gogSize = [gogEl.clientWidth, gogEl.clientHeight]; const eye = { x: F[CX], y: F[CY], z: F[CZ] }, far = GOGGLES.far * clearness(weather.here, 1), away = (t) => hypot(t.x - eye.x, t.z - eye.z);
+      const ahead = living(far).map((t) => [away(t), t]).filter(([d, t]) => d < far && (t.x - eye.x) * F[FX] + (t.y + t.h / 2 - eye.y) * F[FY] + (t.z - eye.z) * F[FZ] > 0).sort((a, b) => b[1].foe - a[1].foe || a[0] - b[0]); gogSeen = []; // those that bite come first
+      for (const [d, t] of ahead) { if (gogSeen.length >= GOGGLES.most) break; if (plain(eye, t, d)) gogSeen.push(t); }
+      const n = player.countItem(GOGGLES.cell), said = `${GOGGLES.steps[gog]}×  ·  🔋 ${ceil(gogLeft)} s  ·  ${n} ${n === 1 ? 'cell' : 'cells'} left`; if (said !== gogSaid) gogTag.textContent = gogSaid = said;
+    }
+    const v = { x: F[CX], y: F[CY], z: F[CZ], f: [F[FX], F[FY], F[FZ]], r: [F[RX], 0, F[RZ]], u: [F[UX], F[UY], F[UZ]], tx: viewT * W / H, ty: viewT };
+    let mid = null, midD = gogSize[1] * 0.16; // the harmless are named only when looked at
+    for (let i = 0; i < max(gogSeen.length, gogBoxes.length); i++) {
+      const t = gogSeen[i]; let b = gogBoxes[i]; if (!b) { const el = document.createElement('div'); el.className = 'gog'; el.innerHTML = '<p></p><i><b></b></i>'; gogEl.append(el); b = gogBoxes[i] = { el, p: el.firstChild, bar: el.querySelector('b'), said: '', hp: -1 }; }
+      let q = null; if (t && !t.of.dead && t.of.hp > 0) { const m = t.of; let x = m.x, y = m.y, z = m.z; if (!dynMobs.includes(m)) { const p = faunaPos(m, F[TIME]); x = p[0]; y = p[1] - 0.5; z = p[2]; } q = frameOf(v, x, y, z, t.r, t.h, ...gogSize); }
+      if (b.el.hidden !== !q) b.el.hidden = !q; if (!q) continue;
+      const off = hypot(q.x - gogSize[0] / 2, q.y - gogSize[1] / 2); if (!t.foe && off < midD) { midD = off; mid = b; } b.foe = t.foe;
+      b.el.style.transform = `translate(${(q.x - q.w / 2).toFixed(1)}px,${(q.y - q.h / 2).toFixed(1)}px)`; b.el.style.width = `${round(q.w)}px`; b.el.style.height = `${round(q.h)}px`;
+      const weak = profileOf(t.of.kind)?.weak.slice(0, 2).map((k) => `${DMG_TYPE_META[k].icon} ${DMG_TYPE_META[k].label}`).join('  '), said = weak ? `${t.name}\nWeak: ${weak}` : t.name; if (said !== b.said) b.p.textContent = b.said = said;
+      const hp = clamp(t.of.hp / t.of.maxHp, 0, 1); if (hp !== b.hp) b.bar.style.transform = `scaleX(${b.hp = hp})`; b.el.classList.toggle('foe', t.foe);
+    }
+    for (const b of gogBoxes) if (!b.el.hidden && b.p.hidden !== !(b.foe || b === mid)) b.p.hidden = !b.p.hidden;
+  }
   function frameGlass(dt) {
     if (glassUp && (player.getSelectedDef()?.id !== glassUp || menu || invOpen || machOpen || dead || drivingTank || player.state.health < glassHp - 0.5 || (ks && (kf || kb || kl || kr)))) setGlass(null); // a blow, or a run, and it is down
     if (glassUp) glassHp = player.state.health;
-    const G = GLASSES[glassUp], want = G ? G.zoom : 1; zoomed *= (want / zoomed) ** (1 - exp(-dt * 14)); if (abs(zoomed - want) < 0.01) zoomed = want; viewT = TANH / zoomed;
+    const G = GLASSES[glassUp], want = G ? G.zoom : GOGGLES.steps[gog] || 1; zoomed *= (want / zoomed) ** (1 - exp(-dt * 14)); if (abs(zoomed - want) < 0.01) zoomed = want; viewT = TANH / zoomed;
     glassEl.hidden = !G || zoomed < 1 + (want - 1) * 0.5; if (!G || (glassT -= dt) > 0) return; glassT = 0.15;
     const eye = { x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], pitch: F[PIT] }, k = clearness(weather.here, UB[63]), list = [];
     for (const p of seenPlaces) list.push({ x: p.x, y: p.y, z: p.z, r: p.type === 'landmark' ? 16 : 10, h: p.type === 'landmark' ? 90 : 12, far: G.places * k, name: p.name, place: p });
     for (const c of citiesNear(F[CX], F[CZ], G.places * k)) list.push({ x: c.x, y: c.y, z: c.z, r: CITY_HALF, h: 50, far: G.places * k, name: c.name });
-    for (const m of dynMobs) if (!m.dead && !m.hidden && !(m.sunk > 0.5)) list.push({ x: m.x, y: m.y, z: m.z, r: m.r, h: m.h, far: G.beasts * k, name: m.name, near: 2 });
-    for (const c of chunks.values()) for (const f of c.fauna || []) if (!f.dead && !unseen(f) && hypot(f.ax - F[CX], f.az - F[CZ]) < G.beasts * k + 40) { const p = faunaPos(f, F[TIME]); list.push({ x: p[0], y: p[1] - 0.5, z: p[2], r: 0.6, h: 1.2, far: G.beasts * k, name: f.name, near: 2 }); }
-    glassOf = lookedAt(list, eye, 0.24 / G.zoom, /* half way out to the rim */ (t, d) => landClear(landH, eye, t.x, t.y + (t.h || 1) * 0.85, t.z, t.near || (t.r + 4)) && (d > 300 || !between(buildings, eye.x, eye.y, eye.z, t.x, t.y + 0.8, t.z)));
+    list.push(...living(G.beasts * k));
+    glassOf = lookedAt(list, eye, 0.24 / G.zoom, /* half way out to the rim */ (t, d) => plain(eye, t, d));
     const p = glassOf?.thing.place, on = p && (player.state.places.includes(p.id) || player.state.charted.includes(p.id));
     const said = glassOf ? `${glassOf.thing.name} · ${glassOf.d < 1000 ? `${round(glassOf.d)} m` : `${(glassOf.d / 1000).toFixed(1)} km`}${p ? (on ? ' · on your map' : mob ? '' : ' · E: mark it') : ''}` : k < 0.5 ? (weather.here.fog > 0.4 ? 'Too thick to see far' : weather.here.rain > 0.3 ? 'The rain hides what is far' : '') : '';
     if (said !== glassSaid) glassTag.textContent = glassSaid = said;
@@ -4788,7 +4829,8 @@ async function boot() {
             buildRot = (buildRot + step) % TAU;
             if (!fine) buildRot = Math.round(buildRot / (PI * 0.5)) * (PI * 0.5);
           }
-          else if (e.code === 'KeyV' && player.getSelectedDef()?.kind === 'build') {
+          else if (e.code === 'KeyV' && player.getSelectedDef()?.kind !== 'build') stepGoggles();
+          else if (e.code === 'KeyV') {
             if (buildPreview) {
               buildLocked = !buildLocked;
               if (buildLocked) buildRot = buildPreview.rot;
@@ -4866,6 +4908,7 @@ async function boot() {
     else if (def?.kind === 'build') list.push(['Equal', 'Higher'], ['Minus', 'Lower'], ['KeyT', 'Material'], ['KeyR', 'Turn'], ['KeyG', { snap: 'Snap', grid: 'Grid', free: 'Free' }[buildMode]], ['KeyX', 'Remove']);
     else if (def?.kind === 'mana') list.push(['KeyR', 'Spell']);
     if (nd?.type === 'pet') list.push(['KeyX', 'Let Go']);
+    if (def?.kind !== 'build' && !glassUp && gogWorn()) list.push(['KeyV', ['Goggles', 'Nearer', 'Goggles Off'][gog + 1]]);
     if (!F[WALK]) list.push(['KeyQ', 'Dive']);
     touch.offer(list);
     if (touch.use(drivingTank ? { kind: 'gun' } : def, player.state.actionCooldown <= 0)) primaryAction();
@@ -4916,7 +4959,7 @@ async function boot() {
       const mr = kr - kl;
       const moving = abs(mf) > 0.01 || abs(mr) > 0.01;
       const cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
-      dodge.step(dt); frameGlass(dt);
+      dodge.step(dt); frameGlass(dt); frameGoggles(dt);
       if (kdodge) {
         kdodge = 0; const ok = !menu && !invOpen && !machOpen && !devOpen && !dead && !sailingRaft && !drivingTank && !dev.fly && !dev.noclip && heldT <= 0 && F[WALK] && F[CY] - EYE - F[GND] < 0.4, b = moving ? mf : -1, r = moving ? mr : 0;
         const cost = ok ? dodge.go(sy * b + cw * r, -cw * b + sy * r, player.state.augBonuses.dmgReduce || 0, player.state.stamina) : 0;

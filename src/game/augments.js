@@ -39,6 +39,12 @@ export const AUGMENTS = {
     desc: 'Smoked southern glass on a wire frame: +30 Max HP & 10% damage reduction.',
     fx: { maxHp: 30, dmgReduce: 0.10, resist: { fire: 0.15, electric: 0.10, holy: 0.10 } },
   },
+  arm_enh_goggles: {
+    id: 'arm_enh_goggles', slot: 'head', name: 'Solaris Enhancement Goggles', icon: '🥽', axis: 'tech', load: 1.5,
+    cost: { glass: 2, silicon: 4, copper_wire: 4, optic_chip: 1 },
+    desc: 'V: on, 3 times nearer, off. They see in the dark, and frame living things with their health and what hurts them. Burns a Photonic Cell every 25 seconds. +15 Max HP.',
+    fx: { maxHp: 15, resist: { electric: 0.05 } },
+  },
   arm_ash_hood: {
     id: 'arm_ash_hood', slot: 'head', name: 'Ashen Conclave Hood', icon: '🎭', axis: 'magic', load: 1.0,
     cost: { hide: 3, void_salt: 2, brimstone_crystal: 1 },

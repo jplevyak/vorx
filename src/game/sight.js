@@ -33,3 +33,16 @@ export function landClear(landH, eye, x, y, z, near = 0) {
   while (s < d - near) { const k = s / d; if (landH(eye.x + dx * k, eye.z + dz * k) > eye.y + dy * k) return false; s += max(5, min(s, d - s) * 0.05); }
   return true;
 }
+
+// Goggles, worn on the head: they lift the dark, and frame what lives with its health and what hurts it. steps: how near each press of the key brings things
+export const GOGGLES = { id: 'arm_enh_goggles', cell: 'energy_cell', lasts: 25, steps: [1, 3], far: 90, most: 8, gain: 7 };
+// what a press of the key does: off, on, on and nearer, off. step: -1 when off
+export const nextStep = (step) => (step + 1 < GOGGLES.steps.length ? step + 1 : -1);
+// how much longer the picture is exposed: none by day, `gain` times in the black of night or under the ground
+export const nightGain = (day, below) => GOGGLES.gain ** max(1 - day, below ? 0.8 : 0);
+// where a thing r wide and h high at x, y, z is on a screen of W by H: { x, y, w, h } about its middle, or null. v: { x, y, z, f, r, u, tx, ty }, the eye, its axes, and half of what it sees as slopes
+export function frameOf(v, x, y, z, r, h, W, H) {
+  const dx = x - v.x, dy = y + h / 2 - v.y, dz = z - v.z, d = dx * v.f[0] + dy * v.f[1] + dz * v.f[2]; if (d < 1) return null;
+  const sx = (dx * v.r[0] + dy * v.r[1] + dz * v.r[2]) / (d * v.tx), sy = (dx * v.u[0] + dy * v.u[1] + dz * v.u[2]) / (d * v.ty); if (abs(sx) > 1.05 || abs(sy) > 1.05) return null;
+  return { x: (1 + sx) * W / 2, y: (1 - sy) * H / 2, w: min(W * 0.6, max(18, r * 2.2 * W / (2 * d * v.tx))), h: min(H * 0.8, max(18, h * H / (2 * d * v.ty))) };
+}
