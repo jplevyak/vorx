@@ -21,6 +21,7 @@ import { PACK } from './packs.js';
 import { STALKER, stepAmbush } from './ambush.js';
 import { BURIED, LIE, skirt, stepBuried, stepTerritory } from './tactics.js';
 import { WAR } from './earshot.js';
+import { SWARM, SWARMS, comeOut, stepSwarm, swarmSize } from './swarm.js';
 import { FOLLOWERS, GUARD, LESSER, stepGuard, stroll, styleOf } from './styles.js';
 import { DMG_TYPE_META } from './damage.js';
 import { has, paceOf } from './status.js';
@@ -30,7 +31,8 @@ import { BURST, CALL, RAM, RAY, WARDED, burstDmg, crashed, drop, onRay, stepCall
 export const DYN_MOB_KEYS = ['moth', ...CREATURES];
 const BIG = { ram: 1.0, colossus: 1.2, gatekeeper: 1.25, elder: 1.0, archon: 0.9, basilisk: 0.9, wyvern: 1.2, griffin: 1, chimera: 1.1, golem: 1.15, brute: 1.05, siege: 1.3, strider: 1.2, heliarch: 0.95, tombguard: 0.8, gatelord: 1.05, hollow: 1.1, strangler: 0.85, loader: 1.1, briar: 1.1, walker: 1.15, dragon: 1.15, stag: 1, hulk: 1.1, scorpion: 1, spider: 1.1, mortar: 1, choir: 0.8 }; // how far round them they block, at scale 1
 const UPRIGHT = new Set(['husk', 'reaver', 'lancer', 'caller']); // tall ones lean only a little with the slope
-export const MAX_DYN_MOBS = 24;
+export const MAX_DYN_MOBS = 40; // of one body
+const MOST = 28; // about at once, besides the swarms
 const WING = 1.7; // how much wider those that shoot stand round you than those that bite
 
 // a step of an enemy's: those on foot keep out of the sea, and go round cliffs and outcrops
@@ -40,7 +42,7 @@ export function walkTo(m, x, z) {
   const [cx, cz] = upCliff(m.x, m.z, x, z); [m.x, m.z] = roundRocks(m.x, m.z, cx, cz, m);
 }
 
-export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {}, onBreak = () => {}, onWarn = () => {}, wilds = [], packs = null, gates = () => () => false }) { // onPet(foe, damage, by, type): one of yours, or a rival, is hurt; wilds: the beasts about, as foes; packs: packs.js; gates(city): which of its bars are up
+export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {}, onBreak = () => {}, onWarn = () => {}, onSwarm = () => {}, wilds = [], packs = null, gates = () => () => false }) { // onPet(foe, damage, by, type): one of yours, or a rival, is hurt; wilds: the beasts about, as foes; packs: packs.js; gates(city): which of its bars are up
   const dynMobs = [];
   const enemyBolts = [];
   const bodies = []; // of those killed a moment ago (bodies.js)
@@ -143,7 +145,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
 
   function spawnDynMob(mobId, x, z, ring = 1, spawnerId = null, forceStars = -1) {
     const def = MOB_DEFS[mobId];
-    if (!def || dynMobs.length >= 28) return null;
+    if (!def || crowd() >= MOST) return null;
     const stars = forceStars >= 0 ? forceStars : rollStars(Math.random(), ring);
     const st = starStats(def, stars, ring);
     const gy = landH(x, z);
@@ -194,6 +196,21 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     return m;
   }
 
+  // a whole swarm, in place of the one of that kind a nest would have sent. How many came
+  const swarms = new Map(); let swarmSeq = 1;
+  function spawnSwarm(from, x, z, ring = 1, spawnerId = null) {
+    const S = SWARMS[from], n = swarmSize(ring); if (dynMobs.length - crowd() + n > SWARM.room) return 0;
+    const id = swarmSeq++, all = [];
+    for (const [sx, sz] of comeOut(n, x, z, Math.random)) {
+      if (landH(sx, sz) <= 0.4) continue; const m = spawnDynMob(S.mob, sx, sz, ring, spawnerId, 0); if (!m) break; const first = Object.keys(m.drops)[0];
+      m.maxHp = m.hp = max(6, round(m.hp * S.hp)); m.dmg = max(2, round(m.dmg * S.dmg)); m.scale *= S.scale; m.r *= S.scale; m.h = max(0.8, m.h * S.scale); m.hoverY *= 0.75;
+      Object.assign(m, { name: S.name, role: 'melee', special: '', clutch: id, k: all.length, aggro: true, xp: SWARM.xp, swarmHp: m.hp, drops: all.length % 3 ? {} : { [first]: 1 } }); all.push(m);
+    }
+    if (all.length) { swarms.set(id, { kind: S, most: all.length, lost: [] }); playSfx(all[0].hoverY ? 'chitter' : 'skitter', 1.6, [x, landH(x, z) + 1, z]); onSwarm(S); }
+    return all.length;
+  }
+  const crowd = () => { let n = 0; for (const m of dynMobs) if (!m.clutch) n++; return n; };
+
   function spawnDevSpawner(kind, px, pz, fx, fz) {
     const def = SPAWNER_DEFS[clamp(kind | 0, 0, SPAWNER_DEFS.length - 1)];
     const x = px + fx * 10, z = pz + fz * 10;
@@ -215,7 +232,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       if (ch.solitarySpawns) {
         for (const ss of ch.solitarySpawns) {
           if (ss.spawned || (MOB_DEFS[ss.mobId]?.nocturnal && !dark)) continue;
-          if (hypot(ss.x - px, ss.z - pz) < 68 && dynMobs.length < 28) {
+          if (hypot(ss.x - px, ss.z - pz) < 68 && crowd() < MOST) {
             ss.spawned = true;
             const m = spawnDynMob(ss.mobId, ss.x, ss.z, ss.ring || 1, ss.id);
             if (m && FOLLOWERS[ss.mobId]) { m.leader = true; for (let k = 0; k < LESSER.n; k++) { const q = spawnDynMob(ss.mobId, ss.x + 3 * (k ? 1 : -1), ss.z + 2, ss.ring || 1, ss.id, 0); if (q) { q.maxHp = q.hp = round(q.hp * LESSER.hp); q.dmg = round(q.dmg * LESSER.dmg); q.scale *= LESSER.scale; Object.assign(q, FOLLOWERS[ss.mobId], { drops: { ...FOLLOWERS[ss.mobId].drops } }); } } }
@@ -234,13 +251,14 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           else if (!w || w.left) { const def = SPAWNER_DEFS[nd.spawnerKind], a = atan2(px - nd.x, pz - nd.z); nd.warden = spawnDynMob(def.subtypes[def.subtypes.length - 1], nd.x + sin(a) * 3.4, nd.z + cos(a) * 3.4, nd.ring, nd.id, WARDED.stars); if (nd.warden) { nd.warden.apart = true; nd.warden.name = `Nest-Warden · ${nd.warden.name}`; } }
           nd.guard = nd.warden ? WARDED.guard : 1;
         }
-        nd.spawnTimer = (nd.spawnTimer ?? 4) - time;
+        nd.spawnTimer = (nd.spawnTimer ?? 4) - time; if (nd.swarmT > 0) nd.swarmT -= time;
         if (nd.spawnTimer <= 0) {
           const sdef = SPAWNER_DEFS[nd.spawnerKind] || SPAWNER_DEFS[0];
           let aliveCnt = 0;
-          for (const m of dynMobs) if (!m.dead && m.spawnerId === nd.id) aliveCnt++;
-          if (aliveCnt < sdef.maxActive + (nd.ring >= WARDED.ring ? WARDED.more : 0) && dynMobs.length < 28) {
+          for (const m of dynMobs) if (!m.dead && !m.clutch && m.spawnerId === nd.id) aliveCnt++;
+          if (aliveCnt < sdef.maxActive + (nd.ring >= WARDED.ring ? WARDED.more : 0) && crowd() < MOST) {
             const out = nestlings(sdef, nd.ring || 1), subId = out[floor(Math.random() * out.length)];
+            if (SWARMS[subId] && !(nd.swarmT > 0) && Math.random() < SWARMS[subId].odds && spawnSwarm(subId, nd.x, nd.z, nd.ring || 1, nd.id)) { nd.swarmT = SWARM.rest; nd.spawnTimer = sdef.interval; continue; }
             const ang = Math.random() * TAU, rad = 3.2 + Math.random() * 3.0;
             const sx = nd.x + cos(ang) * rad, sz = nd.z + sin(ang) * rad;
             if (landH(sx, sz) > 0.4) {
@@ -261,6 +279,13 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     }
 
     FACE[0] = fx; FACE[1] = fz; SPEED[0] = vx; SPEED[1] = vz;
+    for (const [id, g] of swarms) {
+      const all = dynMobs.filter((m) => m.clutch === id), live = all.filter((m) => !m.dead && m.hp > 0); g.lost = all.filter((m) => m.dead && m.hp <= 0); if (!live.length) { swarms.delete(id); continue; }
+      const after = live.filter((m) => m.aggro && !(m.stun > 0) && !(m.foe && m.foeT > 0));
+      if (canAggro && after.length) stepSwarm(g, after, time, { x: px, z: pz, lit, lures, rnd: Math.random, go, gone: (m) => { m.dead = true; m.left = true; },
+        bite: (m) => { if (abs(py - 1.7 - (m.y - m.hoverY)) > 2.2 || shelter(m, px, py, pz) || barred(m.x, m.y + 0.5, m.z, px, py - 0.3, pz)) return false; hit(m.dmg, m.atk, `${m.name}s swarm over you!`); onDamageFlash(0.6); playSfx('bite', 0.7, [m.x, m.y, m.z]); m.swingT = m.swingDur = 0.42; return true; } });
+    }
+
     // 2) Update all living dynamic mobs & pack GPU instance buffers
     for (const k of DYN_MOB_KEYS) dynMobBufs[k].n = 0; motes.length = 0;
     for (let i = dynMobs.length - 1; i >= 0; i--) {
@@ -313,6 +338,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         if (shoots && d < m.atkRange * 0.8) { if (m.atkT <= 0 && !about && !wall) shootAt(m, m.foe, d); }
         else if (d > 1.6 && !about) go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt);
         if (m.atkT <= 0 && d < 2.8 + (m.foe.r > 0.8 ? m.foe.r - 0.8 : 0) && !about && !wall) { onPet(m.foe, m.dmg, m, m.atk); m.atkT = m.cd; m.swingT = m.swingDur = 0.42; }
+      } else if (m.clutch) { if (m.aggro && m.turn) m.yaw = turnTo(m.yaw, atan2(m.turn[0], m.turn[1]), 9 * dt); // it has gone where the swarm goes
       } else if (style === 'buried' && !(m.stun > 0) && (() => { // under the ground, or on its way in or out
         const did = stepBuried(m, dt, { d: dP, x: px, z: pz, vx, vz, bold: canAggro && !barred(m.x, m.y + 1.2, m.z, px, py, pz), rnd: Math.random, go: (x, z) => go(m, m.x + x, m.z + z) }), at = [m.x, m.y + 0.5, m.z];
         if (did === 'rises') { playSfx(BURIED[m.mobId].bites ? 'hiss' : 'grind', 1.4, at); m.swingT = m.swingDur = LIE.rise + LIE.dart; } else if (did === 'digs') playSfx('rustle', 0.8, at);
@@ -504,6 +530,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     dynMobBufs,
     spawnDynMob,
     spawnDevSpawner,
+    spawnSwarm,
     alertSpawnerPack,
     tick,
   };

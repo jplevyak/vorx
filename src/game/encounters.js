@@ -89,6 +89,9 @@ export const MOB_DEFS = {
   grave_caller:     { name: 'Grave-Caller',      role: 'ranged',   special: 'raises',  mesh: 'caller', mat: 17, seed: 0.42, scale: 1.08, hp: 140, dmg: 18, speed: 4.6, atkRange: 18,  aggroR: 32, cd: 2.6, weakTo: 'holy', fam: 'shadow', atk: 'dark', drops: { void_salt: 3, bone: 3, mana_shard: 2 } },
   burst_pod:        { name: 'Burst-Pod',         role: 'melee',    special: 'bursts',  mesh: 'pod',    mat: 17, seed: 0.88, scale: 1.00, hp: 60,  dmg: 30, speed: 6.4, atkRange: 2.4, aggroR: 30, cd: 1.5, weakTo: 'pierce', fam: 'plant', atk: 'poison', drops: { resin: 2, fiber: 3, spirit_dew: 1 } },
 
+  // small ones that come only in swarms (swarm.js)
+  scrap_mite:       { name: 'Scrap-Mite',        role: 'melee',    mesh: 'mortar',  mat: 18, seed: 0.42, scale: 0.36, hp: 20,  dmg: 4,  speed: 6.8, atkRange: 1.6, aggroR: 32, cd: 1.3, weakTo: 'electric', fam: 'construct', atk: 'pierce', drops: { iron_fitting: 1 } },
+
   // Ring 1 Solitary Roamers (Sub-Biome-Specific Predators & Guardians)
   scrap_hulk:       { name: 'Ironhide Scrap-Hulk', role: 'solitary', mesh: 'hulk',   mat: 18, seed: 0.42, scale: 1.15, hp: 165, dmg: 19, speed: 5.6, atkRange: 3.1, aggroR: 30, cd: 1.8, weakTo: 'pierce', fam: 'construct', atk: 'blunt', drops: { coal: 3, ore_copper: 3, hide: 2, bone: 2 } },
   mirror_strider:   { name: 'Mirror-Strider',      role: 'ranged',   mesh: 'strider', mat: 18, seed: 0.88, scale: 1.12, hp: 140, dmg: 17, speed: 6.2, atkRange: 22,  aggroR: 34, cd: 2.0, weakTo: 'blunt', fam: 'drone', atk: 'electric',  drops: { silicon: 3, copper_wire: 2, sinew: 2 } },

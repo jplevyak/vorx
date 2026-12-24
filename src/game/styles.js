@@ -16,7 +16,7 @@ export const FOLLOWERS = { ash_hound: { name: 'Ash-Hound', drops: { hide: 1, raw
 export const LESSER = { n: 2, hp: 0.45, dmg: 0.6, scale: 0.82 };
 
 // Only those out in the open, or of a nest: a raid, a dungeon and a capital have their own ways
-export const styleOf = (m) => (m.raid || m.apart || m.raised || (m.spawnerId && !/^(spw|sol):/.test(m.spawnerId)) ? null : STYLE[m.mobId] || null);
+export const styleOf = (m) => (m.raid || m.apart || m.raised || (m.spawnerId && !/^(spw|sol):/.test(m.spawnerId)) ? null : m.clutch ? 'swarm' : STYLE[m.mobId] || null);
 
 export const GUARD = { sees: 0.55, leash: 26, far: 45, sore: 6, wakes: 8, mends: 0.05 }; // sees: of the usual range; leash: m from its post, or far while it is sore from a blow; wakes: this near, it turns on you even going home, if it is not far to go; mends: of its health a second
 export const ROAM = { least: 15, most: 45, pace: 0.4 };

@@ -3138,3 +3138,32 @@ describe('Those that lie in wait, keep off, or warn you', async () => {
     shot.m.x = TERRITORY.far + 1; assert.equal(stepTerritory(shot.m, 0.1, 15, true), 'leaves'); assert.ok(!shot.m.aggro && stepTerritory(shot.m, 0.1, 11, true) !== 'charges');
   });
 });
+
+describe('Swarms', async () => {
+  const { SWARM, SWARMS, comeOut, stepSwarm, swarmSize } = await import('../src/game/swarm.js');
+  const run = (from, n, secs, { lit = false, lures = [], you = () => [0, 0], each, shut = false } = {}) => {
+    const rnd = ((k) => () => (k = (k * 16807) % 2147483647) / 2147483647)(9), g = { kind: SWARMS[from], most: n, lost: [] }, all = comeOut(n, 14, 0, rnd).map(([x, z], k) => ({ x, z, k, hp: 15, swarmHp: 15, speed: 6.6 })), bites = []; let close = 9, near = 0, steps = 0;
+    for (let t = 0; t < secs; t += 1 / 30) {
+      const [x, z] = you(t); each?.(t, all, g); const live = all.filter((m) => m.hp > 0 && !m.gone); if (!live.length) break;
+      stepSwarm(g, live, 1 / 30, { x, z, lit, lures, rnd, go: (m, a, b) => { m.x = a; m.z = b; }, bite: (m) => !shut && !!bites.push([t, m]), gone: (m) => { m.gone = true; } });
+      if (t > 6) { steps++; near += live.filter((m) => Math.hypot(m.x - x, m.z - z) < 7).length / live.length; for (const p of live) for (const q of live) if (p !== q) close = Math.min(close, Math.hypot(p.x - q.x, p.z - q.z)); }
+    }
+    return { all, bites, close, near: near / steps };
+  };
+  it('names real enemies, small and weak, more of them farther out, and says what scatters them', () => {
+    for (const [from, S] of Object.entries(SWARMS)) { const d = MOB_DEFS[S.mob]; assert.ok(MOB_DEFS[from] && d && S.hint); assert.ok(d.hp * S.hp < 25 && d.dmg * S.dmg <= 5, from); assert.ok(SPAWNER_DEFS.some((n) => n.subtypes.includes(from)), from); } assert.deepEqual([1, 2, 3].map(swarmSize), [6, 8, 10]); assert.ok(SWARM.room >= 2 * swarmSize(3));
+  });
+  it('surrounds you, no two in one place, and bites no faster for being more', () => {
+    const six = run('rootling', 6, 20), ten = run('rootling', 10, 20); for (const r of [six, ten]) { assert.ok(r.near > 0.8, String(r.near)); assert.ok(r.close > 0.15, String(r.close)); assert.ok(r.bites.length > 20 && r.bites.length <= 20 / SWARM.gap, String(r.bites.length)); } assert.ok(new Set(ten.bites.map((b) => b[1])).size >= 7); // they take turns
+    assert.equal(run('rootling', 8, 10, { shut: true }).bites.length, 0);
+  });
+  it('keeps off a flame if it is of a kind that does, though one or another dares', () => {
+    const dark = run('rootling', 8, 30).bites.length, lit = run('rootling', 8, 30, { lit: true }).bites.length; assert.ok(lit > 0 && lit < dark * 0.45, `${lit}/${dark}`); assert.ok(run('cinder_imp', 8, 30, { lit: true }).bites.length > dark * 0.8);
+    assert.equal(run('swarm_wasp', 8, 20, { lures: [{ x: 0, z: 0 }] }).bites.length, 0); // beside a campfire
+  });
+  it('scatters from what it fears, comes on again, and gives up when few are left', () => {
+    const far = (r) => Math.min(...r.all.filter((m) => m.hp > 0).map((m) => Math.hypot(m.x, m.z))), blow = (type) => (t, all) => { if (t > 8 && !all.hit) { all.hit = 1; all[0].hp -= 5; all[0].lastBlow = type; } };
+    assert.ok(far(run('rootling', 8, 10, { each: blow('fire') })) > 8); assert.ok(far(run('rootling', 8, 10, { each: blow('slash') })) < 4); assert.ok(run('rootling', 8, 25, { each: blow('fire') }).bites.some((b) => b[0] > 15));
+    const few = run('rootling', 8, 25, { each: (t, all) => { if (t > 6) all.slice(2).forEach((m) => { m.hp = 0; }); } }); assert.ok(few.all.slice(0, 2).every((m) => m.gone)); assert.ok(!few.bites.some((b) => b[0] > 6.1));
+  });
+});

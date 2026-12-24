@@ -84,6 +84,7 @@ import { useBed, wakeIn, wakeText } from './game/beds.js';
 import { DUSK, FIGHT_IN, LEAVE_AT, createRaids, crossed, reckon, report, undaunted } from './game/raids.js';
 import { LEOPARD as AMBUSH, stepAmbush } from './game/ambush.js';
 import { breedOf } from './game/breeds.js';
+import { SWARMS as MOBBERS } from './game/swarm.js';
 import { PACK, createPacks } from './game/packs.js';
 import { FAIR, NEAR as BRAWL, apart, maul, quarrel, spoils, yourShare } from './game/rivals.js';
 import { FOOD, MAX_PETS, TAME, canTame, createPets, hunting, posePet, quarry, turnOn, fairGame } from './game/pets.js';
@@ -1478,7 +1479,7 @@ async function boot() {
   const combatAI = createCombatAI({
     device, queue: Q, BU, player, playSfx,
     onDamageFlash: (v) => { player.state.damagePulse = max(player.state.damagePulse || 0, v); },
-    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who), onPet: (p, n, by, type) => foeHurt(p, n, by, type), wilds, packs, onWarn: (m) => player.setStatus(`⚠️ ${m.name} warns you off. Back away!`, 1.8), onBreak: (m) => packBreaks(m, [m.x, m.y + 1, m.z]), gates: (c) => gatesOf(c),
+    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who), onPet: (p, n, by, type) => foeHurt(p, n, by, type), wilds, packs, onSwarm: (S) => player.setStatus(`🐜 A swarm of ${S.name}s! ${S.hint}`, 3), onWarn: (m) => player.setStatus(`⚠️ ${m.name} warns you off. Back away!`, 1.8), onBreak: (m) => packBreaks(m, [m.x, m.y + 1, m.z]), gates: (c) => gatesOf(c),
   });
   const { dynMobs, enemyBolts, dynMobBufs, spawnDynMob, spawnDevSpawner } = combatAI;
   const beltSegBuf = { n: 0, buf: null };
@@ -1782,6 +1783,7 @@ async function boot() {
   const devCon = createDevConsole({
     onClose: () => toggleDev(false, false),
     spawnMob: (id, stars) => {
+      if (id === 'swarm') { const [from, S] = Object.entries(MOBBERS)[max(0, stars) % 4], n = combatAI.spawnSwarm(from, F[CX] + F[FX] * 14, F[CZ] + F[FZ] * 14, max(1, cardinalAt(F[CX], F[CZ]).ring)); return n ? `${n} ${S.name}s, 14 m ahead. ${S.hint}` : 'No room for another swarm'; }
       if (id === 'pack') return spawnDevSpawner(0, F[CX], F[CZ], F[FX], F[FZ]);
       const spIdx = SPAWNER_DEFS.findIndex((s) => s.id === id);
       if (spIdx >= 0) return spawnDevSpawner(spIdx, F[CX], F[CZ], F[FX], F[FZ]);
@@ -5056,9 +5058,9 @@ async function boot() {
           if (getsUp(dm, !isBelow(hereCity, dm.x, dm.y, dm.z) && UB[63] > 0.4 || inLamp(lamps, dm.x, dm.y, dm.z), dm.lastBlow)) { playSfx('whisper', 1.6, [dm.x, dm.y, dm.z]); player.setStatus(`💀 The ${dm.name} gets up again! Fell it in lamplight, or with fire`, 2.5); return; }
           dm.dead = true;
           const near = hypot(dm.x - F[CX], dm.y - F[CY], dm.z - F[CZ]) <= AT_HAND, yours = yourShare(dm) >= FAIR, left = spoils(dm), got = yours || Object.keys(left).length > 0, said = got ? reward(left, dm.x, dm.y, dm.z) : '';
-          if (yours) player.gainSkillXp('combat', 14);
+          if (yours) player.gainSkillXp('combat', dm.xp ?? 14);
           playSfx(endSound(dm), 1.3, [dm.x, dm.y, dm.z]); if (near && yours) noRoom(dm);
-          if (got) player.showLoot(said ? `${dm.name}: ${said}` : `${dm.name} defeated!`);
+          if (got && (said || !dm.clutch)) player.showLoot(said ? `${dm.name}: ${said}` : `${dm.name} defeated!`);
           scheduleSave();
         };
         const killFauna = (ch, f) => {
