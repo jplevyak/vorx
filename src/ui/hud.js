@@ -1,6 +1,7 @@
 // ============================================================================
 // first-person HUD, target prompt, inventory & crafting modal
 // ============================================================================
+import { shaken } from '../game/guard.js';
 import { mob } from '../engine/quality.js';
 import { createBin, letBy, onPress, touchWords } from './touch.js';
 import { OIL_SHARE } from '../game/oils.js';
@@ -66,6 +67,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   const targetHint = document.getElementById('target-hint');
   const targetHpWrap = document.getElementById('target-hp-wrap');
   const targetHpFill = document.getElementById('target-hp-fill');
+  const shakeEl = document.getElementById('target-shake');
 
   const invModal = document.getElementById('inv-modal');
   const hbMatrix = document.getElementById('hb-matrix');
@@ -1502,6 +1504,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
 
   const stateOf = (node) => `${statusText(node)}${node.hint || ''}${node.type === 'fauna' ? offerText(node) : ''}`;
   function setTarget(node) {
+    const sh = node && !invOpen ? shaken(node, performance.now() / 1000) : 0; shakeEl.hidden = sh <= 0; if (sh > 0) shakeEl.firstChild.style.transform = `scaleX(${sh})`;
     if (!node || invOpen) {
       if (lastTargetId !== '') {
         lastTargetId = '';

@@ -3198,3 +3198,20 @@ describe('Blows, and how to meet them', async () => {
     const still = fight(false); assert.ok(still.got.length >= 2); assert.ok(still.first - still.drew > 0.3, `${still.drew} ${still.first}`); const back = fight(true); assert.equal(back.got.length, 0); assert.ok(back.heard.includes('swing')); assert.ok(fight(true, '', 1.2).got.length, 'too near to walk out of it'); const off = fight(false, 'parry'); assert.equal(off.got.length, 0); assert.ok(!off.heard.includes('hit'));
   });
 });
+
+describe('Stagger, and stepping aside', async () => {
+  const { DODGE, SHAKE, createDodge, shake, shaken, weightOf } = await import('../src/game/guard.js'), { ITEMS } = await import('../src/game/items.js');
+  const blows = (id, m) => { let n = 0; while (!shake(m, 12, weightOf(ITEMS[id]), n * 0.4) && n < 50) n++; return n + 1; }, foe = () => ({ hp: 100, maxHp: 100, run: {}, aim: {} });
+  it('comes soonest from a mace, for the same harm, and puts off what they were at', () => {
+    const m = foe(); assert.ok(blows('copper_mace', m) < blows('axe', foe())); assert.ok(m.reel > 1 && m.stun > 1 && !m.run && !m.aim); assert.ok(blows('axe', foe()) < blows('copper_spear', foe())); assert.ok(!shake(m, 99, 1, 9), 'not while it reels');
+  });
+  it('fades if they are let be, and is harder each time', () => {
+    const m = foe(); shake(m, 20, 1, 0); assert.ok(shaken(m, 1) > 0.5); assert.equal(shaken(m, 9), 0); shake(m, 20, 1, 9); assert.ok(!(m.reel > 0));
+    const n = foe(), first = blows('copper_mace', n); n.reel = 0; assert.ok(blows('copper_mace', n) > first); assert.ok(!shake({ hp: 0, maxHp: 100 }, 99, 1, 0)); assert.ok(!shake(foe(), 90, 1, 0), 'never at one blow'); assert.ok(SHAKE.shot < weightOf(ITEMS.axe));
+  });
+  it('is a short step that nothing touches at first, costs breath, and is worse in armour', () => {
+    const step = (armour) => { const d = createDodge(), cost = d.go(0, 5, armour, 100); let z = 0, safe = 0; for (let i = 0; i < 60 && d.on; i++) { z += d.z / 60; safe += d.safe / 60; d.step(1 / 60); } return { d, cost, z, safe }; };
+    const light = step(0), plate = step(0.6); assert.ok(light.z > 2.5 && light.z < 3.5, String(light.z)); assert.ok(plate.z < light.z && plate.safe < light.safe && plate.cost > light.cost && plate.safe > 0.1);
+    assert.equal(light.d.go(0, 1, 0, 100), 0, 'not at once again'); light.d.step(DODGE.rest); assert.equal(light.d.go(0, 1, 0, 5), 0, 'nor out of breath'); assert.ok(light.d.go(0, 1, 0, 100) > 0);
+  });
+});

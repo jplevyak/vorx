@@ -85,7 +85,7 @@ import { DUSK, FIGHT_IN, LEAVE_AT, createRaids, crossed, reckon, report, undaunt
 import { LEOPARD as AMBUSH, stepAmbush } from './game/ambush.js';
 import { breedOf } from './game/breeds.js';
 import { SWARMS as MOBBERS } from './game/swarm.js';
-import { GUARD, coverOf, createGuard, reel } from './game/guard.js';
+import { GUARD, SHAKE, coverOf, createDodge, createGuard, reel, shake, weightOf } from './game/guard.js';
 import { PACK, createPacks } from './game/packs.js';
 import { FAIR, NEAR as BRAWL, apart, maul, quarrel, spoils, yourShare } from './game/rivals.js';
 import { FOOD, MAX_PETS, TAME, canTame, createPets, hunting, posePet, quarry, turnOn, fairGame } from './game/pets.js';
@@ -1478,17 +1478,20 @@ async function boot() {
     maul(m, resolveHit(m.kind, n * (m.guard ?? 1), type || 'blunt').dmg, by); if (p.wild) hurting.set(m, p.ch); // where what has no life left is seen to
   }
   // Your guard, and what of a blow gets by it (guard.js). by: whoever struck, if it can reel
-  const guard = createGuard();
+  const guard = createGuard(), dodge = createDodge();
+  function shook(m, dmg, weight) { if ((m.type === 'dynMob' || WILD[m.kind]) && shake(m, dmg, weight, performance.now() / 1000)) { player.setStatus(`💫 ${m.name} reels! Strike now`, 1.4); playSfx('hit', 1.4); } }
+  const WILD = { wolf: 1, leopard: 1, coconutCrab: 1 }; // the beasts that can be set reeling
   function meet(amount, from, by = null, heavy = false) {
+    if (dodge.safe) return 0; // it went by
     const st = player.state, r = guard.meet(amount, from, { x: F[CX], z: F[CZ], fx: F[FX], fz: F[FZ] }, coverOf(player.getSelectedDef(), st.augments.offhand), st.stamina, heavy);
     if (!r.did) return amount;
     if (!st.god) { st.stamina = max(0, st.stamina - r.cost); st.staminaDelay = max(st.staminaDelay, 0.7); }
-    if (r.did === 'parries') { playSfx('clang', 1.3); vmParry = 1; player.gainSkillXp('combat', 6); const near = by?.mobId && hypot(by.x - F[CX], by.z - F[CZ]) < GUARD.near; if (near) reel(by); player.setStatus(near ? `⚔️ Parried! ${by.name} reels` : '⚔️ Parried!', 1.4); }
+    if (r.did === 'parries') { playSfx('clang', 1.3); vmParry = 1; player.gainSkillXp('combat', 6); const near = (by?.mobId || WILD[by?.kind]) && hypot((by.ai || by).x - F[CX], (by.ai || by).z - F[CZ]) < GUARD.near; if (near) reel(by); player.setStatus(near ? `⚔️ Parried! ${by.name} reels` : '⚔️ Parried!', 1.4); }
     else if (r.did === 'breaks') { playSfx('clang', 0.8); player.setStatus('💢 Your guard is broken! You are out of breath', 1.6); } else { playSfx('clang', 0.6); player.gainSkillXp('combat', 1); }
     return r.take;
   }
   // a beast's blow: true if any of it got by
-  function struckYou(amount, reason, type, at, heavy = false) { const n = meet(amount, at, null, heavy); if (n > 0) player.takeDamage(n, reason, type); return n > 0; }
+  function struckYou(amount, reason, type, at, by = null) { const n = meet(amount, at, by); if (n > 0) player.takeDamage(n, reason, type); return n > 0; }
   const combatAI = createCombatAI({
     device, queue: Q, BU, player, playSfx,
     onDamageFlash: (v) => { player.state.damagePulse = max(player.state.damagePulse || 0, v); },
@@ -4245,7 +4248,7 @@ async function boot() {
         const said = hitText({ mult: hit.mult, dmg: dmg - oiled }, dType, specNote + (hit.note || ''));
         if (said) player.setStatus(said, 1.2);
       }
-      node.hp = max(0, node.hp - dmg);
+      node.hp = max(0, node.hp - dmg); if (living) shook(node, dmg, weightOf(def));
       if (node.type === 'fauna' && node.hp > 0) {
         struck(chunk, node);
         if (def.id === 'hands' && handTips > 0) { handTips--; player.setStatus('✊ Bare hands barely hurt it — a Sling needs only 5 Fiber, and throws Stones', 2.6); }
@@ -4415,14 +4418,14 @@ async function boot() {
 
   // ---------------------------------------------------------------- input & menu
   let hudStats = false, menu = true;
-  let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kj = 0, kd = 0, ks = 0, kg = 0; // kg: the guard
+  let kf = 0, kb = 0, kl = 0, kr = 0, ku = 0, kj = 0, kd = 0, ks = 0, kg = 0, kdodge = 0; // kg: the guard
   let mdx = 0, mdy = 0, lkx = 0, lky = 0, l2x = 0, l2y = 0;
   let hN = 0, hMax = 0, hMin = 1e9;
 
   const bPlay = $('d'), full = initFullscreen($('fs'), $('fs').querySelectorAll('button'));
   initBrightness($('bs'), $('bn'), (p) => { UB[130] = p; });
   let touch = null; // the controls of a touch screen (ui/touch.js)
-  const release = () => { touch?.reset(); kf = kb = kl = kr = ku = kj = kd = ks = kg = 0; };
+  const release = () => { touch?.reset(); kf = kb = kl = kr = ku = kj = kd = ks = kg = kdodge = 0; };
   const ui = (m) => {
     if (dead) return;
     menu = m;
@@ -4713,6 +4716,7 @@ async function boot() {
           else if (e.code === 'KeyF') { primaryAction(); }
           else if (!bmBox.hidden && (e.code === 'Minus' || e.code === 'Equal')) mapHud.zoomBy(e.code === 'Minus' ? 1 : -1);
           else if (e.code === 'KeyZ' && player.getSelectedDef()?.kind === 'build') { beltStart = null; buildPieceIdx = (buildPieceIdx + BUILD_PIECES.length - 1) % BUILD_PIECES.length; }
+          else if (e.code === 'KeyC' && player.getSelectedDef()?.kind !== 'build') { if (!e.repeat) kdodge = 1; }
           else if (e.code === 'KeyC' && player.getSelectedDef()?.kind === 'build') { beltStart = null; buildPieceIdx = (buildPieceIdx + 1) % BUILD_PIECES.length; }
           else if (e.code === 'KeyG' && player.getSelectedDef()?.kind === 'build') {
             buildMode = buildMode === 'snap' ? 'grid' : buildMode === 'grid' ? 'free' : 'snap';
@@ -4864,13 +4868,19 @@ async function boot() {
       pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
 
       const wantFast = !!ks;
-      guard.step(dt, !!kg && !menu && !invOpen && !machOpen && !devOpen && !dead && !sailingRaft && !drivingTank && player.getSelectedDef()?.kind !== 'build', player.state.actionCooldown <= 0);
+      guard.step(dt, !!kg && !menu && !invOpen && !machOpen && !devOpen && !dead && !sailingRaft && !drivingTank && player.getSelectedDef()?.kind !== 'build', player.state.actionCooldown <= 0 && !dodge.on);
       if (guard.up) player.state.staminaDelay = max(player.state.staminaDelay, 0.15); body.classList.toggle('guard', guard.up);
       const fast = wantFast && !guard.up && player.canSprint();
       const mf = kf - kb;
       const mr = kr - kl;
       const moving = abs(mf) > 0.01 || abs(mr) > 0.01;
       const cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
+      dodge.step(dt);
+      if (kdodge) {
+        kdodge = 0; const ok = !menu && !invOpen && !machOpen && !devOpen && !dead && !sailingRaft && !drivingTank && !dev.fly && !dev.noclip && heldT <= 0 && F[WALK] && F[CY] - EYE - F[GND] < 0.4, b = moving ? mf : -1, r = moving ? mr : 0;
+        const cost = ok ? dodge.go(sy * b + cw * r, -cw * b + sy * r, player.state.augBonuses.dmgReduce || 0, player.state.stamina) : 0;
+        if (cost) { if (!dev.god) { player.state.stamina = max(0, player.state.stamina - cost); player.state.staminaDelay = 0.7; } player.gainSkillXp('athletics', 2); playSfx('swing', 1.2); } else if (ok && player.state.stamina < 30 && !dodge.on) player.setStatus('Too tired to dodge', 1);
+      }
 
       let vx, vy, vz, x, y, z;
       let gliding = false;
@@ -4973,6 +4983,7 @@ async function boot() {
         if (fast && moving) player.gainSkillXp('athletics', dt * 2.0);
         vx = F[VX] + ((sy * mf + cw * mr) * sp - F[VX]) * k;
         vz = F[VZ] + ((-cw * mf + sy * mr) * sp - F[VZ]) * k;
+        if (dodge.on) { vx = dodge.x * (1 - 0.5 * wade); vz = dodge.z * (1 - 0.5 * wade); }
         vy = F[VY];
         x = F[CX] + vx * dt; y = F[CY]; z = F[CZ] + vz * dt;
         if (wade > 0.4) { x += pond.vx * wade * 0.45 * dt; z += pond.vz * wade * 0.45 * dt; } // the current
@@ -5124,7 +5135,7 @@ async function boot() {
                 }
                 hit = true;
                 const h = strike(dm, b.dmg, bType);
-                dm.hp = max(0, dm.hp - h.dmg);
+                dm.hp = max(0, dm.hp - h.dmg); shook(dm, h.dmg, SHAKE.shot);
                 dm.aggro = true;
                 if (b.siphonHp > 0 && h.dmg > 0) player.state.health = min(player.state.maxHealth, player.state.health + b.siphonHp);
                 playSfx(struckSound(dm), 1.5, [b.x, b.y, b.z]);
@@ -5148,7 +5159,7 @@ async function boot() {
                     hit = true;
                     const h = strike(f, b.dmg, bType), said = hitText(h, bType, h.note);
                     if (f.fx) hurting.set(f, ch);
-                    f.hp = max(0, f.hp - h.dmg);
+                    f.hp = max(0, f.hp - h.dmg); shook(f, h.dmg, SHAKE.shot);
                     if (said) player.setStatus(said, 1.0);
                     if (f.hp > 0) struck(ch, f);
                     if (b.siphonHp > 0) player.state.health = min(player.state.maxHealth, player.state.health + b.siphonHp);
@@ -5438,12 +5449,13 @@ async function boot() {
           const prey = quarry(f, ai.x, ai.z, dt, 14), qx = prey ? prey.x : F[CX], qz = prey ? prey.z : F[CZ], keen = !!prey || canAggro; // you, or the animal of yours that bit it
           const dPrey = prey ? hypot(qx - ai.x, qz - ai.z) : dPlayer;
           if (lone && prey && !['chase', 'telegraph', 'lunge', 'recover'].includes(ai.state)) ai.state = 'chase';
-          if (lone && !prey) {
+          if (f.reel > 0) { f.reel -= dt; ai.gait = 0; ai.lungeT = 0; if (f.reel <= 0 && !lone) { ai.state = 'recover'; ai.timer = 0.4; } // it can do nothing
+          } else if (lone && !prey) {
             const did = stepAmbush(f, ai, { dt, x: F[CX], z: F[CZ], fx: F[FX], fz: F[FZ], vx: F[VX], vz: F[VZ], bold: canAggro, level: abs(F[CY] - EYE - ai.y) < 3.5, home: dHome, rnd: Math.random,
               shut: () => between(buildings, ai.x, ai.y + 0.8, ai.z, F[CX], F[CY] - 0.3, F[CZ]) || mazeStruck(ai.x, ai.y + 0.8, ai.z, F[CX], F[CY] - 0.3, F[CZ]) !== null,
               steer: (x, z, sp, turn) => steerToward(x ?? f.ax, z ?? f.az, sp, turn), leap: (m) => { const nx = ai.x + cos(ai.yaw) * m, nz = ai.z + sin(ai.yaw) * m, h = footing(nx, nz); if (h > -0.35) { [ai.x, ai.z] = stopAt(buildings, ai.x, ai.y, ai.z, nx, nz, 0.45); ai.y = h; } } });
             if (did === 'growl') playSfx('growl', 1.4, [ai.x, ai.y + 0.6, ai.z]);
-            else if (did === 'hit') { playSfx('bite', 1.3, [ai.x, ai.y + 0.6, ai.z]); if (struckYou(ai.swipe ? breed.swipe : breed.dmg, (n) => `${f.name} ${ai.swipe ? 'clawed' : 'sprang on'} you! (-${n} HP)`, FAUNA.leopard.atk, ai)) playSfx('hurt'); }
+            else if (did === 'hit') { playSfx('bite', 1.3, [ai.x, ai.y + 0.6, ai.z]); if (struckYou(ai.swipe ? breed.swipe : breed.dmg, (n) => `${f.name} ${ai.swipe ? 'clawed' : 'sprang on'} you! (-${n} HP)`, FAUNA.leopard.atk, ai, f)) playSfx('hurt'); }
             else if (did === 'home') { f.shy = AMBUSH.shy; f.atRest = f.hp; goHome(ch, f); continue; }
           } else if (ai.state === 'chase') {
             ai.lungeT = 0; ai.gait = 2.2; if (prey || dPlayer < aggroR) ai.brawl = ai.brawl && !!prey;
@@ -5480,7 +5492,7 @@ async function boot() {
             if (!ai.didHit && ai.lungeT >= 0.35 && keen && hypot(qx - ai.x, qz - ai.z) < 2.8 && !between(buildings, ai.x, ai.y + 0.8, ai.z, qx, prey ? prey.y + 0.6 : F[CY] - 0.3, qz)) {
               ai.didHit = true;
               const dmg = breed?.swipe || breed?.dmg || 12; f.landed = true;
-              if (prey) foeHurt(prey, dmg, f.asFoe, FAUNA[f.kind].atk); else if (struckYou(dmg, (n) => `${f.name} lunged! (-${n} HP)`, FAUNA[f.kind].atk, ai)) playSfx('hurt'); else { ai.state = 'recover'; ai.timer = 2; } // turned aside
+              if (prey) foeHurt(prey, dmg, f.asFoe, FAUNA[f.kind].atk); else if (struckYou(dmg, (n) => `${f.name} lunged! (-${n} HP)`, FAUNA[f.kind].atk, ai, f)) playSfx('hurt'); else { ai.state = 'recover'; ai.timer = 2; } // turned aside
             }
             if (ai.timer <= 0) {
               ai.state = 'recover';
@@ -5679,6 +5691,7 @@ async function boot() {
         lx += cos(vmBob) * 0.012 * vmBobAmp;
         ly += abs(sin(vmBob)) * 0.014 * vmBobAmp + sin(tB * 2.1) * 0.004 - vmEquip * vmEquip * 0.18;
         lp -= vmEquip * vmEquip * 0.55;
+        if (dodge.on) { const u = sin(dodge.part * PI); ly -= 0.07 * u; lr += 0.25 * u; }
 
         vmGuard += ((guard.up ? 1 : 0) - vmGuard) * (1 - exp(-dt * 22)); vmParry = max(0, vmParry - dt * 4);
         if (vmGuard > 0.01) { const g = vmGuard, j = vmParry * vmParry; lx -= 0.15 * g; ly += (0.07 + 0.03 * j) * g; lz -= (0.02 + 0.10 * j) * g; lp += 0.12 * g; lyw += 0.30 * g; lr += (0.95 - 0.5 * j) * g; } // held across you

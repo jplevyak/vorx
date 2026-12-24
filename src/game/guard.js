@@ -46,5 +46,34 @@ export function createGuard() {
   };
 }
 // one whose blow was turned aside reels: it can do nothing, and is hurt the more
-export function reel(m) { m.wind = 0; m.swingT = 0; m.reel = m.stun = max(m.stun || 0, m.maxHp >= GUARD.big ? GUARD.reelBig : GUARD.reel); }
+export function reel(m, secs = GUARD.reel) { m.wind = 0; m.swingT = 0; m.reel = m.stun = max(m.stun || 0, m.maxHp >= GUARD.big ? GUARD.reelBig : secs); }
 export const lean = (m) => 0.4 * min(1, m.reel * 4); // how far back it leans meanwhile
+
+// ---- stagger: the harm you do shakes them, by how heavy the weapon is, and when it comes to enough they reel. What there is of it fades if you let them be
+export const SHAKE = { of: 0.35, once: 0.6, shot: 0.3, plain: 0.35, holds: 1.5, fades: 0.35, reel: 1.2, harder: 1.4, most: 3 }; // of: the part of their full life it takes; once: the most of that one blow can do; holds: seconds before it fades, and fades: the part of it a second after; harder: each time it takes that much more, up to most
+const WEIGHT = { mace: 1, hammer: 1, sword2h: 0.75, axe: 0.65, staff: 0.5, pick: 0.5, sword1h: 0.45, spear: 0.4 };
+export const weightOf = (def) => WEIGHT[def?.wclass] ?? SHAKE.plain;
+const limitOf = (m) => m.maxHp * SHAKE.of * (m.steady || 1);
+// now: seconds. How near it is to reeling, 0..1
+export const shaken = (m, now) => (m.reel > 0 ? 1 : m.jolt > 0 ? max(0, min(1, m.jolt / limitOf(m) - max(0, now - m.joltAt - SHAKE.holds) * SHAKE.fades)) : 0);
+// It was hurt by dmg: true if that sets it reeling
+export function shake(m, dmg, weight, now) {
+  if (m.reel > 0 || !(m.hp > 0) || !(dmg > 0) || !m.maxHp) return false;
+  const lim = limitOf(m); m.jolt = shaken(m, now) * lim + min(lim * SHAKE.once, dmg * weight); m.joltAt = now; if (m.jolt < lim) return false;
+  m.jolt = 0; m.steady = min(SHAKE.most, (m.steady || 1) * SHAKE.harder); reel(m, SHAKE.reel); m.aim = null; if (m.run) { m.run = null; m.runCd = 2; } return true;
+}
+
+// ---- dodging: a quick step the way you are going, or back. For its first moment nothing touches you; armour makes it shorter and dearer
+export const DODGE = { lasts: 0.28, speed: 10.5, safe: 0.24, rest: 0.6, cost: 20, heavy: 0.4, slows: 0.35, bares: 0.4, dearer: 10 }; // heavy: the damage reduction at which armour is as heavy as it gets
+export function createDodge() {
+  let t = 0, safe = 0, rest = 0, x = 0, z = 0, speed = 0;
+  return {
+    get on() { return t > 0; }, get safe() { return safe > 0; }, get x() { return x * speed; }, get z() { return z * speed; }, get part() { return t / DODGE.lasts; },
+    step(dt) { t = max(0, t - dt); safe = max(0, safe - dt); rest = max(0, rest - dt); },
+    // dx, dz: which way; armour: 0..1, as damage reduction. Returns the stamina it takes, or 0 if you cannot
+    go(dx, dz, armour, stamina) {
+      const w = min(1, armour / DODGE.heavy), cost = DODGE.cost + DODGE.dearer * w, l = hypot(dx, dz); if (rest > 0 || stamina < cost || l < 1e-6) return 0;
+      x = dx / l; z = dz / l; speed = DODGE.speed * (1 - DODGE.slows * w); t = DODGE.lasts; safe = DODGE.safe * (1 - DODGE.bares * w); rest = DODGE.rest; return cost;
+    },
+  };
+}

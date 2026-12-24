@@ -24,6 +24,7 @@ npm run build      # single-file production bundle -> dist/index.html
 | `1–9` / Scroll | Select hotbar slot (`4` = Build Hammer) |
 | `LMB` / `F` | Harvest, hunt, eat, place building, or anchor/connect belt |
 | `RMB` / `B` (hold) | Block what is in front of you, for stamina: shields best, weapons half. Raise it just before a blow lands to parry, and the attacker reels |
+| `C` | Dodge the way you are moving, or back; heavy armour makes it shorter. Heavy weapons stagger enemies soonest |
 | `E` | Open machine config, Storage Crate, or Tier-2 Workbench; pick fruit; plant the fruit or nut in hand |
 | `Tab` / `I` / `J` | Inventory & Augments / Lore Codex |
 | `` ` `` / `F1` | Developer Console (`creative`, `tp`, `give`, `capstones`, `fly`, …) |
