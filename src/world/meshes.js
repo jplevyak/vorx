@@ -1293,7 +1293,11 @@ export const VM_PARTS = [
   'hand', 'hand_half', 'hand_fist', 'haft', 'crude_haft', 'axe_head', 'crude_axe_head', 'pick_head', 'hammer_head',
   'sword_hilt', 'sword_blade', 'shortsword_blade', 'mace_head', 'spear_head',
   'staff_head', 'wand_shaft', 'wand_gem', 'torch_head', 'bucket', 'bucket_water', 'gun_body', 'bow_body', 'crossbow_body', 'sling',
+  'buckler_board', 'buckler_iron', 'kite_plate', 'kite_back', 'aegis_frame', 'aegis_field',
 ];
+// shields: held by the grip at the origin, the front toward -Z. Where the edge is, all the way round
+const ROUND = (a) => [cos(a) * 0.17, sin(a) * 0.17], HEXA = (a) => { const s = TAU / 6, r = 0.165 * cos(s / 2) / cos(((a % s) + s) % s - s / 2); return [cos(a) * r, sin(a) * r]; };
+const KITE = (a) => { const c = cos(a), s = sin(a); return [c * 0.15 * (s < 0 ? 1 - 0.55 * s * s : 1 - 0.12 * s ** 4), s > 0 ? min(0.17, s * 0.21) : s * 0.31]; };
 
 export function meshViewmodel(kind) {
   const m = new Mesh();
@@ -1309,6 +1313,23 @@ export function meshViewmodel(kind) {
     m.quad(v[0], v[4], v[7], v[3]); // -X
     m.quad(v[1], v[2], v[6], v[5]); // +X
   };
+  // a plate of that outline from k0 to k1 of its size, domed, th thick
+  const plate = (edge, n, dome, th, z0 = 0, k0 = 0, k1 = 1, ao = 0.5) => {
+    const ks = k0 > 0 ? [k0, k1] : [0.02, 0.35, 0.7, k1], row = (k, dz, sh) => Array.from({ length: n }, (_, i) => { const [x, y] = edge(i / n * TAU); return m.v(x * k, y * k, z0 - dome * (1 - k * k) + dz, sh); });
+    const front = ks.map((k) => row(k, -th, ao)), back = ks.map((k) => row(k, 0, ao)), L = ks.length - 1;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n; for (let r = 0; r < L; r++) { m.quad(front[r][i], front[r][j], front[r + 1][j], front[r + 1][i]); m.quad(back[r][i], back[r + 1][i], back[r + 1][j], back[r][j]); }
+      m.quad(front[L][i], front[L][j], back[L][j], back[L][i]); m.quad(front[0][i], back[0][i], back[0][j], front[0][j]);
+    }
+  };
+  const grip = (len, z, ao) => m.tube([[-len, 0, z - 0.035], [-len * 0.7, 0, z], [len * 0.7, 0, z], [len, 0, z - 0.035]], () => 0.011, 7, true, () => ao);
+  if (kind === 'buckler_board') { plate(ROUND, 28, 0.03, 0.014, 0, 0, 1, 0.12); for (const y of [-0.07, 0.07]) box(-0.13, y - 0.012, -0.022, 0.13, y + 0.012, 0.004, 0.10); // planks, and the battens behind them
+  } else if (kind === 'buckler_iron') { plate(ROUND, 28, 0.03, 0.022, 0.004, 0.93, 1.03, 0.5); plate((a) => [cos(a) * 0.05, sin(a) * 0.05], 14, 0.03, 0.006, -0.036, 0, 1, 0.5); grip(0.075, 0.03, 0.3);
+  } else if (kind === 'kite_plate') { plate(KITE, 36, 0.045, 0.010, 0, 0, 1, 0.18); plate(KITE, 36, 0.045, 0.020, 0.005, 0.94, 1.03, 0.32); box(-0.010, -0.26, -0.062, 0.010, 0.15, -0.040, 0.32);
+  } else if (kind === 'kite_back') { grip(0.085, 0.022, 0.12); box(-0.10, 0.075, -0.045, 0.10, 0.10, -0.018, 0.10); box(-0.075, -0.13, -0.045, 0.075, -0.105, -0.018, 0.10); // a wooden grip and braces
+  } else if (kind === 'aegis_frame') { plate(HEXA, 36, 0.02, 0.022, 0.004, 0.92, 1.04, 0.1); plate(HEXA, 36, 0.02, 0.016, 0.002, 0.86, 0.92, 0.97); plate(HEXA, 36, 0.02, 0.016, -0.004, 0.02, 0.26, 0.1); for (let k = 0; k < 3; k++) { const a = k * TAU / 3 + TAU / 4; m.tube([[cos(a) * 0.035, sin(a) * 0.035, -0.022], [cos(a) * 0.145, sin(a) * 0.145, -0.008]], () => 0.007, 6, true, () => 0.1); } grip(0.07, 0.03, 0.3);
+  } else if (kind === 'aegis_field') plate(HEXA, 36, 0.02, 0.004, -0.004, 0, 0.9, -0.38);
+  if (['buckler', 'kite', 'aegis'].includes(kind.split('_')[0])) return m.outward();
   if (kind === 'haft') {
     // Tapered wooden handle (ao = 0.08 for natural timber grain on mat 15)
     m.tube([[0, -0.16, 0], [0, 0.04, 0], [0, 0.24, 0], [0, 0.34, 0]], (k) => [0.022, 0.018, 0.020, 0.022][k], 8, true, () => 0.08);

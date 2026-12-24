@@ -1553,8 +1553,8 @@ async function boot() {
   let calmTimer = 0;
 
   // First-person held tool / weapon viewmodel & chopping/attacking animation state
-  const vmData = new Float32Array(2 * 12);
-  const vmBuf = device.createBuffer({ size: 2 * 48, usage: BU.VERTEX | BU.COPY_DST });
+  const vmData = new Float32Array(4 * 12); // what is in one hand, then the shield in the other: two parts each
+  const vmBuf = device.createBuffer({ size: 4 * 48, usage: BU.VERTEX | BU.COPY_DST });
   const vmDraw = [];
   let vmSwing = 0;       // 0 = idle, (0..1] = active swing progress
   let vmDur = 0.30;      // active swing duration in seconds
@@ -1566,6 +1566,12 @@ async function boot() {
   let vmGuard = 0, vmParry = 0; // how far the guard is raised; the jolt of a parry
   const relicHit = createRelics();
 
+  // on the left arm: low at your side, brought up before you to block
+  const VM_SHIELD = {
+    oh_buckler: { scale: 1, parts: [{ part: 'buckler_board', mat: 15, seed: 0.42 }, { part: 'buckler_iron', mat: 18, seed: 0.42 }] },
+    oh_iron_kite: { scale: 1, parts: [{ part: 'kite_plate', mat: 18, seed: 0.42 }, { part: 'kite_back', mat: 15, seed: 0.42 }] },
+    oh_aegis: { scale: 1, parts: [{ part: 'aegis_frame', mat: 18, seed: 0.88 }, { part: 'aegis_field', mat: 18, seed: 0.42 }] },
+  };
   function vmConfig(def) {
     const id = def?.id || 'hands';
     const wc = def?.wclass || '';
@@ -5694,7 +5700,8 @@ async function boot() {
         if (dodge.on) { const u = sin(dodge.part * PI); ly -= 0.07 * u; lr += 0.25 * u; }
 
         vmGuard += ((guard.up ? 1 : 0) - vmGuard) * (1 - exp(-dt * 22)); vmParry = max(0, vmParry - dt * 4);
-        if (vmGuard > 0.01) { const g = vmGuard, j = vmParry * vmParry; lx -= 0.15 * g; ly += (0.07 + 0.03 * j) * g; lz -= (0.02 + 0.10 * j) * g; lp += 0.12 * g; lyw += 0.30 * g; lr += (0.95 - 0.5 * j) * g; } // held across you
+        const shield = !def?.twoHanded && VM_SHIELD[player.state.augments.offhand];
+        if (vmGuard > 0.01) { const g = vmGuard * (shield ? 0.25 : 1), j = vmParry * vmParry; lx -= 0.15 * g; ly += (0.07 + 0.03 * j) * g; lz -= (0.02 + 0.10 * j) * g; lp += 0.12 * g; lyw += 0.30 * g; lr += (0.95 - 0.5 * j) * g; } // held across you
         if (vmSwing > 0) {
           const p = vmSwing;
           if (vmStyle === 'chop') {
@@ -5781,17 +5788,25 @@ async function boot() {
         const qCam = qMul(qAxis(0, 1, 0, -cyaw), qAxis(1, 0, 0, cpit));
         const qLoc = qMul(qAxis(0, 1, 0, lyw), qMul(qAxis(1, 0, 0, lp), qAxis(0, 0, 1, lr)));
         const qW = qMul(qCam, qLoc);
+        const held = (msh, X, Y, Z, scale, q, pt) => {
+          const o = vmDraw.length * 12;
+          vmData[o] = X; vmData[o + 1] = Y; vmData[o + 2] = Z; vmData[o + 3] = scale;
+          vmData[o + 4] = q[0]; vmData[o + 5] = q[1]; vmData[o + 6] = q[2]; vmData[o + 7] = q[3];
+          vmData[o + 8] = pt.mat; vmData[o + 9] = pt.seed; vmData[o + 10] = 1; vmData[o + 11] = -1;
+          vmDraw.push(msh);
+        };
         for (let k = 0; k < cfg.parts.length && k < 2; k++) {
           const pt = cfg.parts[k];
           // the half-closed hand clenches for a punch, and eases again
           const msh = VM_MESH[pt.part !== 'hand' || vmSwing <= 0 ? pt.part : vmSwing < 0.10 || vmSwing > 0.86 ? 'hand_half' : 'hand_fist'];
           if (!msh) continue;
-          const o = vmDraw.length * 12;
-          vmData[o] = wx; vmData[o + 1] = wy; vmData[o + 2] = wz; vmData[o + 3] = cfg.scale;
-          vmData[o + 4] = qW[0]; vmData[o + 5] = qW[1]; vmData[o + 6] = qW[2]; vmData[o + 7] = qW[3];
-          vmData[o + 8] = pt.mat; vmData[o + 9] = pt.seed; vmData[o + 10] = 1; vmData[o + 11] = -1;
-          vmDraw.push(msh);
+          held(msh, wx, wy, wz, cfg.scale, qW, pt);
           if (pt.part === 'torch_head') { const o2 = qRot(qW, 0, 0.36 * cfg.scale, 0); Object.assign(torchAt, { on: true, x: wx + o2[0], y: wy + o2[1], z: wz + o2[2] }); }
+        }
+        if (shield) {
+          const g = vmGuard, j = vmParry * vmParry * g, sx = mix(-0.36, -0.13, g) - cos(vmBob) * 0.010 * vmBobAmp, sy = mix(-0.33, -0.13, g) + 0.03 * j + abs(sin(vmBob)) * 0.012 * vmBobAmp + sin(tB * 2.1 + 1) * 0.003, sz = -mix(0.50, 0.46, g) - 0.12 * j;
+          const q = qMul(qCam, qMul(qAxis(0, 1, 0, mix(0.75, 0.12, g)), qMul(qAxis(1, 0, 0, mix(-0.25, 0.05, g)), qAxis(0, 0, 1, mix(0.35, 0.06, g)))));
+          for (const pt of shield.parts) held(VM_MESH[pt.part], F[CX] + crx * sx + cux * sy - cfx * sz, F[CY] + cuy * sy - cfy * sz, F[CZ] + crz * sx + cuz * sy - cfz * sz, shield.scale, q, pt);
         }
         if (vmDraw.length > 0) Q.writeBuffer(vmBuf, 0, vmData.subarray(0, vmDraw.length * 12));
       }

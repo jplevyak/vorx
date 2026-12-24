@@ -3215,3 +3215,12 @@ describe('Stagger, and stepping aside', async () => {
     assert.equal(light.d.go(0, 1, 0, 100), 0, 'not at once again'); light.d.step(DODGE.rest); assert.equal(light.d.go(0, 1, 0, 5), 0, 'nor out of breath'); assert.ok(light.d.go(0, 1, 0, 100) > 0);
   });
 });
+
+describe('Shields in the hand', async () => {
+  const { VM_PARTS, meshViewmodel } = await import('../src/world/meshes.js'), { SHIELDS } = await import('../src/game/guard.js'), { readFileSync } = await import('node:fs'), src = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  it('are drawn, every one that blocks, of parts there are, and the right way out', () => {
+    const table = src.slice(src.indexOf('const VM_SHIELD'), src.indexOf('function vmConfig')); for (const id of Object.keys(SHIELDS)) assert.ok(table.includes(`${id}: {`), id);
+    const parts = [...table.matchAll(/part: '(\w+)'/g)].map((m) => m[1]); assert.equal(parts.length, 6);
+    for (const p of parts) { assert.ok(VM_PARTS.includes(p), p); const { p: P, i: I } = meshViewmodel(p); let vol = 0; for (let k = 0; k < I.length; k += 3) { const [a, b, c] = [0, 1, 2].map((q) => P.slice(I[k + q] * 3, I[k + q] * 3 + 3)); vol += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]); } assert.ok(Number.isFinite(vol) && vol > 0, `${p} ${vol}`); }
+  });
+});
