@@ -13,7 +13,8 @@ let BUS = null; // every one-shot sound goes through here: muffled under water, 
 let voices = 0;
 let roll = null;
 // set by the game every frame: cave = inside one, rain and wind 0..1, sea state, roof 1 under shelter, under = under water
-export const weatherSound = { rain: 0, wind: 0, sea: 1, roof: 0, under: false, cave: false, fire: 0, firePan: 0 };
+export const weatherSound = { rain: 0, wind: 0, sea: 1, roof: 0, under: false, cave: false, fire: 0, firePan: 0,
+  shore: 1, shorePan: 0, brook: 0, brookPan: 0, leaves: 0, leavesPan: 0, crickets: 0 }; // how near each is, 0..1, and to which side
 // thunder from a strike dist metres away, heard when the sound gets here. pan -1 left .. 1 right
 export const thunder = (dist, pan, crack) => { if (roll && !muted && AC?.state === 'running') roll(dist, pan, crack); };
 
@@ -60,12 +61,12 @@ function mkSound(ac) {
   const busF = BQ('lowpass', 16000, 0.3, out), echo = G(0, wet); busF.connect(echo); BUS = G(1, busF);
   const src = (playbackRate, ...to) => N(AudioBufferSourceNode, { buffer: nb, loop: true, playbackRate }, ...to);
 
-  const rum = G(0.28, out);
+  const land = G(1, out), rum = G(0.28, land); // the deep sound of the sea, hardly there inland
   src(1, BQ('lowpass', 150, 0.7, rum));
   lfo(0.07, 0.09, rum.gain);
   lfo(0.113, 0.07, rum.gain);
 
-  const wash = G(0.25, out), wave = G(1, wash), rush = G(0, out), rushF = BQ('bandpass', 300, 0.9, rush);
+  const washP = N(StereoPannerNode, {}, out), wash = G(0.25, washP), wave = G(1, wash), rush = G(0, out), rushF = BQ('bandpass', 300, 0.9, rush);
   src(0.63, BQ('bandpass', 420, 0.5, wave), rushF);
   lfo(0.09, 0.3, wave.gain);
   lfo(0.151, 0.25, wave.gain);
@@ -80,6 +81,12 @@ function mkSound(ac) {
   white(0.37, BQ('bandpass', 230, 0.9, drum));
   const galeF = BQ('bandpass', 320, 0.5, gale), howlF = BQ('bandpass', 620, 11, howl);
   src(1.31, galeF); white(0.53, howlF);
+
+  // leaves in the wind, water over stones, crickets: all of it shut out by a roof as the rain is
+  const side = () => N(StereoPannerNode, {}, skyF), leafP = side(), leaf = G(0, leafP), leafF = BQ('bandpass', 2400, 0.4, leaf), brookP = side(), brook = G(0, brookP), crick = G(0, skyF);
+  white(0.83, leafF);
+  const loops = { brook: [[0, brook]], crickets: [[0, N(StereoPannerNode, { pan: -0.7 }, crick)], [1, N(StereoPannerNode, { pan: 0.7 }, crick)]] };
+  const begin = (k) => { for (const [i, to] of loops[k] || []) N(AudioBufferSourceNode, { buffer: take(k, i), loop: true }, to); delete loops[k]; }; // made when first come upon
 
   // fire: a soft roar, and crackles laid out beforehand: bursts of clicks, most faint and a few loud
   const cb = noise(13, (d, n) => {
@@ -139,7 +146,7 @@ function mkSound(ac) {
     g.setTargetAtTime(0, t + att, (dur - att) / 5);
   };
 
-  const due = Object.entries(SOUNDS).flatMap(([k, { n }]) => Array.from({ length: n }, (_, i) => [k, i])).sort((a, b) => a[1] - b[1]); // made ready one at a time, so that no first blow costs a frame
+  const due = Object.entries(SOUNDS).filter(([k, q]) => !q.call || q.loop || k === 'song').flatMap(([k, { n }]) => Array.from({ length: n }, (_, i) => [k, i])).sort((a, b) => a[1] - b[1]); // made ready one at a time, so that no first blow costs a frame
   const NOTES = [0, 2, 5, 7, 9, 12, 14, 17, 19];
   let lt = ac.currentTime, tB = lt + 1.5, tC = lt + 6;
   let [lx, ly, lz] = getPos();
@@ -157,7 +164,9 @@ function mkSound(ac) {
     rushF.frequency.setTargetAtTime(220 + v * 14, t, 0.3);
     const s = clamp(1 + cy / 30, 0, 1);
     const W = weatherSound, in_ = 1 - 0.45 * W.roof, k = W.under ? 0.12 : 1;
-    wash.gain.setTargetAtTime((0.2 + 0.45 * s * s) * (0.55 + 0.45 * W.sea), t, 0.5);
+    const sh = W.under ? 1 : W.shore, still = W.cave ? 0.1 : 1;
+    wash.gain.setTargetAtTime((0.2 + 0.45 * s * s) * (0.55 + 0.45 * W.sea) * (0.05 + 0.95 * sh) * still, t, 0.5); washP.pan.setTargetAtTime(W.under ? 0 : W.shorePan * (1 - sh * 0.5), t, 0.3);
+    land.gain.setTargetAtTime(W.under ? 1 : 0.16 + 0.5 * sh, t, 1);
     // gusts: slow swells that never quite repeat
     const gust = 0.72 + 0.28 * sin(now * 0.53) * sin(now * 0.23 + 1) + 0.18 * sin(now * 1.37 + 2);
     skyF.frequency.setTargetAtTime(W.under ? 260 : W.roof ? 1100 : 9000, t, 0.25);
@@ -167,6 +176,10 @@ function mkSound(ac) {
     drum.gain.setTargetAtTime(0.42 * W.rain * W.roof * k, t, 0.3);
     gale.gain.setTargetAtTime(1.5 * pow(W.wind, 2.2) * gust * in_ * k, t, 0.4);
     galeF.frequency.setTargetAtTime(230 + 330 * W.wind * gust, t, 0.4);
+    if (W.brook > 0.01) begin('brook'); if (W.crickets > 0.01) begin('crickets');
+    leaf.gain.setTargetAtTime(0.28 * W.leaves * pow(0.1 + W.wind * gust, 1.5) * in_ * k * still, t, 0.5); leafF.frequency.setTargetAtTime(1900 + 1300 * W.wind * gust, t, 0.6); leafP.pan.setTargetAtTime(W.leavesPan, t, 0.4);
+    brook.gain.setTargetAtTime(0.55 * pow(W.brook, 0.8) * in_ * k, t, 0.5); brookP.pan.setTargetAtTime(W.brookPan, t, 0.3);
+    crick.gain.setTargetAtTime(0.13 * W.crickets * in_ * k * still, t, 1.5);
     howl.gain.setTargetAtTime(0.5 * pow(max(W.wind * gust - 0.62, 0), 1.3) * k, t, 0.5);
     fireP.pan.setTargetAtTime(clamp(W.firePan, -1, 1) * 0.75, t, 0.1);
     crack.gain.setTargetAtTime(1.6 * W.fire * k, t, 0.2);
@@ -237,7 +250,7 @@ export function playSfx(kind, loud = 1, at = null) {
   const now = AC.currentTime;
   let to = BUS, v = 1.3 * loud; // well clear of the wind and the sea
   if (at) {
-    const [x, y, z, yaw] = getPos(), h = hear([x, y, z], yaw, at);
+    const [x, y, z, yaw] = getPos(), h = hear([x, y, z], yaw, at, SOUNDS[kind]?.carry);
     if ((v *= h.loud) < 0.002) return;
     to = new BiquadFilterNode(AC, { type: 'lowpass', frequency: h.cut, Q: 0.3 }); to.connect(new StereoPannerNode(AC, { pan: h.pan })).connect(BUS);
   }
@@ -281,10 +294,6 @@ export function playSfx(kind, loud = 1, at = null) {
   } else if (kind === 'laser') {
     tone('sine', 1950, 480, 0.15, 0.55);
     tone('triangle', 2600, 920, 0.12, 0.35, 0.01);
-  } else if (kind === 'growl') {
-    tone('sawtooth', 112, 68, 0.32, 0.72);
-    tone('triangle', 84, 54, 0.28, 0.55, 0.04);
-    tone('sawtooth', 142, 82, 0.18, 0.40, 0.12);
   } else if (kind === 'shriek') { // the gloom moth, about to dive
     tone('sawtooth', 1350, 2500, 0.22, 0.28);
     tone('sawtooth', 2480, 620, 0.62, 0.34, 0.18);

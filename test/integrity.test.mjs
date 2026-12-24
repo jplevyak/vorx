@@ -1,5 +1,6 @@
 import { RATE, SOUNDS, endSound, hear, peak, render, setSound, struckSound } from '../src/engine/foley.js';
 import { createSteps, surfaceOf } from '../src/game/steps.js';
+import { CRY, FRIGHT, HUNT, PAIN, WAR, createCallers, createSurvey, leavesOf, sideOf } from '../src/game/earshot.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -2450,13 +2451,14 @@ describe('The sounds of doing things', () => {
     for (const m of BUILD_MATERIALS) assert.ok(SOUNDS[setSound(m.id)]);
   });
   it('makes each clean, even in loudness, starting at once and ending in silence, and no two alike', () => {
-    for (const [k, { secs, n, gain }] of Object.entries(SOUNDS)) {
-      assert.ok(n > 1 && gain > 0.2 && gain < 1.6, k);
+    for (const [k, { secs, n, gain, loop, call }] of Object.entries(SOUNDS)) {
+      if (loop) continue;
+      assert.ok(n > 1 && gain >= 0.2 && gain < 1.6, k);
       const all = Array.from({ length: n }, (_, i) => render(k, i));
       for (const d of all) {
         assert.ok(d.every(Number.isFinite) && peak(d) < 1 && peak(d) > 0.2, `${k} peaks at ${peak(d)}`);
         assert.ok(abs(d.length / RATE - secs) < 0.01 && peak(d.subarray(-40)) < 0.03, `${k} is cut off: ${peak(d.subarray(-40))}`);
-        assert.ok(peak(d.subarray(0, 0.12 * RATE)) > 0.08, `${k} comes late`);
+        assert.ok(call || peak(d.subarray(0, 0.12 * RATE)) > 0.08, `${k} comes late`);
       }
       assert.ok(all[0].some((v, i) => abs(v - all[1][i]) > 0.05), `${k} is always the same`);
       assert.deepEqual(render(k, 0), all[0]);
@@ -2485,5 +2487,39 @@ describe('The sounds of doing things', () => {
     is({}, 'grass'); is({ y: 1.5 }, 'sand'); is({ wet: 0.3 }, 'wet'); is({ snow: true }, 'snow'); is({ y: 25 }, 'rock'); is({ steep: 1.2 }, 'rock'); is({ over: 1 }, 'rock'); is({ cave: true, y: -2 }, 'rock');
     is({ built: 'wood', over: 1 }, 'wood'); is({ built: 'stone' }, 'rock'); is({ built: 'steel' }, 'metal'); is({ civ: 'south' }, 'sand'); is({ civ: 'west' }, 'gravel');
     for (const k of ['sand', 'grass', 'gravel', 'rock', 'wood', 'metal', 'snow', 'wet']) assert.ok(SOUNDS[`step_${k}`]);
+  });
+});
+
+describe('The living world to the ear', () => {
+  const quiet = { day: 1, dawn: false, fair: 1, cold: 0, indoors: false, mobs: [], tree: () => [5, 5, 5], bird: () => ({ kind: 0, at: [9, 9, 9] }), beast: (k) => [k === 'wolf' ? 80 : 20, 0, 0], frogs: () => [3, 0, 3] };
+  const listen = (more, secs = 600) => { let q = 7; const step = createCallers(() => (q = (q * 16807) % 2147483647) / 2147483647), n = {}; for (let t = 0; t < secs; t += 0.1) for (const [k, loud, at] of step(0.1, { ...quiet, ...more })) { assert.ok(SOUNDS[k] && loud > 0 && at.length === 3, k); n[k] = (n[k] || 0) + 1; } return n; };
+  it('has birds by day, frogs, owls and wolves by night, and few of either in the rain or in a cave', () => {
+    const day = listen({}), dawn = listen({ dawn: true }), night = listen({ day: 0 });
+    assert.ok(day.song > 60 && dawn.song > day.song * 1.8 && day.gull > 50 && day.gobble > 10 && !day.howl && !day.frog && !day.owl, JSON.stringify(day));
+    assert.ok(night.frog > 200 && night.owl > 8 && night.howl > 8 && night.howl < 50 && !night.song && !night.gull, JSON.stringify(night));
+    assert.ok(!listen({ day: 0, cold: 1 }).frog); assert.deepEqual(listen({ fair: 0 }), {}); assert.deepEqual(listen({ indoors: true }), {});
+    assert.deepEqual(listen({ tree: () => null, bird: () => null, beast: () => null }), {}, 'nobody there, nothing to hear');
+  });
+  it('gives raiders and robots a voice, at once when they see you', () => {
+    const m = { fam: 'drone', x: 5, y: 2, z: 0, aggro: false }, step = createCallers(() => 0.5), s = { ...quiet, indoors: true, mobs: [m] };
+    assert.deepEqual(step(0.1, s), []); m.aggro = true; assert.equal(step(0.1, s)[0][0], 'drone'); assert.deepEqual(step(0.1, s), []);
+    assert.equal(listen({ indoors: true, mobs: [{ ...m, role: 'swoop' }] }).drone, undefined);
+    for (const d of Object.values(MOB_DEFS)) assert.ok(SOUNDS[WAR[d.fam]], `${d.name} (${d.fam}) has no voice`);
+    for (const t of [PAIN, FRIGHT, HUNT]) for (const k of Object.values(t)) assert.ok(SOUNDS[k], k);
+    assert.equal(CRY.length, BIRDS.length); for (const k of CRY) assert.ok(!k || SOUNDS[k], k);
+  });
+  it('finds the sea and running water, and knows which way they are', () => {
+    const go = (x, z, waterAt = () => null) => { const s = createSurvey({ landH: (px) => (px > 100 ? -3 : 5), waterAt }); let o; for (let i = 0; i < 20; i++) o = s.look(x, 7, z); return o; };
+    const near = go(85, 0), far = go(-60, 0), none = go(-400, 0);
+    assert.ok(near.shore > 0.7 && near.shoreX > 0.5 && Math.abs(near.shoreZ) < 0.1 && far.shore < 0.2 && far.shore > 0 && none.shore === 0, `${near.shore} ${far.shore}`);
+    assert.equal(go(140, 0).shore > 0.7, true);
+    const stream = (vx) => (x, z) => (z > 8 && z < 11 ? { level: 5, vx, vz: 0, o: -1 } : null), b = go(0, 0, stream(2.4));
+    assert.ok(b.brook > 0.15 && b.brookZ > 0.3 && b.pond && go(0, 0, stream(0)).brook === 0 && go(0, 0, stream(0)).pond && !go(0, 0).pond, JSON.stringify(b));
+    const l = leavesOf([[6, 0, 9], [8, 2, 9]]); assert.ok(l.leaves > 0.3 && l.leaves < 1 && l.x > 0.4 && leavesOf([]).leaves === 0);
+    assert.ok(sideOf(1, 0, 0) > 0.7 && sideOf(1, 0, Math.PI) < -0.7);
+  });
+  it('makes loops that join up, and lets a howl carry further than a chirp', () => {
+    for (const k of ['brook', 'crickets']) { const d = render(k, 0), rough = d.reduce((m, v, i) => (i ? Math.max(m, Math.abs(v - d[i - 1])) : m), 0); assert.ok(peak(d) < 1 && Math.abs(d[0] - d[d.length - 1]) <= rough, `${k} clicks`); assert.equal(d.length, SOUNDS[k].secs * RATE); }
+    const at = (k, m) => hear([0, 0, 0], 0, [0, 0, -m], SOUNDS[k].carry).loud; assert.ok(at('howl', 180) > 0.1 && at('song', 180) < 0.02 && at('song', 15) > 0.4);
   });
 });

@@ -1,6 +1,7 @@
 // The sounds of doing things, worked out as samples: noise through filters, the ringing of struck wood, stone and metal,
 // and the patter of grains. No recordings. Pure numbers in and out; audio.js plays them.
 import { abs, clamp, cos, exp, max, min, PI, pow, sin, sqrt, TAU } from './math.js';
+import { CALLS } from './calls.js';
 
 export const RATE = 32000;
 
@@ -42,7 +43,20 @@ function bench(secs, R) {
       let v = 0; for (let i = 0; i < m; i++) { if (!pure) v += (R() * 2 - 1 - v) * lag; d[i0 + i] += (pure ? sin(w * i * (1 + pure * i / m)) : v * 0.6 + v * cos(w * i)) * a * (i < 6 ? i / 6 : 1); a *= k; }
     }
   };
-  return { d, hiss, ring, thump, grains, rr };
+  // a throat, or a horn: one wave with overtones `harm`, its pitch following [[0..1, Hz], ...] and its loudness amp. vib: [rate, depth];
+  // rough: [rate, depth] it breaks up; breath: share of noise; form: [[Hz, how narrow, strength], ...] where the mouth lets it through
+  const voice = (at, len, pitch, harm, { amp = [[0, 0], [0.12, 1], [0.75, 0.8], [1, 0]], vib, rough, breath = 0, form } = {}) => {
+    const i0 = (at * RATE) | 0, m = min((len * RATE) | 0, n - i0), wave = new Float32Array(1024), t0 = new Float32Array(max(m, 0)), on = (c, u) => { let k = 1; while (k < c.length - 1 && u > c[k][0]) k++; const [a, x] = c[k - 1], [e, y] = c[k], q = clamp((u - a) / (e - a), 0, 1); return x + (y - x) * q; };
+    harm.forEach((h, j) => { const w = TAU * (j + 1) / 1024, off = j * j * 0.7; for (let i = 0; i < 1024; i++) wave[i] += sin(w * i + off) * h; });
+    let p = R(), wob = 0, f = 0, a = 0, a1 = on(amp, 0), q = 1;
+    for (let i = 0; i < m; i++) {
+      if (!(i & 31)) { const u = i / m, t = i / RATE; wob += (R() - 0.5) * 0.006 - wob * 0.04; f = on(pitch, u) * (1 + wob + (vib ? sin(TAU * vib[0] * t) * vib[1] : 0)) / RATE; a = a1; a1 = on(amp, u + 32 / m); q = rough ? 1 - rough[1] * (0.5 + 0.5 * sin(TAU * rough[0] * t * (1 + wob * 4))) : 1; }
+      p += f; p -= p | 0; t0[i] = (wave[(p * 1024) | 0] * (1 - breath) + (breath ? (R() * 2 - 1) * breath * 3 : 0)) * (a + (a1 - a) * (i & 31) / 32) * q;
+    }
+    if (!form) { for (let i = 0; i < m; i++) d[i0 + i] += t0[i]; return; }
+    for (const [hz, narrow, s] of form) { const g = Math.tan(PI * hz / RATE), k = 1 / narrow, c = 1 / (1 + g * (k + g)); let x = 0, y = 0; for (let i = 0; i < m; i++) { const h = (t0[i] - (k + g) * x - y) * c, bp = g * h + x, lp = g * bp + y; x = g * h + bp; y = g * bp + lp; d[i0 + i] += bp * k * s; } }
+  };
+  return { d, hiss, ring, thump, grains, voice, rr };
 }
 
 const WOOD = [[196, 0.05, 1], [342, 0.042, 0.8], [517, 0.03, 0.55], [811, 0.02, 0.4], [1240, 0.012, 0.25]];
@@ -62,14 +76,14 @@ const S = {
   clang: [0.9, 0.85, 4, (b) => { b.hiss(0, 0.6, 'hi', 2600, 0.7, 0.0006, 0.005); b.ring(0, 0.5, PLATE, 0.06); b.thump(0, 0.4, 160, 80, 0.04); }],
   swing: [0.3, 0.42, 4, (b) => { b.hiss(0, 0.8, 'band', b.rr(480, 620), 1.6, 0.09, 0.045, b.rr(1200, 1700), 0.3); }],
   // things giving way
-  crumble: [0.95, 1.1, 3, (b) => { b.hiss(0, 0.7, 'lo', 1500, 0.7, 0.002, 0.05, 300); b.thump(0, 0.8, 120, 46, 0.09); b.grains(0.01, 0.75, 70, 0.7, 380, 3600, 0.006, 1.7); for (let i = 0; i < 5; i++) b.ring(b.rr(0.04, 0.6), 0.18, STONE, 0.3); }],
+  crumble: [0.95, 1.1, 3, (b) => { b.hiss(0, 0.7, 'lo', 1500, 0.7, 0.002, 0.05, 300); b.thump(0, 0.8, 120, 46, 0.09); b.grains(0.01, 0.75, 70, 0.7, 380, 3600, 0.006, 1.7); for (let i = 0; i < 5; i++) b.ring(b.rr(0.04, 0.6), 0.18, STONE, 0.3); }, 14],
   shatter: [1.2, 0.9, 3, (b) => { b.hiss(0, 0.5, 'hi', 3500, 0.7, 0.001, 0.03); b.ring(0, 0.35, GLASS, 0.08); b.grains(0, 0.8, 60, 0.4, 2000, 8000, 0.03, 1.8, 0.01); }],
-  collapse: [1.3, 1.2, 3, (b) => { b.thump(0, 0.9, 110, 38, 0.12); b.hiss(0, 0.5, 'lo', 900, 0.7, 0.004, 0.14, 240); for (let i = 0; i < 7; i++) b.ring(0.02 + 0.8 * pow(b.rr(0, 1), 1.4), 0.4, i & 1 ? PLANK : WOOD, 0.2); b.grains(0.02, 0.9, 45, 0.45, 500, 4200, 0.005, 1.5); }],
+  collapse: [1.3, 1.2, 3, (b) => { b.thump(0, 0.9, 110, 38, 0.12); b.hiss(0, 0.5, 'lo', 900, 0.7, 0.004, 0.14, 240); for (let i = 0; i < 7; i++) b.ring(0.02 + 0.8 * pow(b.rr(0, 1), 1.4), 0.4, i & 1 ? PLANK : WOOD, 0.2); b.grains(0.02, 0.9, 45, 0.45, 500, 4200, 0.005, 1.5); }, 16],
   drop: [0.5, 1, 3, (b) => { b.thump(0, 1, 105, 40, 0.08); b.hiss(0, 0.5, 'lo', 520, 0.7, 0.004, 0.05); b.thump(b.rr(0.13, 0.17), 0.4, 90, 44, 0.05); b.grains(0.02, 0.25, 14, 0.2, 700, 2600, 0.006); }],
   creak: [1.1, 0.75, 3, (b) => { // fibres letting go one after another, faster and faster
     for (let t = 0.02, k = 0; t < 0.9; t += max(0.011, 0.06 * exp(-k * 0.07)) * b.rr(0.6, 1.5), k++) b.ring(t, 0.16 + 0.012 * k, [[b.rr(230, 270), 0.012, 1], [b.rr(520, 640), 0.009, 0.8], [b.rr(1050, 1300), 0.006, 0.5]], 0.04);
-    for (let i = 0; i < 3; i++) b.hiss(b.rr(0.35, 0.95), 0.9, 'band', 1700, 0.7, 0.0008, 0.01); }],
-  timber: [1.7, 1.3, 3, (b) => { b.thump(0.02, 1, 82, 30, 0.2); b.hiss(0, 0.55, 'band', 1500, 0.4, 0.02, 0.2, 700); b.grains(0, 1.1, 120, 0.5, 900, 5200, 0.007, 1.8); b.ring(0.02, 0.4, PLANK, 0.1); b.thump(b.rr(0.3, 0.38), 0.4, 74, 34, 0.1); }],
+    for (let i = 0; i < 3; i++) b.hiss(b.rr(0.35, 0.95), 0.9, 'band', 1700, 0.7, 0.0008, 0.01); }, 16],
+  timber: [1.7, 1.3, 3, (b) => { b.thump(0.02, 1, 82, 30, 0.2); b.hiss(0, 0.55, 'band', 1500, 0.4, 0.02, 0.2, 700); b.grains(0, 1.1, 120, 0.5, 900, 5200, 0.007, 1.8); b.ring(0.02, 0.4, PLANK, 0.1); b.thump(b.rr(0.3, 0.38), 0.4, 74, 34, 0.1); }, 26],
   douse: [1.6, 0.8, 2, (b) => { b.hiss(0, 0.7, 'hi', 2600, 0.7, 0.03, 0.36); b.grains(0, 1.1, 50, 0.25, 2500, 7000, 0.003, 1.6); }],
   // building and handling
   build: [0.42, 0.95, 4, (b) => { for (const t of [0, b.rr(0.15, 0.18)]) { b.hiss(t, 0.5, 'band', 1900, 0.8, 0.0008, 0.007); b.ring(t, 0.5, WOOD, 0.05); b.thump(t, 0.4, 140, 84, 0.035); } }],
@@ -86,7 +100,7 @@ const S = {
   // shots and blows
   bow: [0.45, 0.8, 3, (b) => { b.ring(0, 0.5, [[b.rr(135, 160), 0.07, 1], [292, 0.05, 0.6], [455, 0.03, 0.35]], 0.03); b.hiss(0, 0.5, 'band', 1700, 0.8, 0.002, 0.012); b.hiss(0.02, 0.35, 'band', 2300, 1.2, 0.03, 0.06, 1100); }],
   throw: [0.35, 0.6, 3, (b) => { b.hiss(0, 0.8, 'band', 520, 1.4, 0.05, 0.05, 1500, 0.32); b.hiss(0.05, 0.25, 'band', 2600, 0.9, 0.01, 0.03); }],
-  cannon: [1.1, 1.5, 3, (b) => { b.hiss(0, 1, 'hi', 1200, 0.7, 0.0005, 0.012); b.hiss(0, 1, 'lo', 1800, 0.7, 0.001, 0.09, 180); b.thump(0, 1, 120, 34, 0.12); b.hiss(0.06, 0.2, 'lo', 500, 0.7, 0.05, 0.22); }],
+  cannon: [1.1, 1.5, 3, (b) => { b.hiss(0, 1, 'hi', 1200, 0.7, 0.0005, 0.012); b.hiss(0, 1, 'lo', 1800, 0.7, 0.001, 0.09, 180); b.thump(0, 1, 120, 34, 0.12); b.hiss(0.06, 0.2, 'lo', 500, 0.7, 0.05, 0.22); }, 32],
   hit: [0.3, 1.1, 4, (b) => { b.thump(0, 1, 145, 50, 0.055); b.hiss(0, 0.8, 'lo', 1100, 0.8, 0.0015, 0.022, 300); }],
   hurt: [0.4, 1.1, 3, (b) => { b.thump(0, 1, 120, 40, 0.08); b.hiss(0, 0.8, 'lo', 800, 0.8, 0.003, 0.04, 220); b.hiss(0.01, 0.3, 'band', 1900, 0.8, 0.008, 0.03); }],
   bite: [0.3, 1, 4, (b) => { b.hiss(0, 0.7, 'band', 1500, 0.9, 0.012, 0.01); for (const t of [0.022, 0.034]) b.ring(t, 0.4, STONE, 0.15); b.thump(0.025, 0.7, 190, 70, 0.04); b.grains(0.03, 0.12, 14, 0.4, 900, 3000, 0.004); }],
@@ -108,23 +122,29 @@ const S = {
   land: [0.3, 0.8, 3, (b) => { b.thump(0, 1, 100, 42, 0.06); b.hiss(0, 0.35, 'lo', 600, 0.8, 0.004, 0.035); }],
 };
 
-export const SOUNDS = Object.fromEntries(Object.entries(S).map(([k, [secs, gain, n]]) => [k, { secs, gain, n }]));
+Object.assign(S, CALLS);
+
+const BLEND = 0.4; // seconds over which the end of a loop runs into its beginning
+// carry: metres at which it has lost about half its strength
+export const SOUNDS = Object.fromEntries(Object.entries(S).map(([k, [secs, gain, n, , carry = 9, loop = 0]]) => [k, { secs, gain, n, carry, loop, call: k in CALLS }]));
 
 // one version of a sound, evened out so that `gain` alone says how loud it is
 export function render(kind, version = 0) {
-  const [secs, , , make] = S[kind]; let seed = version * 7919 + 17; for (const c of kind) seed = Math.imul(seed, 31) + c.charCodeAt(0) | 0;
-  const b = bench(secs, dice(seed)), d = b.d, n = d.length; make(b);
+  const [secs, , , make, , loop] = S[kind]; let seed = version * 7919 + 17; for (const c of kind) seed = Math.imul(seed, 31) + c.charCodeAt(0) | 0;
+  const b = bench(secs + (loop ? BLEND : 0), dice(seed)); let d = b.d; make(b, version);
+  if (loop) { const m = (BLEND * RATE) | 0, len = d.length - m; for (let i = 0; i < m; i++) { const u = i / m; d[i] = d[i] * sqrt(u) + d[len + i] * sqrt(1 - u); } d = d.slice(0, len); }
+  const n = d.length;
   const w = (0.04 * RATE) | 0; let sum = 0, top = 0;
   for (let i = 0; i < n; i++) { sum += d[i] * d[i]; if (i >= w) sum -= d[i - w] * d[i - w]; top = max(top, sum); }
   const k = 0.24 / sqrt(max(top, 1e-9) / w), fade = 0.02 * RATE;
-  for (let i = 0; i < n; i++) { const x = d[i] * k; d[i] = Math.tanh(x) * min(1, (n - 1 - i) / fade); }
+  for (let i = 0; i < n; i++) { const x = d[i] * k; d[i] = Math.tanh(x) * (loop ? 1 : min(1, (n - 1 - i) / fade)); }
   return d;
 }
 
 // how a sound at `at` comes to an ear at [x, y, z] that faces yaw: how loud, how far to one side, and how much of its brightness the air has left
-export function hear([x, y, z], yaw, at) {
+export function hear([x, y, z], yaw, at, carry = 9) {
   const dx = at[0] - x, dy = at[1] - y, dz = at[2] - z, flat = sqrt(dx * dx + dz * dz), dist = sqrt(flat * flat + dy * dy);
-  return { loud: max(0, 1 / (1 + pow(dist / 9, 1.6)) - 0.02), pan: flat < 0.01 ? 0 : clamp((dx * cos(yaw) + dz * sin(yaw)) / flat, -1, 1) * 0.8 * min(1, dist / 3), cut: max(700, 15000 * exp(-dist / 45)) };
+  return { loud: max(0, 1 / (1 + pow(dist / carry, 1.6)) - 0.02), pan: flat < 0.01 ? 0 : clamp((dx * cos(yaw) + dz * sin(yaw)) / flat, -1, 1) * 0.8 * min(1, dist / 3), cut: max(700, 15000 * exp(-dist / max(45, carry * 2.2))) };
 }
 
 // what each thing sounds like when it is struck, and when it is done for

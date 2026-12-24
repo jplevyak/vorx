@@ -62,6 +62,7 @@ import { FIRE_FLOATS, SMOKE_PUFFS, SPARKS, W_FIRE } from './shaders/fire.js';
 import { LEAF_ATLAS, LEAF_HIGH, LEAF_STRIDE, makeLeafAtlas } from './world/foliage.js';
 import { endSound, setSound, struckSound } from './engine/foley.js';
 import { createSteps, surfaceOf } from './game/steps.js';
+import { FRIGHT, HUNT, PAIN, createCallers, createSurvey, leavesOf, sideOf } from './game/earshot.js';
 import { initAudio, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
 import { FED } from './game/hunger.js';
@@ -84,7 +85,7 @@ import { ITEMS, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
 import { MOB_DEFS, SPAWNER_DEFS } from './game/encounters.js';
 import { getDungeonSites, findNearestDungeon } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
-import { MAX_SWARMS, SWARMS, createInsects, insectMood } from './world/insects.js';
+import { MAX_SWARMS, SWARMS, createInsects, insectHome, insectMood } from './world/insects.js';
 import { BOATS, SAILS, boatQ, boomAt, driveBoat, packSail, hullPoints, onBoat, stepBoat } from './game/boats.js';
 import { BUILD_PIECES, PIECE_MAP, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, spareOf, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, mastOf, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
 import { ENOUGH, nightPower, TOOLS, POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, skyYield, tickFactory, windYield } from './game/factory.js';
@@ -530,6 +531,33 @@ async function boot() {
     roofT = 0.3;
     weatherSound.cave = inCave(F[CX], F[CY], F[CZ]); weatherSound.roof = +(weatherSound.cave || roofOver(F[CX], F[CY], F[CZ]));
   }
+  // the country about you (earshot.js): surf, running water, leaves and crickets, and whoever calls
+  const survey = createSurvey({ landH, waterAt }), callers = createCallers(), any = (l) => l[Math.random() * l.length | 0]; let earT = 0, leafN = 0, lv = leavesOf([]);
+  const callMobs = [];
+  const caller = {
+    tree() { for (let k = 0; k < 14; k++) { const n = any(any(chunksNear(F[CX], F[CZ]))?.nodes || [0]), d = n ? hypot(n.x - F[CX], n.z - F[CZ]) : 0; if (n?.type === 'tree' && !n.dead && n.h > 2 && d > 7 && d < 50) return [n.x, n.y + n.h * 0.8, n.z]; } return null; },
+    bird() {
+      const l = []; flocks.near(F[CX], F[CZ], 50, (kind, x, y, z) => l.push({ kind, at: [x, y, z] }));
+      for (const ch of chunksNear(F[CX], F[CZ])) for (let sp = 0; sp < (ch.birdData?.length || 0); sp++) for (let i = 0; i < ch.birdData[sp].length; i += 8) { const at = aloft(ch.birdData[sp], sp, i, F[TIME]); if (at && hypot(at[0] - F[CX], at[1] - F[CY], at[2] - F[CZ]) < 100) l.push({ kind: sp, at }); }
+      return any(l);
+    },
+    beast(kind, far) { const l = []; for (const ch of chunks.values()) for (const f of ch.fauna || []) if (f.kind === kind && !f.dead && !unseen(f) && hypot(f.ax - F[CX], f.az - F[CZ]) < far) l.push(f); const f = any(l), p = f && !(f.ai && HUNT[kind]) && faunaPos(f, F[TIME]); return p ? [p[0], p[1] + 0.4, p[2]] : null; },
+    frogs() { const p = ears?.pond; return p && [p[0] + (Math.random() - 0.5) * 9, p[1], p[2] + (Math.random() - 0.5) * 9]; },
+    mobs: callMobs,
+  };
+  let ears = null;
+  function frameEars(dt) {
+    if ((earT += dt) < 0.1) return;
+    const step = min(earT, 0.5), W = weatherSound, h = weather.here, x = F[CX], z = F[CZ], yaw = F[YAW]; earT = 0;
+    ears = survey.look(x, F[CY], z);
+    if (leafN-- <= 0) { leafN = 9; const l = []; for (const c of chunksNear(x, z)) for (const n of c.nodes || []) if (n.type === 'tree' && !n.dead && abs(n.x - x) < 38 && abs(n.z - z) < 38) l.push([n.x - x, n.z - z, n.h]); lv = leavesOf(l); }
+    W.shore = ears.shore; W.shorePan = sideOf(ears.shoreX, ears.shoreZ, yaw); W.brook = ears.brook; W.brookPan = sideOf(ears.brookX, ears.brookZ, yaw); W.leaves = lv.leaves; W.leavesPan = sideOf(lv.x, lv.z, yaw);
+    W.crickets = F[CY] > 0 ? insectMood(UB[63], h, weather.state.str).night * min(1, insectHome(x, z, snowLine(x, z, h.cold)) + 0.25 * lv.leaves) : 0;
+    if (menu) return;
+    callMobs.length = 0; for (const m of dynMobs) if (hypot(m.x - x, m.z - z) < 45) { m.fam ??= MOB_DEFS[m.mobId]?.fam; callMobs.push(m); }
+    caller.day = UB[63]; caller.dawn = dayTime > 0.22 && dayTime < 0.34; caller.fair = clamp(1 - h.rain * 1.6, 0, 1) * (1 - h.storm); caller.cold = h.cold; caller.indoors = W.under || W.cave;
+    for (const [kind, loud, at] of callers(step, caller)) playSfx(kind, loud, at);
+  }
   // your footsteps, and your strokes in the water (steps.js)
   const steps = createSteps();
   function underfoot() {
@@ -662,7 +690,7 @@ async function boot() {
     if (lastDay !== null && crossed(lastDay, dayTime, DAWN)) pets.dawn();
     if (news && !(player.state.lootTimer > 0)) { player.showLoot(typeof news === 'function' ? news() : news, 7); news = null; }
     if (lastDay !== null && crossed(lastDay, dayTime, DUSK) && dayTime < 0.9) {
-      const p = duskFalls(); if (p) { tell(`🥁 ${p.force.length} raiders are gathering near your base ${baseWay(p)}. They will come tonight${{ door: '. A door stands open!', gap: '. There is a gap in your walls!', bare: '. You have no walls there!' }[enclosure(p, buildings, footing, natural).how] || ''}`); playSfx('growl'); }
+      const p = duskFalls(); if (p) { tell(`🥁 ${p.force.length} raiders are gathering near your base ${baseWay(p)}. They will come tonight${{ door: '. A door stands open!', gap: '. There is a gap in your walls!', bare: '. You have no walls there!' }[enclosure(p, buildings, footing, natural).how] || ''}`); playSfx('horn'); }
     }
     lastDay = dayTime;
     const p = raids.plan; if (!p) return;
@@ -683,7 +711,7 @@ async function boot() {
         if (m) { m.raid = p; raiders.push(m); }
       }
       if (!raiders.length) { raiders = null; reckonRaid(); return; }
-      tell(`⚔️ Raiders! ${raiders.length} of them, from the ${wayTo(p.sx - p.x, p.sz - p.z)}`); playSfx('growl');
+      tell(`⚔️ Raiders! ${raiders.length} of them, from the ${wayTo(p.sx - p.x, p.sz - p.z)}`); playSfx('horn');
     }
   }
   // the piece of building you are looking at
@@ -848,6 +876,12 @@ async function boot() {
     flocks.update(min(dt, 0.1), F[TIME], eye, UB[63] > 0.2 && here.storm < 0.5 && here.rain < 0.6, quiet > 6.5 ? 1.5 : quiet > 0.5 ? 1 : 0.75);
     grazing.update(dt, flocks.grounds());
     if (flocks.pack(eye, (LV > 1 ? 10 : 22) / det)) Q.writeBuffer(flockBuf, 0, flocks.data, 0, flocks.count * 8);
+  }
+  // where a bird on the wing is: number i of kind sp in a chunk's list; null if it has been shot
+  function aloft(arr, sp, i, t) {
+    if (arr[i + 6] <= 0) return null;
+    const oval = sp === 0 || (sp >= 5 && sp <= 7) ? 0.8 : 1, bob = sp === 0 ? 2.2 : sp >= 3 && sp <= 7 ? 1.4 : 0.3, a = t * arr[i + 5] + arr[i + 4], R = arr[i + 3];
+    return [arr[i] + R * cos(a), arr[i + 1] + bob * sin(2 * a + arr[i + 7] * 6), arr[i + 2] + R * oval * sin(a)];
   }
   function shotBird(hit) {
     const { w } = hit.bird, parts = [];
@@ -2303,7 +2337,7 @@ async function boot() {
     for (let i = 1; i < 5; i++) { r = e.beginRenderPass(waterPass[i]); r.setPipeline(pMip16.gpu); r.setBindGroup(0, waterBG[i - 1]); r.draw(3); r.end(); }
     clouds.update(e, cloudFrame, weather, UB, 80);
     const wdt = min(F[TIME] - rainT, 0.1); rainT = F[TIME];
-    raining = frameRain(e, wdt); striking = frameStorm(wdt); frameSound(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameFlotsam();
+    raining = frameRain(e, wdt); striking = frameStorm(wdt); frameSound(wdt); frameEars(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameFlotsam();
     Q.writeBuffer(ubo, 0, UB); frameCarcasses(wdt);
 
     flora.gather(vis.filter((c) => c.dist < 110 * 110), { x: cx, y: cy, z: cz, f: [fx, fy, fz], r: [rx, 0, rz], u: [ux, uy, uz], tx: TANH * asp, ty: TANH, det });
@@ -2601,6 +2635,7 @@ async function boot() {
   function struck(ch, f) {
     if (TAME[f.kind]) f.trust = f.calm = 0; // so much for making friends
     const p = faunaPos(f, F[TIME]), d = hypot(p[0] - F[CX], p[2] - F[CZ]);
+    if (PAIN[f.kind]) playSfx(PAIN[f.kind], 1, [...p]);
     if (HUNTERS[f.kind]) provoke(ch, f);
     else if (REEFLIFE[f.kind]) disturb(ch, f, true);
     else if (PREY[f.kind]) { hurtPrey(f, wake(f), d < PREY[f.kind].reach + 0.8, Math.random); scareHerd(ch, f); }
@@ -2621,7 +2656,7 @@ async function boot() {
       const a = f.ai; f.ai = null; const h = faunaPos(f, F[TIME]); HOME[0] = h[0]; HOME[1] = h[2]; f.ai = a; // where it would be on its loop by now
       const what = stepPrey(f, a, e);
       if (what === 'home' || (a.state === 'home' && hypot(a.x - e.px, a.z - e.pz) > 110)) { f.ai = null; PRED_INST.set([f.ax, 0, f.az, f.R, f.ph, f.spd, f.sz, f.sd]); } else posePrey(f, a, PRED_INST);
-      if (what === 'fled') scareHerd(ch, f);
+      if (what === 'fled') { scareHerd(ch, f); if (FRIGHT[f.kind]) playSfx(FRIGHT[f.kind], 1, [a.x, a.y + 0.8, a.z]); }
       if (what === 'hit') { player.takeDamage(round(preyDamage(f)), (n) => `${f.name} ${f.kind === 'deer' ? (f.variant ? 'gored' : 'kicked') : f.kind === 'turkey' ? 'pecked' : 'scratched'} you! (-${n} HP)`, f.variant && f.kind === 'deer' ? 'pierce' : FAUNA[f.kind].atk); playSfx('hurt'); }
       const list = herdOf(ch, f); if (list?.buf) { list.data.set(PRED_INST, f.instIdx * 8); Q.writeBuffer(list.buf, f.instIdx * 32, PRED_INST); }
     }
@@ -2642,7 +2677,7 @@ async function boot() {
       if (!f.ai) {
         const lim = f.R + 32; if (!bold || abs(f.ax - e.x) > lim || abs(f.az - e.z) > lim) continue;
         const p = patrol(f, F[TIME]); if (!notice(f, hypot(p[0] - e.x, p[1] - e.y, p[2] - e.z), dt)) continue;
-        provoke(ch, f); player.setStatus(P.see ? `🦈 A ${P.name} is coming for you!` : `The ${P.name} has had enough of you!`, 2.4); playSfx('growl');
+        provoke(ch, f); player.setStatus(P.see ? `🦈 A ${P.name} is coming for you!` : `The ${P.name} has had enough of you!`, 2.4); playSfx('swish', 2.4);
       }
       const a = f.ai; e.dt = min(dt, 0.05) * paceOf(f); e.home = patrol(f, F[TIME]);
       const what = stepHunter(f, a, e), list = hunterList(ch, f);
@@ -2696,7 +2731,7 @@ async function boot() {
     if (f.trust < T.need) { player.setStatus(`🍖 It eats, watching you (${f.trust}/${T.need})`, 2); hudUI.sync(); return; }
     const [x, , z] = faunaPos(f, F[TIME]), p = pets.add(f, x, landH(x, z), z);
     removeNodeFromChunk(ch, f); hurting.delete(f); aimTarget = null; hudUI.setTarget(null);
-    player.gainSkillXp('combat', 30); player.showLoot(`🐾 ${p.name} the ${T.name} is yours! It follows you now`, 4); playSfx('growl'); hudUI.sync(); scheduleSave();
+    player.gainSkillXp('combat', 30); player.showLoot(`🐾 ${p.name} the ${T.name} is yours! It follows you now`, 4); playSfx('yelp', 0.6); hudUI.sync(); scheduleSave();
   }
   function petOrder(p) {
     if (p.down) { player.setStatus(`${p.name} needs rest until dawn`, 1.6); return; }
@@ -4702,16 +4737,9 @@ async function boot() {
                 for (let sp = 0; sp < ch.birdData.length && !hit; sp++) {
                   const arr = ch.birdData[sp];
                   if (!arr || !arr.length || !ch.birds[sp]?.buf) continue;
-                  const kOval = (sp === 0 || (sp >= 5 && sp <= 7)) ? 0.8 : 1.0;
-                  const bob = sp === 0 ? 2.2 : ((sp >= 3 && sp <= 7) ? 1.4 : 0.3);
                   for (let bi = 0; bi < arr.length; bi += 8) {
-                    const sz = arr[bi + 6];
-                    if (sz <= 0) continue;
-                    const ta = tNow * arr[bi + 5] + arr[bi + 4];
-                    const R = arr[bi + 3];
-                    const bx = arr[bi] + R * cos(ta);
-                    const by = arr[bi + 1] + bob * sin(2 * ta + arr[bi + 7] * 6);
-                    const bz = arr[bi + 2] + R * kOval * sin(ta);
+                    const at = aloft(arr, sp, bi, tNow); if (!at) continue;
+                    const [bx, by, bz] = at, sz = arr[bi + 6];
                     if (hypot(b.x - bx, b.y - by, b.z - bz) < max(2.2, 2.7 * sz)) {
                       hit = true;
                       arr[bi + 6] = 0;
@@ -4873,7 +4901,7 @@ async function boot() {
           const p = faunaPos(f, tNow);
           const ang = atan2(F[CZ] - p[2], F[CX] - p[0]);
           f.ai = { state: 'chase', x: p[0], y: p[1] - midY(f), z: p[2], yaw: ang, timer: 0, lungeT: 0, didHit: false, gait: 2.2, walked: 0, rear: 0 };
-          if (predAtkCd <= 0) { playSfx('growl', 2, p); predAtkCd = 0.65; }
+          if (predAtkCd <= 0) { playSfx(HUNT[f.kind] || 'growl', 1.2, p); predAtkCd = 0.65; }
         };
         framePets(dt, (foe, n, p) => {
           const f = foe.wild, m = f || foe; m.hp = max(0, m.hp - strike(m, n, FAUNA[p.kind].atk).dmg); playSfx('bite', 1.2, [p.x, p.y + 0.5, p.z]);

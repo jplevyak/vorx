@@ -168,6 +168,7 @@ export function createFlocks({ landH, clear, rnd = Math.random }) {
       }
       return best;
     },
+    near(x, z, r, cb) { for (const [, b] of each()) if (hypot(b.x - x, b.z - z) < r) cb(b.w.kind, b.x, b.y + 0.3, b.z); },
     take({ flock, bird }, from) { flock.birds.splice(flock.birds.indexOf(bird), 1); flush(flock, from); },
     startle(x, y, z, r) { for (const f of flocks.values()) if (f.birds.some((b) => !b.air && abs(b.y - y) < r && hypot(b.x - x, b.z - z) < r)) flush(f, [x, y, z]); },
     // for the console: a flock by name at a place, whatever the place. Returns how many
