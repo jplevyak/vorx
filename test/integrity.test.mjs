@@ -2323,6 +2323,10 @@ describe('a jammed belt', () => {
 });
 
 describe('touch controls', () => {
+  it('reach the console from the menu, with commands to tap that it knows', async () => {
+    const { QUICK } = await import('../src/ui/devconsole.js'), { readFileSync } = await import('node:fs'), read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8'), src = read('../src/ui/devconsole.js'), page = read('../src/template.html');
+    for (const q of QUICK) assert.ok(src.includes(`case '${q.split(' ')[0]}'`), q); for (const id of ['btn-console', 'dev-quick', 'dev-run', 'dev-close']) assert.ok(page.includes(`id="${id}"`), id);
+  });
   it('walk where the thumb points, slower near the middle, and sprint further out', () => {
     assert.deepEqual(stick(3, -4), { f: 0, r: 0, fast: false }); assert.deepEqual(stick(0, -52), { f: 1, r: 0, fast: false });
     const half = stick(0, 26); assert.ok(Math.abs(half.f + 0.5) < 1e-9 && half.r === 0); assert.ok(stick(0, -90).fast && stick(0, -90).f === 1);

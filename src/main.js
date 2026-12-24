@@ -1781,6 +1781,7 @@ async function boot() {
     }
   };
   const devCon = createDevConsole({
+    touch: mob,
     onClose: () => toggleDev(false, false),
     spawnMob: (id, stars) => {
       if (id === 'swarm') { const [from, S] = Object.entries(MOBBERS)[max(0, stars) % 4], n = combatAI.spawnSwarm(from, F[CX] + F[FX] * 14, F[CZ] + F[FZ] * 14, max(1, cardinalAt(F[CX], F[CZ]).ring)); return n ? `${n} ${S.name}s, 14 m ahead. ${S.hint}` : 'No room for another swarm'; }
@@ -4427,6 +4428,7 @@ async function boot() {
   };
   bPlay.onclick = go;
   $('o').onclick = () => ui(true);
+  $('btn-console').hidden = !mob; $('btn-console').onclick = () => { go(); toggleDev(true); }; // a touch screen has no key for it
   $('q').querySelectorAll('button').forEach((b, i) => {
     if (i === 2 - LV) b.className = 'on';
     else b.onclick = () => { keep('vorx', 2 - i); location.reload(); };

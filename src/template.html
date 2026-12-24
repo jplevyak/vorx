@@ -26,7 +26,8 @@
 <div id="action-pill" hidden></div>
 <div id="dev-console" hidden>
   <div id="dev-log"></div>
-  <div id="dev-row"><span class="dev-prompt">&gt;</span><input id="dev-in" type="text" autocomplete="off" spellcheck="false" placeholder="Enter command (help, creative, fly, tp N 2, give mats)..."></div>
+  <div id="dev-quick"></div>
+  <form id="dev-row"><span class="dev-prompt">&gt;</span><input id="dev-in" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="go" spellcheck="false" placeholder="Enter command (help, creative, fly, tp N 2, give mats)..."><button id="dev-run" type="submit">Run</button><button id="dev-close" type="button">Close</button></form>
   <div id="dev-hint"></div>
 </div>
 <div id="hover-tip" hidden></div>
@@ -234,6 +235,7 @@
         <button id="btn-export" type="button">Export</button>
         <button id="btn-import" type="button">Import</button>
         <button id="btn-reset" type="button">New World</button>
+        <button id="btn-console" type="button" hidden>Console</button>
         <input id="imp-file" type="file" accept="application/json" hidden>
       </div>
       <div id="k">

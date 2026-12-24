@@ -19,6 +19,8 @@ const COMMANDS = [
   'debug', 'inspect', 'biome', 'spawn', 'raid', 'save', 'clearbuildings', 'resetworld', 'clear',
 ];
 
+export const QUICK = ['god', 'fly', 'time 12', 'spawn swarm 0', 'debug']; // to tap, on a touch screen
+
 export function createDevConsole(api) {
   const root = document.getElementById('dev-console');
   const logEl = document.getElementById('dev-log');
@@ -44,8 +46,8 @@ export function createDevConsole(api) {
     root.hidden = !open;
     if (open) {
       input.value = '';
-      hintEl.textContent = 'Type "help" · Tab to autocomplete · Esc or ~ to close';
-      setTimeout(() => input.focus(), 10);
+      hintEl.textContent = api.touch ? 'Tap a command, or the line to type one · "help" lists them all' : 'Type "help" · Tab to autocomplete · Esc or ~ to close';
+      if (!api.touch) setTimeout(() => input.focus(), 10); // there the keyboard would come up over it
     } else {
       input.blur();
     }
@@ -385,12 +387,17 @@ export function createDevConsole(api) {
     }
   }
 
+  // The keyboard of a phone may not say which key was pressed, but it does send the form
+  const send = () => { exec(input.value); input.value = ''; };
+  document.getElementById('dev-row').addEventListener('submit', (e) => { e.preventDefault(); send(); });
+  document.getElementById('dev-close').onclick = () => api.onClose();
+  document.getElementById('dev-quick').append(...QUICK.map((line) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = line; b.onclick = () => exec(line); return b; }));
+
   input.addEventListener('keydown', (e) => {
     e.stopPropagation();
-    if (e.code === 'Enter') {
+    if (e.code === 'Enter' || e.key === 'Enter') {
       e.preventDefault();
-      exec(input.value);
-      input.value = '';
+      send();
     } else if (e.code === 'Escape' || (e.code === 'Backquote' && e.shiftKey) || e.key === '~') {
       e.preventDefault();
       api.onClose();
