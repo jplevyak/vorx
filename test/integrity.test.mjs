@@ -2324,6 +2324,11 @@ describe('a jammed belt', () => {
 });
 
 describe('touch controls', () => {
+  it('are given gear by the console as well as things to carry', async () => {
+    const { ITEMS } = await import('../src/game/items.js'), { readFileSync } = await import('node:fs'), src = readFileSync(new URL('../src/ui/devconsole.js', import.meta.url), 'utf8');
+    assert.ok(src.includes('api.giveGear(id)')); for (const id of Object.keys(AUGMENTS)) assert.ok(!ITEMS[id], `${id} is both`);
+    const p = createPlayer(); for (const [id, a] of Object.entries(AUGMENTS)) assert.ok(p.equipAugment(['ring', 'piercing', 'tattoo'].includes(a.slot) ? a.slot + '0' : a.slot, id), id);
+  });
   it('reach the console from the menu, with commands to tap that it knows', async () => {
     const { QUICK } = await import('../src/ui/devconsole.js'), { readFileSync } = await import('node:fs'), read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8'), src = read('../src/ui/devconsole.js'), page = read('../src/template.html');
     for (const q of QUICK) assert.ok(src.includes(`case '${q.split(' ')[0]}'`), q); for (const id of ['btn-console', 'dev-quick', 'dev-run', 'dev-close']) assert.ok(page.includes(`id="${id}"`), id);

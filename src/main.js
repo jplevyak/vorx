@@ -86,6 +86,7 @@ import { LEOPARD as AMBUSH, stepAmbush } from './game/ambush.js';
 import { breedOf } from './game/breeds.js';
 import { SWARMS as MOBBERS } from './game/swarm.js';
 import { GUARD, SHAKE, coverOf, createDodge, createGuard, reel, shake, weightOf } from './game/guard.js';
+import { AUGMENTS } from './game/augments.js';
 import { PACK, createPacks } from './game/packs.js';
 import { FAIR, NEAR as BRAWL, apart, maul, quarrel, spoils, yourShare } from './game/rivals.js';
 import { FOOD, MAX_PETS, TAME, canTame, createPets, hunting, posePet, quarry, turnOn, fairGame } from './game/pets.js';
@@ -1961,6 +1962,10 @@ async function boot() {
       if (arg === 'reset') { u.tunic = u.satchel = u.amulet = u.glider = false; player.applyUpgrades(); scheduleSave(); return 'Reset all Workbench upgrades.'; }
       if (arg in u) { u[arg] = !u[arg]; player.applyUpgrades(); scheduleSave(); return `Upgrade ${arg}: ${u[arg] ? 'ON' : 'OFF'}`; }
       return `Unknown upgrade "${arg}".`;
+    },
+    giveGear: (id) => { // put straight on: rings and the like in the next place free, or the last
+      const many = { ring: 'rings', piercing: 'piercings', tattoo: 'tattoos' }[AUGMENTS[id].slot], slot = AUGMENTS[id].slot + (many ? min(9, player.state.augments[many].length) : '');
+      if (!player.equipAugment(slot, id)) return false; hudUI.sync(); scheduleSave(); return true;
     },
     setAugment: (slot, augId) => {
       if (slot === 'reset') {

@@ -183,8 +183,11 @@ export function createDevConsole(api) {
             const got = api.giveItem(id, qty);
             const ico = ITEMS[id].icon.startsWith('<') ? '' : ITEMS[id].icon + ' ';
             print(`Added +${got} ${ico}${ITEMS[id].name}`, 'ok');
+          } else if (AUGMENTS[id]) {
+            const a = AUGMENTS[id];
+            print(api.giveGear(id) ? `Equipped ${a.icon} ${a.name} (${AUG_SLOT_META.find((q) => q.id === a.slot)?.label || a.slot}).` : `Could not equip ${a.name}.`, 'ok');
           } else {
-            const matches = Object.keys(ITEMS).filter((k) => k.includes(id));
+            const matches = [...Object.keys(ITEMS), ...Object.keys(AUGMENTS)].filter((k) => k.includes(id));
             print(`Unknown item "${id}".${matches.length ? ` Did you mean: ${matches.join(', ')}?` : ''}`, 'err');
           }
           break;
@@ -375,7 +378,7 @@ export function createDevConsole(api) {
       else if (hits.length > 1) hintEl.textContent = hits.join(' · ');
     } else if (parts[0].toLowerCase() === 'give' && parts.length === 2) {
       const p = parts[1].toLowerCase();
-      const pool = ['mats', 'all', ...Object.keys(ITEMS)];
+      const pool = ['mats', 'all', ...Object.keys(ITEMS), ...Object.keys(AUGMENTS)];
       const hits = pool.filter((c) => c.startsWith(p));
       if (hits.length === 1) input.value = `give ${hits[0]} `;
       else if (hits.length > 1) hintEl.textContent = hits.slice(0, 12).join(' · ');
