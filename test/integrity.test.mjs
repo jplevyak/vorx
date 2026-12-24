@@ -1683,7 +1683,7 @@ describe('the enemies of each ring', () => {
       const m = ai.spawnDynMob(id, x + 5, z, 2, null, 0); m.aggro = true;
       for (let t = 0; t < 20 && !got.length; t += 1 / 30) ai.tick({ dt: 1 / 30, tNow: t, px: x, py: landH(x, z) + 1.7, pz: z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (i, j) => `${i},${j}` });
       assert.equal(got[0], type, id);
-      if (m.role === 'healer') { const f = ai.spawnDynMob('scrap_jack', x + 6, z, 2, null, 0); f.hp = 20; m.atkT = 0; ai.tick({ dt: 1 / 30, tNow: 30, px: x, py: landH(x, z) + 1.7, pz: z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (i, j) => `${i},${j}` }); assert.ok(f.hp > 20, id); }
+      if (m.role === 'healer') { const [own, other] = id === 'arc_welder' ? ['scrap_jack', 'rootling'] : ['rootling', 'scrap_jack'], f = ai.spawnDynMob(own, x + 6, z, 2, null, 0), o = ai.spawnDynMob(other, x + 6, z + 1, 2, null, 0); f.hp = 20; o.hp = 10; m.atkT = 0; ai.tick({ dt: 1 / 30, tNow: 30, px: x, py: landH(x, z) + 1.7, pz: z, vx: 0, vz: 0, canAggro: true, ciP: 0, cjP: 0, chunks: new Map(), ckey: (i, j) => `${i},${j}` }); assert.ok(f.hp > 20, id); assert.equal(o.hp, 10, id); }
     }
   });
   it('still roam the third ring beside its masters', () => {
@@ -3000,5 +3000,58 @@ describe('the small animals of a place and an hour', () => {
     C = createCritters(world({ height: () => 3, haunts: () => [{ what: 'bat', key: 'v', x: 0, y: 4, z: -20, dir: [1, 0] }] })); run(C, 1, [0, 6, 0], { day: 0.6 }); assert.equal(C.all.length, 0); const see = [];
     run(C, 5, [0, 6, 0], { day: 0.73, t: 5 }, () => see.push(C.count)); assert.ok(C.all.length === 15 && C.all.length <= MOST.bat && see[0] < 6 && see.at(-1) === 15); assert.ok(C.all.every((q) => q.y > 3.5 && q.y < 25) && C.data.every(Number.isFinite));
     run(C, 60, [0, 6, 0], { day: 0.74, t: 6 }); assert.equal(C.all.length, 0);
+  });
+});
+
+describe('Who fights whom, and how a leopard hunts', async () => {
+  const { FAIR, allies, apart, maul, quarrel, rivals, sideOf, spoils, yourShare } = await import('../src/game/rivals.js');
+  const { LEOPARD, stepAmbush } = await import('../src/game/ambush.js'), { quarry } = await import('../src/game/pets.js');
+  const one = (kind, x, z = 0, o = {}) => { const m = { kind, hp: 100, maxHp: 100, x, z, y: 0, role: MOB_DEFS[kind]?.role, drops: { bone: 5, hide: 1 }, ...o }; return { m, foe: m, x, z, dP: Math.hypot(x, z), roused: true }; };
+
+  it('gives every enemy a side, and keeps raiders, guards, wardens and bearers of parts out of it', () => {
+    for (const k of [...Object.keys(MOB_DEFS), 'wolf', 'leopard', 'coconutCrab']) assert.ok(sideOf(k), k);
+    for (const d of SPAWNER_DEFS) { const all = [...d.subtypes, ...Object.values(d.later || {}).flat()]; assert.equal(new Set(all.map(sideOf)).size, 1, d.id); } // none of one nest fight each other
+    const w = { kind: 'wolf' }; assert.ok(rivals(w, { kind: 'leopard' }) && rivals(w, { kind: 'scrap_jack', spawnerId: 'spw:1:2:0' }) && !rivals(w, { kind: 'alpha_wolf' }) && !rivals(w, { kind: 'deer' }));
+    for (const o of [{ raid: {} }, { part: 'x' }, { apart: true }, { role: 'swoop' }, { spawnerId: 'sg:7:0' }, { spawnerId: 'ironhold:gate' }]) assert.ok(apart({ kind: 'scrap_jack', ...o }), JSON.stringify(o));
+    assert.ok(!allies({ kind: 'arc_welder' }, { kind: 'rootling' }) && allies({ kind: 'arc_welder' }, { kind: 'scrap_jack' }));
+  });
+  it('sends each at the nearest of another side, unless you are nearer or have just hurt it', () => {
+    const a = one('wolf', 10), b = one('scrap_jack', 14); quarrel([a, b], 0.3); assert.equal(a.m.foe, b.m); assert.equal(b.m.foe, a.m); assert.equal(quarry(a.m, 10, 0, 0.1, 14), b.m);
+    a.m.hp -= 10; quarrel([a, b], 0.3); assert.equal(a.m.foe, null); // your blow
+    const c = one('wolf', 2), d = one('scrap_jack', 12); quarrel([c, d], 0.3); assert.ok(!c.m.foe); assert.equal(d.m.foe, c.m); maul(c.m, 5, d.m); quarrel([c, d], 0.3); assert.ok(!c.m.grudge);
+    const far = [one('wolf', 60), one('scrap_jack', 61)]; quarrel(far, 0.3); assert.ok(!far[0].m.foe);
+    const calm = [one('wolf', 20), one('scrap_jack', 30)]; for (const q of calm) q.roused = false; quarrel(calm, 0.3); assert.ok(!calm[0].m.foe); // passing by
+    const same = [one('wolf', 10), one('wolf', 11)]; quarrel(same, 0.3); assert.ok(!same[0].m.foe);
+    const cat = one('leopard', 10), dog = one('wolf', 13, 0, {}); quarrel([cat], 0.3); quarrel([cat, dog], 0.3); assert.ok(!cat.m.foe && dog.m.foe === cat.m); maul(cat.m, 5, dog.m); quarrel([cat, dog], 0.3); assert.equal(cat.m.foe, dog.m);
+    const idle = one('wolf', 10); idle.asleep = true; idle.roused = false; assert.deepEqual(quarrel([idle, one('scrap_jack', 12)], 0.3), [idle.m]);
+  });
+  it('gives all of the loot for a fair share of the fight, and less for less', () => {
+    const { m } = one('wolf', 5); assert.equal(spoils(m), m.drops); maul(m, 60, {}); assert.ok(yourShare(m) >= FAIR); assert.equal(spoils(m), m.drops);
+    maul(m, 20, {}); assert.deepEqual(spoils(m), { bone: 2 }); maul(m, 500, {}); assert.equal(m.hp, 0); assert.deepEqual(spoils(m), {});
+  });
+
+  // the player at the origin, looking along +x. look(t, a): which way
+  const hunt = (secs, { look = () => [1, 0], go = () => [0, 0], from = [-20, 6], hp = 130, shut = false, at } = {}) => {
+    const f = { hp, maxHp: 130 }, a = { state: 'stalk', x: from[0], z: from[1], yaw: 0 }, p = { x: 0, z: 0 }, log = []; let t = 0;
+    const move = (yaw, m) => { a.x += Math.cos(yaw) * m; a.z += Math.sin(yaw) * m; }, dt = 1 / 60;
+    for (; t < secs; t += dt) {
+      const [fx, fz] = look(t, a, p), [vx, vz] = go(t, a, p); p.x += vx * dt; p.z += vz * dt; at?.(t, f, a);
+      const did = stepAmbush(f, a, { dt, x: p.x, z: p.z, fx, fz, vx, vz, bold: true, level: true, home: 10, rnd: () => 0.5, shut: () => shut, steer: (x, z, sp) => { if (x !== null) { a.yaw = Math.atan2(z - a.z, x - a.x); move(a.yaw, sp * dt); } }, leap: (m) => move(a.yaw, m) });
+      if (did) log.push([did, t, Math.hypot(a.x - p.x, a.z - p.z), a.x - p.x]);
+    }
+    return { log, a, f };
+  };
+  it('has the leopard steal up from behind, warn once, spring once and run', () => {
+    for (const from of [[-20, 6], [2, 24], [5, -28]]) { const { log } = hunt(20, { from }); assert.deepEqual(log.slice(0, 2).map((l) => l[0]), ['growl', 'hit'], String(from)); assert.ok(log[0][3] < 0, 'from behind'); }
+    const { a } = hunt(9); assert.ok(['flee', 'lurk', 'stalk'].includes(a.state)); const again = hunt(150).log.filter((l) => l[0] === 'hit'); assert.equal(again.length, LEOPARD.tries);
+  });
+  it('misses one who steps aside at the growl, and catches one who walks on', () => {
+    let warned = 0; const { log } = hunt(20, { go: (t, a) => { if (a.state === 'coil' || a.state === 'leap') { warned++; return [0, 6]; } return [0, 0]; } }); assert.ok(warned); assert.deepEqual(log.slice(0, 2).map((l) => l[0]), ['growl', 'miss']);
+    assert.equal(hunt(30, { go: () => [4, 0] }).log[1]?.[0], 'hit');
+  });
+  it('stands still while looked at, and gives it up; keeps off behind walls; runs when hurt, limping when badly', () => {
+    const eyes = hunt(4, { look: (t, a, p) => [a.x - p.x, a.z - p.z] }); assert.ok(!eyes.log.length && eyes.a.gait === 0 && Math.abs(eyes.a.x + 20) < 0.1); assert.equal(hunt(6, { look: (t, a, p) => [a.x - p.x, a.z - p.z] }).a.state, 'flee');
+    assert.ok(!hunt(20, { shut: true }).log.length);
+    const shot = (by) => hunt(4, { at: (t, f) => { if (t > 1 && !f.shot) { f.shot = 1; f.hp -= by; } } }).a, well = shot(20), lame = shot(80), far = (a) => Math.hypot(a.x, a.z); assert.ok(far(well) > far(lame) + 8 && lame.gait < 1);
   });
 });

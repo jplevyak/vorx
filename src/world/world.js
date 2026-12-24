@@ -1340,6 +1340,13 @@ export function* makeChunk(D, T, ci, cj) {
   const turkeys = [];
   const fauna = [...hunters]; // huntable & solid fauna metadata
   const chunkStarter = isStarterZone(X0 + CHK * 0.5, Z0 + CHK * 0.5);
+  // of neighbouring chunks high enough for a leopard, one has it
+  const leopardLand = (i, j) => {
+    const claim = (a, b) => (Math.imul(Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ 0x5bd1e995, 1274126177) >>> 8) + ((a & 1023) * 1024 + (b & 1023)) * 1e-7;
+    const high = (a, b) => [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].filter(([u, v]) => { const h = landH((a + u) * CHK, (b + v) * CHK); return h > 19 && h < 40; }).length > 2;
+    const own = claim(i, j);
+    return ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => claim(i + a, j + b) > own && high(i + a, j + b));
+  };
   const landLoopOk = (cx, cz, R, kz, minH, maxH, allowMystic = false) => {
     if (cityAt(cx, cz, R + 2)) return false;
     for (let i = 0; i < 8; i++) {
@@ -1520,11 +1527,13 @@ export function* makeChunk(D, T, ci, cj) {
     }
 
     // 5) Mountain & Pine-Ridge Timber Wolf Packs (10.5..26.5 m, outer worlds)
+    const packs = []; // where they are, killed or not
     if (!chunkStarter && maxLandY > 10.5) {
       for (let p = 0; p < 2; p++) {
         const cx = X0 + rr(20, CHK - 20), cz = Z0 + rr(20, CHK - 20);
         const R = rr(9, 16);
         if (!landLoopOk(cx, cz, R + 2, 0.75, 10.5, 26.5, true)) continue;
+        packs.push([cx, cz]);
         const dir = rnd() < 0.5 ? 1 : -1;
         const spd = dir * rr(0.08, 0.13) / (R / 10);
         const ph0 = rnd() * TAU;
@@ -1544,12 +1553,13 @@ export function* makeChunk(D, T, ci, cj) {
       }
     }
 
-    // 6) Alpine Peaks & High Crags: Solitary Snow Leopards (18..38 m, outer worlds)
+    // 6) Alpine Peaks & High Crags: Solitary Snow Leopards (18..42 m, outer worlds): one to a territory, and away from the packs
     if (!chunkStarter && maxLandY > 18.0) {
-      for (let t = 0; t < 4 && seqLp < 1; t++) {
+      for (let t = 0; t < 12 && seqLp < 1; t++) {
         const cx = X0 + rr(22, CHK - 22), cz = Z0 + rr(22, CHK - 22);
         const R = rr(10, 18);
-        if (!landLoopOk(cx, cz, R + 2, 0.75, 18.0, 38.0, true)) continue;
+        if (packs.some(([x, z]) => hypot(x - cx, z - cz) < 40) || !landLoopOk(cx, cz, R + 2, 0.75, 18.0, 42.0, true)) continue;
+        if (!leopardLand(ci, cj)) break;
         const id = `lp:${ci}:${cj}:${seqLp++}`;
         if (isHarvested(id)) continue;
         const dir = rnd() < 0.5 ? 1 : -1;

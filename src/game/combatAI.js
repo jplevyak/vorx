@@ -16,6 +16,7 @@ import { cityAt, cityBars, cityStep } from '../world/cities.js';
 import { mazeStep, mazeStruck, mazeWay } from '../world/dungeons.js';
 import { quarry } from './pets.js';
 import { target } from './raids.js';
+import { allies, rivals } from './rivals.js';
 import { DMG_TYPE_META } from './damage.js';
 import { has, paceOf } from './status.js';
 import { SPAWNER_DEFS, MOB_DEFS, nestlings, rollStars, starStats } from './encounters.js';
@@ -33,7 +34,7 @@ export function walkTo(m, x, z) {
   const [cx, cz] = upCliff(m.x, m.z, x, z); [m.x, m.z] = roundRocks(m.x, m.z, cx, cz, m);
 }
 
-export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {}, gates = () => () => false }) { // gates(city): which of its bars are up
+export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {}, wilds = [], gates = () => () => false }) { // onPet(foe, damage, by, type): one of yours, or a rival, is hurt; wilds: the beasts about, as foes; gates(city): which of its bars are up
   const dynMobs = [];
   const enemyBolts = [];
   const bodies = []; // of those killed a moment ago (bodies.js)
@@ -109,6 +110,16 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
     return false;
   }
   const landY = (m) => m.base ?? landH(m.x, m.z);
+
+  // a shot at a rival, or at an animal of yours that bit it
+  function shootAt(m, foe, d) {
+    const y = m.y + 1.25 * m.scale, dy = (foe.y ?? landH(foe.x, foe.z)) + 0.7 - y, l = hypot(d, dy) || 1, k = 23 / l;
+    enemyBolts.push({ x: m.x, y, z: m.z, vx: (foe.x - m.x) * k, vy: dy * k, vz: (foe.z - m.z) * k, dmg: max(4, round(m.dmg)), dmgType: m.bolt, life: 2.4, src: m.name, mat: m.mat === 17 ? 17 : 20, by: m });
+    m.atkT = m.cd; m.swingT = m.swingDur = 0.32;
+  }
+  // one of another side in the way of a shot
+  const inWay = (eb) => { const at = (q, r) => hypot(q.x - eb.x, q.z - eb.z) < r && eb.y > q.y - 0.4 && eb.y < q.y + (q.h || 1.2) + 0.6;
+    return dynMobs.find((q) => q !== eb.by && !q.dead && q.hp > 0 && !q.hidden && at(q, max(0.7, q.r * 0.9)) && rivals(eb.by, q)) || wilds.find((w) => !w.dead && at(w, 0.9) && rivals(eb.by, w.wild)); };
 
   function spawnDynMob(mobId, x, z, ring = 1, spawnerId = null, forceStars = -1) {
     const def = MOB_DEFS[mobId];
@@ -199,7 +210,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         if (dSp > 48) continue;
         if (nd.ring >= WARDED.ring && !nd.fell) { // its warden stands before it; left behind, it is there again when you return
           const w = nd.warden; if (w?.dead && !w.left && w.hp <= 0) { nd.fell = true; nd.warden = null; }
-          else if (!w || w.left) { const def = SPAWNER_DEFS[nd.spawnerKind], a = atan2(px - nd.x, pz - nd.z); nd.warden = spawnDynMob(def.subtypes[def.subtypes.length - 1], nd.x + sin(a) * 3.4, nd.z + cos(a) * 3.4, nd.ring, nd.id, WARDED.stars); if (nd.warden) nd.warden.name = `Nest-Warden · ${nd.warden.name}`; }
+          else if (!w || w.left) { const def = SPAWNER_DEFS[nd.spawnerKind], a = atan2(px - nd.x, pz - nd.z); nd.warden = spawnDynMob(def.subtypes[def.subtypes.length - 1], nd.x + sin(a) * 3.4, nd.z + cos(a) * 3.4, nd.ring, nd.id, WARDED.stars); if (nd.warden) { nd.warden.apart = true; nd.warden.name = `Nest-Warden · ${nd.warden.name}`; } }
           nd.guard = nd.warden ? WARDED.guard : 1;
         }
         nd.spawnTimer = (nd.spawnTimer ?? 4) - time;
@@ -263,8 +274,10 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         }
       } else if (quarry(m, m.x, m.z, dt, 7)) { // turned on the animal that bit it (pets.js)
         const ex = m.foe.x - m.x, ez = m.foe.z - m.z, d = hypot(ex, ez) || 1, about = roundTo(m, m.foe.x, m.y + 0.8, m.foe.z, dt); if (!about) m.yaw = atan2(ex, ez);
-        if (d > 1.6 && !about) go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt);
-        if (m.atkT <= 0 && d < 2.8 && !about) { onPet(m.foe, m.dmg, m); m.atkT = m.cd; m.swingT = m.swingDur = 0.42; }
+        const shoots = m.role === 'ranged' && m.foeR && d > 4, wall = m.foeR && m.atkT <= 0 && shelter(m, m.foe.x, (m.foe.y ?? m.y) + 1.2, m.foe.z);
+        if (shoots && d < m.atkRange * 0.8) { if (m.atkT <= 0 && !about && !wall) shootAt(m, m.foe, d); }
+        else if (d > 1.6 && !about) go(m, m.x + ex / d * m.speed * dt, m.z + ez / d * m.speed * dt);
+        if (m.atkT <= 0 && d < 2.8 + (m.foe.r > 0.8 ? m.foe.r - 0.8 : 0) && !about && !wall) { onPet(m.foe, m.dmg, m, m.atk); m.atkT = m.cd; m.swingT = m.swingDur = 0.42; }
       } else if (m.special && !(m.stun > 0) && trick(m, dt, px, py, pz, canAggro, tNow)) { // busy with it
       } else if (m.aggro && dP > 0.1 && roundTo(m, px, py, pz, dt)) { // it comes round by the passages
       } else if (m.aggro && dP > 0.1) {
@@ -287,7 +300,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             x: bx, y: by, z: bz,
             vx: (aimX / len) * spd, vy: (aimY / len) * spd, vz: (aimZ / len) * spd,
             dmg: max(4, round(m.dmg * dmgMul)), dmgType: m.bolt, life: 2.4, src: m.name,
-            mat: m.mat === 17 ? 17 : 20,
+            mat: m.mat === 17 ? 17 : 20, by: m,
           });
           m.swingT = m.swingDur = 0.32;
         };
@@ -297,7 +310,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         if (m.role === 'healer') {
           let hurt = null, lowPct = 0.85;
           for (const ally of dynMobs) {
-            if (ally.dead || ally === m) continue;
+            if (ally.dead || ally === m || !allies(ally, m)) continue;
             if (ally.hp / ally.maxHp < lowPct && hypot(ally.x - m.x, ally.z - m.z) < 18) {
               lowPct = ally.hp / ally.maxHp; hurt = ally;
             }
@@ -305,7 +318,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           const radMove = dP > 15 ? 0.85 : dP < 8 ? -0.65 : 0.0;
           go(m, m.x + (nx * radMove + tx * 0.65) * m.speed * dt, m.z + (nz * radMove + tz * 0.65) * m.speed * dt);
           if (hurt && m.atkT <= 0) {
-            for (const a of m.special === 'aura' ? dynMobs.filter((q) => !q.dead && hypot(q.x - m.x, q.z - m.z) < 14) : [hurt]) a.hp = min(a.maxHp, a.hp + round(min(a.maxHp, 700) * (m.special === 'aura' ? 0.14 : 0.22)));
+            for (const a of m.special === 'aura' ? dynMobs.filter((q) => !q.dead && allies(q, m) && hypot(q.x - m.x, q.z - m.z) < 14) : [hurt]) a.hp = min(a.maxHp, a.hp + round(min(a.maxHp, 700) * (m.special === 'aura' ? 0.14 : 0.22)));
             m.atkT = m.cd;
           } else if (m.atkT <= 0 && dP <= m.atkRange) {
             fireBolt(21, 0.9);
@@ -418,6 +431,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
       eb.x += eb.vx * time; eb.y += eb.vy * time; eb.z += eb.vz * time; eb.life -= time;
       const wall = list.length ? between(list, x0, y0, z0, eb.x, eb.y, eb.z) : null;
       if (wall) { onBatter(wall, eb.dmg, eb.dmgType, eb.src); enemyBolts.splice(i, 1); continue; }
+      const other = eb.by && inWay(eb); if (other) { onPet(other, eb.dmg, eb.by, eb.dmgType); enemyBolts.splice(i, 1); continue; }
       if (hypot(eb.x - px, eb.z - pz) < 1.15 && abs(eb.y - py) < 1.35) {
         if (canAggro) {
           hit(eb.dmg, eb.dmgType, `Hit by ${eb.src || 'enemy bolt'}!`);

@@ -18,13 +18,13 @@ const LEARN = 0.02, MOST = 2;             // stronger with each kill, up to twic
 export const canTame = (f) => !!TAME[f.kind] && !f.dead && !!f.ai && f.hp <= f.maxHp * 0.5;
 export const offerText = (f) => (!TAME[f.kind] ? '' : canTame(f) ? `[E] Offer Raw Meat (${f.trust || 0}/${TAME[f.kind].need})` : 'Wear it down to tame it');
 // whether a wild one is after you or an animal of yours: not on its rounds, not on its way home, and not busy with what you gave it
-export const hunting = (f) => !f.dead && !!f.ai && !(f.calm > 0) && f.ai.state !== 'return';
+export const hunting = (f) => !f.dead && !!f.ai && !(f.calm > 0) && f.ai.state !== 'return' && f.ai.state !== 'flee';
 // what turrets, drones and Ash-Imps may fire at: one that is hunting, unless you have begun to win it over. A blow from you undoes that, and it is fair game again
 export const fairGame = (f) => !!TAME[f.kind] && hunting(f) && !(f.trust > 0);
 export const might = (p) => min(MOST, 1 + p.kills * LEARN);
 // what an animal of yours has bitten often turns on it, for a while
-export const turnOn = (m, p, secs, rnd = Math.random) => { if (rnd() < 0.6) { m.foe = p; m.foeT = secs; } };
-export const quarry = (m, x, z, dt, far) => (m.foe && !m.foe.down && !m.foe.gone && (m.foeT -= dt) > 0 && hypot(m.foe.x - x, m.foe.z - z) < far ? m.foe : null);
+export const turnOn = (m, p, secs, rnd = Math.random) => { if (rnd() < 0.6) { m.foe = p; m.foeT = secs; m.foeR = 0; } };
+export const quarry = (m, x, z, dt, far) => (m.foe && !m.foe.down && !m.foe.gone && !m.foe.dead && (m.foeT -= dt) > 0 && hypot(m.foe.x - x, m.foe.z - z) < (m.foeR || far) ? m.foe : null);
 const top = (p) => Math.round(TAME[p.kind].hp * might(p));
 
 const NAMES = ['Ash', 'Bramble', 'Flint', 'Juno', 'Moss', 'Rook', 'Sable', 'Thistle', 'Wren', 'Ember', 'Koda', 'Nettle'];
