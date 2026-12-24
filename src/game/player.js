@@ -70,7 +70,7 @@ export function createPlayer() {
     discoveredAugs: { piercing: false, tattoo: false, implant: false, relic: false },
     discoveredEndgame: { starship: false, planar: false },
     discoveredForges: [],
-    places: [], // harbours and landmarks come upon (ids: world/places.js)
+    places: [], charted: [], // harbours and landmarks come upon (ids: world/places.js)
     cities: {}, // the capitals come upon, by people, and how far each has been taken (conquest.js)
     unlockedBuildMats: ['wood'],
     seenItems: ['hands'],
@@ -924,6 +924,8 @@ export function createPlayer() {
     return true;
   }
 
+  // seen through a glass: on the map, but no harbour to sail to until you have been there
+  function chartPlace(p) { if (state.places.includes(p.id) || state.charted.includes(p.id)) return false; state.charted.push(p.id); return true; }
   function discoverPlace(p) {
     if (state.places.includes(p.id)) return false;
     state.places.push(p.id);
@@ -1110,7 +1112,7 @@ export function createPlayer() {
       discoveredAugs: { ...state.discoveredAugs },
       discoveredEndgame: { ...state.discoveredEndgame },
       discoveredForges: state.discoveredForges.map((f) => ({ ...f })),
-      places: [...state.places],
+      places: [...state.places], charted: [...state.charted],
       cities: readWars(state.cities),
       beds: state.beds.map((p) => [...p]),
       ownedAugs: [...state.ownedAugs],
@@ -1167,6 +1169,7 @@ export function createPlayer() {
       state.discoveredEndgame.starship = !!data.discoveredEndgame.starship;
       state.discoveredEndgame.planar = !!data.discoveredEndgame.planar;
     }
+    if (Array.isArray(data.charted)) state.charted = [...new Set(data.charted.filter((id) => typeof id === 'string' && placeById(id)))];
     if (Array.isArray(data.places)) state.places = [...new Set(data.places.filter((id) => typeof id === 'string' && placeById(id)))];
     if (Array.isArray(data.discoveredForges)) {
       const at = new Map(getDungeonSites().map((s) => [s.siteId, s])); // some have been moved since, off the sea bed
@@ -1322,7 +1325,7 @@ export function createPlayer() {
     setStations: (fn) => { stationsHere = fn; },
     craftWorkbench,
     craftAtSanctum,
-    discoverForge, discoverPlace,
+    discoverForge, discoverPlace, chartPlace,
     craftAugment,
     equipAugment,
     isAugSlotDiscovered,

@@ -21,7 +21,7 @@ export const touchWords = (t) => t.replace('Press [T]', 'Tap Material').replace(
   .replace(/( · |^)[EJ] \/ Esc to close/, '').replace('Press X', 'Tap Let Go').replace(/\bclick\b/g, 'tap Use');
 
 // What going on using holds good for: a swing or a shot, but not a bucket, a meal or a wall
-export const goesOn = (def) => ['tool', 'gun', 'laser', 'wand', 'mana'].includes(def?.kind) && def.wclass !== 'bucket';
+export const goesOn = (def) => ['tool', 'gun', 'laser', 'wand', 'mana'].includes(def?.kind) && def.wclass !== 'bucket' && def.wclass !== 'glass';
 
 // Throwing things out of the pack by finger: turn it on, then tap a thing twice. A stack goes all at once and does not come back
 export function createBin() {

@@ -118,7 +118,7 @@ describe('Item, recipe, building, and drop reference integrity', () => {
     assert.equal(at({ type: 'campfire' }), 'hand,fire'); assert.equal(at({ type: 'campfire', out: true }), 'hand');
     assert.equal(at({ type: 'workbench' }), 'hand,bench'); assert.equal(at({ type: 'campfire', x: 20 }), 'hand');
     // from bare hands, the fire and the bench can both be built, and then everything they make
-    const got = new Set(['frond', 'stone', 'fiber', 'feather', 'raw_meat', 'hide', 'sinew', 'bone', 'antler', 'berries', 'raw_fish', 'raw_crab', 'raw_lobster', 'raw_octopus', 'raw_cuttlefish', 'coconut', 'papaya', 'latex', 'shell_whelk']), up = new Set(['hand']);
+    const got = new Set(['frond', 'stone', 'fiber', 'feather', 'raw_meat', 'hide', 'sinew', 'bone', 'antler', 'berries', 'raw_fish', 'raw_crab', 'raw_lobster', 'raw_octopus', 'raw_cuttlefish', 'coconut', 'papaya', 'latex', 'shell_whelk', 'shell_moon']), up = new Set(['hand']);
     const can = (cost) => Object.keys(cost).every((id) => got.has(id));
     for (let i = 0; i < 12; i++) {
       for (const r of RECIPES) if (up.has(r.at || 'hand') && can(r.cost)) got.add(r.out);
@@ -3227,5 +3227,25 @@ describe('Shields in the hand', async () => {
     const table = src.slice(src.indexOf('const VM_SHIELD'), src.indexOf('function vmConfig')); for (const id of Object.keys(SHIELDS)) assert.ok(table.includes(`${id}: {`), id);
     const parts = [...table.matchAll(/part: '(\w+)'/g)].map((m) => m[1]); assert.equal(parts.length, 6);
     for (const p of parts) { assert.ok(VM_PARTS.includes(p), p); const { p: P, i: I } = meshViewmodel(p); let vol = 0; for (let k = 0; k < I.length; k += 3) { const [a, b, c] = [0, 1, 2].map((q) => P.slice(I[k + q] * 3, I[k + q] * 3 + 3)); vol += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]); } assert.ok(Number.isFinite(vol) && vol > 0, `${p} ${vol}`); }
+  });
+});
+
+describe('Glasses to see far with', async () => {
+  const { GLASSES, clearness, landClear, lookedAt } = await import('../src/game/sight.js'), { ITEMS } = await import('../src/game/items.js'), { placesNear } = await import('../src/world/places.js');
+  const eye = { x: 0, y: 10, z: 0, yaw: 0, pitch: 0 }, thing = (o) => ({ x: 0, y: 5, z: -500, r: 5, h: 20, far: 1000, ...o }); // yaw 0 looks north, toward -z
+  it('are things to carry, that do no harm, and the northern one is the better', () => {
+    for (const id of Object.keys(GLASSES)) assert.ok(ITEMS[id]?.wclass === 'glass' && !ITEMS[id].huntDmg && !goesOn(ITEMS[id]), id); assert.ok(GLASSES.spyglass.zoom > GLASSES.looking_tube.zoom && GLASSES.spyglass.places > GLASSES.looking_tube.places);
+  });
+  it('tell what is in the middle, within reach, whichever way you face', () => {
+    const a = thing({ n: 1 }), b = thing({ n: 2, x: 200 }), far = thing({ n: 3, z: -2000 }); assert.equal(lookedAt([b, a, far], eye, 0.04).thing.n, 1); assert.equal(lookedAt([far], eye, 0.04), null); assert.equal(lookedAt([b], eye, 0.04), null);
+    assert.equal(lookedAt([thing({ x: 500, z: 0 })], { ...eye, yaw: Math.PI / 2 - 4 * Math.PI }, 0.04)?.d, 500); assert.equal(lookedAt([a], { ...eye, pitch: 0.5 }, 0.04), null); assert.equal(lookedAt([a, thing({ n: 4, x: 8 })], eye, 0.04, (t) => t.n === 4).thing.n, 4);
+  });
+  it('see less in fog, rain and the dark, and not through hills', () => {
+    const c = clearness({}, 1); assert.equal(c, 1); assert.ok(clearness({ fog: 1 }, 1) < 0.2 && clearness({ rain: 1 }, 1) < 0.6 && clearness({}, 0) < 0.6);
+    const hill = (x, z) => (Math.abs(z + 250) < 30 ? 40 : 0); assert.ok(!landClear(hill, eye, 0, 20, -500)); assert.ok(landClear(hill, eye, 0, 20, -200)); assert.ok(landClear(hill, eye, 0, 200, -500)); assert.ok(landClear(() => 0, eye, 0, 20, -3000));
+  });
+  it('mark places on the map, which is not the same as having been there, and that is kept', () => {
+    const p = createPlayer(), h = placesNear(5000, 0, 6000).find((q) => q.type === 'harbor'); assert.ok(h); assert.ok(p.chartPlace(h)); assert.ok(!p.chartPlace(h)); assert.ok(!p.state.places.includes(h.id));
+    const q = createPlayer(); q.loadState(JSON.parse(JSON.stringify(p.exportState()))); assert.deepEqual(q.state.charted, [h.id]); assert.ok(q.discoverPlace(h)); assert.ok(!q.chartPlace(h));
   });
 });

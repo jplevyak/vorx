@@ -100,6 +100,8 @@ export const ITEMS = {
   staff_heartwood_prism:{ id: 'staff_heartwood_prism',name: 'Heartwood Prism Staff',   icon: '🌿', kind: 'mana',  wclass: 'staff', dmgType: 'holy', projSpd: 62, atkSpeed: 0.44, staCost: 0, mpCost: 13, tier: 2, axis: 'magic', load: 4.0, maxStack: 1, twoHanded: true,  range: 52, treeDmg: 16, rockDmg: 24, crystalDmg: 100, huntDmg: 60, spellDmg: 46, pellets: 3, spread: 0.08, siphonHp: 6, boltMat: 17, lightR: 24, desc: 'East R2 2H prism staff (3×46 Holy fan · +6 HP/hit · 13 MP). Crafted at Heartwood Seed-Table.' },
   staff_worldroot_crown:{ id: 'staff_worldroot_crown',name: 'World-Root Crown Staff',  icon: '🌳', kind: 'mana',  wclass: 'staff', dmgType: 'holy', projSpd: 58, atkSpeed: 0.48, staCost: 0, mpCost: 15, tier: 4, axis: 'magic', load: 5.0, maxStack: 1, twoHanded: true,  range: 62, treeDmg: 24, rockDmg: 32, crystalDmg: 140, huntDmg: 88, spellDmg: 148, splash: 5.0, siphonHp: 12, boltMat: 17, lightR: 32, desc: 'East Capital 2H staff (148 Holy · 5 m Verdant Nova · +12 HP/hit). Crafted at World-Root Crown Well.' },
   bucket:         { id: 'bucket',         name: 'Wooden Bucket',         icon: '🪣', kind: 'tool',  wclass: 'bucket',   dmgType: 'blunt',  atkSpeed: 0.50, staCost: 4,  axis: 'neutral', load: 0, maxStack: 1, treeDmg: 0, rockDmg: 0, crystalDmg: 0, huntDmg: 0, desc: 'Fill it at the water, then throw: four good splashes to put out fires.' },
+  looking_tube:   { id: 'looking_tube',   name: "Beachcomber's Looking Tube", icon: '🔎', kind: 'tool', wclass: 'glass', dmgType: 'blunt', atkSpeed: 0.30, staCost: 0, axis: 'neutral', load: 0, maxStack: 1, treeDmg: 0, rockDmg: 0, crystalDmg: 0, huntDmg: 0, desc: 'Lenses of clear pine resin set in moon shells. Use it to look 3 times nearer, and again to put it down. Names what you see, and marks landmarks on your map.' },
+  spyglass:       { id: 'spyglass',       name: 'Dominion Brass Spyglass', icon: '🔭', kind: 'tool', wclass: 'glass', dmgType: 'blunt', atkSpeed: 0.30, staCost: 0, axis: 'tech', load: 0.5, maxStack: 1, treeDmg: 0, rockDmg: 0, crystalDmg: 0, huntDmg: 0, desc: 'A northern gunner\'s glass, ground from slag. Use it to look 6 times nearer, and again to put it down. On a clear day it makes out a landmark 3 km off, and marks it on your map.' },
   torch:          { id: 'torch',          name: 'Torch',                 icon: '🔥', kind: 'tool',  wclass: 'torch',    dmgType: 'blunt',  atkSpeed: 0.30, staCost: 5,  axis: 'neutral', load: 0, maxStack: 1, treeDmg: 10, rockDmg: 8, crystalDmg: 10, huntDmg: 16, reach: 2.8, desc: 'Emits warm flickering firelight above water.' },
 
   frond:          { id: 'frond',          name: 'Palm Frond',            icon: '🌴', kind: 'mat',  axis: 'neutral', load: 0, maxStack: 99, desc: 'Fallen palm frond. Combine with Stone for a Crude Axe, or weave into a Crude Bag.' },
@@ -369,6 +371,7 @@ export const RECIPES = [
   { id: 'r_torch_tar', out: 'torch', count: 1, cost: { wood: 2, fiber: 1, tar: 1 }, desc: 'Tar torch for night light' },
   { id: 'r_torch', out: 'torch', count: 1, cost: { wood: 2, fiber: 1, resin: 2 }, desc: 'Pine-resin torch for night light' },
   { id: 'r_canoe', out: 'canoe', count: 1, cost: { wood: 8, hide: 2, resin: 2 }, desc: 'A boat you can carry, for lakes and streams' },
+  { id: 'r_looking_tube', out: 'looking_tube', count: 1, cost: { wood: 2, shell_moon: 2, resin: 3, fiber: 2 }, desc: 'Look 3× nearer; names and marks landmarks' },
   { id: 'r_bucket', out: 'bucket', count: 1, cost: { wood: 3, fiber: 2 }, desc: 'Carries water to put out fires' },
   { id: 'r_cook_meat', at: 'fire', out: 'cooked_meat', count: 1, cost: { raw_meat: 1 }, desc: '+45 HP, +50 STA · +10 Max HP (4m)' },
   { id: 'r_cook_fish', at: 'fire', out: 'cooked_fish', count: 1, cost: { raw_fish: 1 }, desc: '+40 HP, +55 STA · +10 Max HP (4m)' },
@@ -405,6 +408,7 @@ export const RECIPES = [
 ];
 
 export const WORKBENCH_RECIPES = [
+  { id: 'wb_spyglass', out: 'spyglass', count: 1, cost: { slag_lens: 1, copper_ingot: 5, steel_plate: 1 }, desc: '⚙ Look 6× nearer; makes out landmarks 3 km off' },
   { id: 'wb_bow', out: 'hunter_bow', count: 1, cost: { wood: 3, sinew: 2, bone: 2 }, desc: 'Ring 1 fast 2H hunting bow (46 + Arrow dmg)' },
   { id: 'wb_crossbow', out: 'heavy_crossbow', count: 1, cost: { iron_fitting: 3, board: 2, sinew: 2 }, desc: 'Ring 2 heavy 2H crossbow (96 + Bolt dmg)' },
   // Basic Ring 1–2 Arrows, Crossbow Bolts & Tech Ammo (High-tier Magic Wands/Staves & Ring 2–3 Tech Firearms require Fixed Sanctum Forges!)

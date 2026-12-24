@@ -1294,6 +1294,7 @@ export const VM_PARTS = [
   'sword_hilt', 'sword_blade', 'shortsword_blade', 'mace_head', 'spear_head',
   'staff_head', 'wand_shaft', 'wand_gem', 'torch_head', 'bucket', 'bucket_water', 'gun_body', 'bow_body', 'crossbow_body', 'sling',
   'buckler_board', 'buckler_iron', 'kite_plate', 'kite_back', 'aegis_frame', 'aegis_field',
+  'tube_wood', 'tube_shell', 'spy_brass', 'spy_leather',
 ];
 // shields: held by the grip at the origin, the front toward -Z. Where the edge is, all the way round
 const ROUND = (a) => [cos(a) * 0.17, sin(a) * 0.17], HEXA = (a) => { const s = TAU / 6, r = 0.165 * cos(s / 2) / cos(((a % s) + s) % s - s / 2); return [cos(a) * r, sin(a) * r]; };
@@ -1330,6 +1331,12 @@ export function meshViewmodel(kind) {
   } else if (kind === 'aegis_frame') { plate(HEXA, 36, 0.02, 0.022, 0.004, 0.92, 1.04, 0.1); plate(HEXA, 36, 0.02, 0.016, 0.002, 0.86, 0.92, 0.97); plate(HEXA, 36, 0.02, 0.016, -0.004, 0.02, 0.26, 0.1); for (let k = 0; k < 3; k++) { const a = k * TAU / 3 + TAU / 4; m.tube([[cos(a) * 0.035, sin(a) * 0.035, -0.022], [cos(a) * 0.145, sin(a) * 0.145, -0.008]], () => 0.007, 6, true, () => 0.1); } grip(0.07, 0.03, 0.3);
   } else if (kind === 'aegis_field') plate(HEXA, 36, 0.02, 0.004, -0.004, 0, 0.9, -0.38);
   if (['buckler', 'kite', 'aegis'].includes(kind.split('_')[0])) return m.outward();
+  // a glass, held by the middle and pointing up along the hand
+  const pipe = (y0, y1, r0, r1, ao) => m.tube([[0, y0, 0], [0, (y0 + y1) / 2, 0], [0, y1, 0]], (k) => r0 + (r1 - r0) * k / 2, 16, true, () => ao);
+  if (kind === 'tube_wood') { pipe(-0.13, 0.17, 0.030, 0.036, 0.1); return m.outward(); }
+  if (kind === 'tube_shell') { pipe(-0.16, -0.12, 0.024, 0.036, 0.5); pipe(0.16, 0.20, 0.044, 0.050, 0.5); pipe(-0.01, 0.012, 0.037, 0.037, 0.5); return m.outward(); }
+  if (kind === 'spy_brass') { pipe(-0.20, -0.17, 0.028, 0.024, 0.5); pipe(-0.17, -0.06, 0.020, 0.020, 0.5); pipe(-0.07, -0.05, 0.029, 0.029, 0.5); pipe(0.02, 0.04, 0.036, 0.036, 0.5); pipe(0.20, 0.25, 0.037, 0.045, 0.5); return m.outward(); }
+  if (kind === 'spy_leather') { pipe(-0.05, 0.03, 0.026, 0.026, 0.12); pipe(0.03, 0.21, 0.033, 0.035, 0.12); return m.outward(); }
   if (kind === 'haft') {
     // Tapered wooden handle (ao = 0.08 for natural timber grain on mat 15)
     m.tube([[0, -0.16, 0], [0, 0.04, 0], [0, 0.24, 0], [0, 0.34, 0]], (k) => [0.022, 0.018, 0.020, 0.022][k], 8, true, () => 0.08);

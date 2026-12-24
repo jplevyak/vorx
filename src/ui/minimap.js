@@ -314,11 +314,11 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
         bg.fillStyle = col; bg.fillText(txt, sx, sy);
       }
     }
-    for (const id of st.places || []) {
-      const p = placeById(id); if (!p) continue;
+    for (const id of [...(st.places || []), ...(st.charted || []).filter((q) => !st.places?.includes(q))]) {
+      const p = placeById(id), been = st.places?.includes(id); if (!p) continue;
       const sx = c + (p.x - px) * s, sy = c + (p.z - pz) * s; if (sx < 14 || sx > S - 14 || sy < 14 || sy > S - 14) continue;
       bg.fillStyle = '#031520d0'; bg.beginPath(); bg.arc(sx, sy, 8 * dp, 0, TAU); bg.fill();
-      bg.fillStyle = p.type === 'harbor' ? '#ffd58a' : '#e8fbff'; bg.fillText(p.type === 'harbor' ? '⚓' : p.type === 'isles' ? '◆' : '▲', sx, sy);
+      bg.fillStyle = !been ? '#8fb3bf' : p.type === 'harbor' ? '#ffd58a' : '#e8fbff'; bg.fillText(p.type === 'harbor' ? '⚓' : p.type === 'isles' ? '◆' : '▲', sx, sy);
       if (BMR < 5000) { bg.fillStyle = '#031520cc'; bg.fillRect(sx - 56 * dp, sy + 9 * dp, 112 * dp, 14 * dp); bg.fillStyle = '#e8fbff'; bg.fillText(p.name, sx, sy + 16 * dp); }
     }
     for (const q of st.cities || []) {

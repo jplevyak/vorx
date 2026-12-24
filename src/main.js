@@ -87,6 +87,7 @@ import { breedOf } from './game/breeds.js';
 import { SWARMS as MOBBERS } from './game/swarm.js';
 import { GUARD, SHAKE, coverOf, createDodge, createGuard, reel, shake, weightOf } from './game/guard.js';
 import { AUGMENTS } from './game/augments.js';
+import { GLASSES, PACE, clearness, landClear, lookedAt } from './game/sight.js';
 import { PACK, createPacks } from './game/packs.js';
 import { FAIR, NEAR as BRAWL, apart, maul, quarrel, spoils, yourShare } from './game/rivals.js';
 import { FOOD, MAX_PETS, TAME, canTame, createPets, hunting, posePet, quarry, turnOn, fairGame } from './game/pets.js';
@@ -1599,6 +1600,8 @@ async function boot() {
       const shaftMat = id.includes('abyssal') || id.includes('obsidian') ? 16 : id === 'arcane_conduit' || id.includes('worldroot') ? 17 : 15;
       return { parts: [{ part: 'haft', mat: shaftMat, seed: 0.42 }, { part: 'staff_head', mat: gemMat, seed: id === 'arcane_conduit' || isHrt ? 0.88 : 0.42 }], style: 'recoil', scale: def?.tier >= 3 ? 0.60 : 0.54, off: [0.23, -0.22, -0.37], rot: [-0.18, 0.16, 0.06] };
     }
+    if (id === 'looking_tube') return { parts: [{ part: 'tube_wood', mat: 15, seed: 0.42 }, { part: 'tube_shell', mat: 16, seed: 0.88 }], style: 'recoil', scale: 0.8, off: [0.22, -0.20, -0.42], rot: [-0.75, 0.25, 0.10] };
+    if (id === 'spyglass') return { parts: [{ part: 'spy_brass', mat: 18, seed: 0.42 }, { part: 'spy_leather', mat: 15, seed: 0.42 }], style: 'recoil', scale: 0.8, off: [0.22, -0.20, -0.42], rot: [-0.75, 0.25, 0.10] };
     if (wc === 'bucket') return { parts: [{ part: 'bucket', mat: 15, seed: 0.42 }, ...(player.state.water ? [{ part: 'bucket_water', mat: 23, seed: 0.42 }] : [])], style: 'chop', scale: 0.80, off: [0.25, -0.12, -0.50], rot: [0.12, 0.5, 0] };
     if (wc === 'torch') return { parts: [{ part: 'haft', mat: 15, seed: 0.42 }, { part: 'torch_head', mat: 16, seed: 0.50 }], style: 'chop', scale: 0.52, off: [0.24, -0.22, -0.36], rot: [-0.20, 0.12, 0.08] };
     if (wc === 'sling') return { parts: [{ part: 'sling', mat: 6, seed: 0.42 }], style: 'slash', scale: 0.40, off: [0.19, -0.075, -0.42], rot: [-0.10, 0.30, 0.10] };
@@ -2591,7 +2594,8 @@ async function boot() {
   }
 
   // ---------------------------------------------------------------- render pass
-  const TANH = 0.6, NEAR = 0.1, EXPO = 0.62, EXPO_A = 0.27, RAYS = 0.54;
+  const TANH = 0.6; let viewT = TANH; // half of what is seen up and down, as a slope; less through a glass
+  const NEAR = 0.1, EXPO = 0.62, EXPO_A = 0.27, RAYS = 0.54;
   const submitList = [null];
   const rowOrd = new Uint8Array(CELLS);
 
@@ -2631,7 +2635,7 @@ async function boot() {
   function drawCells(r, ch, start, lo, hi, mar, indexed, verts, minD, maxD) {
     const cx = F[CX], cy = F[CY], cz = F[CZ], fx = F[FX], fy = F[FY], fz = F[FZ], rx = F[RX], rz = F[RZ], ux = F[UX], uy = F[UY], uz = F[UZ];
     const ox = ch.ci * CHK, oz = ch.cj * CHK, ds = indexed === 1 ? 1 : det * det;
-    const tx = TANH * W / H, hw = CELLW * 0.5, ex = hw + mar, min2 = minD * minD * ds, max2 = maxD * maxD * ds;
+    const tx = viewT * W / H, hw = CELLW * 0.5, ex = hw + mar, min2 = minD * minD * ds, max2 = maxD * maxD * ds;
     {
       let cr = floor((cz - oz) / CELLW) | 0;
       cr = cr < 0 ? 0 : cr > CELLS - 1 ? CELLS - 1 : cr;
@@ -2651,7 +2655,7 @@ async function boot() {
             if (h2 < max2 && h2 >= min2) {
               const lim = px * fx + py * fy + pz * fz + ex * abs(fx) + ey * abs(fy) + ex * abs(fz);
               if (lim >= 0 && abs(px * rx + pz * rz) - ex * (abs(rx) + abs(rz)) <= lim * tx) {
-                v = abs(px * ux + py * uy + pz * uz) - ex * (abs(ux) + abs(uz)) - ey * abs(uy) <= lim * TANH;
+                v = abs(px * ux + py * uy + pz * uz) - ex * (abs(ux) + abs(uz)) - ey * abs(uy) <= lim * viewT;
               }
             }
           }
@@ -2672,7 +2676,7 @@ async function boot() {
 
   // grass: each visible cell draws only as many blades per clump as survive at its nearest point
   function drawGrass(r, c) {
-    const G = c.grass, gd = sqrt(det), hw = GCELLW / 2, ex = hw + 0.8, tx = TANH * W / H;
+    const G = c.grass, gd = sqrt(det), hw = GCELLW / 2, ex = hw + 0.8, tx = viewT * W / H;
     if (!G.n) return;
     const fx = F[FX], fy = F[FY], fz = F[FZ], rx = F[RX], rz = F[RZ], ux = F[UX], uy = F[UY], uz = F[UZ];
     let bound = false;
@@ -2685,7 +2689,7 @@ async function boot() {
       if (!blades) continue;
       const lim = px * fx + py * fy + pz * fz + ex * (abs(fx) + abs(fz)) + ey * abs(fy);
       if (lim < 0 || abs(px * rx + pz * rz) - ex * (abs(rx) + abs(rz)) > lim * tx) continue;
-      if (abs(px * ux + py * uy + pz * uz) - ex * (abs(ux) + abs(uz)) - ey * abs(uy) > lim * TANH) continue;
+      if (abs(px * ux + py * uy + pz * uz) - ex * (abs(ux) + abs(uz)) - ey * abs(uy) > lim * viewT) continue;
       if (!bound) { r.setVertexBuffer(0, G.buf); bound = true; }
       const L = grassIdx.lods[d < 12 * gd ? 0 : d < 30 * gd ? 1 : 2];
       r.drawIndexed(L.per * blades, n, L.first, 0, G.start[i]);
@@ -2702,14 +2706,14 @@ async function boot() {
     const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
     F[FX] = fx; F[FY] = fy; F[FZ] = fz; F[RX] = rx; F[RZ] = rz; F[UX] = ux; F[UY] = uy; F[UZ] = uz;
 
-    const asp = W / H, sx = 1 / (TANH * asp), sy = 1 / TANH, m = UB;
+    const asp = W / H, sx = 1 / (viewT * asp), sy = 1 / viewT, m = UB;
     m[0] = rx * sx; m[4] = 0; m[8] = rz * sx; m[12] = -(rx * cx + rz * cz) * sx;
     m[1] = ux * sy; m[5] = uy * sy; m[9] = uz * sy; m[13] = -(ux * cx + uy * cy + uz * cz) * sy;
     m[2] = 0; m[6] = 0; m[10] = 0; m[14] = NEAR;
     m[3] = fx; m[7] = fy; m[11] = fz; m[15] = -(fx * cx + fy * cy + fz * cz);
     m[32] = cx; m[33] = cy; m[34] = cz; m[35] = F[TIME];
-    m[36] = rx; m[37] = 0; m[38] = rz; m[39] = TANH * asp;
-    m[40] = ux; m[41] = uy; m[42] = uz; m[43] = TANH;
+    m[36] = rx; m[37] = 0; m[38] = rz; m[39] = viewT * asp;
+    m[40] = ux; m[41] = uy; m[42] = uz; m[43] = viewT;
     m[44] = fx; m[45] = fy; m[46] = fz; m[47] = NEAR;
     m[51] = zoneP(cx, cz);
     let ek = (-cy - 8) / 26; ek = ek < 0 ? 0 : ek > 1 ? 1 : ek;
@@ -2735,7 +2739,7 @@ async function boot() {
     WT[0] = F[TIME]; Q.writeBuffer(uboW, 0, WT);
 
     vis.length = 0;
-    const fTx = TANH * asp;
+    const fTx = viewT * asp;
     const cEx = CHK * 0.5 + 18, cEy = 80;
     const cFLim = cEx * (abs(fx) + abs(fz)) + cEy * abs(fy);
     const cRLim = cEx * (abs(rx) + abs(rz));
@@ -2747,14 +2751,14 @@ async function boot() {
       if (d2 >= 205 * 205) continue;
       const pcy = 15 - cy;
       const lim = pcx * fx + pcy * fy + pcz * fz + cFLim;
-      if (lim < 0 || abs(pcx * rx + pcz * rz) - cRLim > lim * fTx || abs(pcx * ux + pcy * uy + pcz * uz) - cULim > lim * TANH) continue;
+      if (lim < 0 || abs(pcx * rx + pcz * rz) - cRLim > lim * fTx || abs(pcx * ux + pcy * uy + pcz * uz) - cULim > lim * viewT) continue;
       c.dist = d2;
       vis.push(c);
     }
     vis.sort((a, b) => a.dist - b.dist);
 
     framePlaces();
-    cityDraw.frame({ x: cx, y: cy, z: cz, sees: sphereSeen(cx, cy, cz, [fx, fy, fz], [rx, 0, rz], [ux, uy, uz], fTx, TANH) }, clamp(F[TIME] - cityT, 0, 0.1), (c, id) => gatesOf(c)(id), cityLook, partYaw, hereCity?.civ === 'south' ? (flash ? [...beamParts, ...flash.parts] : beamParts) : []); cityT = F[TIME];
+    cityDraw.frame({ x: cx, y: cy, z: cz, sees: sphereSeen(cx, cy, cz, [fx, fy, fz], [rx, 0, rz], [ux, uy, uz], fTx, viewT) }, clamp(F[TIME] - cityT, 0, 0.1), (c, id) => gatesOf(c)(id), cityLook, partYaw, hereCity?.civ === 'south' ? (flash ? [...beamParts, ...flash.parts] : beamParts) : []); cityT = F[TIME];
     const e = device.createCommandEncoder();
     updateShadow(e, blocking ? 1e9 : 3); patchShadows(e);
     let tsSlot = null;
@@ -2769,7 +2773,7 @@ async function boot() {
     raining = frameRain(e, wdt); striking = frameStorm(wdt); frameSound(wdt); frameEars(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameCritters(wdt); frameFlotsam();
     Q.writeBuffer(ubo, 0, UB); frameCarcasses(wdt);
 
-    flora.gather(vis.filter((c) => c.dist < 110 * 110), { x: cx, y: cy, z: cz, f: [fx, fy, fz], r: [rx, 0, rz], u: [ux, uy, uz], tx: TANH * asp, ty: TANH, det });
+    flora.gather(vis.filter((c) => c.dist < 110 * 110), { x: cx, y: cy, z: cz, f: [fx, fy, fz], r: [rx, 0, rz], u: [ux, uy, uz], tx: viewT * asp, ty: viewT, det });
     if (flora.n) Q.writeBuffer(floraBuf, 0, flora.data, 0, flora.n * 12);
     r = e.beginRenderPass(passScene);
     r.setBindGroup(0, bg0[act]);
@@ -3353,7 +3357,7 @@ async function boot() {
 
   // ---------------------------------------------------------------- biome minimap, world map & wind gauge (src/ui/minimap.js)
   mapHud = createMapHud({
-    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, discoveredForges: player.state.discoveredForges, places: player.state.places, cities: Object.keys(player.state.cities).map(cityOf).filter(Boolean) }),
+    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, discoveredForges: player.state.discoveredForges, places: player.state.places, charted: player.state.charted, cities: Object.keys(player.state.cities).map(cityOf).filter(Boolean) }),
     fogVis,
     sky: { at: (x, z, out) => weather.at(x, z, out), forecast: (times) => weather.forecast(F[CX], F[CY], F[CZ], times), day: DAY_LEN },
     onMoveReveal: (px, pz) => {
@@ -3515,7 +3519,7 @@ async function boot() {
       }
     }
     aimTarget = best;
-    hudUI.setTarget(best ? best.node : soilTarget());
+    hudUI.setTarget(glassUp ? null : best ? best.node : soilTarget());
   }
 
   function uploadBeltItems(items) {
@@ -3942,6 +3946,29 @@ async function boot() {
   }
 
   // a stone or a log in the hand is no tool: it does what the bare hand would
+  // ---- looking through a glass (sight.js)
+  let glassUp = null, glassOf = null, glassT = 0, glassSaid = '', zoomed = 1, glassHp = 0; const glassEl = $('glass'), glassTag = $('glass-tag');
+  function setGlass(id) { if (glassUp === id) return; glassUp = id; glassOf = null; glassT = 0; glassHp = player.state.health; if (!id) glassTag.textContent = glassSaid = ''; playSfx('glint', 0.4); }
+  function chartSeen() {
+    const p = glassOf?.thing.place; if (!p) { player.setStatus('Nothing here to mark', 1.2); return; }
+    if (!player.chartPlace(p)) { player.setStatus(`${p.name} is on your map already`, 1.4); return; }
+    revealFogAt(p.x, p.z, 160); mapHud?.markDirty?.(); scheduleSave(); playSfx('build', 0.7); glassT = 0; player.showLoot(`🗺️ ${p.name} marked on your map${p.type === 'harbor' ? '. Go there to be able to sail to it' : ''}`, 3);
+  }
+  function frameGlass(dt) {
+    if (glassUp && (player.getSelectedDef()?.id !== glassUp || menu || invOpen || machOpen || dead || drivingTank || player.state.health < glassHp - 0.5 || (ks && (kf || kb || kl || kr)))) setGlass(null); // a blow, or a run, and it is down
+    if (glassUp) glassHp = player.state.health;
+    const G = GLASSES[glassUp], want = G ? G.zoom : 1; zoomed *= (want / zoomed) ** (1 - exp(-dt * 14)); if (abs(zoomed - want) < 0.01) zoomed = want; viewT = TANH / zoomed;
+    glassEl.hidden = !G || zoomed < 1 + (want - 1) * 0.5; if (!G || (glassT -= dt) > 0) return; glassT = 0.15;
+    const eye = { x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], pitch: F[PIT] }, k = clearness(weather.here, UB[63]), list = [];
+    for (const p of seenPlaces) list.push({ x: p.x, y: p.y, z: p.z, r: p.type === 'landmark' ? 16 : 10, h: p.type === 'landmark' ? 90 : 12, far: G.places * k, name: p.name, place: p });
+    for (const c of citiesNear(F[CX], F[CZ], G.places * k)) list.push({ x: c.x, y: c.y, z: c.z, r: CITY_HALF, h: 50, far: G.places * k, name: c.name });
+    for (const m of dynMobs) if (!m.dead && !m.hidden && !(m.sunk > 0.5)) list.push({ x: m.x, y: m.y, z: m.z, r: m.r, h: m.h, far: G.beasts * k, name: m.name, near: 2 });
+    for (const c of chunks.values()) for (const f of c.fauna || []) if (!f.dead && !unseen(f) && hypot(f.ax - F[CX], f.az - F[CZ]) < G.beasts * k + 40) { const p = faunaPos(f, F[TIME]); list.push({ x: p[0], y: p[1] - 0.5, z: p[2], r: 0.6, h: 1.2, far: G.beasts * k, name: f.name, near: 2 }); }
+    glassOf = lookedAt(list, eye, 0.24 / G.zoom, /* half way out to the rim */ (t, d) => landClear(landH, eye, t.x, t.y + (t.h || 1) * 0.85, t.z, t.near || (t.r + 4)) && (d > 300 || !between(buildings, eye.x, eye.y, eye.z, t.x, t.y + 0.8, t.z)));
+    const p = glassOf?.thing.place, on = p && (player.state.places.includes(p.id) || player.state.charted.includes(p.id));
+    const said = glassOf ? `${glassOf.thing.name} · ${glassOf.d < 1000 ? `${round(glassOf.d)} m` : `${(glassOf.d / 1000).toFixed(1)} km`}${p ? (on ? ' · on your map' : mob ? '' : ' · E: mark it') : ''}` : k < 0.5 ? (weather.here.fog > 0.4 ? 'Too thick to see far' : weather.here.rain > 0.3 ? 'The rain hides what is far' : '') : '';
+    if (said !== glassSaid) glassTag.textContent = glassSaid = said;
+  }
   const inHand = (def) => (def && !def.wclass && !['food', 'oil', 'coat', 'boat', 'build'].includes(def.kind) ? ITEMS.hands : def);
   // One shot from a turret, a drone or an imp at x, y, z: at an enemy that is attacking or raiding, else at a predator on the hunt, within `far` m and with
   // nothing solid between. It starts `clear` m out, past whatever fires it; b: the rest of the bolt. Returns whether there was anything to fire at
@@ -3980,6 +4007,7 @@ async function boot() {
       return;
     }
     const def = inHand(player.getSelectedDef());
+    if (def.wclass === 'glass') { if (player.state.actionCooldown <= 0) { player.state.actionCooldown = 0.25; setGlass(glassUp ? null : def.id); } return; }
     if (def.id === 'bucket') { useBucket(def); hudUI.sync(); return; }
     if (def.kind === 'boat') { launchCanoe(); hudUI.sync(); return; }
     if (def.kind === 'build') {
@@ -4542,6 +4570,7 @@ async function boot() {
       case 'KeyD': kr = v; break;
       case 'KeyE':
         if (v && !e.repeat) {
+          if (glassUp) { chartSeen(); break; }
           if (!sailingRaft && !drivingTank && !invOpen && !machOpen && player.getSelectedDef()?.kind === 'build' && repairAimed()) { hudUI.sync(); break; }
           if (sailingRaft) {
             sailingRaft.sail = 0;
@@ -4831,6 +4860,7 @@ async function boot() {
     const nd = aimTarget?.node, list = [], riding = sailingRaft || drivingTank;
     if (!bmBox.hidden) list.push(['Equal', 'Zoom In'], ['Minus', 'Zoom Out'], ['KeyM', 'Close Map']);
     else if (beltStart) list.push(['Escape', 'Cancel']);
+    else if (glassUp) { if (glassOf?.thing.place) list.push(['KeyE', 'Mark']); }
     else if (riding) { if (sailingRaft) list.push(['KeyR', sailingRaft.type === 'canoe' ? 'Pick Up' : 'Sail']); }
     else if (nd?.building?.type === 'canoe') list.push(['KeyR', 'Pick Up']);
     else if (def?.kind === 'build') list.push(['Equal', 'Higher'], ['Minus', 'Lower'], ['KeyT', 'Material'], ['KeyR', 'Turn'], ['KeyG', { snap: 'Snap', grid: 'Grid', free: 'Free' }[buildMode]], ['KeyX', 'Remove']);
@@ -4871,7 +4901,7 @@ async function boot() {
 
     {
       const kq = 1 - exp(-dt * 30);
-      lkx += mdx * 0.0022; lky += mdy * 0.0022; mdx = 0; mdy = 0;
+      lkx += mdx * 0.0022 / zoomed; lky += mdy * 0.0022 / zoomed; mdx = 0; mdy = 0;
       const ax = lkx * kq, ay = lky * kq; lkx -= ax; lky -= ay; l2x += ax; l2y += ay;
       const dyw = l2x * kq, dpt = l2y * kq; l2x -= dyw; l2y -= dpt;
       let yaw = F[YAW] + dyw;
@@ -4879,14 +4909,14 @@ async function boot() {
       pitch = pitch < -1.55 ? -1.55 : pitch > 1.55 ? 1.55 : pitch;
 
       const wantFast = !!ks;
-      guard.step(dt, !!kg && !menu && !invOpen && !machOpen && !devOpen && !dead && !sailingRaft && !drivingTank && player.getSelectedDef()?.kind !== 'build', player.state.actionCooldown <= 0 && !dodge.on);
+      guard.step(dt, !!kg && !menu && !invOpen && !machOpen && !devOpen && !dead && !sailingRaft && !drivingTank && player.getSelectedDef()?.kind !== 'build', player.state.actionCooldown <= 0 && !dodge.on && !glassUp);
       if (guard.up) player.state.staminaDelay = max(player.state.staminaDelay, 0.15); body.classList.toggle('guard', guard.up);
       const fast = wantFast && !guard.up && player.canSprint();
       const mf = kf - kb;
       const mr = kr - kl;
       const moving = abs(mf) > 0.01 || abs(mr) > 0.01;
       const cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
-      dodge.step(dt);
+      dodge.step(dt); frameGlass(dt);
       if (kdodge) {
         kdodge = 0; const ok = !menu && !invOpen && !machOpen && !devOpen && !dead && !sailingRaft && !drivingTank && !dev.fly && !dev.noclip && heldT <= 0 && F[WALK] && F[CY] - EYE - F[GND] < 0.4, b = moving ? mf : -1, r = moving ? mr : 0;
         const cost = ok ? dodge.go(sy * b + cw * r, -cw * b + sy * r, player.state.augBonuses.dmgReduce || 0, player.state.stamina) : 0;
@@ -4896,7 +4926,7 @@ async function boot() {
       let vx, vy, vz, x, y, z;
       let gliding = false;
       const skb = player.state.skillBonuses;
-      const moveMult = (player.state.research.t4 ? 1.2 : 1.0) * (player.state.augBonuses.moveMult || 1) * (skb.moveMult || 1) * dev.speed * max(0.35, paceOf(player.state)) * (heldT > 0 ? 0.08 : 1) * (guard.up ? GUARD.pace : 1);
+      const moveMult = (player.state.research.t4 ? 1.2 : 1.0) * (player.state.augBonuses.moveMult || 1) * (skb.moveMult || 1) * dev.speed * max(0.35, paceOf(player.state)) * (heldT > 0 ? 0.08 : 1) * (guard.up ? GUARD.pace : 1) * (glassUp ? PACE : 1);
       weather.step(dt, F[CX], F[CZ]);
       UB[128] = (UB[128] + dt * (0.4 + 3.2 * weather.state.str)) % TAU;
       windAngle = weather.state.ang; windStr = weather.state.str; weather.putSea(sea);
@@ -5681,7 +5711,7 @@ async function boot() {
 
       // Update first-person held tool / weapon viewmodel AFTER camera & collision (zero 1-frame lag)
       vmDraw.length = 0; torchAt.on = false;
-      if (!menu && !drivingTank && !sailingRaft) {
+      if (!menu && !drivingTank && !sailingRaft && !glassUp) {
         const def = player.getSelectedDef();
         const hid = def?.id || 'hands';
         if (hid !== vmLastId) { vmLastId = hid; vmEquip = 1.0; vmSwing = 0; }
