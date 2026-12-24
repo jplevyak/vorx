@@ -3260,3 +3260,26 @@ describe('Enhancement Goggles', async () => {
     const m = at(0, -1, -20); assert.deepEqual([m.x, m.y], [500, 250]); assert.ok(at(5, -1, -20).x > 500 && at(0, 3, -20).y < 250 && at(0, -1, -10).h > m.h); assert.equal(at(0, 0, 20), null); assert.equal(at(50, 0, -20), null);
   });
 });
+
+describe('the Dew Scrying Dish', async () => {
+  const { DISH, chunksAbout, gathered, readVision, sightsOf } = await import('../src/game/dish.js');
+  it('looks at the land about it, the nearest first', () => {
+    const l = chunksAbout(1000, -500, DISH.life, 96), off = ([i, j]) => Math.hypot((i + 0.5) * 96 - 1000, (j + 0.5) * 96 + 500); assert.ok(l.length > 60 && l.length < 100); assert.equal(new Set(l.map(String)).size, l.length); assert.ok(l.every((c, k) => off(c) <= DISH.life && (!k || off(l[k - 1]) <= off(c))));
+  });
+  it('shows nests, prowlers, and herds and packs as one each, but nothing dead and no lone deer', () => {
+    const f = (kind, ax, o) => ({ id: kind + ax, kind, name: kind, ax, az: 0, ...o }), got = sightsOf({ nodes: [{ id: 'n', type: 'spawner', spawnerKind: 0, x: 1, z: 2 }, { id: 'd', type: 'spawner', spawnerKind: 0, dead: true }, { type: 'tree' }], solitarySpawns: [{ id: 's', mobId: Object.keys(MOB_DEFS)[0], x: 3, z: 4 }],
+      fauna: [f('deer', 0), f('deer', 10), f('turkey', 5), f('rabbit', 1), f('rabbit', 2), f('wolf', 0, { pack: 'p' }), f('wolf', 4, { pack: 'p', leader: true, name: 'Grey · leads the pack' }), f('leopard', 9, { dead: true })] });
+    assert.deepEqual(got.map((m) => [m.icon, m.n, m.foe]), [['💀', 1, true], ['⚠️', 1, true], ['🦌', 2, false], ['🐺', 2, true]]); assert.equal(got[2].x, 5); assert.equal(got[3].name, 'Grey');
+  });
+  it('puts what is alike and close together as one mark, the most dangerous first, and leaves what it was given alone', () => {
+    const l = [{ name: 'Deer', icon: '🦌', x: 0, z: 0, n: 3 }, { name: 'Deer', icon: '🦌', x: 40, z: 0, n: 2 }, { name: 'Deer', icon: '🦌', x: 400, z: 0, n: 2 }, { name: 'Moss Adder', icon: '⚠️', foe: true, x: 1, z: 0, n: 1 }], g = gathered(l);
+    assert.deepEqual(g.map((m) => [m.name, m.n]), [['Moss Adder', 1], ['Deer', 5], ['Deer', 2]]); assert.equal(l[0].n, 3);
+  });
+  it('can be built and poured with what there is, and is kept in a save', () => { for (const id of [...Object.keys(PIECE_MAP.scrying_dish.cost), ...Object.keys(DISH.cost)]) assert.ok(ITEMS[id], id); assert.deepEqual(readVision({ x: 1, z: 2, left: 9, marks: [] }), { x: 1, z: 2, left: 9 }); for (const v of [null, {}, { x: 1, z: 2, left: 0 }]) assert.equal(readVision(v), null); });
+  it('foresees the raid that then comes, and changes neither how often they come nor their rest', () => {
+    const base = Array.from({ length: 24 }, (_, i) => ({ id: `w${i}`, type: i % 3 ? 'wall' : 'foundation', x: (i % 4) * 3, y: 2, z: Math.floor(i / 4) * 3, rot: 0, matTier: 'wood', hp: 100 })), make = (saved, n = 11) => createRaids(saved, { landH: () => 5, cardinalAt: () => ({ ring: 1, dominant: 'north' }), rnd: () => (n = (n * 16807) % 2147483647) / 2147483647 });
+    const r = make({ rest: 0 }), plain = make({ rest: 0 }); let came = 0, other = 0;
+    for (let i = 0; i < 400; i++) { let o = r.foresee(base); assert.equal(r.foresee(base), o); const q = make(JSON.parse(JSON.stringify(r.export()))); assert.deepEqual(q.foresee(base), o); const p = r.dusk(base); assert.equal(p, o); if (p) { came++; r.over(); assert.equal(r.foresee(base), null); } if (plain.dusk(base)) { other++; plain.over(); } }
+    assert.equal(came, other); const s = make({ rest: 0 }); let o = null; while (!o) { o = s.foresee(base); if (!o) s.dusk(base); } assert.equal(s.dusk([]), null, 'the base is gone');
+  });
+});

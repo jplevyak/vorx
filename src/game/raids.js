@@ -89,8 +89,8 @@ export function report(r, way) {
 
 // saved: { rest, plan }. plan: { x, z, r, ring, force: [{ id, stars }], cap, broken, sx, sz, at }
 export function createRaids(saved, { landH, cardinalAt, rnd = Math.random }) {
-  const ok = saved?.plan && Array.isArray(saved.plan.force) && saved.plan.force.every((f) => MOB_DEFS[f?.id]) && [saved.plan.x, saved.plan.z, saved.plan.r, saved.plan.sx, saved.plan.sz].every(Number.isFinite);
-  const S = { rest: clamp(saved?.rest ?? 1, 0, REST), plan: ok ? { ...saved.plan } : null };
+  const read = (p) => (p && Array.isArray(p.force) && p.force.every((f) => MOB_DEFS[f?.id]) && [p.x, p.z, p.r, p.sx, p.sz].every(Number.isFinite) ? { ...p } : null);
+  const S = { rest: clamp(saved?.rest ?? 1, 0, REST), plan: read(saved?.plan), omen: saved?.omen === null ? null : read(saved?.omen) || undefined }; // omen: what has been foreseen of tonight
   const draw = (base) => {
     const at = cardinalAt(base.x, base.z); if (at.ring < 1) return null; // the home islands are left in peace
     const from = approach(base, landH, rnd); if (!from) return null;
@@ -100,22 +100,29 @@ export function createRaids(saved, { landH, cardinalAt, rnd = Math.random }) {
       stars: rollStars(rnd(), at.ring) }));
     return { x: base.x, z: base.z, r: base.r, ring: at.ring, force, cap: 2 + at.ring, broken: 0, sx: from[0], sz: from[1], at: 0.82 + rnd() * 0.14 };
   };
+  const roll = (buildings, sure) => {
+    const bases = findBases(buildings);
+    while (bases.length) {
+      const [base] = bases.splice(floor(rnd() * bases.length), 1);
+      if (sure || rnd() < min(0.4, 0.12 + base.n * 0.003)) { const p = draw(base); if (p) return p; }
+    }
+    return null;
+  };
   return {
     get plan() { return S.plan; },
+    // by day: what will come this evening, or null. Once foreseen, that is what happens
+    foresee(buildings) { if (S.plan || S.rest > 0) return S.plan; if (S.omen === undefined) S.omen = roll(buildings, false); return S.omen; },
     // evening comes: returns the raid planned, or null
     dusk(buildings, sure = false) {
       if (S.plan) return null;
       if (S.rest > 0 && !sure) { S.rest--; return null; }
-      const bases = findBases(buildings);
-      while (bases.length) {
-        const [base] = bases.splice(floor(rnd() * bases.length), 1);
-        if (sure || rnd() < min(0.4, 0.12 + base.n * 0.003)) { const p = draw(base); if (p) return (S.plan = p); }
-      }
-      return null;
+      const o = S.omen; S.omen = undefined;
+      if (o !== undefined && !sure) return (S.plan = o && findBases(buildings).some((b) => hypot(b.x - o.x, b.z - o.z) < b.r + o.r) ? o : null); // unless the base has been taken down since
+      return (S.plan = roll(buildings, sure));
     },
     due: (t, dawn) => !!S.plan && (t >= S.plan.at || t < dawn),
     over() { S.plan = null; S.rest = REST; },
-    export: () => ({ rest: S.rest, plan: S.plan && { ...S.plan } }),
+    export: () => ({ rest: S.rest, plan: S.plan && { ...S.plan }, omen: S.omen && { ...S.omen } }),
   };
 }
 export const crossed = (from, to, at) => (from <= to ? from < at && to >= at : from < at || to >= at); // whether the clock passed `at`; it wraps at 1

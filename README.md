@@ -24,6 +24,7 @@ npm run build      # single-file production bundle -> dist/index.html
 | `1–9` / Scroll | Select hotbar slot (`4` = Build Hammer) |
 | `LMB` / `F` | Harvest, hunt, eat, place building, or anchor/connect belt |
 | `RMB` / `B` (hold) | Block what is in front of you, for stamina: shields best, weapons half. Raise it just before a blow lands to parry, and the attacker reels |
+| `E` at a Dew Scrying Dish | Pour 2 Spirit Dew: for 5 minutes the map shows nests, herds, prowlers and tonight's raid |
 | `V` with Enhancement Goggles on | On, 3× nearer, off. They see in the dark and show health and weaknesses; a Photonic Cell lasts 25 s |
 | `LMB` / `E` with a glass | Raise or lower the Looking Tube (3×) or Spyglass (6×) / Mark the landmark you see on your map |
 | `C` | Dodge the way you are moving, or back; heavy armour makes it shorter. Heavy weapons stagger enemies soonest |

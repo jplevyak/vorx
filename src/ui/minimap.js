@@ -21,7 +21,7 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
   const mmC = $('n'), mg = mmC.getContext('2d'), mmBox = $('nm'), mmTxt = $('nc'), MMR = 420;
   const wgC = $('wc'), wg = wgC.getContext('2d'), wgBox = $('wg'), wgTxt = $('wt');
   const bmC = $('bc'), bg = bmC.getContext('2d'), bmBox = $('bm');
-  const ZOOM = [[2000, 500], [8000, 2000], [RING_R[3] * 1.06, 5000]]; let zoom = 0, [BMR, BMG] = ZOOM[0]; // how far the map reaches, and its grid
+  const ZOOM = [[650, 200], [2000, 500], [8000, 2000], [RING_R[3] * 1.06, 5000]]; let zoom = 1, [BMR, BMG] = ZOOM[1]; // how far the map reaches, and its grid
 
   let mmDirty = true, bmDirty = true;
   let wgPx = 0, wgT = 0;
@@ -260,6 +260,23 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
     }
   }
 
+  // what the Scrying Dish shows: { x, z, r, left, marks, raid, omen }
+  function drawVision(v, st, c, dp, s, S) {
+    const at = (x, z) => [c + (x - st.x) * s, c + (z - st.z) * s], [vx, vy] = at(v.x, v.z), near = BMR < 1000, tag = (text, x, y, col) => { const w = bg.measureText(text).width / 2 + 5 * dp; bg.fillStyle = '#031520cc'; bg.fillRect(x - w, y - 7 * dp, 2 * w, 14 * dp); bg.fillStyle = col; bg.fillText(text, x, y); };
+    bg.strokeStyle = '#7dffc8aa'; bg.lineWidth = 1.5 * dp; bg.beginPath(); bg.arc(vx, vy, v.r * s, 0, TAU); bg.stroke();
+    if (BMR < 5000) {
+      const k = (near ? 9 : 4) * dp, on = v.marks.map((m) => [m, ...at(m.x, m.z)]).filter(([, x, y]) => x > 14 && x < S - 14 && y > 14 && y < S - 14), full = on.map(([, x, y]) => [x - k, y - k, x + k, y + k]);
+      for (const [m, x, y] of on.slice().reverse()) {
+        bg.fillStyle = m.foe ? '#4a1420e0' : '#0c3a2ae0'; bg.beginPath(); bg.arc(x, y, k, 0, TAU); bg.fill(); bg.strokeStyle = m.foe ? '#ff9c5a' : '#8ff5cf'; bg.lineWidth = dp; bg.stroke(); if (near) { bg.fillStyle = '#fff'; bg.fillText(m.icon, x, y); }
+      }
+      if (near) for (const [m, x, y] of on) { // a name wherever there is room for one
+        const text = m.n > 1 ? `${m.name} ×${m.n}` : m.name, w = bg.measureText(text).width / 2 + 5 * dp;
+        for (const ty of [y + 17 * dp, y - 17 * dp]) { const b = [x - w, ty - 7 * dp, x + w, ty + 7 * dp]; if (full.some((q) => q[0] < b[2] && q[2] > b[0] && q[1] < b[3] && q[3] > b[1])) continue; full.push(b); tag(text, x, ty, m.foe ? '#ffc49a' : '#c9ffe8'); break; }
+      }
+    }
+    if (v.raid) { const [ax, ay] = at(v.raid.sx, v.raid.sz), [bx, by] = at(v.raid.x, v.raid.z); bg.strokeStyle = '#ff5a5a'; bg.lineWidth = 3 * dp; bg.beginPath(); bg.moveTo(ax, ay); bg.lineTo(bx, by); bg.stroke(); bg.fillText('🥁', ax, ay); }
+    const say = v.omen; tag(say, c, 46 * dp, v.raid ? '#ff9c9c' : '#c9ffe8'); tag(`The water clears again in ${v.left}${v.more ? ' · still looking…' : ''}`, c, 62 * dp, '#8ff5cf');
+  }
   function bigMap() {
     const st = getState();
     if (bmBox.hidden || st.menu) return;
@@ -326,6 +343,7 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
       const k = Math.max(7 * dp, HALF * s); bg.fillStyle = '#031520a0'; bg.fillRect(sx - k, sy - k, 2 * k, 2 * k); bg.strokeStyle = '#ffd58a'; bg.lineWidth = 2 * dp; bg.strokeRect(sx - k, sy - k, 2 * k, 2 * k);
       bg.fillStyle = '#ffd58a'; bg.fillText('♜', sx, sy); bg.fillStyle = '#031520cc'; bg.fillRect(sx - 40 * dp, sy + k + 2 * dp, 80 * dp, 14 * dp); bg.fillStyle = '#ffd58a'; bg.fillText(q.name, sx, sy + k + 9 * dp);
     }
+    if (st.vision) drawVision(st.vision, st, c, dp, s, S);
     // Permanent pins for discovered Fixed Sanctum Forges
     const forges = st.discoveredForges || [];
     const civCol = { west: '#c084fc', east: '#4ade80', north: '#fbbf24', south: '#38bdf8' };
@@ -357,6 +375,7 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
   return {
     mmBox, bmBox,
     markDirty: () => { mmDirty = true; bmDirty = true; },
+    openNear: () => { bmBox.hidden = false; zoom = 0; [BMR, BMG] = ZOOM[0]; bmDirty = true; skyT = -1e9; },
     zoomBy: (d) => { const z = clamp(zoom + d, 0, ZOOM.length - 1); if (z !== zoom) { zoom = z; [BMR, BMG] = ZOOM[z]; bmDirty = true; skyT = -1e9; } },
     minimap, windGauge, bigMap,
   };

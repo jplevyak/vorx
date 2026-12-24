@@ -310,6 +310,12 @@ const MADE = {
     four((yaw, k) => { const P = (r, y, o = 0) => spin([r, y, o], yaw + PI / 4); turned(m, P(1.2, 0.35), [[0.2, 0], [0.16, 0.2], [0.1, 0.3], [0.09, 1.2], [0.13, 1.25], [0.13, 1.32], [0, 1.34]], 0, { sides: 6, flat: true }); sides((s) => pipe(m, [P(1.2, 1.66), P(1.2, 1.78, s * 0.13), P(1.18, 2.1, s * 0.16), P(1.1, 2.75, s * 0.1)], 0.032, BRONZE, 7)); gem(m, P(1.19, 2.14), 0.075, 0.2, GLOW, { sides: 5 }); sprig(m, P(1.28, 0.42), 0.2, 4 + (k & 1)); }); // tuning forks
     turned(m, [0, 0.58, 0], [[0.45, 0], [0.4, 0.12], [0.2, 0.3], [0.17, 0.7], [0.36, 0.95], [0.34, 1.0], [0, 0.94]], BRONZE, { sides: 12 }); gem(m, [0, 2.4, 0], 0.4, 0.75, GLOW, { sides: 8 }); for (const [r, d] of [[0.62, [0.2, 1, 0.1]], [0.72, [-0.6, 0.8, 0.3]]]) hoop(m, [0, 2.4, 0], r, 0.018, BRONZE, { dir: d, n: 32 });
   },
+  scrying_dish(m) { // three roots grown up about a bowl of still, shining water
+    for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + 0.2; block(m, [0.44 * cos(a), 0.05, 0.44 * sin(a)], [0.15, 0.06, 0.11], ROUGH, { yaw: -a, bev: 0.035 }); }
+    for (let i = 0; i < 3; i++) { const a = i / 3 * TAU, P = (r, y, o) => [r * cos(a + o), y, r * sin(a + o)]; pipe(m, [P(0.5, 0.04, 0), P(0.24, 0.28, 0.5), P(0.2, 0.52, 1.1), P(0.4, 0.76, 1.6), P(0.6, 0.97, 1.8), P(0.53, 1.07, 1.95)], (k) => 0.075 - k * 0.004, 0, 7); }
+    turned(m, [0, 0.62, 0], [[0, 0], [0.2, 0.02], [0.42, 0.12], [0.55, 0.28], [0.58, 0.34], [0.53, 0.34], [0.49, 0.26], [0, 0.24]], BRONZE, { sides: 28, smooth: true }); turned(m, [0, 0.62, 0], [[0.51, 0.292], [0.3, 0.3], [0, 0.302]], VEIL, { sides: 28 });
+    hoop(m, [0, 0.965, 0], 0.555, 0.014, GLOW, { n: 32, sides: 5 }); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + 0.5; glyph(m, [0.55 * cos(a), 0.8, 0.55 * sin(a)], 0.05, PI / 2 - a, RUNE, i); }
+  },
 };
 // a standing stone, rough and leaning a little, moss at its foot
 function monolith(m, x, z, w, h, d, yaw, k, cut = true) {

@@ -3,6 +3,7 @@
 // ============================================================================
 import { CHK, GN, MG, NY, VS } from '../engine/math.js';
 import { setHarvestedList } from '../engine/save.js';
+import { sightsOf } from '../game/dish.js';
 import { keepNews, takeNews } from './memo.js';
 import { groundMap } from './water.js';
 import { buildCollide, buildTerrain, chunkPrims, makeChunk } from './world.js';
@@ -45,7 +46,7 @@ function collectBuffers(val, out) {
 
 keepNews();
 self.onmessage = (e) => {
-  const { id, ci, cj, D, harvested } = e.data;
+  const { id, ci, cj, D, harvested, look } = e.data;
   try {
     if (!D) { // before the rock is made: the ground it is made to, and the shapes in it
       const H = groundMap(GN, GN, ci * CHK - MG * VS, cj * CHK - MG * VS, VS);
@@ -57,6 +58,7 @@ self.onmessage = (e) => {
     const col = drain(buildCollide(D));
     const terrain = drain(buildTerrain(D, ci, cj));
     const Wd = drain(makeChunk(D, terrain, ci, cj));
+    if (look) { self.postMessage({ id, sights: sightsOf(Wd), news: takeNews() }); return; } // only asked who lives there
     // Send only what uploadChunk reads. terrain.smp is a closure, which postMessage cannot clone.
     const { vb, ib, nv, start, lo, hi } = terrain;
     const T = { vb, ib, nv, start, lo, hi };

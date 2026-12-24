@@ -88,6 +88,7 @@ import { SWARMS as MOBBERS } from './game/swarm.js';
 import { GUARD, SHAKE, coverOf, createDodge, createGuard, reel, shake, weightOf } from './game/guard.js';
 import { AUGMENTS } from './game/augments.js';
 import { GLASSES, GOGGLES, PACE, clearness, frameOf, landClear, lookedAt, nextStep, nightGain } from './game/sight.js';
+import { DISH, chunksAbout, gathered, minutes, readVision } from './game/dish.js';
 import { PACK, createPacks } from './game/packs.js';
 import { FAIR, NEAR as BRAWL, apart, maul, quarrel, spoils, yourShare } from './game/rivals.js';
 import { FOOD, MAX_PETS, TAME, canTame, createPets, hunting, posePet, quarry, turnOn, fairGame } from './game/pets.js';
@@ -714,6 +715,21 @@ async function boot() {
     if (r.lost.length) { for (const b of r.lost) buildings.splice(buildings.indexOf(b), 1); rebuildBuildingBuffers(); }
     endRaid(force.length ? () => report(r, baseWay(p)) : null);
   }
+  // ---- the Dew Scrying Dish (dish.js). vision: what it shows now, { x, z, left, marks, todo }
+  let vision = null;
+  const startVision = (v) => (v ? { ...v, marks: [], todo: chunksAbout(v.x, v.z, DISH.life, CHK) } : null);
+  function tonight() { // what it says of raids, and the raid itself
+    const dark = dayTime >= DUSK || dayTime < DAWN, p = siegeHarm ? (dark ? raids.plan : raids.foresee(buildings)) : null; if (!p) return { omen: dark ? 'No more raiders come this night' : 'No raiders will come tonight' };
+    const n = p.force.length; return { raid: p, omen: `🥁 ${n} raiders ${dark ? 'come' : 'will come'} from the ${wayTo(p.sx - p.x, p.sz - p.z)} at ${fmtClock(p.at)}, led by a ${MOB_DEFS[p.force[0].id].name}` };
+  }
+  function lookInDish(b) {
+    if (!vision) {
+      if (!player.hasIngredients(DISH.cost)) { player.setStatus('The dish wants 2 Spirit Dew', 2); return; }
+      player.consumeIngredients(DISH.cost); vision = startVision({ x: b.x, z: b.z, left: DISH.lasts }); revealFogAt(b.x, b.z, DISH.land); playSfx('glint'); tonight(); hudUI.sync(); scheduleSave();
+    }
+    release(); mapHud.openNear();
+  }
+  const frameVision = (dt) => { if (vision && (vision.left -= dt) <= 0) { vision = null; player.setStatus('The water in the dish goes dark', 2.4); scheduleSave(); } };
   function frameRaids() {
     if (lastDay !== null && crossed(lastDay, dayTime, DAWN)) pets.dawn();
     if (news && !(player.state.lootTimer > 0)) { player.showLoot(typeof news === 'function' ? news() : news, 7); news = null; }
@@ -1763,7 +1779,7 @@ async function boot() {
       buildings,
       explored: packCells(explored),
       weather: weather.export(),
-      burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), pets: pets.export(), loot: loot.export(),
+      burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), vision: readVision(vision), pets: pets.export(), loot: loot.export(),
     });
     if (toast) { player.showLoot('💾 Game Saved', 1.6); hudUI.sync(); }
   };
@@ -2039,6 +2055,7 @@ async function boot() {
   });
   player.setStations(() => stationsNear(buildings, F[CX], F[CY] - EYE, F[CZ]));
   const hudUI = createHud(player, {
+    dishLooks: () => !!vision,
     onCraft: () => { playSfx('craft'); scheduleSave(); },
     onInventoryClose: () => toggleInv(false),
     onSelectBuildPiece: (idx) => { beltStart = null; buildPieceIdx = idx; hudUI.syncBuild(true, buildPieceIdx, false, buildMode, buildLocked, buildYOff, null, activeBuildMat().id); },
@@ -2270,13 +2287,13 @@ async function boot() {
       chunkWorker = new Worker(wUrl);
       URL.revokeObjectURL(wUrl);
       chunkWorker.onmessage = (ev) => {
-        const { id, col, T, Wd, ground, news, error } = ev.data;
+        const { id, col, T, Wd, ground, sights, news, error } = ev.data;
         if (news) learn(news);
         const job = workerJobs.get(id);
         if (!job) return;
         workerJobs.delete(id);
         if (error) job.reject(new Error(error));
-        else job.resolve(ground || { col, T, Wd });
+        else job.resolve(ground || sights || { col, T, Wd });
       };
       chunkWorker.onerror = (err) => {
         console.warn('[vorx] chunkWorker fallback:', err?.message || err);
@@ -2295,8 +2312,14 @@ async function boot() {
     workerJobs.set(id, { resolve, reject });
     chunkWorker.postMessage({ id, ...msg }, xfer);
   });
+  const rockOf = (ci, cj, { H, pr = chunkPrims(ci, cj) } = {}) => density(GN, NY, GN, ci * CHK - MG * VS, OY, cj * CHK - MG * VS, pr, 36, H);
+  // who lives in a chunk too far off to be there: it is made as any other, and thrown away
+  async function askWhoLives([ci, cj]) {
+    const D = await rockOf(ci, cj, await askWorker({ ci, cj })), v = vision, sights = await askWorker({ ci, cj, D, harvested: getHarvestedList(), look: true }, [D.buffer]);
+    if (vision && vision === v) v.marks.push(...sights);
+  }
   async function buildChunk(ci, cj) {
-    const rock = ({ H, pr = chunkPrims(ci, cj) } = {}) => density(GN, NY, GN, ci * CHK - MG * VS, OY, cj * CHK - MG * VS, pr, 36, H);
+    const rock = (ground) => rockOf(ci, cj, ground);
     let D = null;
     if (chunkWorker) {
       try {
@@ -2402,6 +2425,7 @@ async function boot() {
     for (const c of [...chunks.values()]) if (abs(c.ci - ci) > RAD + 1 || abs(c.cj - cj) > RAD + 1) dropChunk(c);
     if (building) return;
     const w = wanted(F[CX], F[CZ]);
+    if (!w && vision?.todo.length && chunkWorker) { building = true; askWhoLives(vision.todo.shift()).catch((e) => console.warn('[vorx] the dish:', e)).finally(() => { building = false; }); }
     if (!w) return;
     building = true;
     buildChunk(w[0], w[1]).then(addChunk).catch((e) => console.error(e)).finally(() => { building = false; });
@@ -3357,7 +3381,7 @@ async function boot() {
 
   // ---------------------------------------------------------------- biome minimap, world map & wind gauge (src/ui/minimap.js)
   mapHud = createMapHud({
-    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, discoveredForges: player.state.discoveredForges, places: player.state.places, charted: player.state.charted, cities: Object.keys(player.state.cities).map(cityOf).filter(Boolean) }),
+    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, discoveredForges: player.state.discoveredForges, places: player.state.places, charted: player.state.charted, vision: vision && !bmBox.hidden ? { ...vision, ...tonight(), r: DISH.life, left: minutes(vision.left), more: vision.todo.length, marks: gathered(vision.marks.filter((m) => !isHarvested(m.id))) } : null, cities: Object.keys(player.state.cities).map(cityOf).filter(Boolean) }),
     fogVis,
     sky: { at: (x, z, out) => weather.at(x, z, out), forecast: (times) => weather.forecast(F[CX], F[CY], F[CZ], times), day: DAY_LEN },
     onMoveReveal: (px, pz) => {
@@ -3487,7 +3511,7 @@ async function boot() {
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if ((sailingRaft && b === sailingRaft) || (drivingTank && b === drivingTank)) continue;
-      if (!isMachineType(b.type) && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && !BOATS[b.type] && b.type !== 'tank' && b.type !== 'door' && b.type !== 'bed' && b.type !== 'crude_bed') continue;
+      if (!isMachineType(b.type) && b.type !== 'scrying_dish' && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && !BOATS[b.type] && b.type !== 'tank' && b.type !== 'door' && b.type !== 'bed' && b.type !== 'crude_bed') continue;
       const bx = b.x - ox, bz = b.z - oz;
       const reach = maxDist + (BOATS[b.type]?.reach || 3) + (b.length || 0) * 0.6;
       if (bx * bx + bz * bz > reach * reach) continue;
@@ -3511,6 +3535,7 @@ async function boot() {
             b.type === 'alembic' ? 'alembic' :
             b.type === 'plan_gate' ? 'plan_gate' :
             b.type === 'sanctuary' ? 'sanctuary' :
+            b.type === 'scrying_dish' ? 'dish' :
             b.type === 'planar_altar' ? 'planar_altar' :
             'machine';
           best = { chunk: null, node: { id: b.id + (b.open || b.out ? '_o' : ''), name: PIECE_MAP[b.type].name, type: nt, hp: 1, maxHp: 1, building: b }, dist: s };
@@ -4546,7 +4571,7 @@ async function boot() {
   $('btn-export').onclick = async () => {
     const rec = await writeSave({
       seed: WORLD_SEED, land: LAND, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
-      player: player.exportState(), buildings, explored: packCells(explored), weather: weather.export(), burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), pets: pets.export(), loot: loot.export(),
+      player: player.exportState(), buildings, explored: packCells(explored), weather: weather.export(), burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), vision: readVision(vision), pets: pets.export(), loot: loot.export(),
     });
     if (!rec) return;
     const blob = new Blob([JSON.stringify(rec, null, 2)], { type: 'application/json' });
@@ -4730,6 +4755,7 @@ async function boot() {
             break;
           }
           if (!invOpen && (aimTarget?.node?.type === 'machine' || aimTarget?.node?.type === 'workbench' || aimTarget?.node?.type === 'campfire' || aimTarget?.node?.type === 'hearth' || aimTarget?.node?.type === 'culinary_forge' || aimTarget?.node?.type === 'hub' || aimTarget?.node?.type === 'booster' || aimTarget?.node?.type === 'stardrive' || aimTarget?.node?.type === 'alembic' || aimTarget?.node?.type === 'plan_gate' || aimTarget?.node?.type === 'sanctuary' || aimTarget?.node?.type === 'planar_altar')) { toggleMach(aimTarget.node.building); break; }
+          if (!invOpen && aimTarget?.node?.type === 'dish') { lookInDish(aimTarget.node.building); break; }
           if (!invOpen && plantSeed()) break;
         }
         ku = v;
@@ -4959,7 +4985,7 @@ async function boot() {
       const mr = kr - kl;
       const moving = abs(mf) > 0.01 || abs(mr) > 0.01;
       const cp = cos(pitch), sy = sin(yaw), cw = cos(yaw);
-      dodge.step(dt); frameGlass(dt); frameGoggles(dt);
+      dodge.step(dt); frameGlass(dt); frameGoggles(dt); frameVision(dt);
       if (kdodge) {
         kdodge = 0; const ok = !menu && !invOpen && !machOpen && !devOpen && !dead && !sailingRaft && !drivingTank && !dev.fly && !dev.noclip && heldT <= 0 && F[WALK] && F[CY] - EYE - F[GND] < 0.4, b = moving ? mf : -1, r = moving ? mr : 0;
         const cost = ok ? dodge.go(sy * b + cw * r, -cw * b + sy * r, player.state.augBonuses.dmgReduce || 0, player.state.stamina) : 0;
@@ -5932,7 +5958,7 @@ async function boot() {
     if (isleAt(F[CX], F[CZ]) > 0 && F[CY] < landH(F[CX], F[CZ])) { F[GND] = landH(F[CX], F[CZ]); F[CY] = F[GND] + EYE; F[WALK] = 1; } // an island has risen where they were at sea
     if (typeof saved.dayTime === 'number') dayTime = saved.dayTime;
     if (saved.weather) { weather = createWeather(WORLD_SEED, saved.weather); weather.step(0.01, F[CX], F[CZ]); }
-    burning = startBurning(saved.burnt); orchard = startOrchard(saved.picked); planting = startPlanting(saved.planted); flotsam = startFlotsam(saved.flotsam); raids = startRaids(saved.raids); pets = createPets(saved.pets); loot = startLoot(saved.loot);
+    burning = startBurning(saved.burnt); orchard = startOrchard(saved.picked); planting = startPlanting(saved.planted); flotsam = startFlotsam(saved.flotsam); raids = startRaids(saved.raids); vision = startVision(readVision(saved.vision)); pets = createPets(saved.pets); loot = startLoot(saved.loot);
     player.loadState(saved.player);
     hereCity = citiesNear(F[CX], F[CZ], CITY_HALF * 1.5 + 60)[0] || null;
     if (hereCity && !player.state.cities[hereCity.civ] && cityAt(F[CX], F[CZ])) { F[CX] = hereCity.x; F[CZ] = hereCity.z + CITY_HALF + 40; F[GND] = landH(F[CX], F[CZ]); F[CY] = F[GND] + EYE; F[WALK] = 1; } // a city has risen where they were
