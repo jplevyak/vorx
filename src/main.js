@@ -83,6 +83,7 @@ import { DMG_TYPE_META, FAUNA, weakText, dmgMult, hitText, profileOf, profileTex
 import { batter, between, hpOf, matOf, regrow, repairCost, soundness, stopAt } from './game/siege.js';
 import { SWIM } from './game/skills.js';
 import { useBed, wakeIn, wakeText } from './game/beds.js';
+import { MARKS, dropMark, iconOf, markBy, markName, putMark } from './game/marks.js';
 import { freshGoals, goalLine, goalNow, met, newPage } from './game/goals.js';
 import { caseOnRay, caseSpot, meshCase } from './world/chartcase.js';
 import { DUSK, FIGHT_IN, LEAVE_AT, createRaids, crossed, reckon, report, undaunted, wakes } from './game/raids.js';
@@ -3129,7 +3130,7 @@ async function boot() {
     clouds.update(e, cloudFrame, weather, UB, 80);
     const wdt = min(F[TIME] - rainT, 0.1); rainT = F[TIME];
     raining = frameRain(e, wdt); const eyeF = home && F.slice(); if (home) F.set(home);
-    striking = frameStorm(wdt); frameSound(wdt); frameEars(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameCritters(wdt); frameHorses(wdt); frameFlotsam(); if (!menu) frameGoals(wdt);
+    striking = frameStorm(wdt); frameSound(wdt); frameEars(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameCritters(wdt); frameHorses(wdt); frameFlotsam(); if (!menu) { frameGoals(wdt); frameMarks(); }
     Q.writeBuffer(ubo, 0, UB); frameCarcasses(wdt); if (home) { home = F.slice(); F.set(eyeF); }
 
     flora.gather(vis.filter((c) => c.dist < 110 * 110), { x: cx, y: cy, z: cz, f: [fx, fy, fz], r: [rx, 0, rz], u: [ux, uy, uz], tx: viewT * asp, ty: viewT, det });
@@ -3722,7 +3723,7 @@ async function boot() {
 
   // ---------------------------------------------------------------- biome minimap, world map & wind gauge (src/ui/minimap.js)
   mapHud = createMapHud({
-    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, discoveredForges: player.state.discoveredForges, places: player.state.places, charted: player.state.charted, horses: horses.mine.filter((h) => h.state !== 'ride' && !(h.arrive > 0)), vision: vision && !bmBox.hidden ? { ...vision, ...tonight(), r: DISH.life, left: minutes(vision.left), more: vision.todo.length, marks: gathered(vision.marks.filter((m) => !isHarvested(m.id))) } : null, cities: Object.keys(player.state.cities).map(cityOf).filter(Boolean) }),
+    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, marks: player.state.marks, discoveredForges: player.state.discoveredForges, places: player.state.places, charted: player.state.charted, horses: horses.mine.filter((h) => h.state !== 'ride' && !(h.arrive > 0)), vision: vision && !bmBox.hidden ? { ...vision, ...tonight(), r: DISH.life, left: minutes(vision.left), more: vision.todo.length, marks: gathered(vision.marks.filter((m) => !isHarvested(m.id))) } : null, cities: Object.keys(player.state.cities).map(cityOf).filter(Boolean) }),
     fogVis,
     sky: { at: (x, z, out) => weather.at(x, z, out), forecast: (times) => weather.forecast(F[CX], F[CY], F[CZ], times), day: DAY_LEN },
     onMoveReveal: (px, pz) => {
@@ -3738,6 +3739,22 @@ async function boot() {
     },
   });
   const { mmBox, bmBox, minimap, windGauge, bigMap } = mapHud;
+  // the marks they put on the map: with the map open, a number puts one where they stand and X takes it away. On a phone the row of them is asked for first
+  const markRow = $('bm-marks'), markable = () => !bmBox.hidden && !menu && !invOpen && !machOpen && !dead && !away; let rowWas = null;
+  function mark(kind) {
+    const { mark: m, how } = putMark(player.state.marks, F[CX], F[CZ], kind); player.setStatus(how === 'same' ? `${iconOf(m)} ${markName(m)} is here already` : `${iconOf(m)} ${markName(m)} ${how === 'new' ? 'marked' : 'it is now'}`, 1.8);
+    markRow.classList.remove('open'); if (how !== 'same') { playSfx('craft'); scheduleSave(); }
+  }
+  function unmark() { const m = dropMark(player.state.marks, F[CX], F[CZ]); player.setStatus(m ? `${iconOf(m)} ${markName(m)} taken off the map` : 'You are not standing by a mark', 1.8); if (m) { playSfx('rummage'); scheduleSave(); } }
+  function mapKey(code) { // true if the key was meant for the map
+    if (!markable()) return false; const k = MARKS[/^Digit[1-8]$/.test(code) ? +code[5] - 1 : -1];
+    if (k) mark(k.id); else if (code === 'KeyX') unmark(); else if (code === 'MapMark') markRow.classList.toggle('open'); else return false; return true;
+  }
+  function frameMarks() {
+    if (bmBox.hidden) { markRow.classList.remove('open'); return; } const by = markBy(player.state.marks, F[CX], F[CZ]), now = by ? markName(by) : ''; if (now === rowWas) return; rowWas = now;
+    markRow.innerHTML = MARKS.map((q, i) => `<button type="button" data-mark="${q.id}"><b>${i + 1}</b>${q.icon} ${q.name}</button>`).join('') + (by ? `<button type="button" class="rm" data-mark=""><b>X</b>Remove ${now}</button>` : '');
+  }
+  markRow.onclick = (e) => { const b = e.target.closest('button'); if (!b || !markable()) return; if (b.dataset.mark) mark(b.dataset.mark); else unmark(); };
   addEventListener('wheel', (e) => { if (!bmBox.hidden && !menu && !invOpen && !machOpen && !devOpen) mapHud.zoomBy(Math.sign(e.deltaY)); }, { passive: true });
 
   // ---------------------------------------------------------------- raycast targeting & harvesting
@@ -5164,6 +5181,7 @@ async function boot() {
         if (v && !e.repeat) {
           if (e.code === 'F3' || e.code === 'KeyH') { e.preventDefault(); hudStats = !hudStats; F[HUDT] = 1; if (!hudStats) info.textContent = ''; }
           else if (e.code === 'KeyP') mute();
+          else if (mapKey(e.code)) e.preventDefault();
           else if (e.code === 'KeyM') bmBox.hidden = !bmBox.hidden;
           else if (e.code === 'KeyY' && !invOpen && !machOpen && !dead) whistle();
           else if (e.code === 'KeyN') mmBox.hidden = !mmBox.hidden;
@@ -5315,7 +5333,7 @@ async function boot() {
   // what the buttons that come and go should be, and whether the Use button is down
   function frameTouch(def) {
     const nd = aimTarget?.node, list = [], riding = sailingRaft || drivingTank;
-    if (!bmBox.hidden) list.push(['Equal', 'Zoom In'], ['Minus', 'Zoom Out'], ['KeyM', 'Close Map']);
+    if (!bmBox.hidden) list.push(['Equal', 'Zoom In'], ['Minus', 'Zoom Out'], ['KeyM', 'Close Map'], ['MapMark', 'Mark Map'], ...(markBy(player.state.marks, F[CX], F[CZ]) ? [['KeyX', 'Unmark']] : []));
     else if (beltStart) list.push(['Escape', 'Cancel']);
     else if (away) list.push(['KeyE', 'Look Away']);
     else if (glassUp) { if (glassOf?.thing.place) list.push(['KeyE', 'Mark']); }

@@ -1,6 +1,7 @@
 // ============================================================================
 // Biome Minimap, Full World Map (M) & Polar Wind-Efficiency Gauge
 // ============================================================================
+import { BY, iconOf, markBy, markName } from '../game/marks.js';
 import { abs, ceil, clamp, cos, floor, mix, PI, round, sin, sstep, TAU } from '../engine/math.js';
 import { mob } from '../engine/quality.js';
 import { HALF, cityAt } from '../world/cities.js';
@@ -251,12 +252,19 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
     const e = c - 8 * dp;
     mg.fillStyle = '#ff6b6b'; mg.fillText('N', c, c - e);
     mg.fillStyle = '#e8fbff'; mg.fillText('S', c, c + e); mg.fillText('E', c + e, c); mg.fillText('W', c - e, c);
+    const last = st.marks[st.marks.length - 1], far = last ? Math.hypot(last.x - px, last.z - pz) : 0;
+    if (st.marks.length) {
+      mg.font = mmF[1]; mg.fillStyle = '#fff'; for (const m of st.marks) if (Math.hypot(m.x - px, m.z - pz) < MMR * 0.9) mg.fillText(iconOf(m), c + (m.x - px) * s, c + (m.z - pz) * s);
+      if (far >= MMR * 0.9) { // the newest is shown at the rim when it lies further off
+        const a = Math.atan2(last.x - px, pz - last.z); mg.save(); mg.translate(c, c); mg.rotate(a); mg.beginPath(); mg.moveTo(0, -(c - 2 * dp)); mg.lineTo(6 * dp, -(c - 13 * dp)); mg.lineTo(-6 * dp, -(c - 13 * dp)); mg.closePath(); mg.fillStyle = '#fde68a'; mg.fill(); mg.lineWidth = dp; mg.strokeStyle = '#03222d'; mg.stroke(); mg.restore();
+      }
+    }
     arrow(mg, c, dp, st.yaw);
     if ((mmT += dtr) > 250) {
       mmT = 0;
       let hd = (st.yaw * 180 / PI) % 360; if (hd < 0) hd += 360;
       const y = st.y;
-      mmTxt.textContent = `${cityAt(px, pz)?.name || regionName(px, pz)} · ${fmtClock(st.dayTime)}\nx ${num(px)} z ${num(pz)} · ${y < 0 ? `${round(-y)}m deep` : `${y.toFixed(1)}m`} · ${COMPASS[round(hd / 45) % 8]}`;
+      mmTxt.textContent = `${cityAt(px, pz)?.name || regionName(px, pz)} · ${fmtClock(st.dayTime)}\nx ${num(px)} z ${num(pz)} · ${y < 0 ? `${round(-y)}m deep` : `${y.toFixed(1)}m`} · ${COMPASS[round(hd / 45) % 8]}${far > BY ? `\n${iconOf(last)} ${markName(last)} · ${far < 1000 ? `${round(far)} m` : `${(far / 1000).toFixed(1)} km`} ${COMPASS[(round(Math.atan2(last.x - px, pz - last.z) / PI * 4) + 8) % 8]}` : ''}`;
     }
   }
 
@@ -347,6 +355,12 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
       const sx = c + (h.x - px) * s, sy = c + (h.z - pz) * s; if (sx < 14 || sx > S - 14 || sy < 14 || sy > S - 14) continue;
       bg.fillStyle = '#031520d0'; bg.beginPath(); bg.arc(sx, sy, 9 * dp, 0, TAU); bg.fill(); bg.fillStyle = '#fff'; bg.fillText({ elk: '🦌', camel: '🐪' }[h.sort] || '🐴', sx, sy);
       if (BMR < 5000) { bg.fillStyle = '#031520cc'; bg.fillRect(sx - 34 * dp, sy + 10 * dp, 68 * dp, 14 * dp); bg.fillStyle = '#ffe3b0'; bg.fillText(h.name, sx, sy + 17 * dp); }
+    }
+    const here = markBy(st.marks, px, pz);
+    for (const m of st.marks) { // their own, the one they stand by lit up
+      const sx = c + (m.x - px) * s, sy = c + (m.z - pz) * s; if (sx < 14 || sx > S - 14 || sy < 14 || sy > S - 14) continue;
+      bg.fillStyle = '#031520d0'; bg.beginPath(); bg.arc(sx, sy, 11 * dp, 0, TAU); bg.fill(); bg.lineWidth = 1.5 * dp; bg.strokeStyle = m === here ? '#fde68a' : '#7ff3ff80'; bg.stroke(); bg.fillStyle = '#fff'; bg.fillText(iconOf(m), sx, sy + dp);
+      if (BMR < 5000) { bg.fillStyle = '#031520cc'; bg.fillRect(sx - 32 * dp, sy + 13 * dp, 64 * dp, 14 * dp); bg.fillStyle = m === here ? '#fde68a' : '#e8fbff'; bg.fillText(markName(m), sx, sy + 20 * dp); }
     }
     if (st.vision) drawVision(st.vision, st, c, dp, s, S);
     // Permanent pins for discovered Fixed Sanctum Forges

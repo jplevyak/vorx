@@ -4,6 +4,7 @@
 import { readBeds } from './beds.js';
 import { readWars } from './conquest.js';
 import { met, readGoals } from './goals.js';
+import { readMarks } from './marks.js';
 import { clamp } from '../engine/math.js';
 import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS } from './items.js';
 import { SANCTUM_RECIPES } from './sanctums.js';
@@ -72,6 +73,7 @@ export function createPlayer() {
     discoveredAugs: { piercing: false, tattoo: false, implant: false, relic: false },
     discoveredEndgame: { starship: false, planar: false },
     discoveredForges: [],
+    marks: [], // on the map, by their own hand (marks.js)
     places: [], charted: [], // harbours and landmarks come upon (ids: world/places.js)
     cities: {}, // the capitals come upon, by people, and how far each has been taken (conquest.js)
     unlockedBuildMats: ['wood'],
@@ -1114,7 +1116,7 @@ export function createPlayer() {
       discoveredAugs: { ...state.discoveredAugs },
       discoveredEndgame: { ...state.discoveredEndgame },
       discoveredForges: state.discoveredForges.map((f) => ({ ...f })),
-      places: [...state.places], charted: [...state.charted],
+      marks: state.marks.map((m) => ({ ...m })), places: [...state.places], charted: [...state.charted],
       cities: readWars(state.cities),
       beds: state.beds.map((p) => [...p]),
       ownedAugs: [...state.ownedAugs],
@@ -1159,7 +1161,7 @@ export function createPlayer() {
     if (data.capstones) {
       for (const k of ['north', 'south', 'west', 'east']) state.capstones[k] = !!data.capstones[k];
     }
-    state.goals = readGoals(data.goals);
+    state.goals = readGoals(data.goals); state.marks = readMarks(data.marks);
     if (Array.isArray(data.codex)) state.codex = data.codex.filter((id) => !!LORE_MAP[id]);
     if (data.mastery) {
       for (const k of ['north', 'south', 'west', 'east']) state.mastery[k] = Math.max(0, data.mastery[k] | 0);

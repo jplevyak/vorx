@@ -73,6 +73,7 @@ import { CLOUD_SPEED, PRESETS, createWeather, snowLine, waveHeight, windMs } fro
 import { MAX_SWARMS, SWARMS, createInsects, insectHome, insectMood } from '../src/world/insects.js';
 import { createPlayer } from '../src/game/player.js';
 import { CASE, GOALS, freshGoals, goalLine, goalNow, met, newPage, pagesOf, readGoals } from '../src/game/goals.js';
+import { BY, MARKS, dropMark, iconOf, markBy, markName, putMark, readMarks } from '../src/game/marks.js';
 import { caseOnRay, caseSpot } from '../src/world/chartcase.js';
 import { FED, MEALS } from '../src/game/hunger.js';
 import { JUICE, WET } from '../src/game/thirst.js';
@@ -3646,5 +3647,18 @@ describe('the first hour', () => {
   it('stands the case ahead on dry ground, where it can be looked at', () => {
     for (const yaw of [0, 1.7, -2.4]) { const p = caseSpot(0, 0, yaw, () => 3); assert.ok(p[0] * Math.sin(yaw) - p[2] * Math.cos(yaw) > 4); const o = [p[0] - 2, p[1] + 1.6, p[2]], v = [2.15, -1.15, 0.08], l = Math.hypot(...v); assert.ok(caseOnRay(p, o, v.map((n) => n / l), 4.5) > 1); assert.equal(caseOnRay(p, o, [-1, 0, 0], 4.5), 0); }
     assert.ok(caseSpot(0, 0, 0, (x) => (x < 0.5 ? -1 : 3))[0] > 0.5);
+  });
+});
+
+describe('marks on the map', () => {
+  it('go where you stand, change where one is already, and come off again', () => {
+    const L = []; assert.equal(MARKS.length, 8); assert.equal(dropMark(L, 0, 0), null); const a = putMark(L, 10.4, -3.2, 'ore'); assert.equal(a.how, 'new'); assert.deepEqual(L, [{ x: 10, z: -3, kind: 'ore', n: 1 }]);
+    assert.equal(putMark(L, 12, 0, 'ore').how, 'same'); assert.equal(putMark(L, 200, 0, 'ore').mark.n, 2); const c = putMark(L, 205, 0, 'water'); assert.equal(c.how, 'changed'); assert.equal(markName(c.mark), 'Water 1'); assert.equal(iconOf(c.mark), '💧'); assert.equal(L.length, 2);
+    assert.equal(markBy(L, 10 + BY + 1, -3), null); assert.equal(markBy(L, 190, 0), L[1]); assert.equal(dropMark(L, 11, -3).kind, 'ore'); assert.equal(L.length, 1);
+  });
+  it('are as many as you like, never share a name, and are kept in saves', () => {
+    const p = createPlayer(), L = p.state.marks; for (let k = 0; k < 500; k++) putMark(L, k * 60, 0, MARKS[k % 8].id); assert.equal(L.length, 500); dropMark(L, 0, 0); putMark(L, 0, 0, 'home'); assert.equal(new Set(L.map(markName)).size, 500);
+    const q = createPlayer(), d = JSON.parse(JSON.stringify(p.exportState())); q.loadState(d); assert.deepEqual(q.state.marks, L); delete d.marks; q.loadState(d); assert.deepEqual(q.state.marks, [], 'older saves have none');
+    assert.deepEqual(readMarks([null, { x: 1, z: NaN, kind: 'ore', n: 1 }, { x: 1, z: 2, kind: 'toString', n: 1 }, { x: 1, z: 2, kind: 'boat', n: 3 }]), [{ x: 1, z: 2, kind: 'boat', n: 3 }]);
   });
 });

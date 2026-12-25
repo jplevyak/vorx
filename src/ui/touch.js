@@ -95,7 +95,7 @@ export function createTouch({ canvas, turned, look, onStick, onTouch }) {
   });
   // A tap with one finger is no click to the browser while another is on the stick
   const taps = new Map();
-  for (const id of ['hud', 'o', 'nm']) listen($(id), (e) => {
+  for (const id of ['hud', 'o', 'nm', 'bm-marks']) listen($(id), (e) => {
     for (const t of e.changedTouches) {
       if (e.type === 'touchstart') { taps.set(t.identifier, [t.clientX, t.clientY]); continue; }
       const p = taps.get(t.identifier); if (!p || e.type === 'touchmove') continue;

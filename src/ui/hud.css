@@ -139,6 +139,13 @@ p { margin: 0; }
   box-shadow: 0 0 0 2px #7ff3ffb3, 0 1em 3em #000c;
 }
 
+/* the marks that can be put on the map: along its foot, or on a phone when asked for */
+#bm-marks { position: absolute; left: 50%; bottom: 5px; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px; border-radius: 9px; background: #041a26f2; border: 1px solid #7ff3ff66; }
+#bm-marks button { display: flex; align-items: center; gap: 5px; padding: 5px 8px; border: 0; border-radius: 6px; background: #0c3344; box-shadow: none; font: 700 11.5px/1.2 system-ui, sans-serif; color: #e8fbff; white-space: nowrap; }
+#bm-marks b { color: #7ff3ff; } #bm-marks .rm { background: #5b1a22; } #bm-marks .rm b { color: #fecaca; }
+.touch #bm-marks { display: none; bottom: calc(7vmin + 6px); } .touch #bm-marks.open { display: flex; width: 330px; flex-wrap: wrap; justify-content: center; pointer-events: auto; z-index: 14; }
+.touch #bm-marks button { width: 76px; height: 38px; justify-content: center; } .touch #bm-marks b, .touch #bm-marks .rm { display: none; }
+
 /* F3 Minecraft-style Semi-Transparent Debug & Performance Overlay */
 #i {
   position: absolute; top: 76px; left: 16px; margin: 0; padding: 8px 12px; border-radius: 9px;

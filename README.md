@@ -39,6 +39,7 @@ npm run build      # single-file production bundle -> dist/index.html
 | `` ` `` / `F1` | Developer Console (`creative`, `tp`, `give`, `capstones`, `fly`, …) |
 | `G` / `Z C` / `R` (`Shift+R`) | Build mode (`SNAP`/`GRID`/`FREE`) / Cycle piece / Rotate `90°` (`15°`) |
 | `- =` / `V + Arrows` / `X` (`RMB`) | Elevation / Lock & nudge hologram / Dismantle (or cancel belt); `X` twice on a trained animal lets it go |
+| `1–8` / `X` with the map open | Mark the place where you stand, or change the mark there / Take off the mark you stand by |
 | `N` / `M` / `[ ]` / `H` | Minimap / World map / Adjust time of day / Perf HUD |
 
 ## Architecture
