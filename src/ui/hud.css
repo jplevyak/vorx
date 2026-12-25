@@ -182,6 +182,17 @@ p { margin: 0; }
 #goggles .gog.foe i b { background: #ff7a4d; }
 
 /* Before the Scrying Mirror: dark until it clears, then the far place in a dark oval */
+/* talking to Wren */
+.wren-box { max-height: 62vh; overflow-y: auto; padding-right: 12px; }
+.wren-says { margin: 2px 0 10px; font: italic 500 17px/1.45 Georgia, 'Times New Roman', serif; color: #fff3d6; }
+.wren-box .m-row { margin-bottom: 10px; }
+.wren-mark { margin: 0 0 10px; font-size: 12px; color: #fde68a; }
+.wren-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.wren-pick b { flex: 0 0 4.8em; font-size: 12px; color: #bde9f5; }
+.wren-pick small { opacity: .7; font-weight: 500; }
+.wren-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 5px 0; font: 500 13px/1.4 system-ui, sans-serif; color: #d7f3fa; }
+.wren-row input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid #7ff3ff55; border-radius: 8px; background: #04131c; color: #fff; font: italic 500 16px/1.2 Georgia, serif; -webkit-user-select: text; user-select: text; }
+.wren-names { margin: 9px 0 0; font-size: 12px; color: #bde9f5; } .wren-names i { margin-left: 9px; font: italic 500 17px/1.2 'Snell Roundhand', 'Segoe Script', 'Dancing Script', Georgia, cursive; color: #fde68a; }
 /* an ending: only the picture and its words are left */
 body.scene > :not(#c, #ending) { display: none !important; }
 #ending { position: absolute; inset: 0; z-index: 30; }

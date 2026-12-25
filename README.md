@@ -99,7 +99,7 @@ npm run build      # single-file production bundle -> dist/index.html
 Most worth doing first:
 
 - [x] **A Proper Ending**: a scene for each way out: the launch seen from the ground and then from past the moon, and the arch opening with somebody standing in it. Each ends in a choice, to go on to a new world or to go home
-- [ ] **Someone Alive to Meet**: one of the four who signed, or a trader with a boat, to pay off the story of the old trade
+- [x] **Someone Alive to Meet**: Wren, who wrote the diary, lies at the first harbour you reach in a patched boat and moves on every three days. They swap the goods of the four lands, and carry the old cargo list, which can be finished and signed
 - [ ] **A Full Playthrough**: from the first beach to an ending, noting where it is dull, confusing or unfair, to set the balance and the pace
 
 Smaller gaps:

@@ -2,6 +2,7 @@
 // first-person HUD, target prompt, inventory & crafting modal
 // ============================================================================
 import { SCENES } from '../game/endings.js';
+import { GIVE, GOODS, LANDS, LOAD, TAKE } from '../game/wren.js';
 import { shaken } from '../game/guard.js';
 import { mob } from '../engine/quality.js';
 import { createBin, letBy, onPress, touchWords } from './touch.js';
@@ -40,7 +41,7 @@ export function findBuildPage(pieceIdx) {
 }
 
 const CIV_WAY = { north: 'in the north', south: 'in the south', west: 'in the west', east: 'in the east' };
-export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiece, onSelectBuildMat, onMachineClose, onMachineChanged, onQuickStack, onGateTeleport, onVoyage, voyages, dishLooks, carvings, mirrorPlaces, onMirror, getBuildings, onNewWorld, onEnding } = {}) {
+export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiece, onSelectBuildMat, onMachineClose, onMachineChanged, onQuickStack, onGateTeleport, onVoyage, voyages, dishLooks, carvings, mirrorPlaces, onMirror, getBuildings, onNewWorld, onEnding, onWren } = {}) {
   const hpFill = document.getElementById('hp-fill');
   const hpVal = document.getElementById('hp-val');
   const staFill = document.getElementById('sta-fill');
@@ -1532,6 +1533,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'bird' || node.type === 'critter' ? `[LMB] ${player.getSelectedDef()?.ammoType ? 'Shoot' : 'Strike'}` :
         node.type === 'loot' || node.type === 'city' ? node.hint :
         node.type === 'case' ? '[E] Open' :
+        node.type === 'wren' ? '[E] Talk' :
         node.type === 'flotsam' ? (node.flotsam.whole ? '[E] Open' : '[E] Search') :
         node.type === 'fish' ? (player.getSelectedDef()?.id === 'hands' ? (node.pinches ? '[LMB] Grab (mind the claws)' : '[LMB] Grab (slippery)') : '[LMB] Catch') :
         node.type === 'shell' ? '[E] Pick Up' :
@@ -1797,7 +1799,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     }
   }
 
-  let openMachine = null;
+  let openMachine = null, wrenGive = 'north', wrenTake = 'south'; // what is picked out to swap with Wren
   let lastMachGrid = null;
   let lastMachHtml = '';
   function setMachineOpen(b, grid) {
@@ -1858,6 +1860,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       }
       return;
     }
+    if (btn.dataset.wrenGive) { wrenGive = btn.dataset.wrenGive; if (wrenTake === wrenGive) wrenTake = LANDS.find((k) => k !== wrenGive); syncMachine(lastMachGrid); return; }
+    if (btn.dataset.wrenTake) { wrenTake = btn.dataset.wrenTake; syncMachine(lastMachGrid); return; }
+    if (btn.dataset.wren) { const [what, ...v] = btn.dataset.wren.split(':'); onWren?.(what, what === 'sign' ? document.getElementById('wren-name')?.value : v.join(':')); return; }
     if (btn.dataset.resUnlock) {
       if (player.completeResearch(btn.dataset.resUnlock)) {
         onCraft?.();
@@ -2133,6 +2138,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const now = LORE_MAP[b.read], NOTE = 'color:#d7f3fa;margin-top:9px;line-height:1.5';
       const margin = (e) => (e.note ? `<p><em>In the margin: ${e.note}</em></p><p class="lore-find">${ITEMS[e.find].icon} <strong>${ITEMS[e.find].name}</strong>: ${e.where}</p>` : '');
       const lately = now ? `<div class="m-sec"><h4>Just Read</h4><div class="lore-now"><strong>${loreTitle(now)}</strong><p>${now.text}</p>${margin(now)}</div></div>` : '';
+      const W = player.state.wren, cargo = W?.list ? `<div class="m-sec"><h4>The Cargo List</h4><div class="cr-desc" style="${NOTE}">${LANDS.map((k) => `${W.given.includes(k) ? '✅' : '◻️'} Out of ${GOODS[k].from}, ${ITEMS[GOODS[k].item].name}`).join('<br>')}<p class="wren-names">Signed: ${[...Object.values(SIGNERS).map((g) => g.who), ...(W.name ? ['Wren', W.name] : [])].map((n) => `<i>${n}</i>`).join(' ')}</p></div></div>` : '';
       const wren = pagesOf(player.state.goals), diary = wren.length ? `<div class="m-sec"><h4>Wren’s Diary</h4>${wren.map((p) => `<div class="cr-desc" style="${NOTE}"><strong>Day ${p.day}.</strong> ${p.text}</div>`).join('')}</div>` : '';
       const cut = carvings?.() || [], told = (q) => `<div class="cr-desc" style="${NOTE}">🪨 ${q.says}${q.have ? ` <strong class="lore-have">✓ ${q.have === 'built' ? 'Built' : 'You have the part'}</strong>` : ''}${q.have === 'built' ? '' : q.asks.map((a) => `<p><em>${a.says}</em></p><p class="lore-find">${ITEMS[a.item].icon} <strong>${ITEMS[a.item].name}</strong>: made with the ${PIECE_MAP[a.tool].name.replace(/ \(.*/, '')} of the ${CIV_META[a.civ].name}, ${CIV_WAY[a.civ]}</p>`).join('')}</div>`;
       const signers = Object.entries(SIGNERS).map(([civ, g]) => {
@@ -2149,7 +2155,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         }
         return `<div class="craft-row" style="grid-template-columns:32px 1fr"><div class="cr-ico">${c.icon}</div><div><div class="cr-name">${e.title} <span style="color:${c.color};font-size:11px">(${tag})</span></div><div class="cr-desc" style="color:#d7f3fa;margin-top:3px;line-height:1.4">${e.text}</div></div></div>`;
       }).join('');
-      const html = `<div style="display:flex;flex-direction:column;gap:9px;max-height:56vh;overflow-y:auto;padding-right:4px">${lately}${diary}<div class="m-sec"><h4>Cultural Mastery</h4><div class="m-row">${civCards}</div></div><div class="m-sec"><h4>The Four Who Signed</h4><div style="display:flex;flex-direction:column;gap:7px">${signers}</div></div><div class="m-sec"><h4>Archives</h4><div style="display:flex;flex-direction:column;gap:7px">${entries}</div></div></div>`;
+      const html = `<div style="display:flex;flex-direction:column;gap:9px;max-height:56vh;overflow-y:auto;padding-right:4px">${lately}${cargo}${diary}<div class="m-sec"><h4>Cultural Mastery</h4><div class="m-row">${civCards}</div></div><div class="m-sec"><h4>The Four Who Signed</h4><div style="display:flex;flex-direction:column;gap:7px">${signers}</div></div><div class="m-sec"><h4>Archives</h4><div style="display:flex;flex-direction:column;gap:7px">${entries}</div></div></div>`;
       if (html !== lastMachHtml) {
         lastMachHtml = html;
         drawMach(html);
@@ -2161,6 +2167,19 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const to = mirrorPlaces(b), icon = { harbor: '⚓', landmark: '🗿', isles: '🏝', bed: '🛏️', home: '🏝', forge: '🔨' };
       const html = to.length ? `<div style="display:flex;flex-direction:column;gap:7px;max-height:54vh;overflow-y:auto">${to.map((d) => `<button class="m-btn primary" data-mirror="${d.id}" style="text-align:left">${icon[d.kind] || '◆'} ${d.name} · ${d.dist < 1000 ? `${Math.round(d.dist)} m` : `${(d.dist / 1000).toFixed(1)} km`} ${d.way}</button>`).join('')}</div>` : '<div class="m-sec">It shows only places you have been to, and there are none far enough off yet.</div>';
       if (html !== lastMachHtml) { lastMachHtml = html; drawMach(html); }
+      return;
+    }
+    if (b.type === 'wren') {
+      const w = player.state.wren, s = player.state, line = (k) => ITEMS[GOODS[k].item], quote = (t) => `<p class="wren-says">“${t}”</p>`; machTitle.textContent = '⛵ Wren'; setSub('Of the boat Patience II · E / Esc to close');
+      const ask = [pagesOf(s.goals).length && !w.said.includes('diary') && ['diary', 'I read your diary'], !w.said.includes('ship') && ['ship', 'What became of the ship?'], !w.list && ['list', 'What is that paper?'], w.said.includes('leave') && ['bye', 'Say goodbye']].filter(Boolean);
+      const pick = (kind, on, k, more, off) => `<button class="m-btn${on === k ? ' active' : ''}" data-wren-${kind}="${k}" ${off ? 'disabled' : ''}>${line(k).icon} ${line(k).name} <small>${more}</small></button>`, most = Math.min(Math.floor(player.countItem(GOODS[wrenGive].item) / GIVE), Math.floor(w.stock[wrenTake] / TAKE));
+      const names = w.name ? [...Object.values(SIGNERS).map((g) => g.who), 'Wren', w.name] : Object.values(SIGNERS).map((g) => g.who);
+      const list = !w.list ? '' : `<div class="m-sec"><h4>The Cargo List</h4>${LANDS.map((k) => { const have = player.countItem(GOODS[k].item), done = w.given.includes(k); return `<div class="wren-row"><span>${done ? '✅' : line(k).icon} Out of ${GOODS[k].from}: ${LOAD} ${line(k).name}</span>${done ? '' : `<button class="m-btn primary" data-wren="load:${k}" ${have >= LOAD ? '' : 'disabled'}>Hand Over ${Math.min(have, LOAD)}/${LOAD}</button>`}</div>`; }).join('')}
+        <p class="wren-names">Signed: ${names.map((n) => `<i>${n}</i>`).join(' ')}</p>${w.given.length === LANDS.length && !w.name ? '<div class="wren-row"><span>Wren signs under the four, and hands you the pen.</span></div><div class="wren-row"><input id="wren-name" type="text" maxlength="24" placeholder="a friend" autocomplete="off" aria-label="The name you sign"><button class="m-btn primary" data-wren="sign">Sign</button></div>' : ''}</div>`;
+      const html = `<div class="wren-box">${quote(b.says)}${b.marked ? `<p class="wren-mark">🗺️ ${b.marked} is on your map</p>` : ''}${ask.length ? `<div class="m-row">${ask.map(([k, t]) => `<button class="m-btn" data-wren="ask:${k}">${t}</button>`).join('')}</div>` : ''}
+        <div class="m-sec"><h4>Swap ${GIVE} for ${TAKE}</h4><div class="wren-pick"><b>You give</b>${LANDS.map((k) => pick('give', wrenGive, k, `you have ${player.countItem(GOODS[k].item)}`)).join('')}</div><div class="wren-pick"><b>You take</b>${LANDS.map((k) => pick('take', wrenTake, k, `${w.stock[k]} aboard`, k === wrenGive)).join('')}</div>
+        <div class="m-row" style="justify-content:flex-end"><button class="m-btn primary" data-wren="swap:${wrenGive}:${wrenTake}:1" ${most > 0 ? '' : 'disabled'}>Swap ${GIVE} for ${TAKE}</button><button class="m-btn" data-wren="swap:${wrenGive}:${wrenTake}:99" ${most > 1 ? '' : 'disabled'}>${most > 1 ? `Swap ${most * GIVE} for ${most * TAKE}` : 'Swap All'}</button></div></div>${list}</div>`;
+      if (html !== lastMachHtml) { lastMachHtml = html; drawMach(html); const f = document.getElementById('wren-name'); f?.addEventListener('keydown', (e) => { if (e.key === 'Escape') return; e.stopPropagation(); if (e.key === 'Enter') onWren?.('sign', f.value); }); }
       return;
     }
     if (b.type === 'harbor') {

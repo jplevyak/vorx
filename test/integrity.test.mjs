@@ -59,7 +59,7 @@ import { caveCuts, caveD, cavesNear, inCave } from '../src/world/caves.js';
 import { STEEP, upCliff } from '../src/world/relief.js';
 import { mazeOf, mazeStep, mazeStruck, mazeWay, allDungeonChests, unevenness, buildDungeonInChunk, partHolders, getDungeonSites, isInsideDungeon } from '../src/world/dungeons.js';
 import { BUILD_PAGES } from '../src/ui/hud.js';
-import { GIANT, LANDMARKS, allPlaces, ashore, berth, chestsNear, fromPlace, partNearest, mastOf as isleMast, onPlace, placeById, placeD, placesNear } from '../src/world/places.js';
+import { DECK, GIANT, LANDMARKS, allPlaces, ashore, berth, chestsNear, fromPlace, partNearest, mastOf as isleMast, onPlace, placeById, placeD, placesNear } from '../src/world/places.js';
 import { PLACE_MESHES } from '../src/world/placemesh.js';
 import { isMasonry, meshDungeon } from '../src/world/masonry.js';
 import { isCarpentry, meshCarpentry } from '../src/world/carpentry.js';
@@ -72,6 +72,8 @@ import { BRANCHES, meshBranch } from '../src/world/branches.js';
 import { CLOUD_SPEED, PRESETS, createWeather, snowLine, waveHeight, windMs } from '../src/world/weather.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectHome, insectMood } from '../src/world/insects.js';
 import { createPlayer } from '../src/game/player.js';
+import { GIVE, GOODS, LANDS, LOAD, SAYS, TAKE, cleanName, deliver, freshWren, greet, passDays, readWren, sign, swap } from '../src/game/wren.js';
+import { moorings, wrenD, wrenOnRay } from '../src/world/wrenmesh.js';
 import { CASE, GOALS, freshGoals, goalLine, goalNow, met, newPage, pagesOf, readGoals } from '../src/game/goals.js';
 import { BY, MARKS, dropMark, iconOf, markBy, markName, putMark, readMarks } from '../src/game/marks.js';
 import { caseOnRay, caseSpot } from '../src/world/chartcase.js';
@@ -3690,5 +3692,41 @@ describe('marks on the map', () => {
     const p = createPlayer(), L = p.state.marks; for (let k = 0; k < 500; k++) putMark(L, k * 60, 0, MARKS[k % 8].id); assert.equal(L.length, 500); dropMark(L, 0, 0); putMark(L, 0, 0, 'home'); assert.equal(new Set(L.map(markName)).size, 500);
     const q = createPlayer(), d = JSON.parse(JSON.stringify(p.exportState())); q.loadState(d); assert.deepEqual(q.state.marks, L); delete d.marks; q.loadState(d); assert.deepEqual(q.state.marks, [], 'older saves have none');
     assert.deepEqual(readMarks([null, { x: 1, z: NaN, kind: 'ore', n: 1 }, { x: 1, z: 2, kind: 'toString', n: 1 }, { x: 1, z: 2, kind: 'boat', n: 3 }]), [{ x: 1, z: 2, kind: 'boat', n: 3 }]);
+  });
+});
+
+describe('Wren', () => {
+  const port = (n) => allPlaces().filter((p) => p.type === 'harbor')[n];
+  it('stays three days, then sails to another harbour you know, but never while you are by', () => {
+    const w = freshWren('a'); assert.equal(passDays(w, 2.9, ['a', 'b'], false), false); assert.equal(passDays(w, 0.2, ['a', 'b'], false), false, 'not before you have met'); assert.equal(w.at, 'a');
+    w.met = true; w.stock.west = 0; passDays(w, 3.1, ['a', 'b'], true); assert.equal(w.at, 'a'); assert.equal(w.stock.west, 0); assert.equal(passDays(w, 0, ['a', 'b'], false), true); assert.equal(w.at, 'b'); assert.ok(w.stock.west > 0); assert.equal(passDays(w, 9, ['b'], false), false);
+  });
+  it('swaps goods at a loss each way round, only as far as both sides have them', () => {
+    const p = createPlayer(), w = freshWren('a'); assert.ok(GIVE > TAKE); for (const k of LANDS) assert.ok(ITEMS[GOODS[k].item], k); p.addItem('steel_plate', 23);
+    assert.equal(swap(w, 'north', 'north', 1, p), 0); assert.equal(swap(w, 'east', 'north', 1, p), 0); assert.equal(swap(w, 'north', 'south', 99, p), 4); assert.equal(p.countItem('steel_plate'), 3); assert.equal(p.countItem('glass'), 16); assert.equal(w.stock.south, 0);
+    p.addItem('acid', 50); assert.equal(swap(w, 'west', 'south', 1, p), 0, 'none left aboard');
+  });
+  it('takes one load from each land, and only then can the list be signed, once', () => {
+    const p = createPlayer(), w = freshWren('a'); for (const k of LANDS) p.addItem(GOODS[k].item, LOAD * 2); assert.equal(deliver(w, 'north', p), false, 'not before you have the list'); w.list = true;
+    for (const k of LANDS) { assert.equal(sign(w, 'x'), false); assert.equal(deliver(w, k, p), true); assert.equal(deliver(w, k, p), false); assert.equal(p.countItem(GOODS[k].item), LOAD); }
+    assert.equal(sign(w, ' <i>Ada\n Lee" '), true); assert.equal(w.name, 'iAda Lee'); assert.equal(sign(w, 'y'), false); assert.equal(cleanName('  '), 'a friend'); assert.equal(cleanName('x'.repeat(90)).length, 24);
+  });
+  it('has something to say of all you have done, each once', () => {
+    const p = createPlayer(), s = p.state, w = freshWren('a'); assert.equal(greet(w, s), SAYS.stranger); assert.equal(greet(w, s), SAYS.again); s.codex.push('np5', 'ep5'); assert.equal(greet(w, s), SAYS.north); assert.equal(greet(w, s), SAYS.east);
+    s.capstones.north = s.capstones.south = true; assert.equal(greet(w, s), SAYS.leave); assert.equal(greet(w, s), SAYS.again); for (const k of ['np5', 'sp5', 'wp5', 'ep5']) assert.ok(LORE_ENTRIES.some((e) => e.id === k), k);
+    const q = createPlayer(); q.state.goals = freshGoals([0, 0, 0]); q.state.goals.did.push('pack'); q.state.bagTier = 1; assert.equal(greet(freshWren('a'), q.state), SAYS.first);
+  });
+  it('is kept in saves, and older saves meet them anew', () => {
+    const p = createPlayer(), q = createPlayer(), w = p.state.wren = freshWren(port(0).id); w.met = w.list = true; w.given = [...LANDS]; w.name = 'Ada'; w.said = ['ship']; w.stock.east = 4; w.stay = 1.5;
+    const d = JSON.parse(JSON.stringify(p.exportState())); q.loadState(d); assert.deepEqual(q.state.wren, w); delete d.wren; q.loadState(d); assert.equal(q.state.wren, null); assert.equal(readWren({ at: 'nowhere' }, () => false), null);
+    const bad = readWren({ at: 'a', given: 5, stock: { north: 1e9 }, name: '<b>' }, () => true); assert.deepEqual(bad.given, []); assert.equal(bad.name, null); assert.ok(bad.stock.north < 99);
+  });
+  it('stands on the pier of every harbour with room to pass, and the boat lies clear of the piles', () => {
+    for (const p of allPlaces().filter((q) => q.type === 'harbor')) {
+      const h = moorings(p, (x, z) => -landH(x, z)), [x, z] = h.at; assert.ok(Math.abs(placeD(p, x, DECK - 0.05, z)) < 0.1, p.id); assert.ok(placeD(p, x, DECK + 1, z) < -0.2, p.id); assert.ok(-landH(...h.boat) > 0.6, `${p.id}: ${-landH(...h.boat)} of water`);
+      for (const v of [-3, -1.5, 0, 1.5, 3]) assert.ok(placeD(p, h.boat[0] + Math.sin(p.rot) * v, 0, h.boat[1] + Math.cos(p.rot) * v, true) < 0, p.id);
+      assert.ok(wrenD(p, h, 0, x, DECK + 1, z) > 0); const [a, b] = fromPlace(p, 0.7, -13.4); assert.ok(wrenD(p, h, 0, a, DECK + 1, b) < -0.7); assert.ok(wrenD(p, h, 0, ...[h.boat[0], 0, h.boat[1]]) > 0);
+      assert.ok(wrenOnRay(h.at, [x + 2, DECK + 1.6, z], [-1, 0, 0], 4) > 1.5); assert.equal(wrenOnRay(h.at, [x + 2, DECK + 1.6, z], [1, 0, 0], 4), 0);
+    }
   });
 });

@@ -767,7 +767,7 @@ function addStone(m, cx, cy, cz, rx, ry, rz, rot, seed) {
 }
 
 // a planked hull, bow at -z: half-length len, half-width beam, from y keel up to y gun, both rising to the ends by sheer; decked over at y deck
-function addHull(m, { len, beam, keel, gun, sheer, deck }) {
+export function addHull(m, { len, beam, keel, gun, sheer, deck }) {
   const NU = 20, NS = 12, rows = [], floor = [], rails = [[], []];
   for (let i = 0; i <= NU; i++) {
     const u = i / NU * 2 - 1, au = abs(u), z = u * len, b = beam * max(0.03, (1 - au ** 2.4) ** 0.8);

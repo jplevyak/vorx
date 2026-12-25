@@ -351,6 +351,9 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
       const k = Math.max(7 * dp, HALF * s); bg.fillStyle = '#031520a0'; bg.fillRect(sx - k, sy - k, 2 * k, 2 * k); bg.strokeStyle = '#ffd58a'; bg.lineWidth = 2 * dp; bg.strokeRect(sx - k, sy - k, 2 * k, 2 * k);
       bg.fillStyle = '#ffd58a'; bg.fillText('♜', sx, sy); bg.fillStyle = '#031520cc'; bg.fillRect(sx - 40 * dp, sy + k + 2 * dp, 80 * dp, 14 * dp); bg.fillStyle = '#ffd58a'; bg.fillText(q.name, sx, sy + k + 9 * dp);
     }
+    if (st.wren) { // a sail by the harbour where Wren lies
+      const sx = c + (st.wren.x - px) * s, sy = c + (st.wren.z - pz) * s; if (sx > 14 && sx < S - 14 && sy > 14 && sy < S - 14) { bg.fillStyle = '#031520d0'; bg.beginPath(); bg.arc(sx + 17 * dp, sy - 9 * dp, 9 * dp, 0, TAU); bg.fill(); bg.fillStyle = '#fff'; bg.fillText('⛵', sx + 17 * dp, sy - 9 * dp); if (BMR < 5000) { bg.fillStyle = '#031520cc'; bg.fillRect(sx + 28 * dp, sy - 16 * dp, 40 * dp, 14 * dp); bg.fillStyle = '#ffe3b0'; bg.fillText('Wren', sx + 48 * dp, sy - 9 * dp); } }
+    }
     for (const h of st.horses || []) { // yours, where you left them
       const sx = c + (h.x - px) * s, sy = c + (h.z - pz) * s; if (sx < 14 || sx > S - 14 || sy < 14 || sy > S - 14) continue;
       bg.fillStyle = '#031520d0'; bg.beginPath(); bg.arc(sx, sy, 9 * dp, 0, TAU); bg.fill(); bg.fillStyle = '#fff'; bg.fillText({ elk: '🦌', camel: '🐪' }[h.sort] || '🐴', sx, sy);
