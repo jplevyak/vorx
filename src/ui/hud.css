@@ -198,6 +198,10 @@ p { margin: 0; }
   min-height: 1.2em; font-size: 13px; letter-spacing: .12em; text-transform: uppercase;
   color: #e8fbff; text-shadow: 0 1px 6px #000, 0 0 10px #0009; opacity: .95;
 }
+#hud-status.long { /* a sentence or two, to be read */
+  box-sizing: border-box; width: max-content; max-width: min(560px, 44vw); margin-inline: auto; padding: 8px 12px; border-radius: 8px; background: #03131cd9;
+  font-size: 13px; line-height: 1.45; font-weight: 600; letter-spacing: 0; text-transform: none; text-align: left;
+}
 
 /* Active Timed Food / Drink Buff Bar */
 #buff-bar {
@@ -417,7 +421,7 @@ p { margin: 0; }
 #worlds button.on { border-color: #7ff3ff !important; background: #0f4a5c !important; cursor: default; }
 #worlds small { font-size: .85em; font-weight: 600; opacity: .75; text-transform: none; letter-spacing: 0; }
 
-.lore-now { padding: 10px 12px; border-radius: 8px; background: #082232; border: 1px solid #7ff3ff55; color: #e8fbff; font-size: 14px; line-height: 1.6; } .lore-now p { margin-top: 5px; }
+.lore-now { padding: 10px 12px; border-radius: 8px; background: #082232; border: 1px solid #7ff3ff55; color: #e8fbff; font-size: 14px; line-height: 1.6; } .lore-now p { margin-top: 5px; } .lore-find { color: #ffe08a; }
 
 /* Save controls bar in Pause Menu */
 #save-bar {

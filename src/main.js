@@ -116,7 +116,7 @@ import { createDevConsole } from './ui/devconsole.js';
 import { createTouch } from './ui/touch.js';
 import { COMPASS, fmtClock, createMapHud } from './ui/minimap.js';
 import { gammaOf, initBrightness, initFullscreen } from './ui/screen.js';
-import { LORE_ENTRIES, SIGNERS, loreIn, loreTitle, nextPage } from './game/lore.js';
+import { LORE_ENTRIES, SIGNERS, cutBy, loreIn, loreTitle, nextPage } from './game/lore.js';
 import { SLOT, chooseSlot, listWorlds, isHarvested, loadSave, writeSave, backupSave, clearSave, validateSaveData, setHarvestedList, markHarvested, getHarvestedList } from './engine/save.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1201,7 +1201,8 @@ async function boot() {
   function carving(civ, ring, x, z, on) {
     const tool = Object.keys(TOOLS).find((k) => TOOLS[k].civ === civ && TOOLS[k].ring === ring), q = tool && partNearest(TOOLS[tool].part, x, z); if (!q) return;
     const d = hypot(q.x - x, q.z - z); if (d < 30) return;
-    player.setStatus(`Cut into the ${on}: “For the ${PIECE_MAP[tool].name.replace(/ \(.*/, '')}, a ${ITEMS[q.part].name} ${q.guard ? `is carried by the ${MOB_DEFS[q.guard].name.replace(/^\W+/, '')} of` : q.box && q.id.startsWith('dungeon') ? 'lies by' : 'lies under'} ${q.name.replace(/^(?!The )/, 'the ')}, ${d < 2000 ? `${round(d / 100) * 100} m` : `${(d / 1000).toFixed(1)} km`} ${wayTo(q.x - x, q.z - z)}”`, 12);
+    const far = `${d < 2000 ? `${round(d / 100) * 100} m` : `${(d / 1000).toFixed(1)} km`} ${wayTo(q.x - x, q.z - z)}`;
+    player.setStatus(`Cut into the ${on} by ${cutBy(civ, ring, { p: ITEMS[q.part].name, t: PIECE_MAP[tool].name.replace(/ \(.*/, ''), at: q.name.replace(/^(The )?/, 'the '), far, who: q.guard && MOB_DEFS[q.guard].name.replace(/^\W+/, '') })}`, 14);
   }
   const quayTalk = (p) => { if (p.type === 'harbor' && p.kind < 4) carving(PEOPLE[p.kind], p.ring, p.x, p.z, 'quay'); };
   // ---------------------------------------------------------------- the capitals (world/cities.js, game/conquest.js)

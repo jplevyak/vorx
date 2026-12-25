@@ -43,7 +43,7 @@ import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, st
 import { FARZ, W_DENS, W_POST, W_RAYS } from '../src/shaders/wgsl.js';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { LORE_ENTRIES, PAGES, SIGNERS, loreIn, nextPage, pickLoreForLocation } from '../src/game/lore.js';
+import { LORE_ENTRIES, PAGES, SIGNERS, cutBy, loreIn, nextPage, pickLoreForLocation } from '../src/game/lore.js';
 import { coatResist } from '../src/game/coats.js';
 import { lightAt } from '../src/world/sunlight.js';
 import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
@@ -1129,6 +1129,16 @@ describe('the four who signed', () => {
       const own = PAGES.filter((p) => p.civ === civ).map((p) => p.id); assert.equal(own.length, 5);
       assert.deepEqual(read(civ, [2, 1, 3, 2]), own.slice(0, 4)); assert.deepEqual(read(civ, [1, 1]), own.slice(0, 2)); assert.ok(!read(civ, [1, 1, 1, 1]).slice(2).some((id) => own.includes(id)));
       assert.ok(!read(civ, Array(12).fill(3)).includes(own[4])); assert.equal(nextPage(civ, own.slice(0, 4), 3, true).id, own[4]); assert.equal(nextPage(civ, own, 3, true), null);
+    }
+  });
+  it('note in the margin where to find something else on every page but the last, and in plain words too', () => {
+    const noted = PAGES.filter((p) => p.note); assert.equal(noted.length, 16); assert.ok(noted.every((p) => p.page < 5 && ITEMS[p.find] && p.where)); assert.equal(new Set(noted.map((p) => p.find)).size, 16);
+    for (const p of noted) if (['photonic_paste', 'static_quartz', 'moth_wing', 'slag_lens'].includes(p.find)) assert.ok(LORE_ENTRIES.some((e) => e.civ === p.civ && e.ring === 1 && !e.margin && e.drops?.[p.find]), p.find);
+  });
+  it('cut into their quays and forges what part lies where, how far and which way', () => {
+    for (const [id, t] of Object.entries(TOOLS)) {
+      const q = { p: ITEMS[t.part].name, t: PIECE_MAP[id].name, at: 'the Place', far: '800 m north', who: 'Warden' }, says = cutBy(t.civ, t.ring, q);
+      for (const k of ['p', 't', 'at', 'far']) assert.ok(says.includes(q[k]), `${id} ${k}`); assert.equal(says.includes('Warden'), t.ring === 3, id); assert.ok(says.startsWith(SIGNERS[t.civ].who)); assert.ok(!/undefined|\ba [AEIOU]/.test(says), says);
     }
   });
   it('do not make the ruins repeat themselves while anything is left to read, and leave the war zones their own', () => {

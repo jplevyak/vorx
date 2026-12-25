@@ -302,7 +302,9 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     const augUses = AUG_LIST.filter((a) => costsOf(a).some((c) => c[id])).map((a) => a.name);
     if (augUses.length) learned.push(`Augment Combo: ${augUses.join(' · ')}`);
     if (uses.length) learned.push(`Used in: ${uses.join(' · ')}`);
-    for (const lid of player.state.codex) {
+    const told = PAGES.find((p) => p.find === id && player.state.codex.includes(p.id));
+    if (told) learned.push(`📜 ${SIGNERS[told.civ].who} says: ${told.where}`);
+    else for (const lid of player.state.codex) {
       const e = LORE_ENTRIES.find((x) => x.id === lid);
       if (e && e.drops && e.drops[id]) {
         learned.push(`📜 Learned (${e.title}): ${e.text.slice(0, 88)}…`);
@@ -1642,6 +1644,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     if (label !== lastStatus) {
       lastStatus = label;
       statusEl.textContent = label;
+      statusEl.classList.toggle('long', label.length > 90);
     }
     syncModeBar();
 
@@ -2134,11 +2137,12 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         return `<div class="m-chip" style="border-color:${c.color}66"><span>${c.icon}</span><strong>${c.name} (${c.dir})</strong><span style="color:${c.color}">Mastery ${m}/${of} (${pct}%)</span></div>`;
       }).join('');
       const now = LORE_MAP[b.read], NOTE = 'color:#d7f3fa;margin-top:3px;line-height:1.5';
-      const lately = now ? `<div class="m-sec"><h4>Just Read</h4><div class="lore-now"><strong>${loreTitle(now)}</strong><p>${now.text}</p></div></div>` : '';
+      const margin = (e) => (e.note ? `<p><em>In the margin: ${e.note}</em></p><p class="lore-find">${ITEMS[e.find].icon} <strong>${ITEMS[e.find].name}</strong>: ${e.where}</p>` : '');
+      const lately = now ? `<div class="m-sec"><h4>Just Read</h4><div class="lore-now"><strong>${loreTitle(now)}</strong><p>${now.text}</p>${margin(now)}</div></div>` : '';
       const signers = Object.entries(SIGNERS).map(([civ, g]) => {
         const c = CIV_META[civ], all = PAGES.filter((p) => p.civ === civ), read = all.filter((p) => player.state.codex.includes(p.id)), next = all.find((p) => !read.includes(p));
         const where = next && (next.page === LAST_PAGE ? 'The last page lies in the capital' : next.ring > 1 ? `The next page lies in a ruin of the ${c.name}, in ring 2 or beyond` : `The next page lies in a ruin of the ${c.name}`);
-        return `<div class="craft-row" style="grid-template-columns:32px 1fr"><div class="cr-ico">${c.icon}</div><div><div class="cr-name">${g.who}, ${g.of} <span style="color:${c.color};font-size:11px">(${read.length}/${all.length})</span></div>${read.map((p) => `<div class="cr-desc" style="${NOTE}"><strong>${p.title}.</strong> ${p.text}</div>`).join('')}${where ? `<div class="cr-desc" style="margin-top:3px">🔒 ${where}</div>` : ''}</div></div>`;
+        return `<div class="craft-row" style="grid-template-columns:32px 1fr"><div class="cr-ico">${c.icon}</div><div><div class="cr-name">${g.who}, ${g.of} <span style="color:${c.color};font-size:11px">(${read.length}/${all.length})</span></div>${read.map((p) => `<div class="cr-desc" style="${NOTE}"><strong>${p.title}.</strong> ${p.text}${margin(p)}</div>`).join('')}${where ? `<div class="cr-desc" style="margin-top:3px">🔒 ${where}</div>` : ''}</div></div>`;
       }).join('');
       const entries = LORE_ENTRIES.filter((e) => !e.page).map((e) => {
         const found = player.state.codex.includes(e.id);
