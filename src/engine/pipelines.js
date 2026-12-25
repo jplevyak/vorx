@@ -23,7 +23,7 @@ export function createPipelines(device, { idle = 6, playing = 2 } = {}) {
     while (open && late.length && running < (busy() ? playing : idle)) {
       let best = 0; for (let i = 1; i < late.length; i++) if (rank(late[i].of) < rank(late[best].of)) best = i;
       const [h] = late.splice(best, 1); running++;
-      start(h).catch((e) => console.error('[vorx] shader for', h.of, 'failed:', e?.message || e)).finally(() => { running--; pump(); });
+      start(h).catch((e) => console.error('[worx] shader for', h.of, 'failed:', e?.message || e)).finally(() => { running--; pump(); });
     }
   }
   return {

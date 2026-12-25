@@ -18,8 +18,8 @@ try {
   bad = localStorage.vorxLoad || '';
 } catch {}
 
-let lv = (typeof self !== 'undefined' && typeof self.__VORX_LV === 'number')
-  ? self.__VORX_LV
+let lv = (typeof self !== 'undefined' && typeof self.__WORX_LV === 'number')
+  ? self.__WORX_LV
   : (sv[0] ? +sv[0] : mob ? (mem > 7 ? 1 : 2) : mem <= 4 ? 2 : 0);
 if (bad && lv < 2) {
   sv = [++lv];

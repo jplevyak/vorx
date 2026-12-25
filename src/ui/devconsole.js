@@ -441,7 +441,7 @@ export function createDevConsole(api) {
     setTimeout(() => { if (open) input.focus(); }, 0);
   });
 
-  print('Vorx Developer Console ready. Type "help" for commands.', 'info');
+  print('Worx Developer Console ready. Type "help" for commands.', 'info');
 
   let lastDbg = '';
   function syncDebug(text) {

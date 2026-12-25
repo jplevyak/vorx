@@ -10,8 +10,8 @@ import { relief } from './relief.js';
 import { carveLand } from './water.js';
 import { ARCHIPELAGO_R, INNER_R, RING_R, ringMid, ringOf } from './rings.js';
 
-let seed = (typeof self !== 'undefined' && self.__VORX_SEED) ? (self.__VORX_SEED >>> 0) : 20261207;
-if (!(typeof self !== 'undefined' && self.__VORX_SEED)) {
+let seed = (typeof self !== 'undefined' && self.__WORX_SEED) ? (self.__WORX_SEED >>> 0) : 20261207;
+if (!(typeof self !== 'undefined' && self.__WORX_SEED)) {
   try {
     const s = parseInt(localStorage.vorxSeed, 10);
     if (Number.isFinite(s) && s > 0) seed = s >>> 0;

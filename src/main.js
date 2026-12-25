@@ -1,5 +1,5 @@
 // ============================================================================
-// Vorx — Pure WebGPU First-Person Renderer, World Streamer & Game Loop
+// Worx — Pure WebGPU First-Person Renderer, World Streamer & Game Loop
 // ============================================================================
 import { BRANCHES, meshBranch } from './world/branches.js';
 import { GCELLS, GCELLW, GRASS, GRASS_STRIDE, clearGrass, createGrazing, grassBlades, grassIndices } from './world/grass.js';
@@ -144,7 +144,7 @@ async function boot() {
   };
   const fail = (m) => { throw new Error(m, { cause: 1 }); };
 
-  if (!navigator.gpu) fail('Vorx requires WebGPU. Please use a recent Chrome or Edge browser.');
+  if (!navigator.gpu) fail('Worx requires WebGPU. Please use a recent Chrome or Edge browser.');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) fail('No WebGPU adapter found.');
   const gpuInfo = adapter.info || {};
@@ -2546,7 +2546,7 @@ async function boot() {
   const workerJobs = new Map();
   try {
     if (typeof Worker !== 'undefined' && typeof __CHUNK_WORKER_SRC__ === 'string') {
-      const wBlob = new Blob([`self.__VORX_SEED=${WORLD_SEED};self.__VORX_LV=${LV};${__CHUNK_WORKER_SRC__}`], { type: 'application/javascript' });
+      const wBlob = new Blob([`self.__WORX_SEED=${WORLD_SEED};self.__WORX_LV=${LV};${__CHUNK_WORKER_SRC__}`], { type: 'application/javascript' });
       const wUrl = URL.createObjectURL(wBlob);
       chunkWorker = new Worker(wUrl);
       URL.revokeObjectURL(wUrl);
@@ -2560,14 +2560,14 @@ async function boot() {
         else job.resolve(ground || sights || { col, T, Wd });
       };
       chunkWorker.onerror = (err) => {
-        console.warn('[vorx] chunkWorker fallback:', err?.message || err);
+        console.warn('[worx] chunkWorker fallback:', err?.message || err);
         chunkWorker = null;
         for (const [, job] of workerJobs) job.reject(err);
         workerJobs.clear();
       };
     }
   } catch (e) {
-    console.warn('[vorx] chunkWorker unavailable, using main thread:', e);
+    console.warn('[worx] chunkWorker unavailable, using main thread:', e);
     chunkWorker = null;
   }
 
@@ -2591,7 +2591,7 @@ async function boot() {
         const { col, T, Wd } = await askWorker({ ci, cj, D, harvested: getHarvestedList() }, [D.buffer]);
         return uploadChunk(ci, cj, col, T, Wd);
       } catch (err) {
-        console.warn('[vorx] worker build failed, retrying on main thread:', err);
+        console.warn('[worx] worker build failed, retrying on main thread:', err);
         D = null;
       }
     }
@@ -2694,7 +2694,7 @@ async function boot() {
     for (const c of [...chunks.values()]) if (!beside(c, F[CX], F[CZ]) && !(away && beside(c, away.x, away.z))) dropChunk(c);
     if (building) return;
     const w = wanted(F[CX], F[CZ]) || (away && wanted(away.x, away.z));
-    if (!w && vision?.todo.length && chunkWorker) { building = true; askWhoLives(vision.todo.shift()).catch((e) => console.warn('[vorx] the dish:', e)).finally(() => { building = false; }); }
+    if (!w && vision?.todo.length && chunkWorker) { building = true; askWhoLives(vision.todo.shift()).catch((e) => console.warn('[worx] the dish:', e)).finally(() => { building = false; }); }
     if (!w) return;
     building = true;
     buildChunk(w[0], w[1]).then(addChunk).catch((e) => console.error(e)).finally(() => { building = false; });
@@ -4864,7 +4864,7 @@ async function boot() {
     const blob = new Blob([JSON.stringify(rec, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `vorx-save-${WORLD_SEED}.json`;
+    a.download = `worx-save-${WORLD_SEED}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
@@ -6264,7 +6264,7 @@ async function boot() {
         const mph = round(5 + windStr * 17);
         const fl = [dev.creative && 'CREATIVE', dev.fly && 'FLY', dev.noclip && 'NOCLIP', dev.god && 'GOD', dev.speed !== 1 && `${dev.speed}x`].filter(Boolean).join(' ') || 'SURVIVAL';
         info.textContent =
-          `Vorx [F3]  ·  ${fps} fps  ·  worst ${hMax.toFixed(1)} ms  ·  GPU ${F[GPU].toFixed(2)} ms  ·  ${W}x${H} (${(W * 100 / DW) | 0}%)\n` +
+          `Worx [F3]  ·  ${fps} fps  ·  worst ${hMax.toFixed(1)} ms  ·  GPU ${F[GPU].toFixed(2)} ms  ·  ${W}x${H} (${(W * 100 / DW) | 0}%)\n` +
           `GPU: ${gpuName}  ·  Detail: ${['High', 'Medium', 'Low'][LV]}  ·  MSAA ${AA}x  ·  Shadow ${SHADOW}px\n` +
           `XYZ: ${F[CX].toFixed(1)}, ${F[CY].toFixed(1)}, ${F[CZ].toFixed(1)}  ·  Chunk (${ci}, ${cj})  ·  Facing ${dir} (${hd.toFixed(0)}° / ${(F[PIT] * 180 / PI).toFixed(0)}°)\n` +
           `Region: ${regionName(F[CX], F[CZ])}  ·  Ring ${card.ring} (${round(card.dist)}m)  ·  N:${round(card.wN * 100)} S:${round(card.wS * 100)} E:${round(card.wE * 100)} W:${round(card.wW * 100)} WZ:${round(card.warZone * 100)}\n` +

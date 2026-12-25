@@ -72,7 +72,7 @@ async function buildOnce() {
   const gz = gzipSync(Buffer.from(html), { level: 9 }).length;
   const ms = (performance.now() - t0).toFixed(0);
   console.log(
-    `[vorx] built ${outName}/index.html (${(html.length / 1024).toFixed(1)} kB${dev ? ' dev' : ''}, ${(gz / 1024).toFixed(1)} kB gzip) in ${ms} ms`,
+    `[worx] built ${outName}/index.html (${(html.length / 1024).toFixed(1)} kB${dev ? ' dev' : ''}, ${(gz / 1024).toFixed(1)} kB gzip) in ${ms} ms`,
   );
 }
 
@@ -83,7 +83,7 @@ if (serve) {
   watch(srcDir, { recursive: true }, () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
-      buildOnce().catch((e) => console.error('[vorx] build error:', e));
+      buildOnce().catch((e) => console.error('[worx] build error:', e));
     }, 80);
   });
 
@@ -104,6 +104,6 @@ if (serve) {
   });
 
   server.listen(port, '127.0.0.1', () => {
-    console.log(`[vorx] dev server running at http://127.0.0.1:${port}`);
+    console.log(`[worx] dev server running at http://127.0.0.1:${port}`);
   });
 }

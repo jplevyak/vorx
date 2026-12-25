@@ -1,7 +1,7 @@
 // ============================================================================
 // client-side browser persistence via IndexedDB (with JSON export/import)
 // ============================================================================
-const DB_NAME = 'vorx-db';
+const DB_NAME = 'vorx-db'; // the game's first name. This and the vorx… keys of localStorage stay: another name would lose every saved world and setting
 const DB_VER = 1;
 const STORE = 'saves';
 const KEY = 'primary';
@@ -88,7 +88,7 @@ export async function loadSave() {
       req.onerror = () => reject(req.error);
     });
   } catch (e) {
-    console.warn('[vorx] IndexedDB load failed:', e);
+    console.warn('[worx] IndexedDB load failed:', e);
     return null;
   }
 }
@@ -110,7 +110,7 @@ export async function writeSave(payload) {
     });
     return record;
   } catch (e) {
-    console.warn('[vorx] IndexedDB save failed:', e);
+    console.warn('[worx] IndexedDB save failed:', e);
     return null;
   }
 }
@@ -129,7 +129,7 @@ export async function backupSave(key = BACKUP_KEY) {
       tx.onerror = () => reject(tx.error);
     });
   } catch (e) {
-    console.warn('[vorx] IndexedDB backup failed:', e);
+    console.warn('[worx] IndexedDB backup failed:', e);
   }
 }
 
@@ -144,6 +144,6 @@ export async function clearSave() {
       tx.onerror = () => reject(tx.error);
     });
   } catch (e) {
-    console.warn('[vorx] IndexedDB clear failed:', e);
+    console.warn('[worx] IndexedDB clear failed:', e);
   }
 }
