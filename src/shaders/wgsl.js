@@ -507,7 +507,7 @@ fn creaturePose(p0: vec3f, n0: vec3f, aux: f32, sd: f32, w: f32) -> CP {
   let gone = w < -5.95; let limp = select(0., ss(0., .8, -w - 6.), gone); let live = 1. - limp;
   var moveA = select(clamp(-w - 2., 0., 1.), 0., gone); let atk = select(0., 1., w < -3.95 && !gone); let ap = clamp(-w - 4., 0., 1.);
   let ga = CRGAIT[sp]; var gp = t * ga.x + vr;
-  let horse = sp == ${KINDS.indexOf('horse')}u; var run = 0.; // it is told how far it has gone (gaitCode in game/horse.js): how far its legs swing, in 64 steps, and between them where in its stride it is
+  let horse = sp >= ${KINDS.indexOf('horse')}u && sp <= ${KINDS.indexOf('camel')}u; var run = 0.; // it is told how far it has gone (gaitCode in game/horse.js): how far its legs swing, in 64 steps, and between them where in its stride it is
   if (horse) { let k = (-w - 2.) * 64.; moveA = select(0., floor(k) / 63., w > -3. && k > .5); gp = fract(k) * 6.283; run = ss(.72, .95, moveA); }
   let wind = ss(0., .3, ap) * (1. - ss(.3, .45, ap)); let strike = ss(.3, .45, ap) * (1. - ss(.7, 1., ap));
   let k0 = (strike - .5 * wind) * atk; let k1 = ss(0., .3, ap) * (1. - ss(.38, .48, ap)) * atk; let k2 = sin(ap * 3.14159) * atk;
@@ -1167,6 +1167,21 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       }
       if (surf == 0 && hs % 2 == 1 && abs(lp.z - .02) < .27 && lp.y > 1.12 && abs(lp.x) < .3) { // the cloth it is ridden on
         let e2 = max(abs(lp.z - .02) / .27, (1.5 - lp.y) / .38); alb = mix(vec3f(.36, .05, .035), vec3f(.62, .46, .2), ss(.8, .84, e2) * ss(.96, .92, e2)); alb = mix(alb, vec3f(.07, .10, .20), ss(.42, .46, abs(fract(lp.z * 7.) - .5)) * step(e2, .8)); alb *= .8 + .2 * sin(lp.x * 260.) * sin(lp.z * 260.) + .2 * F.h; gloss = .04; bump = .5;
+      }
+    }
+    else if (sp > ${KINDS.indexOf('horse')}u && sp <= ${KINDS.indexOf('camel')}u && (surf == 0 || surf == 12 || surf == 1)) { // an elk, or a camel: coat, points, and your cloth (SORTS)
+      let ct = min(hs / 2, 2); let elk = sp == ${KINDS.indexOf('elk')}u; gloss = .12; bump = .3;
+      let coat = array<vec3f, 6>(vec3f(.44, .29, .16), vec3f(.25, .15, .085), vec3f(.47, .43, .38), vec3f(.62, .43, .24), vec3f(.33, .20, .105), vec3f(.76, .69, .57)); let base = coat[ct + select(3, 0, elk)];
+      let hair = select(base * .52, mix(base * .3, vec3f(.075, .045, .03), .6), elk);
+      alb = base * (.84 + .28 * B.h) * (.9 + .16 * F.h);
+      if (elk) {
+        alb = mix(alb, hair, max(ss(.52, .74, lp.z + .35 * (lp.y - 1.4)), ss(1.0, .62, lp.y) * .8)); alb = mix(alb, vec3f(.70, .60, .43) * (.85 + .2 * F.h), ss(-.60, -.70, lp.z) * ss(.95, 1.1, lp.y)); alb = mix(alb, base * 1.1, ss(1.12, 1.25, lp.z) * .5);
+      } else { alb = mix(alb, base * .66, ss(.75, .5, abs(lp.y - .72) * 3.) * .35 + ss(1.95, 2.15, lp.y) * step(abs(lp.z), .3) * .4); alb = mix(alb, vec3f(.80, .70, .52) * (base.r / .62), ss(1.42, 1.62, lp.z) * .5); }
+      if (surf == 12) { alb = hair * (.75 + .4 * F.h) * (.85 + .15 * sin(lp.y * 160. + B.c * 7.)); bump = .5; }
+      if (surf == 1) { alb = mix(base, vec3f(.72, .62, .46), .65) * (.8 + .25 * C.h); }
+      let c2 = select(vec4f(-.04, .34, 1.62, .55), vec4f(-.02, .27, 1.58, .38), elk); let e2 = max(abs(lp.z - c2.x) / c2.y, (c2.z - lp.y) / c2.w);
+      if (surf == 0 && hs % 2 == 1 && e2 < 1. && abs(lp.x) < .34) { // the cloth it is ridden on: green in the woods, blue and saffron in the desert
+        let f0 = select(vec3f(.05, .13, .30), vec3f(.07, .19, .09), elk); let f1 = select(vec3f(.78, .45, .09), vec3f(.66, .55, .32), elk); alb = mix(f0, f1, ss(.8, .84, e2) * ss(.96, .92, e2)); alb = mix(alb, f1, ss(.40, .44, abs(fract(lp.z * 7.) - .5)) * step(e2, .78)); alb *= .8 + .2 * sin(lp.x * 260.) * sin(lp.z * 260.) + .2 * F.h; gloss = .04; bump = .5;
       }
     }
     else if (mach && (surf == 11 || surf == 18 || surf == 20 || surf == 3)) {

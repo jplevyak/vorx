@@ -27,7 +27,8 @@ export function goOn(h, step, e, L) {
 }
 // down on to the ground, or through the air to it. Returns the speed it came down with, or 0
 export function settle(h, dt, e, fall = 15) {
-  const g = e.floor(h.x, h.y, h.z) ?? -1e9; if (!h.air && g < h.y - 0.6) { h.air = true; h.vy = h.vy || 0; } // over an edge
+  const g = e.floor(h.x, h.y, h.z) ?? -1e9; if (g > 1e8) { h.air = false; h.vy = 0; return 0; } // in the rock to its back: it stays as it is, until it steps out
+  if (!h.air && g < h.y - 0.6) { h.air = true; h.vy = h.vy || 0; } // over an edge
   if (!h.air) { if (g > -1e8) h.y += (g - h.y) * (1 - Math.exp(-dt * 16)); return 0; }
   h.vy -= fall * dt; h.y += h.vy * dt; if (h.vy >= 0 || h.y > g) return 0;
   const hit = -h.vy; h.y = g; h.air = false; h.vy = 0; return hit;

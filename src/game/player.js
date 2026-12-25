@@ -581,10 +581,10 @@ export function createPlayer() {
     }
   }
 
-  function thirst(dt, working, heat) {
+  function thirst(dt, working, heat, k) {
     const w = state.carry.drink, bag = w && ITEMS[w.id];
     if (bag?.drip && w.water < bag.sips && (state.drip += dt) > bag.drip) { state.drip = 0; w.water++; }
-    const turn = tickThirst(state, dt, working, heat);
+    const turn = tickThirst(state, dt * k, working, heat);
     if (bag?.boost && !state.foodBuffs.drink) { const id = booster(w, 'drink'); if (id) { eat(ITEMS[id], w.items); return; } }
     if (state.wet > WET.low) return;
     if (w?.water > 0) {
@@ -620,7 +620,7 @@ export function createPlayer() {
     setStatus(i < 0 ? `🔒 ${ITEMS[id].name} put by: you will not eat it by yourself` : `${ITEMS[id].icon} ${ITEMS[id].name} can be eaten when you get hungry`, 2.2);
   }
 
-  function tick(dt, { sprinting, swimmingFast, moving, inWater, heat = 0 }) {
+  function tick(dt, { sprinting, swimmingFast, moving, inWater, heat = 0, thirstK = 1 }) {
     if (state.actionCooldown > 0) state.actionCooldown = max0(state.actionCooldown - dt);
     if (state.hitPulse > 0) state.hitPulse = max0(state.hitPulse - dt * 5.5);
     if (state.damagePulse > 0) state.damagePulse = max0(state.damagePulse - dt * 2.4);
@@ -660,7 +660,7 @@ export function createPlayer() {
     if (sore > 0) { state.health = max0(state.health - sore); state.damagePulse = Math.max(state.damagePulse, 0.3); }
 
     const draining = (sprinting || swimmingFast) && moving;
-    if (!state.creative) { hunger(dt, draining); thirst(dt, draining, heat); }
+    if (!state.creative) { hunger(dt, draining); thirst(dt, draining, heat, thirstK); }
     tend(dt);
     const starving = (state.fed <= 0 || state.wet <= 0) && !state.creative; // or parched
     if (draining && canSprint()) {

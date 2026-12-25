@@ -67,13 +67,13 @@ export const relief = (way, ring, x, z, qx, qz, inland, ridges) => LAND_OF[way](
 const SHORE = 3.2, E = 0.5, STEP = [0, 0];
 // how steep the land is, as rise over run measured `e` to each side; 0 where it never stops anyone
 export const steepness = (x, z, e = E) => (landH(x, z) < SHORE ? 0 : hypot(landH(x + e, z) - landH(x - e, z), landH(x, z + e) - landH(x, z - e)) / (2 * e));
-export function upCliff(x, z, nx, nz) {
+export function upCliff(x, z, nx, nz, steep = STEEP) {
   STEP[0] = nx; STEP[1] = nz;
   const y = landH(nx, nz); if (y < SHORE || y <= landH(x, z)) return STEP;
   const gx = (landH(nx + E, nz) - landH(nx - E, nz)) / (2 * E), gz = (landH(nx, nz + E) - landH(nx, nz - E)) / (2 * E), g = hypot(gx, gz);
-  if (g < STEEP) return STEP;
+  if (g < steep) return STEP;
   const up = ((nx - x) * gx + (nz - z) * gz) / (g * g); if (up <= 0) return STEP;
   STEP[0] = nx - gx * up; STEP[1] = nz - gz * up;
-  if (landH(STEP[0], STEP[1]) > landH(x, z) + 0.02 + STEEP * hypot(STEP[0] - x, STEP[1] - z)) { STEP[0] = x; STEP[1] = z; } // a corner
+  if (landH(STEP[0], STEP[1]) > landH(x, z) + 0.02 + steep * hypot(STEP[0] - x, STEP[1] - z)) { STEP[0] = x; STEP[1] = z; } // a corner
   return STEP;
 }

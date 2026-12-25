@@ -345,7 +345,7 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
     }
     for (const h of st.horses || []) { // yours, where you left them
       const sx = c + (h.x - px) * s, sy = c + (h.z - pz) * s; if (sx < 14 || sx > S - 14 || sy < 14 || sy > S - 14) continue;
-      bg.fillStyle = '#031520d0'; bg.beginPath(); bg.arc(sx, sy, 9 * dp, 0, TAU); bg.fill(); bg.fillStyle = '#fff'; bg.fillText('🐴', sx, sy);
+      bg.fillStyle = '#031520d0'; bg.beginPath(); bg.arc(sx, sy, 9 * dp, 0, TAU); bg.fill(); bg.fillStyle = '#fff'; bg.fillText({ elk: '🦌', camel: '🐪' }[h.sort] || '🐴', sx, sy);
       if (BMR < 5000) { bg.fillStyle = '#031520cc'; bg.fillRect(sx - 34 * dp, sy + 10 * dp, 68 * dp, 14 * dp); bg.fillStyle = '#ffe3b0'; bg.fillText(h.name, sx, sy + 17 * dp); }
     }
     if (st.vision) drawVision(st.vision, st, c, dp, s, S);

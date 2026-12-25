@@ -92,7 +92,7 @@ import { DISH, chunksAbout, gathered, minutes, readVision } from './game/dish.js
 import { MIRROR, placesFor, viewOf } from './game/mirror.js';
 import { PACK, createPacks } from './game/packs.js';
 import { FAIR, NEAR as BRAWL, apart, maul, quarrel, spoils, yourShare } from './game/rivals.js';
-import { COATS, HORSE, MAX_HORSES, TREATS, createHorses, getDown, mountUp, paces, rideStep } from './game/horse.js';
+import { HORSE, SORTS, sortOf, MAX_HORSES, TREATS, createHorses, getDown, mountUp, paces, rideStep } from './game/horse.js';
 import { HOVER, charge, fill, hoverStep, mountHover, parkHover, steadiness } from './game/hovercar.js';
 import { CARPET, buffet, carpetStep, dewOf, grounded, mountCarpet, parkCarpet } from './game/carpet.js';
 import { STRIDER, bodyAt, joints, level, mountStrider, newLegs, packLegs, parkStrider, striderStep, turnOf, walkLegs } from './game/strider.js';
@@ -976,26 +976,27 @@ async function boot() {
     }
     if (horses.pack()) Q.writeBuffer(horseBuf, 0, horses.data, 0, horses.count * 12);
   }
-  const horseName = (h) => (h.mine ? h.name : `Wild ${COATS[h.coat]} Horse`);
+  const horseName = (h) => (h.mine ? h.name : `Wild ${sortOf(h).coats[h.coat]} ${sortOf(h).name}`);
   function horseHint(h) {
     if (h.down) return 'Hurt · it will be up again at dawn';
-    const t = treatHeld(); if (!h.mine) return t ? `[E] Offer ${t.name} (${h.trust}/${HORSE.need}) · ${paces(h)}` : `Hold out fruit or berries, and stand still · ${paces(h)} · [LMB] Hunt`;
-    return `${t && (h.fed < 0.9 || h.hp < h.maxHp) ? `[E] Feed ${t.name}` : '[E] Ride'}${h.fed < 0.2 ? ' · Hungry' : ''} · ${COATS[h.coat]}, ${paces(h).toLowerCase()} · [X] Let go`;
+    const t = treatHeld(); if (!h.mine) return t ? `[E] Offer ${t.name} (${h.trust}/${sortOf(h).need}) · ${paces(h)}` : `Hold out fruit or berries, and stand still · ${paces(h)} · [LMB] Hunt`;
+    return `${t && (h.fed < 0.9 || h.hp < h.maxHp) ? `[E] Feed ${t.name}` : '[E] Ride'}${h.fed < 0.2 ? ' · Hungry' : ''} · ${sortOf(h).coats[h.coat]}, ${paces(h).toLowerCase()} · [X] Let go`;
   }
   function useHorse(h) {
     if (h.down) { player.setStatus(`${h.name} needs rest until dawn`, 1.6); return; }
     const t = treatHeld();
     if (t && (!h.mine || h.fed < 0.9 || h.hp < h.maxHp)) {
-      if (h.eat > 0) return; if (!h.mine && horses.mine.length >= HORSE.most) { player.setStatus(`You can keep ${HORSE.most} horses`, 1.8); return; }
+      if (h.eat > 0) return; if (!h.mine && horses.mine.length >= HORSE.most) { player.setStatus(`You can keep ${HORSE.most} animals to ride`, 1.8); return; }
       player.consumeIngredients({ [t.id]: 1 }); const r = horses.feed(h); playSfx('eat', 1.1, [h.x, h.y + 1.4, h.z]);
-      if (r === 'mine') { markHarvested(h.key); player.gainSkillXp('athletics', 20); player.showLoot(`🐴 ${h.name} is yours! [E] to ride · ${mob ? 'Whistle' : '[Y]'} to call`, 4.5); playSfx('neigh', 0.9, [h.x, h.y + 1.6, h.z]); aimTarget = null; hudUI.setTarget(null); }
-      else player.setStatus(h.mine ? `🍎 ${h.name} eats` : `🍎 It eats out of your hand (${h.trust}/${HORSE.need})`, 1.8);
+      if (r === 'mine') { markHarvested(h.key); player.gainSkillXp('athletics', 20); player.showLoot(`${sortOf(h).icon} ${h.name} the ${sortOf(h).name} is yours! [E] to ride · ${mob ? 'Whistle' : '[Y]'} to call`, 4.5); playSfx(sortOf(h).voice, 0.9, [h.x, h.y + 1.6, h.z]); aimTarget = null; hudUI.setTarget(null); }
+      else player.setStatus(h.mine ? `🍎 ${h.name} eats` : `🍎 It eats out of your hand (${h.trust}/${sortOf(h).need})`, 1.8);
       hudUI.sync(); scheduleSave(); return;
     }
     if (!h.mine) { player.setStatus('It wants fruit or berries', 1.8); return; }
     mountUp(h); mount = h; horseHp = player.state.health; F[YAW] = PI - h.yaw; F[VX] = F[VY] = F[VZ] = 0; aimTarget = null; hudUI.setTarget(null); playSfx('snort', 0.7);
     player.setStatus(mob ? `Riding ${h.name} · push the stick right up to gallop` : `Riding ${h.name} · it goes where you look`, 2.4);
   }
+  let steedT = 0, steedOn = ''; // what is under its feet
   let horseHp = 0, horseSaid = -1e9; // your health a moment ago, for what your horse takes of a blow; when what you ride last said why it will not go on
   // down beside it, on whichever side there is room
   function dismount() {
@@ -1011,26 +1012,26 @@ async function boot() {
     player.setStatus(h.kind === 'hover' ? '🛸 Left where it is' : h.kind === 'strider' ? '🕷️ It folds its legs, and waits' : h.kind === 'carpet' ? '🧞 It lies on the air, and waits' : bike ? '🏍️ On its stand' : `${h.name} waits here · ${mob ? 'Whistle' : '[Y]'} to call`, 1.6); scheduleSave();
   }
   function hurtHorse(h, n) {
-    const at = [h.x, h.y + 1.4, h.z], r = horses.hurt(h, n); playSfx('neigh', r ? 1.3 : 0.9, at);
-    if (r === 'down') { if (h === mount) { h.air = false; dismount(); h.down = true; h.hold = 0; } player.showLoot(`🐴 ${h.name} is down! It will be up again at dawn`, 3.5); scheduleSave(); }
-    if (r === 'dead') { markHarvested(h.key); const got = reward(HORSE.drops, h.x, h.y + 0.5, h.z); player.gainSkillXp('combat', 8); player.showLoot(got ? (got[0] === '✨' ? got : `Hunted Wild Horse: ${got}`) : 'Inventory full!'); hudUI.sync(); scheduleSave(); }
-    else if (!h.mine) player.setStatus(`Wild Horse: ${ceil(h.hp)}/${h.maxHp} HP`, 1);
+    const at = [h.x, h.y + 1.4, h.z], r = horses.hurt(h, n), S = sortOf(h); playSfx(S.voice, r ? 1.3 : 0.9, at);
+    if (r === 'down') { if (h === mount) { h.air = false; dismount(); h.down = true; h.hold = 0; } player.showLoot(`${S.icon} ${h.name} is down! It will be up again at dawn`, 3.5); scheduleSave(); }
+    if (r === 'dead') { markHarvested(h.key); const got = reward(S.drops, h.x, h.y + 0.5, h.z); player.gainSkillXp('combat', 8); player.showLoot(got ? (got[0] === '✨' ? got : `Hunted Wild ${S.name}: ${got}`) : 'Inventory full!'); hudUI.sync(); scheduleSave(); }
+    else if (!h.mine) player.setStatus(`Wild ${S.name}: ${ceil(h.hp)}/${h.maxHp} HP`, 1);
   }
   function whistle() {
     playSfx('whistle', 1); const r = mount ? null : horses.call(F[CX], F[CZ]);
-    if (r === 'far') player.setStatus('🐴 No horse of yours is near enough to hear', 2); else if (r) player.setStatus(`🐴 ${r.h.name} ${r.d > 130 ? 'is on its way' : 'comes'}`, 1.6);
-    else if (!mount) player.setStatus(horses.mine.length ? 'Your horse cannot come' : 'You have no horse to call', 1.6);
+    if (r === 'far') player.setStatus('🐴 No mount of yours is near enough to hear', 2); else if (r) player.setStatus(`${sortOf(r.h).icon} ${r.h.name} ${r.d > 130 ? 'is on its way' : 'comes'}`, 1.6);
+    else if (!mount) player.setStatus(horses.mine.length ? 'Your mount cannot come' : 'You have no mount to call', 1.6);
   }
   let horseGo = null;
   function letHorseGo(h) {
     if (!h.mine || h.down) return;
     if (horseGo?.h !== h || performance.now() - horseGo.at > 4000) { horseGo = { h, at: performance.now() }; player.setStatus(`Press X again to let ${h.name} go for good`, 4); return; }
-    const { name } = h; horseGo = null; horses.release(h); aimTarget = null; hudUI.setTarget(null); player.setStatus(`🐴 ${name} goes back to the wild`, 2.5); scheduleSave();
+    const { name } = h; horseGo = null; horses.release(h); aimTarget = null; hudUI.setTarget(null); player.setStatus(`${sortOf(h).icon} ${name} goes back to the wild`, 2.5); scheduleSave();
   }
   const saddle = {
     floor: (x, y, z) => { const g = ground(x, y + 0.95, z, 14); return g < -1e8 ? null : g; }, bar: (x, y, z) => rockD(x, y, z) > 0, ready: (x, z) => !!chunkAt(x, z) && !cityAt(x, z, 1),
     water(x, z, y) { const h = landH(x, z), w = waterAt(x, z), l = w ? w.level : 0; if (h >= l) return 0; const g = ground(x, y + 0.95, z, 4); return max(0, l - (g > -1e8 && g < 1e8 ? max(g, h) : h)); },
-    cliff(x, z, nx, nz, y) { if (y > landH(x, z) + 0.25) return false; const s = upCliff(x, z, nx, nz); return s[0] !== nx || s[1] !== nz; },
+    cliff(x, z, nx, nz, y, steep) { if (y > landH(x, z) + 0.25) return false; const s = upCliff(x, z, nx, nz, steep); return s[0] !== nx || s[1] !== nz; },
   };
   // ---- the motorbike (game/motorbike.js)
   let bikeOn = 'step_gravel', bikeThick = false, bikeT = 0, ramT = 0, bikeSaid = false;
@@ -1044,11 +1045,11 @@ async function boot() {
   };
   // what is before the wheel, or the bow, is run down. k: how hard, beside the motorbike
   function runDown(m, dt, k) {
-    ramT = max(0, ramT - dt); const hit = ramT <= 0 && round(k * ramHurt(m.speed)); if (!hit) return; const yaw = m.way ?? m.yaw, front = m.kind === 'bike' ? 1.1 : 1.6, side = m.kind === 'bike' ? 0.45 : 0.9;
+    ramT = max(0, ramT - dt); const hit = ramT <= 0 && round(k * ramHurt(m.speed)); if (!hit) return; const yaw = m.way ?? m.yaw, icon = m.b ? PIECE_MAP[m.b.type].icon : sortOf(m).icon, front = m.kind === 'bike' ? 1.1 : 1.6, side = m.kind === 'bike' ? 0.45 : 0.9;
     for (const d of dynMobs) {
       if (d.dead || abs(d.y - m.y) > 2.5) continue; const dx = d.x - m.x, dz = d.z - m.z, on = dx * sin(yaw) + dz * cos(yaw), off = abs(dx * cos(yaw) - dz * sin(yaw)); if (on < 0 || on > front + (d.r || 0.5) || off > side + (d.r || 0.5)) continue;
       const h = strike(d, hit, 'blunt'); d.hp = max(0, d.hp - h.dmg); d.aggro = true; shook(d, h.dmg, 1.5); playSfx(struckSound(d), 1.4, [d.x, d.y + 1, d.z]); m.speed *= (d.r || 0.5) > 0.9 ? 0.25 : 0.72; ramT = 0.6; // one with no life left is seen to in the main loop
-      if (d.hp > 0) player.setStatus(`${PIECE_MAP[m.b.type].icon} ${d.name}: -${round(h.dmg)} (${ceil(d.hp)}/${d.maxHp} HP)`, 1); return;
+      if (d.hp > 0) player.setStatus(`${icon} ${d.name}: -${round(h.dmg)} (${ceil(d.hp)}/${d.maxHp} HP)`, 1); return;
     }
   }
   function frameBike(dt, o) { // o: fwd, turn, look, gallop. Returns how far it turned you
@@ -2059,7 +2060,7 @@ async function boot() {
     onClose: () => toggleDev(false, false),
     spawnMob: (id, stars) => {
       if (id === 'swarm') { const [from, S] = Object.entries(MOBBERS)[max(0, stars) % 4], n = combatAI.spawnSwarm(from, F[CX] + F[FX] * 14, F[CZ] + F[FZ] * 14, max(1, cardinalAt(F[CX], F[CZ]).ring)); return n ? `${n} ${S.name}s, 14 m ahead. ${S.hint}` : 'No room for another swarm'; }
-      if (id === 'horse') { const h = horses.putWild(F[CX] + sin(F[YAW]) * 12, F[CZ] - cos(F[YAW]) * 12); return h ? `${horseName(h)}, 12 m ahead (${paces(h)})` : 'No footing for a horse there'; }
+      if (Object.hasOwn(SORTS, id)) { const h = horses.putWild(F[CX] + sin(F[YAW]) * 12, F[CZ] - cos(F[YAW]) * 12, id); return h ? `${horseName(h)}, 12 m ahead (${paces(h)})` : 'No footing for it there'; }
       if (id === 'pack') return spawnDevSpawner(0, F[CX], F[CZ], F[FX], F[FZ]);
       const spIdx = SPAWNER_DEFS.findIndex((s) => s.id === id);
       if (spIdx >= 0) return spawnDevSpawner(spIdx, F[CX], F[CZ], F[FX], F[FZ]);
@@ -3090,7 +3091,7 @@ async function boot() {
     for (const c of vis) if (c.dungeonWalls?.n) { const dm = DUNGEON_M[c.dungeonOf][0]; r.setVertexBuffer(1, c.dungeonWalls.buf); r.drawIndexed(dm.ib.length, c.dungeonWalls.n, dm.i0, dm.v0, 0); }
     for (const c of vis) if (c.dungeonPillars?.n) { const dm = DUNGEON_M[c.dungeonOf][1]; r.setVertexBuffer(1, c.dungeonPillars.buf); r.drawIndexed(dm.ib.length, c.dungeonPillars.n, dm.i0, dm.v0, 0); }
     for (let k = 0; k < 4; k++) for (const c of vis) if (c.sanctumForges?.[k]?.n) { r.setVertexBuffer(1, c.sanctumForges[k].buf); r.drawIndexed(SANCTUM_M[k].ib.length, c.sanctumForges[k].n, SANCTUM_M[k].i0, SANCTUM_M[k].v0, 0); }
-    if (horses.count) { const hm = CRITTER_M.horse; r.setVertexBuffer(1, horseBuf); r.drawIndexed(hm.ib.length, horses.count, hm.i0, hm.v0, 0); }
+    if (horses.count) { r.setVertexBuffer(1, horseBuf); for (const [k, first, n] of horses.draws) { const hm = CRITTER_M[k]; r.drawIndexed(hm.ib.length, n, hm.i0, hm.v0, first); } }
     if (critters.count) { r.setVertexBuffer(1, critterBuf); for (const [k, first, n] of critters.draws) { const cm = CRITTER_M[k]; r.drawIndexed(cm.ib.length, n, cm.i0, cm.v0, first); } }
     for (const k of DYN_MOB_KEYS) if (dynMobBufs[k].n > 0) { const dm = DYN_MOB_M[k]; r.setVertexBuffer(1, dynMobBufs[k].buf); r.drawIndexed(dm.ib.length, dynMobBufs[k].n, dm.i0, dm.v0, 0); }
     for (let k = 0; k < NB_PIECES; k++) if (bBufs[k].n) { r.setVertexBuffer(1, bBufs[k].buf); r.drawIndexed(BMESH[k].ib.length, bBufs[k].n, BMESH[k].i0, BMESH[k].v0, 0); }
@@ -5362,10 +5363,11 @@ async function boot() {
         const m = mount, H = m.kind === 'hover'; yaw += (H ? frameHover : frameBike)(dt, { fwd: kf - kb, turn: kr - kl, look: PI - yaw, gallop: fast });
         x = m.x; y = m.y + (H ? HOVER.eye + HOVER.lift * m.lift + 0.02 * sin(F[TIME] * 2.1) * m.lift : BIKE.eye); z = m.z; vx = sin(m.way ?? m.yaw) * m.speed; vz = cos(m.way ?? m.yaw) * m.speed; vy = 0; F[WALK] = 1; F[GND] = m.y; wadeWas = 0;
       } else if (mount) {
-        const h = mount, out = { turned: 0 }, n = ceil(max(1, abs(h.speed) * dt / 0.3)), lost = horseHp - player.state.health; horseHp = player.state.health;
-        for (let i = 0; i < n; i++) { const o = rideStep(h, dt / n, { ...saddle, fwd: kf - kb, turn: kr - kl, look: PI - yaw, gallop: fast, jump: !!kj, pace: dev.speed }); yaw += o.turned; if (o.stopped) out.stopped = o.stopped; if (o.landed) out.landed = o.landed; }
-        x = h.x; y = h.y + HORSE.eye * h.size + (h.air ? 0 : 0.035 * sin(h.phase * TAU * (abs(h.speed) > 9 ? 1 : 2)) * min(1, abs(h.speed) / 6)); z = h.z; vx = sin(h.yaw) * h.speed; vz = cos(h.yaw) * h.speed; vy = 0; F[WALK] = 1; F[GND] = h.y; wadeWas = 0;
-        if (out.stopped && (kf || kb) && performance.now() - horseSaid > 2500) { const why = cityAt(h.x + sin(h.yaw) * 2, h.z + cos(h.yaw) * 2, 1) ? 'It will not go in there' : BALK[out.stopped]; if (why) { horseSaid = performance.now(); player.setStatus(`🐴 ${why}`, 1.6); playSfx('snort', 0.8); } }
+        const h = mount, out = { turned: 0 }, n = ceil(max(1, abs(h.speed) * dt / 0.3)), lost = horseHp - player.state.health, S = sortOf(h); horseHp = player.state.health; if ((steedT -= dt) <= 0) { steedT = 0.25; steedOn = underfoot(); }
+        const seat = S.steep ? { ...saddle, cliff: (x, z, nx, nz, y) => saddle.cliff(x, z, nx, nz, y, S.steep) } : saddle;
+        for (let i = 0; i < n; i++) { const o = rideStep(h, dt / n, { ...seat, ground: steedOn, fwd: kf - kb, turn: kr - kl, look: PI - yaw, gallop: fast, jump: !!kj, pace: dev.speed }); yaw += o.turned; if (o.stopped) out.stopped = o.stopped; if (o.landed) out.landed = o.landed; }
+        x = h.x; if (S.hooks) runDown(h, dt, S.hooks); y = h.y + S.eye * h.size + (h.air ? 0 : 0.035 * sin(h.phase * TAU * (abs(h.speed) > 9 ? 1 : 2)) * min(1, abs(h.speed) / 6)); z = h.z; vx = sin(h.yaw) * h.speed; vz = cos(h.yaw) * h.speed; vy = 0; F[WALK] = 1; F[GND] = h.y; wadeWas = 0;
+        if (out.stopped && (kf || kb) && performance.now() - horseSaid > 2500) { const why = cityAt(h.x + sin(h.yaw) * 2, h.z + cos(h.yaw) * 2, 1) ? 'It will not go in there' : BALK[out.stopped]; if (why) { horseSaid = performance.now(); player.setStatus(`${S.icon} ${why}`, 1.6); playSfx('snort', 0.8); } }
         if (out.landed > 3) playSfx('land', 0.8); const jar = max(0, (out.landed || 0) - 11) * 9;
         if (lost >= 4 || jar > 1) { hurtHorse(h, max(lost, 0) * 0.6 + jar); if (!mount) { x = F[CX]; y = F[CY]; z = F[CZ]; vx = vz = 0; } }
       } else if (F[WALK] && !chunkAt(F[CX], F[CZ])) {
@@ -6016,6 +6018,7 @@ async function boot() {
           moving,
           inWater: submerged,
           heat: heatAt(F[CX], F[CZ]),
+          thirstK: mount && !mount.b ? sortOf(mount).thirst : 1, // a camel carries you slowly past the wells
         });
         raycastNodes();
         updateBuildPreview();
@@ -6039,7 +6042,7 @@ async function boot() {
         } else if (mount?.kind === 'bike') {
           hudUI.syncActionHint(`🏍️ ${round(abs(mount.speed) * 3.6)} km/h · Coal ${lumps(mount.b).toFixed(1)}${bikeThick ? ' · Undergrowth' : bikeOn === 'step_snow' ? ' · Snow' : bikeOn === 'step_sand' ? ' · Loose sand' : ''} · ${mob ? '' : '[SHIFT] Full Throttle · '}[E] Get Off`);
         } else if (mount) {
-          hudUI.syncActionHint(`🐴 ${mount.name.toUpperCase()} · ${abs(mount.speed).toFixed(1)} m/s · Breath ${round(mount.wind * 100)}%${mount.fed < 0.2 ? ` · ${mount.fed <= 0.02 ? 'Too hungry to gallop' : 'Hungry'}` : ''} · ${mob ? '' : '[SHIFT] Gallop · [SPACE] Jump · '}[E] Get Down`);
+          hudUI.syncActionHint(`${sortOf(mount).icon} ${mount.name.toUpperCase()} · ${abs(mount.speed).toFixed(1)} m/s · Breath ${round(mount.wind * 100)}%${mount.fed < 0.2 ? ` · ${mount.fed <= 0.02 ? 'Too hungry to gallop' : 'Hungry'}` : ''} · ${mob ? '' : '[SHIFT] Gallop · [SPACE] Jump · '}[E] Get Down`);
         } else if (gliding) {
           hudUI.syncActionHint('🪂 Mana Gliding · Release [SPACE] to drop');
         } else if (selDef?.kind === 'coat') {
