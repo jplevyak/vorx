@@ -94,6 +94,7 @@ import { PACK, createPacks } from './game/packs.js';
 import { FAIR, NEAR as BRAWL, apart, maul, quarrel, spoils, yourShare } from './game/rivals.js';
 import { COATS, HORSE, MAX_HORSES, TREATS, createHorses, getDown, mountUp, paces, rideStep } from './game/horse.js';
 import { HOVER, charge, fill, hoverStep, mountHover, parkHover, steadiness } from './game/hovercar.js';
+import { CARPET, buffet, carpetStep, dewOf, grounded, mountCarpet, parkCarpet } from './game/carpet.js';
 import { STRIDER, bodyAt, joints, level, mountStrider, newLegs, packLegs, parkStrider, striderStep, turnOf, walkLegs } from './game/strider.js';
 import { BIKE, COALS, bikeStep, crashHurt, landHurt, loudness, lumps, mountBike, parkBike, ramHurt } from './game/motorbike.js';
 import { FOOD, MAX_PETS, TAME, canTame, createPets, hunting, posePet, quarry, turnOn, fairGame } from './game/pets.js';
@@ -700,7 +701,7 @@ async function boot() {
   // ---------------------------------------------------------------- night raids (game/raids.js)
   const startRaids = (saved) => createRaids(saved, { landH: footing, cardinalAt });
   let pets = createPets(); // trained animals (game/pets.js)
-  let mount = null; const offMount = () => { if (!mount) return; if (mount.b) { ({ bike: parkBike, hover: parkHover, strider: parkStrider })[mount.kind](mount, landH); RIDDEN.b = null; updateBuildingGroupInPlace(mount.b.type); } else getDown(mount); mount = null; }; // what you are riding: a horse (game/horse.js), or, with b, what was built: a motorbike, a hovercar or a strider (game/motorbike.js, hovercar.js, strider.js)
+  let mount = null; const offMount = () => { if (!mount) return; if (mount.b) { ({ bike: parkBike, hover: parkHover, strider: parkStrider, carpet: parkCarpet })[mount.kind](mount, mount.kind === 'carpet' ? flyWay.under : landH); RIDDEN.b = null; updateBuildingGroupInPlace(mount.b.type); } else getDown(mount); mount = null; }; // what you are riding: a horse (game/horse.js), or, with b, what was built: a motorbike, a hovercar, a strider or a carpet (game/motorbike.js, hovercar.js, strider.js, carpet.js)
   const petHurt = (p, n) => { if (pets.hurt(p, n)) { player.showLoot(`🐾 ${p.name} is down! It will be up again at dawn`, 3.5); scheduleSave(); } };
   let raids = startRaids(), raiders = null, lastDay = null, news = null; // raiders: those in the field, when it is fought in earnest
   const baseWay = (p) => (hypot(p.x - F[CX], p.z - F[CZ]) < 60 ? 'here' : `to the ${wayTo(p.x - F[CX], p.z - F[CZ])}`);
@@ -998,7 +999,7 @@ async function boot() {
   let horseHp = 0, horseSaid = -1e9; // your health a moment ago, for what your horse takes of a blow; when what you ride last said why it will not go on
   // down beside it, on whichever side there is room
   function dismount() {
-    const h = mount; if (!h || h.air) return; const bike = !!h.b; if (bike && abs(h.speed) > 4) { player.setStatus('Brake first', 1); return; }
+    const h = mount; if (h?.kind === 'carpet' && h.over > 0.8) { h.down = !h.down; player.setStatus(h.down ? '🧞 Coming down' : '🧞 Up again', 1.2); return; } if (!h || h.air) return; const bike = !!h.b; if (bike && abs(h.speed) > 4) { player.setStatus('Brake first', 1); return; }
     if (h.kind === 'strider' && !level(h)) { player.setStatus('🕷️ Not on a cliff: find level ground first', 1.8); return; } offMount(); let dry = false;
     for (const [side, back] of [[1, 0], [-1, 0], [0, -1.9], [0, 2.1]]) {
       const far = h.kind === 'strider' ? 1.8 : 1, x = h.x + (cos(h.yaw) * side * 1.25 + sin(h.yaw) * back) * far, z = h.z + (cos(h.yaw) * back - sin(h.yaw) * side * 1.25) * far, g = ground(x, h.y + 1.2, z, 5);
@@ -1007,7 +1008,7 @@ async function boot() {
     }
     F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1;
     if (!dry && saddle.water(h.x, h.z, h.y) > 1.1) { F[CX] = h.x + cos(h.yaw) * 1.6; F[CZ] = h.z - sin(h.yaw) * 1.6; F[CY] = h.y - 0.25; F[WALK] = 0; playSfx('splash'); } // over the side
-    player.setStatus(h.kind === 'hover' ? '🛸 Left where it is' : h.kind === 'strider' ? '🕷️ It folds its legs, and waits' : bike ? '🏍️ On its stand' : `${h.name} waits here · ${mob ? 'Whistle' : '[Y]'} to call`, 1.6); scheduleSave();
+    player.setStatus(h.kind === 'hover' ? '🛸 Left where it is' : h.kind === 'strider' ? '🕷️ It folds its legs, and waits' : h.kind === 'carpet' ? '🧞 It lies on the air, and waits' : bike ? '🏍️ On its stand' : `${h.name} waits here · ${mob ? 'Whistle' : '[Y]'} to call`, 1.6); scheduleSave();
   }
   function hurtHorse(h, n) {
     const at = [h.x, h.y + 1.4, h.z], r = horses.hurt(h, n); playSfx('neigh', r ? 1.3 : 0.9, at);
@@ -1109,6 +1110,25 @@ async function boot() {
     if (why && o.fwd && performance.now() - horseSaid > 2500) { const said = cityAt(m.x + sin(m.yaw) * 2, m.z + cos(m.yaw) * 2, 1) ? 'It will not go in there' : { deep: 'Deeper than its legs are long', drop: 'There is nothing down there to stand on' }[why]; if (said) { horseSaid = performance.now(); player.setStatus(`🕷️ ${said}`, 1.6); } }
     updateBuildingGroupInPlace('strider'); drawStriders(); return turned;
   }
+  // ---- the flying carpet (game/carpet.js)
+  let ksink = 0, dewSaid = false;
+  function rideCarpet(b) {
+    mount = mountCarpet(b); RIDDEN.b = b; dewSaid = false; horseHp = player.state.health; F[YAW] = PI - mount.yaw; F[PIT] = 0; F[VX] = F[VY] = F[VZ] = 0; ksink = 0; aimTarget = null; hudUI.setTarget(null); playSfx('sail');
+    player.setStatus(dewOf(b) > 0 || player.hasIngredients({ spirit_dew: 1 }) || dev.creative ? (mob ? 'Flying · it goes where you look, up and down too · Jump rises, Dodge sinks' : 'Flying · it goes where you look, up and down too · [SPACE] rise · [C] sink') : '🧞 It has no Spirit Dew, and will not rise', 3.4);
+  }
+  const flyWay = {
+    under(x, y, z) { const l = landH(x, z), w = boatLevel(x, z), g = y < l - 3 ? ground(x, y + 0.9, z, 14) : ground(x, y + 0.9, z, 9), s = y < l - 3 ? -1e9 : max(l, w); return g > 1e8 ? s : max(g, s); },
+    bar: (x, y, z) => rockD(x, y, z) > 0, ready(x, z) { const c = cityAt(x, z, 1); return !!chunkAt(x, z) && (!c || warOf(c).won.includes(c.prize.last)); },
+    more() { if (dev.creative) return 1; if (player.consumeIngredients({ spirit_dew: 1 })) { dewSaid = false; hudUI.sync(); playSfx('glint', 0.5); return 1; } if (!dewSaid) { dewSaid = true; player.setStatus('🧞 Out of Spirit Dew: it sinks', 2.4); } return 0; },
+  };
+  function frameCarpet(dt, o) {
+    const m = mount, was = m.soak >= CARPET.wet, lost = horseHp - player.state.health; horseHp = player.state.health; if (lost >= 3) buffet(m, lost);
+    const w = weather.here, rain = w.rain < 0.05 || isSnow(w, m.x, min(m.y, landH(m.x, m.z)), m.z) || !openToRain(m) || (hereCity && isBelow(hereCity, m.x, m.y, m.z)) ? 0 : w.rain; let turned = 0, why = '', landed = false;
+    for (let i = 0, n = ceil(max(1, hypot(m.speed, m.vy) * dt / 0.35)); i < n; i++) { const r = carpetStep(m, dt / n, { ...flyWay, ...o, rain, pace: dev.speed }); turned += r.turned; if (r.stopped) why = r.stopped; landed ||= r.landed; }
+    if (grounded(m) && !was) player.setStatus('🌧️ The carpet is soaked: it sinks, and must dry before it flies again', 3);
+    if (why === 'land' && o.fwd && performance.now() - horseSaid > 2500 && cityAt(m.x + sin(m.yaw) * 3, m.z + cos(m.yaw) * 3, 1)) { horseSaid = performance.now(); player.setStatus('🧞 A ward turns it back: take the capital first', 2); }
+    updateBuildingGroupInPlace('carpet'); if (landed) dismount(); return turned;
+  }
   // the legs of all that are near, into their buffers
   function drawStriders() {
     let o = 0; const all = []; for (const [b, s] of striderOn) if (s.feet && all.length < 16) all.push(joints(s, b));
@@ -1133,7 +1153,7 @@ async function boot() {
     if (moved) updateBuildingGroupInPlace('hovercar');
   }
   // its headlamp, on the road ahead, and the glow under a hovercar
-  const bikeLamp = () => { const m = mount; if (!m?.b || !(m.kind === 'bike' ? lumps(m.b) > 0 : m.kind === 'strider' || charge(m.b) > 0) || UB[63] > 0.6) return; if (m.kind === 'strider') { fires.light(m.x + sin(m.yaw) * 2, m.y + 2.2, m.z + cos(m.yaw) * 2, 15, [1.1, 0.55, 2, 0.05], 1.1 * (1 - UB[63] / 0.6)); return; } if (m.kind === 'hover') fires.light(m.x, m.y + 0.25, m.z, 6, [0.4, 1.5, 2, 0.05], 0.9 * (1 - UB[63] / 0.6)); for (const [d, k, r] of [[5, 0.9, 11], [15, 1.3, 18]]) { const x = m.x + sin(m.yaw) * d, z = m.z + cos(m.yaw) * d; fires.light(x, max(landH(x, z), m.y - 3) + 1.8, z, r, [2.2, 1.9, 1.3, 0.05], k * (1 - UB[63] / 0.6)); } };
+  const bikeLamp = () => { const m = mount; if (!m?.b || !(m.kind === 'bike' ? lumps(m.b) > 0 : m.kind === 'strider' || m.kind === 'carpet' || charge(m.b) > 0) || UB[63] > 0.6) return; if (m.kind === 'carpet') { fires.light(m.x, m.y + 0.6, m.z, 9, [1.8, 1.2, 0.5, 0.05], 0.8 * (1 - UB[63] / 0.6)); return; } if (m.kind === 'strider') { fires.light(m.x + sin(m.yaw) * 2, m.y + 2.2, m.z + cos(m.yaw) * 2, 15, [1.1, 0.55, 2, 0.05], 1.1 * (1 - UB[63] / 0.6)); return; } if (m.kind === 'hover') fires.light(m.x, m.y + 0.25, m.z, 6, [0.4, 1.5, 2, 0.05], 0.9 * (1 - UB[63] / 0.6)); for (const [d, k, r] of [[5, 0.9, 11], [15, 1.3, 18]]) { const x = m.x + sin(m.yaw) * d, z = m.z + cos(m.yaw) * d; fires.light(x, max(landH(x, z), m.y - 3) + 1.8, z, r, [2.2, 1.9, 1.3, 0.05], k * (1 - UB[63] / 0.6)); } };
   const BALK = { deep: 'It will not swim', steep: 'Too steep for it', drop: 'It will not go over the edge' };
   // struck by hand or by a shot
   function hitCritter(q, dmg) {
@@ -1851,6 +1871,7 @@ async function boot() {
   const drawnAt = new WeakMap(); // building -> [its instance list, its place there]
   const paintBuilding = (b) => { const [g, i] = drawnAt.get(b) || []; if (g?.buf && i < g.n) Q.writeBuffer(g.buf, i * 48 + 44, new Float32Array([auxOf(b)])); };
   const bikeQ = (b) => qMul(qAxis(0, 1, 0, b.rot), qMul(qAxis(1, 0, 0, b.nose || 0), qAxis(0, 0, 1, -(b.lean ?? (b.type === 'motorbike' ? -0.14 : 0))))); // its nose is at -z
+  const waveOf = (b) => (b.type !== 'carpet' ? 1 : 2 + (b === mount?.b ? 0.55 + 0.45 * min(1, abs(mount.speed) / 9) : 0.4)); // how a carpet ripples
   const heldAt = (b) => (b.type === 'strider' && striderOn.has(b) ? bodyAt(b, striderOn.get(b)) : [b.x, b.y, b.z]);
   function updateBuildingGroupInPlace(type) {
     const def = PIECE_MAP[type];
@@ -1863,13 +1884,13 @@ async function boot() {
       if (b.type !== type) continue;
       if (count >= 256) break;
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
-      const q = BOATS[b.type] ? boatQ(b) : b.type === 'strider' ? turnOf(b) : b.type === 'motorbike' || b.type === 'hovercar' ? bikeQ(b) : qAxis(0, 1, 0, rot);
+      const q = BOATS[b.type] ? boatQ(b) : b.type === 'strider' ? turnOf(b) : b.type === 'motorbike' || b.type === 'hovercar' || b.type === 'carpet' ? bikeQ(b) : qAxis(0, 1, 0, rot);
       const auxW = auxOf(b);
       const mt = b.matTier ? BUILD_MAT_MAP[b.matTier] : null;
       const o = count * 12;
       const at = heldAt(b); vehScratch[o] = at[0]; vehScratch[o + 1] = at[1]; vehScratch[o + 2] = at[2]; vehScratch[o + 3] = 1;
       vehScratch[o + 4] = q[0]; vehScratch[o + 5] = q[1]; vehScratch[o + 6] = q[2]; vehScratch[o + 7] = q[3];
-      vehScratch[o + 8] = mt ? mt.mat : def.mat; vehScratch[o + 9] = mt ? mt.seed : 0.42; vehScratch[o + 10] = 1; vehScratch[o + 11] = auxW;
+      vehScratch[o + 8] = mt ? mt.mat : def.mat; vehScratch[o + 9] = mt ? mt.seed : 0.42; vehScratch[o + 10] = waveOf(b); vehScratch[o + 11] = auxW;
       count++;
     }
     if (count !== slot.n) { rebuildBuildingBuffers(); return; }
@@ -1893,13 +1914,13 @@ async function boot() {
         continue;
       }
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
-      const q = BOATS[b.type] ? boatQ(b) : b.type === 'strider' ? turnOf(b) : b.type === 'motorbike' || b.type === 'hovercar' ? bikeQ(b) : qAxis(0, 1, 0, rot);
+      const q = BOATS[b.type] ? boatQ(b) : b.type === 'strider' ? turnOf(b) : b.type === 'motorbike' || b.type === 'hovercar' || b.type === 'carpet' ? bikeQ(b) : qAxis(0, 1, 0, rot);
       const auxW = auxOf(b);
       const matTierId = b.matTier || def.defaultMat || null;
       const mt = matTierId ? BUILD_MAT_MAP[matTierId] : null;
       const targetGroup = tierGroups[matTierId + '_' + b.type] || groups[def.idx];
       drawnAt.set(b, [tierBufs[matTierId + '_' + b.type] || bBufs[def.idx], targetGroup.length / 12]);
-      targetGroup.push(...heldAt(b), 1, q[0], q[1], q[2], q[3], mt ? mt.mat : def.mat, mt ? mt.seed : 0.42, 1, auxW);
+      targetGroup.push(...heldAt(b), 1, q[0], q[1], q[2], q[3], mt ? mt.mat : def.mat, mt ? mt.seed : 0.42, waveOf(b), auxW);
     }
     for (let i = 0; i < BUILD_PIECES.length; i++) {
       if (bBufs[i].buf) { bBufs[i].buf.destroy(); bBufs[i].buf = null; }
@@ -3739,7 +3760,7 @@ async function boot() {
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if ((sailingRaft && b === sailingRaft) || (drivingTank && b === drivingTank) || b === mount?.b) continue;
-      if (!isMachineType(b.type) && b.type !== 'scrying_dish' && b.type !== 'scrying_mirror' && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && !BOATS[b.type] && b.type !== 'tank' && b.type !== 'motorbike' && b.type !== 'hovercar' && b.type !== 'strider' && b.type !== 'door' && b.type !== 'bed' && b.type !== 'crude_bed') continue;
+      if (!isMachineType(b.type) && b.type !== 'scrying_dish' && b.type !== 'scrying_mirror' && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && !BOATS[b.type] && b.type !== 'tank' && b.type !== 'motorbike' && b.type !== 'hovercar' && b.type !== 'strider' && b.type !== 'carpet' && b.type !== 'door' && b.type !== 'bed' && b.type !== 'crude_bed') continue;
       const bx = b.x - ox, bz = b.z - oz;
       const reach = maxDist + (BOATS[b.type]?.reach || 3) + (b.length || 0) * 0.6;
       if (bx * bx + bz * bz > reach * reach) continue;
@@ -3756,7 +3777,7 @@ async function boot() {
             b.type === 'hub' ? 'hub' :
             BOATS[b.type] ? 'boat' :
             b.type === 'tank' ? 'tank' :
-            b.type === 'motorbike' || b.type === 'hovercar' || b.type === 'strider' ? b.type :
+            b.type === 'motorbike' || b.type === 'hovercar' || b.type === 'strider' || b.type === 'carpet' ? b.type :
             b.type === 'door' ? 'door' :
             (b.type === 'bed' || b.type === 'crude_bed') ? 'bed' :
             b.type === 'booster' ? 'booster' :
@@ -4766,7 +4787,7 @@ async function boot() {
   const bPlay = $('d'), full = initFullscreen($('fs'), $('fs').querySelectorAll('button'));
   initBrightness($('bs'), $('bn'), (p) => { UB[130] = p; });
   let touch = null; // the controls of a touch screen (ui/touch.js)
-  const release = () => { touch?.reset(); kf = kb = kl = kr = ku = kj = kd = ks = kg = kdodge = 0; };
+  const release = () => { touch?.reset(); kf = kb = kl = kr = ku = kj = kd = ks = kg = kdodge = ksink = 0; };
   const ui = (m) => {
     if (dead) return;
     menu = m;
@@ -4905,6 +4926,7 @@ async function boot() {
           if (!invOpen && aimTarget?.node?.type === 'motorbike') { rideBike(aimTarget.node.building); break; }
           if (!invOpen && aimTarget?.node?.type === 'hovercar') { rideHover(aimTarget.node.building); break; }
           if (!invOpen && aimTarget?.node?.type === 'strider') { rideStrider(aimTarget.node.building); break; }
+          if (!invOpen && aimTarget?.node?.type === 'carpet') { rideCarpet(aimTarget.node.building); break; }
           if (!invOpen && aimTarget?.node?.type === 'tank') {
             drivingTank = aimTarget.node.building;
             tankSpeed = 0;
@@ -5014,6 +5036,7 @@ async function boot() {
         }
         kj = v;
         break;
+      case 'KeyC': if (!v || mount?.kind === 'carpet') ksink = v; break;
       case 'KeyQ': kd = v; break;
       case 'KeyB': kg = v; break;
       case 'ShiftLeft': case 'ShiftRight': ks = v; break;
@@ -5329,6 +5352,9 @@ async function boot() {
         vx = rfx * raftSpeed - rfz * raftDrift + (cur ? cur.vx * push : 0); vy = 0; vz = rfz * raftSpeed + rfx * raftDrift + (cur ? cur.vz * push : 0);
         F[WALK] = 1; F[GND] = sailingRaft.y + boat.deck;
         if (swamp > 14) { swamp = 0; sailingRaft = null; raftSpeed = 0; F[WALK] = 0; playSfx('splash'); player.showLoot('🌊 A wave tips you out of your canoe', 3); }
+      } else if (mount?.kind === 'carpet') {
+        const m = mount; yaw += frameCarpet(dt, { fwd: kf - kb, turn: kr - kl, look: PI - yaw, tilt: pitch, gallop: fast, rise: (kj ? 1 : 0) - (ksink ? 1 : 0) });
+        if (mount) { x = m.x; y = m.y + CARPET.eye + 0.035 * sin(F[TIME] * 1.9) * min(1, m.over); z = m.z; vx = sin(m.yaw) * m.speed; vz = cos(m.yaw) * m.speed; vy = m.vy; F[WALK] = 1; F[GND] = m.y; wadeWas = 0; } else { x = F[CX]; y = F[CY]; z = F[CZ]; vx = vy = vz = 0; }
       } else if (mount?.kind === 'strider') {
         const m = mount, tip = m.nose; yaw += frameStrider(dt, { fwd: kf - kb, turn: kr - kl, look: PI - yaw, gallop: fast }); const s = legsOf(m.b), up = qRot(turnOf(m.b), 0, 1, 0), h = s.rise + STRIDER.eye + 0.02 * sin(s.phase * TAU * 2) * min(1, abs(m.speed) / 5), k = m.speed; pitch = clamp(pitch + (m.nose - tip) * 0.85, -1.5, 1.5); // you are tipped back with the throne
         x = m.x + up[0] * h; y = m.y + up[1] * h; z = m.z + up[2] * h; vx = sin(m.yaw) * k; vz = cos(m.yaw) * k; vy = 0; F[WALK] = 1; F[GND] = m.y; wadeWas = 0;
@@ -6003,6 +6029,9 @@ async function boot() {
           const ctrl = (sailingRaft.sail || 0) === 0 ? '[W/S] Row Fwd/Back · [SPACE] Raise Sail' : '[SPACE] Sail · [A/D] Steer';
           if (BOATS[sailingRaft.type].paddled) hudUI.syncActionHint(`🛶 CANOE · ${hypot(F[VX], F[VZ]).toFixed(1)} m/s · [W/S] Paddle · [A/D] Steer · [E] Get Out · [R] Pick Up`);
           else hudUI.syncActionHint(`${PIECE_MAP[sailingRaft.type].icon} ${sName} · ${abs(raftSpeed).toFixed(1)} m/s · 🌬 Wind ${wDir} (${sailWindLbl}) · ${ctrl} · [E] Disembark`);
+        } else if (mount?.kind === 'carpet') {
+          const n = player.countItem('spirit_dew'), over = max(0, mount.over - CARPET.low);
+          hudUI.syncActionHint(`🧞 ${round(abs(mount.speed) * 3.6)} km/h · ${round(over)} m up · Dew ${n}${dewOf(mount.b) > 0 ? ` + ${round(dewOf(mount.b) * 100)}%` : ''}${grounded(mount) ? ' · Soaked' : mount.soak > 0.12 ? ' · Getting wet' : ''} · ${mob ? '' : '[SHIFT] Faster · '}[E] ${over > 0.5 ? (mount.down ? 'Stay Up' : 'Land') : 'Get Off'}`);
         } else if (mount?.kind === 'strider') {
           hudUI.syncActionHint(`🕷️ ${round(abs(mount.speed) * 3.6)} km/h · Mana ${round(player.state.mana)}${strideDry ? ' · Crawling' : mount.nose > 0.5 ? ' · Climbing' : ''} · ${mob ? '' : '[SHIFT] Run · '}[E] Get Down`);
         } else if (mount?.kind === 'hover') {

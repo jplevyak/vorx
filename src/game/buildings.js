@@ -91,6 +91,7 @@ export const BUILD_PIECES = [
   { id: 'scrying_dish', name: 'Dew Scrying Dish', icon: '🥣', mat: 17, cost: { laminate: 2, mana_shard: 6, spirit_dew: 3, shell_scallop: 4 }, snap: 'prop', cat: 'magic', desc: 'East Magic: pour in 2 Spirit Dew and the map shows the land about it, with nests, herds, prowlers and coming raids, for 5 minutes.' },
   { id: 'scrying_mirror', name: 'Obsidian Scrying Mirror', icon: '🪞', mat: 17, cost: { obsidian_slab: 4, void_alloy: 2, mana_core: 2 }, snap: 'prop', cat: 'magic', desc: 'West Magic: shows a place you have been to, as it is now. 20 Mana to open and 4 a second. You cannot see what is behind you meanwhile, and a blow breaks the view.' },
   { id: 'strider', name: 'Obsidian Strider', icon: '🕷️', mat: 17, cost: { obsidian_slab: 6, ember_glass: 2, mana_core: 3, void_salt: 4 }, alt: [{ obsidian: 16, mana_core: 4, crimson_timber: 6 }], snap: 'prop', cat: 'magic', desc: 'Press [E] to ride: a throne on six legs of black glass. 40 km/h on the flat, straight up any cliff, and through rivers on its toes. It walks on your Mana, and climbing takes more.' },
+  { id: 'carpet', name: 'Flying Carpet', icon: '🧞', mat: 15, cost: { laminate: 2, spirit_dew: 6, mana_core: 1, fiber: 24 }, alt: [{ spirit_dew: 10, mana_core: 3, hide: 8, fiber: 40 }], snap: 'prop', cat: 'magic', desc: 'Press [E] to fly: 50 km/h over everything, up to 40 m above the ground, rising and falling with where you look. Drinks a drop of Spirit Dew about every 80 seconds. Rain grounds it, archers and flyers can reach you, and it goes over no capital that is not yours.' },
   { id: 'planar_altar', name: 'Planar Altar', icon: '✨', mat: 17, cost: { world_seed: 1, stone_brick: 6, laminate: 6, mana_core: 2, spirit_dew: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Capstone, grown from the Seed of the World-Tree kept in the heart of Elderbough, the capital of the east: communes with distant planes of existence (pair with West Gate).' },
   { id: 'torch_post', name: 'Standing Torch', icon: '🔥', mat: 15, cost: { wood: 2, fiber: 1, resin: 1 }, snap: 'prop', cat: 'struct', desc: 'A pitch torch on a stake: warm light for 18 m. Burns on through rain.' },
   { id: 'outrigger', name: 'Outrigger Canoe', icon: '🛶', mat: 15, cost: { board: 4, wood: 4, fiber: 10, resin: 2 }, snap: 'prop', cat: 'factory', desc: 'Slim hull between two floats: quick to turn, the fastest to row, and steadier than a raft. Its crab-claw sail is fastest across the wind and points well up into it.' },
@@ -626,6 +627,8 @@ export function buildingPieceD(b, px, py, pz) {
       return RIDDEN.b === b ? -1e3 : boxD(lx, ly, lz, 0, 0.55, 0, 0.32, 0.55, 1.0);
     case 'strider':
       return RIDDEN.b === b ? -1e3 : boxD(lx, ly, lz, 0, 0.85, 0, 0.55, 0.6, 0.8);
+    case 'carpet':
+      return RIDDEN.b === b ? -1e3 : boxD(lx, ly, lz, 0, 0, 0, 0.75, 0.05, 1.2);
     case 'hovercar':
       return RIDDEN.b === b ? -1e3 : boxD(lx, ly, lz, 0, 0.5, 0, 0.85, 0.45, 1.4);
     case 'booster':

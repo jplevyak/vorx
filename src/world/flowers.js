@@ -74,7 +74,7 @@ export function clearFlowers(list, buildings) {
   let changed = false;
   for (let i = 0; i < list.n; i++) {
     const o = i * 12, d = list.data, x = d[o], y = d[o + 1] + 0.2, z = d[o + 2];
-    const s = list.live[i] && !buildings.some((b) => !BOATS[b.type] && b.type !== 'tank' && b.type !== 'motorbike' && b.type !== 'hovercar' && b.type !== 'strider' && (b.type === 'conveyor' || (abs(b.x - x) < 5 && abs(b.z - z) < 5)) && buildingPieceD(b, x, y, z) > -0.25) ? list.sizes[i] : 0;
+    const s = list.live[i] && !buildings.some((b) => !BOATS[b.type] && b.type !== 'tank' && b.type !== 'motorbike' && b.type !== 'hovercar' && b.type !== 'strider' && b.type !== 'carpet' && (b.type === 'conveyor' || (abs(b.x - x) < 5 && abs(b.z - z) < 5)) && buildingPieceD(b, x, y, z) > -0.25) ? list.sizes[i] : 0;
     if (d[o + 3] !== s) { d[o + 3] = s; changed = true; }
   }
   return changed;

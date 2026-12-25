@@ -390,6 +390,11 @@ const MADE = {
     // its brow: two horns, and the light it sees by
     sides((s) => pipe(m, [[s * 0.16, 0.7, -0.68], [s * 0.3, 0.86, -0.92], [s * 0.32, 1.06, -1.06], [s * 0.24, 1.22, -1.06]], (k) => 0.05 - k * 0.0035, 0.05, 11, 7)); gem(m, [0, 0.62, -0.88], 0.07, 0.1, GLOW, { dir: [0, 0, -1] });
   },
+  carpet(m) { // its front at -z; the shader weaves the pattern, and sends the waves along it
+    const RUG = partCode(8, 0), TASSEL = partCode(7, 3), nx = 12, nz = 24, W = 0.72, L = 1.18; for (const f of [1, -1]) { const at = Array.from({ length: nz + 1 }, (_, j) => Array.from({ length: nx + 1 }, (_, i) => m.v((i / nx * 2 - 1) * W, f * 0.012, (j / nz * 2 - 1) * L, RUG))); for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const q = [at[j][i], at[j + 1][i], at[j + 1][i + 1], at[j][i + 1]]; m.quad(...(f > 0 ? q : q.reverse())); } }
+    sides((s) => { for (let j = 0; j < nz; j++) rod(m, [s * W, 0, (j / nz * 2 - 1) * L], [s * W, 0, ((j + 1) / nz * 2 - 1) * L], 0.016, TASSEL, { sides: 5 }); });
+    for (const e of [-1, 1]) for (let i = 0; i < 25; i++) { const x = (i / 24 * 2 - 1) * (W - 0.02), l = 0.13 + rr(-0.015, 0.02); rod(m, [x, 0, e * L], [x + rr(-0.01, 0.01), 0, e * (L + l)], 0.008, TASSEL, { sides: 4 }); }
+  },
 };
 // a standing stone, rough and leaning a little, moss at its foot
 function monolith(m, x, z, w, h, d, yaw, k, cut = true) {

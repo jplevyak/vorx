@@ -2265,6 +2265,32 @@ describe('the obsidian strider', () => {
   });
 });
 
+describe('the flying carpet', () => {
+  const load = () => import('../src/game/carpet.js');
+  const flat = { under: () => 5, bar: () => false, ready: () => true, rain: 0, fwd: 0, turn: 0, look: 0, tilt: 0, rise: 0, gallop: false, more: () => 0 };
+  const fly = (M, secs, e, m = null, each) => { m ||= M.mountCarpet({ x: 0, y: 5.3, z: 0, rot: Math.PI, dew: 1 }); let landed = false; for (let i = 0; i < secs * 60; i++) { landed ||= M.carpetStep(m, 1 / 60, { ...flat, ...e }).landed; each?.(m); } return [m, landed]; };
+  it('goes at 14 m/s, up where you look, no higher than 40 m, and stays where it is left', async () => {
+    const M = await load(); let [m] = fly(M, 6, { fwd: 1, gallop: true }); assert.ok(Math.abs(m.speed - 14) < 0.2, `${m.speed}`); [m] = fly(M, 4, { fwd: 1, gallop: true, tilt: 0.6 }, m); assert.ok(m.y > 18, `${m.y}`); const { y } = m; [m] = fly(M, 4, {}, m); assert.ok(Math.abs(m.y - y) < 3 && m.speed < 0.1); m.b.dew = 1; [m] = fly(M, 25, { rise: 1 }, m); assert.ok(m.y > 40 && m.y < 45.5, `${m.y}`); [m] = fly(M, 20, { rise: -1 }, m); assert.ok(m.y < 5.4 && m.y > 5.2, `${m.y}`);
+  });
+  it('drinks a drop in 80 seconds at full speed, far less hanging still, and sinks without', async () => {
+    const M = await load(); let took = 0; const more = () => (took++, 1); const [m] = fly(M, 200, { fwd: 1, gallop: true, tilt: 0.2, more }); assert.equal(took, 2); m.b.dew = 1; fly(M, 80, { }, m); assert.ok(m.b.dew > 0.65 && m.b.dew < 0.75, `${m.b.dew}`);
+    m.b.dew = 0; const { y } = m; fly(M, 3, { fwd: 1, gallop: true }, m); assert.ok(m.y < y - 6 && m.speed < 3); fly(M, 30, {}, m); assert.ok(m.y > 5 && m.y < 5.4); assert.ok(ITEMS.spirit_dew); assert.equal(M.dewOf({}), 0);
+  });
+  it('is grounded by rain, and flies again once dry', async () => {
+    const M = await load(); const [m] = fly(M, 5, { rise: 1 }); assert.ok(m.y > 15); fly(M, 20, { rain: 1, fwd: 1, gallop: true, rise: 1 }, m); assert.ok(M.grounded(m) && m.y < 5.4 && m.speed < 3); fly(M, 8, {}, m); assert.ok(!M.grounded(m)); fly(M, 4, { rise: 1 }, m); assert.ok(m.y > 12);
+  });
+  it('rises over a cliff and trees in its way, but not through a wall or a ward', async () => {
+    const M = await load(), h = (z) => (z > 60 ? 25 : 5), e = { under: (x, y, z) => h(z), bar: (x, y, z) => y < h(z), fwd: 1, gallop: true }; let hit = 0; const [m] = fly(M, 14, e, null, (q) => { if (q.y < h(q.z)) hit++; }); assert.ok(m.z > 80 && m.y > 25, `${m.z} ${m.y}`); assert.equal(hit, 0);
+    assert.ok(fly(M, 14, { fwd: 1, gallop: true, ready: (x, z) => z < 50 })[0].z < 50); assert.ok(fly(M, 14, { fwd: 1, gallop: true, bar: (x, y, z) => z > 50 && z < 51 })[0].z < 50);
+  });
+  it('comes down when told, and drops when you are struck', async () => {
+    const M = await load(); const [m] = fly(M, 4, { rise: 1 }); M.buffet(m, 20); const { y } = m; fly(M, 0.3, {}, m); assert.ok(m.y < y - 0.5); m.down = true; const [, landed] = fly(M, 12, {}, m); assert.ok(landed && !m.down); const [n] = fly(M, 4, { rise: 1 }); M.parkCarpet(n, () => 5); assert.ok(Math.abs(n.b.y - 5.3) < 1e-9);
+  });
+  it('is above the reach of what stands below, and harder to notice', async () => {
+    const M = await load(); assert.ok(!M.outOfReach(6, 5) && M.outOfReach(12, 5, 1.5) && !M.outOfReach(4, 5)); assert.equal(M.farFrom(10, 5, 5), 10); assert.ok(M.farFrom(10, 35, 5) > 28);
+  });
+});
+
 describe('trained animals', () => {
   it('are not shot by turrets, drones or imps while wild and peaceful, or while you win them over', () => {
     const f = (o) => ({ kind: 'wolf', ai: { state: 'chase' }, ...o });

@@ -27,7 +27,7 @@ import { BOATS } from '../game/boats.js';
 export const BUILD_PAGES = [
   { name: 'Structure', ids: ['foundation', 'floor', 'wall', 'doorway', 'door', 'ramp', 'roof', 'pillar', 'bed'] },
   { name: 'Factory', ids: ['workbench', 'lantern', 'generator', 'pole', 'miner', 'smelter', 'assembler', 'storage', 'conveyor'] },
-  { name: 'Tech & Craft', ids: ['splitter', 'hub', 'faraday_wall', 'raft', 'outrigger', 'longship', 'clipper', 'foilship', 'canoe', 'fission', 'turret', 'tank', 'motorbike', 'hovercar', 'strider', 'booster', 'solar'] },
+  { name: 'Tech & Craft', ids: ['splitter', 'hub', 'faraday_wall', 'raft', 'outrigger', 'longship', 'clipper', 'foilship', 'canoe', 'fission', 'turret', 'tank', 'motorbike', 'hovercar', 'strider', 'carpet', 'booster', 'solar'] },
   { name: 'Tools', ids: ['shaving_horse', 'trip_hammer', 'sand_kiln', 'ash_retort', 'sash_saw', 'rolling_mill', 'prism_saw', 'wire_saw', 'living_loom', 'fission_press', 'laser_cutter', 'void_crucible'] },
   { name: 'Magic', ids: ['drone_hub', 'stardrive', 'spire', 'alembic', 'plan_gate', 'sanctuary', 'scrying_dish', 'scrying_mirror', 'planar_altar'] },
 ].map((pg) => ({ ...pg, idxs: pg.ids.map((id) => PIECE_MAP[id].idx) }));
@@ -1546,6 +1546,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'hub' ? '[E] Open Research Hub' :
         node.type === 'boat' ? `[E] Board ${node.name}${node.building?.type === 'canoe' ? ' · [R] Pick Up' : ''}` :
         node.type === 'tank' ? '[E] Drive Armored Tank' :
+        node.type === 'carpet' ? '[E] Fly · Drinks Spirit Dew' :
         node.type === 'strider' ? '[E] Ride · Walks on your Mana' :
         node.type === 'hovercar' ? `[E] Ride · Charge ${Math.round((node.building.charge || 0) * 100)}%` :
         node.type === 'motorbike' ? `[E] Ride · ${(node.building.coal || 0).toFixed(1)} of 8 Coal` :

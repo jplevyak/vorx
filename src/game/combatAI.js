@@ -6,6 +6,7 @@ import { CREATURES, creatureSeed } from '../world/creatures.js';
 import { cardinalAt } from '../world/terrain.js';
 import { footing as landH } from '../world/water.js';
 import { roundRocks } from '../world/outcrops.js';
+import { farFrom, outOfReach } from './carpet.js';
 import { upCliff } from '../world/relief.js';
 import { stepMoth } from './moth.js';
 import { MAX_BODIES, layBody, stepBody } from './bodies.js';
@@ -311,7 +312,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         if (did === 'warns' || did === 'charges') { playSfx(WAR[MOB_DEFS[m.mobId].fam] || 'growl', did === 'warns' ? 0.9 : 1.4, [m.x, m.y + 1, m.z]); m.swingT = m.swingDur = 0.9; if (did === 'warns') onWarn(m); }
         if (m.warning) m.yaw = turnTo(m.yaw, atan2(dxP, dzP), 4 * dt);
       }
-      if (canAggro && !m.aggro && style !== 'territorial' && !(style === 'buried' && m.lie) && !(m.cowed > 0) && !m.homing && dP < (style === 'buried' ? 0 : m.aggroR * loud * (style === 'guard' ? GUARD.sees : 1)) && !barred(m.x, m.y + 1.4, m.z, px, py, pz)) m.aggro = true;
+      if (canAggro && !m.aggro && style !== 'territorial' && !(style === 'buried' && m.lie) && !(m.cowed > 0) && !m.homing && farFrom(dP, py - 1.7, m.y) < (style === 'buried' ? 0 : m.aggroR * loud * (style === 'guard' ? GUARD.sees : 1)) && !barred(m.x, m.y + 1.4, m.z, px, py, pz)) m.aggro = true;
       if (!canAggro || (m.raid && dP > m.aggroR * 1.6)) m.aggro = false; // raiders go back to what they came for
       if (m.atkT > 0) m.atkT = max(0, m.atkT - dt);
       if (m.swingT > 0) m.swingT = max(0, m.swingT - dt);
@@ -441,7 +442,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             if (dP > m.atkRange * 0.6) go(m, m.x + nx * m.speed * BLOW.creep * dt, m.z + nz * m.speed * BLOW.creep * dt);
             if (stepBlow(m, dt) === 'lands') {
               m.landed = true;
-              if (dP <= m.atkRange * BLOW.reach && !shelter(m, px, py, pz) && !barred(m.x, m.y + 1.2, m.z, px, py - 0.3, pz)) {
+              if (dP <= m.atkRange * BLOW.reach && !outOfReach(py - 1.7, m.y, m.scale) && !shelter(m, px, py, pz) && !barred(m.x, m.y + 1.2, m.z, px, py - 0.3, pz)) {
                 if (m.special === 'slam') hit(round(m.dmg * 1.25), m.atk, `💥 ${m.name} ground-slam!`, m, { heavy: true });
                 else hit(m.dmg, m.atk, `${m.name} struck you!`, m);
                 flash(1.0); ouch('hit');
@@ -456,7 +457,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
             const nzP = m.z + (mz / mLen) * m.speed * spdMul * dt;
             go(m, nxP, nzP);
             if (m.stopped && m.atkT <= 0) bash(m, m.stopped);
-          } else if (m.atkT <= 0) {
+          } else if (m.atkT <= 0 && !outOfReach(py - 1.7, m.y, m.scale)) {
             const wall = shelter(m, px, py, pz), shut = !wall && barred(m.x, m.y + 1.2, m.z, px, py - 0.3, pz);
             if (wall) bash(m, wall);
             else if (!shut) stepBlow(m, dt);

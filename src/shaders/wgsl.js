@@ -604,6 +604,10 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   }
   if ((abs(i.c.x - 6.) < .5 || abs(i.c.x - 12.) < .5 || abs(i.c.x - 14.) < .5) && abs(i.c.w + 1.) < .1) { lp_ = lieBend(lp_, i.c.y); }
   var nn = i.n.xyz;
+  if (abs(i.c.x - 15.) < .5 && i.c.z > 1.9) { // a flying carpet (game/carpet.js): waves run back along it, more at its ends; c.z - 2 is how strongly
+    let t = g.cam.w; let k = i.c.z - 2.; let e = .35 + .65 * lp_.z * lp_.z / 1.4; let a = lp_.z * 4.2 - t * 5.6; let c = lp_.x * 3.4 + t * 2.3;
+    lp_.y += k * (.075 * e * sin(a) + .03 * sin(c) + .05 * lp_.x * lp_.x); nn = normalize(vec3f(-k * .10 * cos(c) * nn.y, nn.y, -k * .315 * e * cos(a) * nn.y) + vec3f(nn.x, 0., nn.z));
+  }
   if (abs(i.c.x - 15.) < .5 && i.n.w < -.2 && i.n.w > -.5) { let s = sailShape(lp_, nn, i.n.w, i.c.w); lp_ = s.p; nn = s.n; }
   if (abs(i.c.x - 28.) < .5) { let cp = creaturePose(lp_, nn, i.n.w, i.c.y, i.c.w); lp_ = cp.p; nn = cp.n; }
   else if (abs(i.c.x - 21.) < .5) { // gloom moth: c.w = -2 in flight, -3 reared up with wings spread before a dive, -4 diving (game/moth.js)
@@ -917,6 +921,14 @@ fn tri(p: vec3f, n: vec3f, s: f32) -> TP {
       gn = (P * (t.z + .6 * s2.z) + Q * (t.w + .6 * s2.w)) * 1.3; gloss = .03; flu = .08;
     } else if (part == 6) { // clay and straw
       alb = mix(vec3f(.24, .19, .13), vec3f(.36, .30, .21), B.h) * (.75 + .4 * C.h); gloss = .02; bump = .4;
+    } else if (part == 8) { // the weave of a flying carpet: a gold star in a field of deep red, within borders of blue and cream
+      let lp = i.op - sd * 37.; let p = abs(lp.xz); let e = min(.72 - p.x, 1.18 - p.y); let red = vec3f(.36, .035, .045); let blue = vec3f(.03, .07, .20); let gold = vec3f(.70, .43, .10); let cream = vec3f(.66, .56, .38);
+      let r = length(lp.xz * vec2f(1., .72)); let an = atan2(lp.z * .72, lp.x); let star = r * (1. + .22 * abs(sin(an * 4.))); let v = abs(fract(lp.xz * vec2f(6.2, 6.2) + vec2f(.5)) - .5); let dia = v.x + v.y;
+      alb = mix(red, blue, ss(.13, .12, abs(dia - .5) * .5 + .06) * ss(.40, .46, star) * .7); alb = mix(alb, gold, ss(.10, .07, dia) * ss(.42, .46, star));
+      alb = mix(alb, gold, ss(.40, .385, star)); alb = mix(alb, blue, ss(.36, .345, star)); alb = mix(alb, cream, ss(.23, .215, star)); alb = mix(alb, red, ss(.17, .155, star)); alb = mix(alb, gold, ss(.07, .055, star));
+      let run = select(lp.x, lp.z, .72 - p.x < 1.18 - p.y); let tooth = abs(fract(run * 7.) - .5) * .09;
+      if (e < .20) { alb = select(blue, gold, abs(e - .105) < tooth + .004); if (e > .18 || e < .035) { alb = cream; } if (e < .016) { alb = red; } }
+      let q = lp.xz * 300.; alb *= (.80 + .3 * B.h) * (1. + .13 * sin(q.x) * sin(q.y) * ss(5., 2., dist)); emi = gold * ss(.35, .5, alb.r) * ss(.2, .1, alb.b) * .16 * (.7 + .3 * sin(g.cam.w * 1.7 + r * 9.)); gloss = .06; bump = .1; flu = .1;
     } else if (part == 7) { // cloth, in four dyes
       let dye = array<vec3f, 4>(vec3f(.74, .68, .55), vec3f(.46, .13, .09), vec3f(.14, .20, .34), vec3f(.62, .42, .14)); let q = i.op.xz * 260.;
       alb = dye[way] * (.82 + .25 * B.h) * (1. + .10 * sin(q.x) * sin(q.y) * ss(5., 2., dist)); if (way == 1) { alb = mix(alb, dye[3] * .9, ss(.86, .90, abs(sin(i.op.z * 9.)))); }
