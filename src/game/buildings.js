@@ -90,6 +90,7 @@ export const BUILD_PIECES = [
   { id: 'sanctuary', name: 'Spirit Sanctuary', icon: '🌳', mat: 17, cost: { wood: 8, mana_shard: 4, spirit_dew: 1 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Shrine: 20 m peace & renewal aura (+6 HP/s, +12 MP/s, repels predators).' },
   { id: 'scrying_dish', name: 'Dew Scrying Dish', icon: '🥣', mat: 17, cost: { laminate: 2, mana_shard: 6, spirit_dew: 3, shell_scallop: 4 }, snap: 'prop', cat: 'magic', desc: 'East Magic: pour in 2 Spirit Dew and the map shows the land about it, with nests, herds, prowlers and coming raids, for 5 minutes.' },
   { id: 'scrying_mirror', name: 'Obsidian Scrying Mirror', icon: '🪞', mat: 17, cost: { obsidian_slab: 4, void_alloy: 2, mana_core: 2 }, snap: 'prop', cat: 'magic', desc: 'West Magic: shows a place you have been to, as it is now. 20 Mana to open and 4 a second. You cannot see what is behind you meanwhile, and a blow breaks the view.' },
+  { id: 'strider', name: 'Obsidian Strider', icon: '🕷️', mat: 17, cost: { obsidian_slab: 6, ember_glass: 2, mana_core: 3, void_salt: 4 }, alt: [{ obsidian: 16, mana_core: 4, crimson_timber: 6 }], snap: 'prop', cat: 'magic', desc: 'Press [E] to ride: a throne on six legs of black glass. 40 km/h on the flat, straight up any cliff, and through rivers on its toes. It walks on your Mana, and climbing takes more.' },
   { id: 'planar_altar', name: 'Planar Altar', icon: '✨', mat: 17, cost: { world_seed: 1, stone_brick: 6, laminate: 6, mana_core: 2, spirit_dew: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Capstone, grown from the Seed of the World-Tree kept in the heart of Elderbough, the capital of the east: communes with distant planes of existence (pair with West Gate).' },
   { id: 'torch_post', name: 'Standing Torch', icon: '🔥', mat: 15, cost: { wood: 2, fiber: 1, resin: 1 }, snap: 'prop', cat: 'struct', desc: 'A pitch torch on a stake: warm light for 18 m. Burns on through rain.' },
   { id: 'outrigger', name: 'Outrigger Canoe', icon: '🛶', mat: 15, cost: { board: 4, wood: 4, fiber: 10, resin: 2 }, snap: 'prop', cat: 'factory', desc: 'Slim hull between two floats: quick to turn, the fastest to row, and steadier than a raft. Its crab-claw sail is fastest across the wind and points well up into it.' },
@@ -623,6 +624,8 @@ export function buildingPieceD(b, px, py, pz) {
       return boxD(lx, ly, lz, 0, 1.05, 0, 1.55, 1.05, 2.15);
     case 'motorbike':
       return RIDDEN.b === b ? -1e3 : boxD(lx, ly, lz, 0, 0.55, 0, 0.32, 0.55, 1.0);
+    case 'strider':
+      return RIDDEN.b === b ? -1e3 : boxD(lx, ly, lz, 0, 0.85, 0, 0.55, 0.6, 0.8);
     case 'hovercar':
       return RIDDEN.b === b ? -1e3 : boxD(lx, ly, lz, 0, 0.5, 0, 0.85, 0.45, 1.4);
     case 'booster':

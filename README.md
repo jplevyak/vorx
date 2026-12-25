@@ -31,6 +31,7 @@ npm run build      # single-file production bundle -> dist/index.html
 | `E` at a horse / `Y` | Offer the fruit or berries in hand (three win a wild one over: stand still and let it come), ride, get down / Whistle for your horse. Riding: `W S` go where you look, `A D` turn, `Shift` gallop, `Space` jump |
 | `E` at a Motorbike | Ride: `W S` throttle and brake, it goes where you look, `A D` turn, `Shift` full throttle. Burns Coal or Charcoal from your pack; enemies hear it from twice as far, and are hurt if you run into them |
 | `E` at a Hovercar | Ride, steered as the Motorbike is, over land and water up to 8 m deep. Charges beside a live power line, in the sun, or from Photonic Cells in your pack; slow in storms, and will not climb steep ground |
+| `E` at an Obsidian Strider | Ride, steered the same way, up any cliff and through rivers up to 3 m deep. It walks on your Mana, and crawls without |
 | `C` | Dodge the way you are moving, or back; heavy armour makes it shorter. Heavy weapons stagger enemies soonest |
 | `E` | Open machine config, Storage Crate, or Tier-2 Workbench; pick fruit; plant the fruit or nut in hand |
 | `Tab` / `I` / `J` | Inventory & Augments / Lore Codex |

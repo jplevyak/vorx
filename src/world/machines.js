@@ -379,6 +379,17 @@ const MADE = {
     block(m, [0, 0.8, 0.12], [0.24, 0.05, 0.22], DARK, { bev: 0.03 }); block(m, [0, 1.02, 0.36], [0.23, 0.22, 0.045], DARK, { tilt: 0.2, bev: 0.03 });
     block(m, [0, 0.88, -0.6], [0.46, 0.09, 0.12], PLATE, { tilt: 0.35, bev: 0.03 }); board(m, [0, 0.965, -0.52], [0.2, 0.05, 0.006], SCREEN, { tilt: -0.75 }); hoop(m, [0, 0.99, -0.36], 0.13, 0.014, DARK, { dir: [0, 0.7, 0.7], n: 22, from: 0.5, to: PI * 2 - 0.5 }); rod(m, [0, 0.9, -0.5], [0, 0.99, -0.36], 0.018, STEEL, { sides: 8 });
   },
+  strider(m) { // the throne alone, its nose at -z: its legs are drawn each by itself (meshStriderLeg, game/strider.js)
+    const hull = [[-0.86, 0.6], [-0.62, 0.44], [0.6, 0.42], [0.82, 0.62], [0.62, 0.78], [-0.6, 0.78]];
+    plate(m, hull, 0.4, (a, b, t) => [t, b, a], 0.05, 0.62); sides((s) => { pipe(m, hull.concat([hull[0]]).map(([z, y]) => [s * (0.4 - 0.1 * abs(y - 0.6)), y, z * 0.97]), 0.018, BRONZE, 14, 5); for (const z of [-0.5, 0, 0.5]) { orb(m, [s * 0.42, 0.62, z], 0.135, 0.05); hoop(m, [s * 0.5, 0.62, z], 0.09, 0.014, BRONZE, { dir: [1, 0, 0], n: 18 }); gem(m, [s * 0.55, 0.62, z], 0.04, 0.05, GLOW, { dir: [1, 0, 0] }); } for (let i = 0; i < 2; i++) glyph(m, [s * 0.408, 0.61, i * 0.5 - 0.25], 0.075, PI / 2, RUNE, i + 2); });
+    // the throne: its seat, its arms, a tall back of blades with a stone set in it
+    block(m, [0, 0.86, 0.12], [0.32, 0.08, 0.3], 0.05, { bev: 0.03 }); block(m, [0, 0.955, 0.1], [0.25, 0.03, 0.23], VEIL, { bev: 0.025 });
+    sides((s) => { block(m, [s * 0.34, 1.0, 0.08], [0.045, 0.16, 0.26], 0.05, { bev: 0.02 }); block(m, [s * 0.34, 1.175, 0.02], [0.06, 0.025, 0.34], BRONZE, { bev: 0.012 }); gem(m, [s * 0.34, 1.23, -0.27], 0.045, 0.06, GLOW); });
+    for (let i = -2; i <= 2; i++) { const h = 1.95 - abs(i) * 0.2, x = i * 0.15; plate(m, [[x - 0.072, 0.8], [x + 0.072, 0.8], [x + 0.072 + i * 0.02, h - 0.22], [x + i * 0.05, h], [x - 0.072 + i * 0.02, h - 0.22]], 0.04, (a, b, t) => [a, b, 0.42 + t + (b - 0.8) * 0.14 - abs(i) * 0.02], 0.05, 0.5); }
+    gem(m, [0, 1.62, 0.48], 0.075, 0.13, GLOW); glyph(m, [0, 1.3, 0.432], 0.1, 0, RUNE, 4);
+    // its brow: two horns, and the light it sees by
+    sides((s) => pipe(m, [[s * 0.16, 0.7, -0.68], [s * 0.3, 0.86, -0.92], [s * 0.32, 1.06, -1.06], [s * 0.24, 1.22, -1.06]], (k) => 0.05 - k * 0.0035, 0.05, 11, 7)); gem(m, [0, 0.62, -0.88], 0.07, 0.1, GLOW, { dir: [0, 0, -1] });
+  },
 };
 // a standing stone, rough and leaning a little, moss at its foot
 function monolith(m, x, z, w, h, d, yaw, k, cut = true) {
@@ -459,9 +470,16 @@ const FORGES = [
     block(m, [0.75, 0.9, 0.45], [0.2, 0.14, 0.03], 0.31, { tilt: -0.5 }); board(m, [0.75, 0.915, 0.48], [0.15, 0.09, 0.006], SCREEN, { tilt: -0.5 }); for (let i = 0; i < 3; i++) rod(m, [-0.9 + i * 0.1, 0.5, 0.5], [-0.9 + i * 0.1, 0.82, 0.6], 0.016, 0.4, { sides: 6 });
   },
 ];
+const orb = (m, c, r, aux) => turned(m, c, Array.from({ length: 9 }, (_, i) => [r * sin(i / 8 * PI), -r * cos(i / 8 * PI)]), aux, { sides: 14, smooth: true });
 const ready = (seed, f, ...a) => { const m = new Mesh(); rseed(seed); f(m, ...a); return m; };
 export const isMachine = (type) => type in MADE;
 export const meshMachine = (type) => ready(500 + Object.keys(MADE).indexOf(type) * 13, MADE[type]);
+// a leg of the obsidian strider, up +y from its upper joint: 0 the thigh, 1 the shin, which comes to a point
+const striderLeg = (m, part) => {
+  if (!part) { turned(m, [0, 0, 0], [[0.05, 0], [0.095, 0.1], [0.075, 0.5], [0.06, 1.4], [0.045, 1.5]], 0.05, { sides: 7, flat: true }); for (const y of [0.16, 1.32]) hoop(m, [0, y, 0], 0.088 - y * 0.018, 0.013, BRONZE, { n: 14 }); for (let i = 0; i < 3; i++) hoop(m, [0, 0.5 + i * 0.2, 0], 0.076 - i * 0.004, 0.006, RUNE, { n: 12 }); orb(m, [0, 1.5, 0], 0.082, 0.05); return; }
+  turned(m, [0, 0, 0], [[0.045, 0], [0.085, 0.16], [0.06, 0.75], [0.034, 1.55], [0.003, 2.05]], 0.05, { sides: 6, flat: true }); hoop(m, [0, 0.16, 0], 0.088, 0.011, BRONZE, { n: 14 }); for (const a of [0, PI]) plate(m, [[0.04, 0.2], [0.13, 0.34], [0.05, 0.95]], 0.012, (x, y, t) => [x * cos(a), y, t], 0.05, 0.4); rod(m, [0, 1.52, 0], [0, 1.62, 0], 0.037, GLOW, { sides: 6 });
+};
+export const meshStriderLeg = (part) => ready(870 + part, striderLeg, part);
 export const meshRuin = (kind = 0) => ready(820 + kind, RUINS[kind]);
 export const meshSanctumForge = (kind = 0) => ready(840 + kind, FORGES[kind]);
 export const meshBeltSeg = () => ready(1, belt, 1.65, 0.18);

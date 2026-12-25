@@ -2232,6 +2232,39 @@ describe('the hovercar', () => {
   });
 });
 
+describe('the obsidian strider', () => {
+  const load = () => import('../src/game/strider.js');
+  const world = (h, more = {}) => ({ floor: (x, y, z) => h(x, z), water: () => 0, bar: () => false, cliff: () => false, ready: () => true, look: 0, turn: 0, fwd: 1, gallop: true, spend: () => true, slope: (x, z, a) => (h(x + Math.sin(a) * 0.8, z + Math.cos(a) * 0.8) - h(x - Math.sin(a) * 0.8, z - Math.cos(a) * 0.8)) / 1.6, ...more });
+  const ride = (M, secs, e, each) => { const b = { x: 0, y: e.floor(0, 0, 0), z: 0, rot: Math.PI }, m = M.mountStrider(b); let fell = false; for (let i = 0; i < secs * 60; i++) { const n = Math.ceil(Math.max(1, Math.abs(m.speed) / 60 / 0.15)); for (let k = 0; k < n; k++) M.striderStep(m, 1 / 60 / n, e); fell ||= m.air; each?.(m, b); } return { m, b, fell }; };
+  const cliff = (x, z) => 5 + Math.min(24, Math.max(0, z - 20) * 6);
+  it('runs at 11 m/s, and walks up a cliff of 80 degrees and down it again', async () => {
+    const M = await load(); assert.ok(Math.abs(ride(M, 5, world(() => 5)).m.speed - 11) < 0.1); let steep = 0; const { m, fell } = ride(M, 30, world(cliff), (q) => { steep = Math.max(steep, q.nose); }); assert.ok(m.y > 28.9 && m.z > 30 && !fell, `${m.y} ${m.z}`); assert.ok(steep > 1.1, `${steep}`); assert.ok(M.level(m));
+    const back = ride(M, 30, world((x, z) => 34 - cliff(x, z))); assert.ok(back.m.y < 5.2 && back.m.z > 30 && !back.fell, `${back.m.y} ${back.fell}`);
+  });
+  it('takes mana by how fast and how steeply it goes, and crawls without', async () => {
+    const M = await load(); let flat = 0, up = 0; ride(M, 10, world(() => 5, { spend: (n) => { flat += n; return true; } })); ride(M, 10, world((x, z) => z, { spend: (n) => { up += n; return true; } })); assert.ok(Math.abs(flat - 15) < 0.5 && up > flat * 1.4, `${flat} ${up}`);
+    assert.ok(Math.abs(ride(M, 5, world(() => 5, { spend: () => false })).m.speed - M.STRIDER.crawl) < 0.1); assert.ok(ride(M, 60, world(cliff, { spend: () => false })).m.y > 8, 'even up a cliff');
+  });
+  it('wades to 3 m on longer legs, no deeper, and lands on its feet', async () => {
+    const M = await load(); const { m } = ride(M, 5, world(() => 0, { water: () => 2.5 })); assert.ok(m.z > 40 && m.deep > 1.6); assert.ok(ride(M, 5, world(() => 0, { water: (x, z) => (z > 20 ? 5 : 0) })).m.z <= 20); assert.ok(ride(M, 6, world((x, z) => (z > 20 ? 0 : 9))).fell);
+  });
+  it('keeps its standing feet where they were put, three at a time, and its legs whole', async () => {
+    const M = await load(), h = (x, z) => 5 + Math.sin(z * 0.4) * 0.5, s = M.newLegs(), foot = (x, y, z) => h(x, z); let fewest = 6, steps = 0, slid = 0, was = null, worst = 0;
+    ride(M, 8, world(h), (m, b) => {
+      steps += M.walkLegs(s, b, 1 / 60, { v: m.speed, high: M.STRIDER.stand, foot }); fewest = Math.min(fewest, s.feet.filter((f) => !f.up).length);
+      s.feet.forEach((f, i) => { if (was && !f.up && !was[i].up) slid = Math.max(slid, Math.hypot(f.x - was[i].x, f.z - was[i].z)); if (!f.up) assert.ok(Math.abs(f.y - h(f.x, f.z)) < 1e-6); }); was = s.feet.map((f) => ({ ...f }));
+      M.joints(s, b).forEach(([H, K, T], i) => { assert.ok(Math.abs(Math.hypot(...H.map((c, j) => c - K[j])) - M.LEGS.thigh) < 1e-6 && Math.abs(Math.hypot(...K.map((c, j) => c - T[j])) - M.LEGS.shin) < 1e-6); assert.ok(K[1] > H[1], 'the knee is up'); if (m.speed > 10) worst = Math.max(worst, Math.hypot(T[0] - s.feet[i].x, T[1] - s.feet[i].y, T[2] - s.feet[i].z)); });
+    });
+    assert.ok(fewest >= 2, `${fewest}`); assert.ok(slid < 1e-9 && steps > 60, `${slid} ${steps}`); assert.ok(worst < 0.3, `${worst}`); const data = new Float32Array(72); assert.equal(M.packLegs(M.joints(s, { x: 0, y: 5, z: 0, rot: 0 }), 1, data, 0), 72); assert.ok(data.every(Number.isFinite));
+  });
+  it('does not stay on a cliff when its rider is gone', async () => {
+    const M = await load(), { m, b } = ride(M, 5, world(cliff)); assert.ok(!M.level(m)); M.parkStrider(m, cliff); assert.ok(b.y <= 5.01 && b.z < 20 && b.nose === 0, `${b.y} ${b.z}`); const f = ride(M, 1, world(() => 5)), z = f.m.z; M.parkStrider(f.m, () => 5); assert.equal(f.b.z, z);
+  });
+  it('folds its legs when left, and then keeps still', async () => {
+    const M = await load(), b = { x: 0, y: 5, z: 0, rot: 0.4 }, s = M.newLegs(), foot = () => 5; for (let i = 0; i < 90; i++) M.walkLegs(s, b, 1 / 60, { v: 6, high: 0.65, foot }); for (let i = 0; i < 180; i++) M.walkLegs(s, b, 1 / 60, { foot }); assert.ok(s.rise < 0.01 && s.feet.every((f) => !f.up)); const p = s.phase; M.walkLegs(s, b, 1 / 60, { foot }); assert.equal(s.phase, p);
+  });
+});
+
 describe('trained animals', () => {
   it('are not shot by turrets, drones or imps while wild and peaceful, or while you win them over', () => {
     const f = (o) => ({ kind: 'wolf', ai: { state: 'chase' }, ...o });

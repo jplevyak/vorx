@@ -45,7 +45,7 @@ import {
   meshManta,
   meshTurtle, meshPalm, meshFanPalm, meshFern, meshElephantEar, meshFallenFrond, FROND_KINDS, meshCoconut, meshLizard, meshSkeleton, meshMob, meshShell, meshJelly, meshPine, meshOak, meshCrystal, meshBuilding, meshCableSeg, meshSpellOrb, meshDrone, meshImp, meshBeltItem, meshRabbit, meshDeer, meshWolf, meshLeopard, VM_PARTS, meshViewmodel,
 } from './world/meshes.js';
-import { meshBeltSeg, meshRuin, meshSanctumForge } from './world/machines.js';
+import { meshBeltSeg, meshStriderLeg, meshRuin, meshSanctumForge } from './world/machines.js';
 import { meshDungeon } from './world/masonry.js';
 import { meshCrawler } from './world/crawlers.js';
 import { meshReef } from './world/reefmesh.js';
@@ -94,6 +94,7 @@ import { PACK, createPacks } from './game/packs.js';
 import { FAIR, NEAR as BRAWL, apart, maul, quarrel, spoils, yourShare } from './game/rivals.js';
 import { COATS, HORSE, MAX_HORSES, TREATS, createHorses, getDown, mountUp, paces, rideStep } from './game/horse.js';
 import { HOVER, charge, fill, hoverStep, mountHover, parkHover, steadiness } from './game/hovercar.js';
+import { STRIDER, bodyAt, joints, level, mountStrider, newLegs, packLegs, parkStrider, striderStep, turnOf, walkLegs } from './game/strider.js';
 import { BIKE, COALS, bikeStep, crashHurt, landHurt, loudness, lumps, mountBike, parkBike, ramHurt } from './game/motorbike.js';
 import { FOOD, MAX_PETS, TAME, canTame, createPets, hunting, posePet, quarry, turnOn, fairGame } from './game/pets.js';
 import { enclosure, natural } from './game/enclosure.js';
@@ -500,6 +501,7 @@ async function boot() {
       const D = DUNGEON_M[c.dungeonOf]; if (D) { put(D[0], c.dungeonWalls); put(D[1], c.dungeonPillars); }
     }
     for (let k = 0; k < NB_PIECES; k++) put(BMESH[k], bBufs[k]);
+    if (strideLegs.n) STRIDE_M.forEach((q, k) => put(q, { n: strideLegs.n, buf: strideLegs.bufs[k] }));
     for (const t of TIER_KEYS) put(TIER_MESH[t], tierBufs[t]);
     r.end();
   }
@@ -698,7 +700,7 @@ async function boot() {
   // ---------------------------------------------------------------- night raids (game/raids.js)
   const startRaids = (saved) => createRaids(saved, { landH: footing, cardinalAt });
   let pets = createPets(); // trained animals (game/pets.js)
-  let mount = null; const offMount = () => { if (!mount) return; if (mount.b) { (mount.kind === 'bike' ? parkBike : parkHover)(mount); RIDDEN.b = null; updateBuildingGroupInPlace(mount.b.type); } else getDown(mount); mount = null; }; // what you are riding: a horse (game/horse.js), or, with b, what was built: a motorbike or a hovercar (game/motorbike.js, hovercar.js)
+  let mount = null; const offMount = () => { if (!mount) return; if (mount.b) { ({ bike: parkBike, hover: parkHover, strider: parkStrider })[mount.kind](mount, landH); RIDDEN.b = null; updateBuildingGroupInPlace(mount.b.type); } else getDown(mount); mount = null; }; // what you are riding: a horse (game/horse.js), or, with b, what was built: a motorbike, a hovercar or a strider (game/motorbike.js, hovercar.js, strider.js)
   const petHurt = (p, n) => { if (pets.hurt(p, n)) { player.showLoot(`🐾 ${p.name} is down! It will be up again at dawn`, 3.5); scheduleSave(); } };
   let raids = startRaids(), raiders = null, lastDay = null, news = null; // raiders: those in the field, when it is fought in earnest
   const baseWay = (p) => (hypot(p.x - F[CX], p.z - F[CZ]) < 60 ? 'here' : `to the ${wayTo(p.x - F[CX], p.z - F[CZ])}`);
@@ -996,15 +998,16 @@ async function boot() {
   let horseHp = 0, horseSaid = -1e9; // your health a moment ago, for what your horse takes of a blow; when what you ride last said why it will not go on
   // down beside it, on whichever side there is room
   function dismount() {
-    const h = mount; if (!h || h.air) return; const bike = !!h.b; if (bike && abs(h.speed) > 4) { player.setStatus('Brake first', 1); return; } offMount(); let dry = false;
+    const h = mount; if (!h || h.air) return; const bike = !!h.b; if (bike && abs(h.speed) > 4) { player.setStatus('Brake first', 1); return; }
+    if (h.kind === 'strider' && !level(h)) { player.setStatus('🕷️ Not on a cliff: find level ground first', 1.8); return; } offMount(); let dry = false;
     for (const [side, back] of [[1, 0], [-1, 0], [0, -1.9], [0, 2.1]]) {
-      const x = h.x + cos(h.yaw) * side * 1.25 + sin(h.yaw) * back, z = h.z - sin(h.yaw) * side * 1.25 + cos(h.yaw) * back, g = ground(x, h.y + 1.2, z, 5);
+      const far = h.kind === 'strider' ? 1.8 : 1, x = h.x + (cos(h.yaw) * side * 1.25 + sin(h.yaw) * back) * far, z = h.z + (cos(h.yaw) * back - sin(h.yaw) * side * 1.25) * far, g = ground(x, h.y + 1.2, z, 5);
       if (abs(g - h.y) > 1.1 || rockD(x, g + 0.9, z) > -0.3 || rockD(x, g + EYE, z) > -0.3) continue;
       F[CX] = x; F[CZ] = z; F[GND] = g; F[CY] = g + EYE; dry = true; break;
     }
     F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1;
     if (!dry && saddle.water(h.x, h.z, h.y) > 1.1) { F[CX] = h.x + cos(h.yaw) * 1.6; F[CZ] = h.z - sin(h.yaw) * 1.6; F[CY] = h.y - 0.25; F[WALK] = 0; playSfx('splash'); } // over the side
-    player.setStatus(h.kind === 'hover' ? '🛸 Left where it is' : bike ? '🏍️ On its stand' : `${h.name} waits here · ${mob ? 'Whistle' : '[Y]'} to call`, 1.6); scheduleSave();
+    player.setStatus(h.kind === 'hover' ? '🛸 Left where it is' : h.kind === 'strider' ? '🕷️ It folds its legs, and waits' : bike ? '🏍️ On its stand' : `${h.name} waits here · ${mob ? 'Whistle' : '[Y]'} to call`, 1.6); scheduleSave();
   }
   function hurtHorse(h, n) {
     const at = [h.x, h.y + 1.4, h.z], r = horses.hurt(h, n); playSfx('neigh', r ? 1.3 : 0.9, at);
@@ -1040,7 +1043,7 @@ async function boot() {
   };
   // what is before the wheel, or the bow, is run down. k: how hard, beside the motorbike
   function runDown(m, dt, k) {
-    ramT = max(0, ramT - dt); const hit = ramT <= 0 && round(k * ramHurt(m.speed)); if (!hit) return; const yaw = m.way ?? m.yaw, front = m.kind === 'hover' ? 1.6 : 1.1, side = m.kind === 'hover' ? 0.9 : 0.45;
+    ramT = max(0, ramT - dt); const hit = ramT <= 0 && round(k * ramHurt(m.speed)); if (!hit) return; const yaw = m.way ?? m.yaw, front = m.kind === 'bike' ? 1.1 : 1.6, side = m.kind === 'bike' ? 0.45 : 0.9;
     for (const d of dynMobs) {
       if (d.dead || abs(d.y - m.y) > 2.5) continue; const dx = d.x - m.x, dz = d.z - m.z, on = dx * sin(yaw) + dz * cos(yaw), off = abs(dx * cos(yaw) - dz * sin(yaw)); if (on < 0 || on > front + (d.r || 0.5) || off > side + (d.r || 0.5)) continue;
       const h = strike(d, hit, 'blunt'); d.hp = max(0, d.hp - h.dmg); d.aggro = true; shook(d, h.dmg, 1.5); playSfx(struckSound(d), 1.4, [d.x, d.y + 1, d.z]); m.speed *= (d.r || 0.5) > 0.9 ? 0.25 : 0.72; ramT = 0.6; // one with no life left is seen to in the main loop
@@ -1079,6 +1082,47 @@ async function boot() {
     if (why && o.fwd && performance.now() - horseSaid > 2500) { const said = cityAt(m.x + sin(m.yaw) * 2, m.z + cos(m.yaw) * 2, 1) ? 'It is kept out of there' : { deep: 'The water is too deep: it has nothing to push against', steep: 'Too steep to climb', drop: 'It is a long way down' }[why]; if (said) { horseSaid = performance.now(); player.setStatus(`🛸 ${said}`, 1.8); } }
     updateBuildingGroupInPlace('hovercar'); return turned;
   }
+  // ---- the obsidian strider (game/strider.js)
+  let strideDry = false; const striderOn = new Map(), strideLegs = { n: 0, bufs: [0, 1].map(() => device.createBuffer({ size: 48 * 6 * 16, usage: BU.VERTEX | BU.COPY_DST })), data: new Float32Array(12 * 6 * 16) };
+  const legsOf = (b) => { let s = striderOn.get(b); if (!s) striderOn.set(b, s = newLegs()); return s; };
+  function rideStrider(b) {
+    mount = mountStrider(b); RIDDEN.b = b; strideDry = false; F[YAW] = PI - mount.yaw; F[VX] = F[VY] = F[VZ] = 0; aimTarget = null; hudUI.setTarget(null); playSfx('glint');
+    player.setStatus(mob ? 'Riding · it climbs anything · push the stick right up to run' : 'Riding · it goes where you look, and climbs anything · [SHIFT] run', 2.6);
+  }
+  let strideUnder = false; const strideIn = (b) => { strideUnder = landH(b.x, b.z) > b.y + 3; }; // whether it is in a cave: the land ahead of it may be a cliff, but not the land over it
+  const strideWay = {
+    // the land itself, however steep, or what stands on it; under the land, the floor there
+    floor(x, y, z, far = 14) { const l = landH(x, z); if (strideUnder) return saddle.floor(x, y, z); let g = ground(x, max(l, y) + 2.6, z, far); if (g > 1e8) g = ground(x, max(l, y) + 0.95, z, far); return g > 1e8 ? g : max(g, l); },
+    bar: (x, y, z) => rockD(x, y, z) > 0 && (strideUnder || y > landH(x, z) + 0.4), cliff: () => false,
+    slope(x, z, yaw) { const l = landH(x, z); return abs(l - mount.y) > 1.6 ? 0 : (landH(x + sin(yaw) * 0.8, z + cos(yaw) * 0.8) - landH(x - sin(yaw) * 0.8, z - cos(yaw) * 0.8)) / 1.6; },
+    foot(x, y, z) { const g = strideWay.floor(x, y, z, 5); return g > 1e8 ? landH(x, z) : g; },
+    spend(n) {
+      const st = player.state; if (dev.creative) return true; if (strideDry && st.mana < 12) return false; strideDry = false;
+      if (st.mana < n) { strideDry = true; player.setStatus('🕷️ Out of Mana: it can only crawl until some comes back', 2.4); return false; } st.mana -= n; st.manaDelay = max(st.manaDelay, 0.5); return true;
+    },
+  };
+  function frameStrider(dt, o) {
+    const m = mount; let turned = 0, why = '', landed = 0;
+    for (let i = 0, n = ceil(max(1, abs(m.speed) * dt / 0.15)); i < n; i++) { strideIn(m); const r = striderStep(m, dt / n, { ...saddle, ...strideWay, ...o, pace: dev.speed }); turned += r.turned; if (r.stopped) why = r.stopped; landed = max(landed, r.landed); }
+    if (landed > 3) playSfx('land', 1); runDown(m, dt, 0.6);
+    const down = walkLegs(legsOf(m.b), m.b, dt, { v: m.speed, spin: m.spin, high: STRIDER.stand + m.deep, foot: strideWay.foot, air: m.air }); if (down) playSfx('glassfoot', 0.35 + 0.02 * abs(m.speed) + 0.1 * down);
+    if (why && o.fwd && performance.now() - horseSaid > 2500) { const said = cityAt(m.x + sin(m.yaw) * 2, m.z + cos(m.yaw) * 2, 1) ? 'It will not go in there' : { deep: 'Deeper than its legs are long', drop: 'There is nothing down there to stand on' }[why]; if (said) { horseSaid = performance.now(); player.setStatus(`🕷️ ${said}`, 1.6); } }
+    updateBuildingGroupInPlace('strider'); drawStriders(); return turned;
+  }
+  // the legs of all that are near, into their buffers
+  function drawStriders() {
+    let o = 0; const all = []; for (const [b, s] of striderOn) if (s.feet && all.length < 16) all.push(joints(s, b));
+    for (const part of [0, 1]) { o = 0; for (const J of all) o = packLegs(J, part, strideLegs.data, o); if (o) Q.writeBuffer(strideLegs.bufs[part], 0, strideLegs.data, 0, o); } strideLegs.n = o / 12;
+  }
+  // those left standing fold their legs, and then keep still
+  function parkedStriders(dt) {
+    let moved = false; for (const b of striderOn.keys()) if (b !== mount?.b && (!buildings.includes(b) || hypot(b.x - F[CX], b.z - F[CZ]) > 170)) { striderOn.delete(b); moved = true; }
+    for (const b of buildings) {
+      if (b.type !== 'strider' || b === mount?.b || hypot(b.x - F[CX], b.z - F[CZ]) > 160) continue; const s = legsOf(b); if (s.feet && s.rise < 0.01 && s.still) continue;
+      if (!chunkAt(b.x, b.z)) continue; strideIn(b); walkLegs(s, b, dt, { foot: strideWay.foot }); s.still = s.rise < 0.01 && !s.feet.some((f) => f.up); moved = true;
+    }
+    if (moved) { updateBuildingGroupInPlace('strider'); drawStriders(); }
+  }
   // those left standing: they ride on the water, and charge
   function parkedHovers(dt) {
     if ((hoverT -= dt) > 0) return; hoverT = 0.5; let moved = false;
@@ -1089,7 +1133,7 @@ async function boot() {
     if (moved) updateBuildingGroupInPlace('hovercar');
   }
   // its headlamp, on the road ahead, and the glow under a hovercar
-  const bikeLamp = () => { const m = mount; if (!m?.b || !(m.kind === 'bike' ? lumps(m.b) > 0 : charge(m.b) > 0) || UB[63] > 0.6) return; if (m.kind === 'hover') fires.light(m.x, m.y + 0.25, m.z, 6, [0.4, 1.5, 2, 0.05], 0.9 * (1 - UB[63] / 0.6)); for (const [d, k, r] of [[5, 0.9, 11], [15, 1.3, 18]]) { const x = m.x + sin(m.yaw) * d, z = m.z + cos(m.yaw) * d; fires.light(x, max(landH(x, z), m.y - 3) + 1.8, z, r, [2.2, 1.9, 1.3, 0.05], k * (1 - UB[63] / 0.6)); } };
+  const bikeLamp = () => { const m = mount; if (!m?.b || !(m.kind === 'bike' ? lumps(m.b) > 0 : m.kind === 'strider' || charge(m.b) > 0) || UB[63] > 0.6) return; if (m.kind === 'strider') { fires.light(m.x + sin(m.yaw) * 2, m.y + 2.2, m.z + cos(m.yaw) * 2, 15, [1.1, 0.55, 2, 0.05], 1.1 * (1 - UB[63] / 0.6)); return; } if (m.kind === 'hover') fires.light(m.x, m.y + 0.25, m.z, 6, [0.4, 1.5, 2, 0.05], 0.9 * (1 - UB[63] / 0.6)); for (const [d, k, r] of [[5, 0.9, 11], [15, 1.3, 18]]) { const x = m.x + sin(m.yaw) * d, z = m.z + cos(m.yaw) * d; fires.light(x, max(landH(x, z), m.y - 3) + 1.8, z, r, [2.2, 1.9, 1.3, 0.05], k * (1 - UB[63] / 0.6)); } };
   const BALK = { deep: 'It will not swim', steep: 'Too steep for it', drop: 'It will not go over the edge' };
   // struck by hand or by a shot
   function hitCritter(q, dmg) {
@@ -1807,6 +1851,7 @@ async function boot() {
   const drawnAt = new WeakMap(); // building -> [its instance list, its place there]
   const paintBuilding = (b) => { const [g, i] = drawnAt.get(b) || []; if (g?.buf && i < g.n) Q.writeBuffer(g.buf, i * 48 + 44, new Float32Array([auxOf(b)])); };
   const bikeQ = (b) => qMul(qAxis(0, 1, 0, b.rot), qMul(qAxis(1, 0, 0, b.nose || 0), qAxis(0, 0, 1, -(b.lean ?? (b.type === 'motorbike' ? -0.14 : 0))))); // its nose is at -z
+  const heldAt = (b) => (b.type === 'strider' && striderOn.has(b) ? bodyAt(b, striderOn.get(b)) : [b.x, b.y, b.z]);
   function updateBuildingGroupInPlace(type) {
     const def = PIECE_MAP[type];
     if (!def) return;
@@ -1818,11 +1863,11 @@ async function boot() {
       if (b.type !== type) continue;
       if (count >= 256) break;
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
-      const q = BOATS[b.type] ? boatQ(b) : b.type === 'motorbike' || b.type === 'hovercar' ? bikeQ(b) : qAxis(0, 1, 0, rot);
+      const q = BOATS[b.type] ? boatQ(b) : b.type === 'strider' ? turnOf(b) : b.type === 'motorbike' || b.type === 'hovercar' ? bikeQ(b) : qAxis(0, 1, 0, rot);
       const auxW = auxOf(b);
       const mt = b.matTier ? BUILD_MAT_MAP[b.matTier] : null;
       const o = count * 12;
-      vehScratch[o] = b.x; vehScratch[o + 1] = b.y; vehScratch[o + 2] = b.z; vehScratch[o + 3] = 1;
+      const at = heldAt(b); vehScratch[o] = at[0]; vehScratch[o + 1] = at[1]; vehScratch[o + 2] = at[2]; vehScratch[o + 3] = 1;
       vehScratch[o + 4] = q[0]; vehScratch[o + 5] = q[1]; vehScratch[o + 6] = q[2]; vehScratch[o + 7] = q[3];
       vehScratch[o + 8] = mt ? mt.mat : def.mat; vehScratch[o + 9] = mt ? mt.seed : 0.42; vehScratch[o + 10] = 1; vehScratch[o + 11] = auxW;
       count++;
@@ -1848,13 +1893,13 @@ async function boot() {
         continue;
       }
       const rot = b.type === 'door' && b.open ? b.rot + PI * 0.5 : b.rot;
-      const q = BOATS[b.type] ? boatQ(b) : b.type === 'motorbike' || b.type === 'hovercar' ? bikeQ(b) : qAxis(0, 1, 0, rot);
+      const q = BOATS[b.type] ? boatQ(b) : b.type === 'strider' ? turnOf(b) : b.type === 'motorbike' || b.type === 'hovercar' ? bikeQ(b) : qAxis(0, 1, 0, rot);
       const auxW = auxOf(b);
       const matTierId = b.matTier || def.defaultMat || null;
       const mt = matTierId ? BUILD_MAT_MAP[matTierId] : null;
       const targetGroup = tierGroups[matTierId + '_' + b.type] || groups[def.idx];
       drawnAt.set(b, [tierBufs[matTierId + '_' + b.type] || bBufs[def.idx], targetGroup.length / 12]);
-      targetGroup.push(b.x, b.y, b.z, 1, q[0], q[1], q[2], q[3], mt ? mt.mat : def.mat, mt ? mt.seed : 0.42, 1, auxW);
+      targetGroup.push(...heldAt(b), 1, q[0], q[1], q[2], q[3], mt ? mt.mat : def.mat, mt ? mt.seed : 0.42, 1, auxW);
     }
     for (let i = 0; i < BUILD_PIECES.length; i++) {
       if (bBufs[i].buf) { bBufs[i].buf.destroy(); bBufs[i].buf = null; }
@@ -2366,6 +2411,7 @@ async function boot() {
   const FLOWER_M = [false, true].map((far) => FLOWER_MESHES.map((f) => meshFlower(f, far).build())); meshes.push(...FLOWER_M.flat()); // near, far
   const LIZARD_M = meshLizard().build(); meshes.push(LIZARD_M);
   const SKELETON_M = meshSkeleton().build(); meshes.push(SKELETON_M);
+  const STRIDE_M = [0, 1].map((k) => meshStriderLeg(k).build()); meshes.push(...STRIDE_M);
   const CRATE_M = [0, 1, 2, 3, 4].map((k) => meshCrate(k).build()); meshes.push(...CRATE_M);
   const TIER_MESH = {};
   for (const t of TIER_KEYS) {
@@ -2993,6 +3039,7 @@ async function boot() {
     for (const c of vis) if (c.dist < HERB_FAR) c.herbs.forEach((h, k) => { if (h.n) { r.setVertexBuffer(1, h.buf); r.drawIndexed(HERB_M[k].ib.length, h.n, HERB_M[k].i0, HERB_M[k].v0, 0); } });
     if (flora.n) { r.setVertexBuffer(1, floraBuf); for (const [k, far, first, n] of flora.draws) { const m = FLOWER_M[far][k]; r.drawIndexed(m.ib.length, n, m.i0, m.v0, first); } }
     for (const c of vis) if (c.skeletons.n) { r.setVertexBuffer(1, c.skeletons.buf); r.drawIndexed(SKELETON_M.ib.length, c.skeletons.n, SKELETON_M.i0, SKELETON_M.v0, 0); }
+    if (strideLegs.n) STRIDE_M.forEach((q, k) => { r.setVertexBuffer(1, strideLegs.bufs[k]); r.drawIndexed(q.ib.length, strideLegs.n, q.i0, q.v0, 0); });
     if (loot.count) { r.setVertexBuffer(1, lootBuf); r.drawIndexed(CRATE_M[3].ib.length, loot.count, CRATE_M[3].i0, CRATE_M[3].v0, 0); }
     if (flotsam.count) { r.setVertexBuffer(1, flotsamBuf); for (const [k, first, n] of flotsam.draws) r.drawIndexed(CRATE_M[k].ib.length, n, CRATE_M[k].i0, CRATE_M[k].v0, first); }
     for (let k = 0; k < 3; k++) for (const c of vis) if (c.pines[k].n) { const m = PINE_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(m.ib.length, c.pines[k].n, m.i0, m.v0, 0); }
@@ -3692,7 +3739,7 @@ async function boot() {
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if ((sailingRaft && b === sailingRaft) || (drivingTank && b === drivingTank) || b === mount?.b) continue;
-      if (!isMachineType(b.type) && b.type !== 'scrying_dish' && b.type !== 'scrying_mirror' && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && !BOATS[b.type] && b.type !== 'tank' && b.type !== 'motorbike' && b.type !== 'hovercar' && b.type !== 'door' && b.type !== 'bed' && b.type !== 'crude_bed') continue;
+      if (!isMachineType(b.type) && b.type !== 'scrying_dish' && b.type !== 'scrying_mirror' && b.type !== 'workbench' && b.type !== 'campfire' && b.type !== 'hearth' && b.type !== 'culinary_forge' && !BOATS[b.type] && b.type !== 'tank' && b.type !== 'motorbike' && b.type !== 'hovercar' && b.type !== 'strider' && b.type !== 'door' && b.type !== 'bed' && b.type !== 'crude_bed') continue;
       const bx = b.x - ox, bz = b.z - oz;
       const reach = maxDist + (BOATS[b.type]?.reach || 3) + (b.length || 0) * 0.6;
       if (bx * bx + bz * bz > reach * reach) continue;
@@ -3709,7 +3756,7 @@ async function boot() {
             b.type === 'hub' ? 'hub' :
             BOATS[b.type] ? 'boat' :
             b.type === 'tank' ? 'tank' :
-            b.type === 'motorbike' || b.type === 'hovercar' ? b.type :
+            b.type === 'motorbike' || b.type === 'hovercar' || b.type === 'strider' ? b.type :
             b.type === 'door' ? 'door' :
             (b.type === 'bed' || b.type === 'crude_bed') ? 'bed' :
             b.type === 'booster' ? 'booster' :
@@ -4857,6 +4904,7 @@ async function boot() {
           if (!invOpen && canPick(aimTarget?.node)) { pickFruit(aimTarget.chunk, aimTarget.node); break; }
           if (!invOpen && aimTarget?.node?.type === 'motorbike') { rideBike(aimTarget.node.building); break; }
           if (!invOpen && aimTarget?.node?.type === 'hovercar') { rideHover(aimTarget.node.building); break; }
+          if (!invOpen && aimTarget?.node?.type === 'strider') { rideStrider(aimTarget.node.building); break; }
           if (!invOpen && aimTarget?.node?.type === 'tank') {
             drivingTank = aimTarget.node.building;
             tankSpeed = 0;
@@ -5281,6 +5329,9 @@ async function boot() {
         vx = rfx * raftSpeed - rfz * raftDrift + (cur ? cur.vx * push : 0); vy = 0; vz = rfz * raftSpeed + rfx * raftDrift + (cur ? cur.vz * push : 0);
         F[WALK] = 1; F[GND] = sailingRaft.y + boat.deck;
         if (swamp > 14) { swamp = 0; sailingRaft = null; raftSpeed = 0; F[WALK] = 0; playSfx('splash'); player.showLoot('🌊 A wave tips you out of your canoe', 3); }
+      } else if (mount?.kind === 'strider') {
+        const m = mount, tip = m.nose; yaw += frameStrider(dt, { fwd: kf - kb, turn: kr - kl, look: PI - yaw, gallop: fast }); const s = legsOf(m.b), up = qRot(turnOf(m.b), 0, 1, 0), h = s.rise + STRIDER.eye + 0.02 * sin(s.phase * TAU * 2) * min(1, abs(m.speed) / 5), k = m.speed; pitch = clamp(pitch + (m.nose - tip) * 0.85, -1.5, 1.5); // you are tipped back with the throne
+        x = m.x + up[0] * h; y = m.y + up[1] * h; z = m.z + up[2] * h; vx = sin(m.yaw) * k; vz = cos(m.yaw) * k; vy = 0; F[WALK] = 1; F[GND] = m.y; wadeWas = 0;
       } else if (mount?.b) {
         const m = mount, H = m.kind === 'hover'; yaw += (H ? frameHover : frameBike)(dt, { fwd: kf - kb, turn: kr - kl, look: PI - yaw, gallop: fast });
         x = m.x; y = m.y + (H ? HOVER.eye + HOVER.lift * m.lift + 0.02 * sin(F[TIME] * 2.1) * m.lift : BIKE.eye); z = m.z; vx = sin(m.way ?? m.yaw) * m.speed; vz = cos(m.way ?? m.yaw) * m.speed; vy = 0; F[WALK] = 1; F[GND] = m.y; wadeWas = 0;
@@ -5399,7 +5450,7 @@ async function boot() {
           sunFactor: sunFactor * skyYield(weather.here),
           windFactor: windYield(windStr),
         });
-        lastGrid.daylight = sunFactor; frameWorks(dt); parkedHovers(dt); lastGrid.windMph = round(5 + windStr * 17);
+        lastGrid.daylight = sunFactor; frameWorks(dt); parkedHovers(dt); parkedStriders(dt); lastGrid.windMph = round(5 + windStr * 17);
         tickFires(dt); tickBurns(dt); if ((mendT += dt) > 1) { regrow(buildings, mendT); mendT = 0; }
         uploadBeltItems(lastGrid.beltItems);
         hudUI.syncPower(lastGrid);
@@ -5952,6 +6003,8 @@ async function boot() {
           const ctrl = (sailingRaft.sail || 0) === 0 ? '[W/S] Row Fwd/Back · [SPACE] Raise Sail' : '[SPACE] Sail · [A/D] Steer';
           if (BOATS[sailingRaft.type].paddled) hudUI.syncActionHint(`🛶 CANOE · ${hypot(F[VX], F[VZ]).toFixed(1)} m/s · [W/S] Paddle · [A/D] Steer · [E] Get Out · [R] Pick Up`);
           else hudUI.syncActionHint(`${PIECE_MAP[sailingRaft.type].icon} ${sName} · ${abs(raftSpeed).toFixed(1)} m/s · 🌬 Wind ${wDir} (${sailWindLbl}) · ${ctrl} · [E] Disembark`);
+        } else if (mount?.kind === 'strider') {
+          hudUI.syncActionHint(`🕷️ ${round(abs(mount.speed) * 3.6)} km/h · Mana ${round(player.state.mana)}${strideDry ? ' · Crawling' : mount.nose > 0.5 ? ' · Climbing' : ''} · ${mob ? '' : '[SHIFT] Run · '}[E] Get Down`);
         } else if (mount?.kind === 'hover') {
           hudUI.syncActionHint(`🛸 ${round(abs(mount.speed) * 3.6)} km/h · Charge ${round(charge(mount.b) * 100)}%${weather.here.storm > 0.3 ? ' · Storm' : ''} · ${mob ? '' : '[SHIFT] Full Power · '}[E] Get Out`);
         } else if (mount?.kind === 'bike') {
@@ -6183,7 +6236,7 @@ async function boot() {
     hereCity = citiesNear(F[CX], F[CZ], CITY_HALF * 1.5 + 60)[0] || null;
     if (hereCity && !player.state.cities[hereCity.civ] && cityAt(F[CX], F[CZ])) { F[CX] = hereCity.x; F[CZ] = hereCity.z + CITY_HALF + 40; F[GND] = landH(F[CX], F[CZ]); F[CY] = F[GND] + EYE; F[WALK] = 1; } // a city has risen where they were
     if (Array.isArray(saved.buildings)) {
-      buildings = saved.buildings; buildings.forEach(cleanFire);
+      buildings = saved.buildings; buildings.forEach(cleanFire); for (const b of buildings) if (b.up) { b.y -= b.up; b.up = b.lean = b.nose = 0; } // a hovercar, saved as it was ridden
       rebuildBuildingBuffers();
     }
     if (Array.isArray(saved.explored)) {

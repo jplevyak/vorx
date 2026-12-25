@@ -33,7 +33,7 @@ export function hoverStep(m, dt, e) {
   const { yaw } = m; m.yaw = m.way; const g = goOn(m, m.speed * dt, e, HOVER.limits); m.yaw = yaw; out.stopped = g.s ? '' : g.stopped;
   if (g.stopped === 'wall') { if (!g.went || abs(g.s) > 0.6) { out.crash = v; m.speed *= g.went ? 0.6 : -0.3; } else m.speed *= 1 - min(0.5, dt * 3); } else if (!g.went && v * dt > 1e-6) m.speed = 0;
   out.landed = settle(m, dt, e, HOVER.fall);
-  Object.assign(b, { x: m.x, y: m.y + HOVER.lift * m.lift, z: m.z, rot: wrap(m.yaw - PI), lean: m.lean, nose: m.nose }); return out;
+  Object.assign(b, { x: m.x, y: m.y + HOVER.lift * m.lift, up: HOVER.lift * m.lift, z: m.z, rot: wrap(m.yaw - PI), lean: m.lean, nose: m.nose }); return out;
 }
 // left where it is: it sinks on to its feet, or floats
-export const parkHover = (m) => { m.b.y = m.y; m.b.lean = 0; m.speed = 0; };
+export const parkHover = (m) => { m.b.y = m.y; m.b.up = m.b.lean = 0; m.speed = 0; };
