@@ -10,6 +10,7 @@ import {
   surfaceNets, sampler3,
 } from '../engine/math.js';
 import { cityAt, cityCuts } from './cities.js';
+import { onRoad, roadRuin } from './roads.js';
 import { wrecksNear } from './wrecks.js';
 import { caveCuts, cavesNear, lodesNear } from './caves.js';
 import { HUNTERS } from '../game/sharks.js';
@@ -507,7 +508,7 @@ export function* makeChunk(D, T, ci, cj) {
   const pines = [[], [], []], oaks = [[], []], crystals = [];
   const crops = outcropsNear(X0 + CHK / 2, Z0 + CHK / 2, CHK * 0.71).length > 0;
   const topSurf = (x, z) => {
-    if (isWet(x, z, 0.35) || onPlace(x, z) || (crops && inOutcrop(x, z, 0.8))) return null; // nothing of the land grows in fresh water, on a quay, or on an outcrop
+    if (isWet(x, z, 0.35) || onPlace(x, z) || onRoad(x, z, -2, true) || (crops && inOutcrop(x, z, 0.8))) return null; // nothing of the land grows in fresh water, on a quay, or on an outcrop
     const f = floorsAt(x, z);
     if (!f.length) return null;
     let lo = f[0] - 1, hi = f[0] + 1;
@@ -855,7 +856,7 @@ export function* makeChunk(D, T, ci, cj) {
     for (let gz = Z0 + 4; gz < Z1; gz += 8) {
       const x = gx + rr(-3.2, 3.2), z = gz + rr(-3.2, 3.2), u = rnd(), sc = rr(0.65, 1.45), sd = rnd();
       const b = biomeAt(x, z), lh = b.h;
-      if (isStarterZone(x, z) || lh < 0.8 || nearSpawn(x, z, 10) || cityAt(x, z, 3)) continue;
+      if (isStarterZone(x, z) || lh < 0.8 || nearSpawn(x, z, 10) || cityAt(x, z, 3) || onRoad(x, z, 1)) continue;
       const chance = b.mystic > 0.42 ? 0.36 * sstep(0.42, 0.72, b.mystic) : (lh > 14 ? 0.035 : 0.008);
       if (u > chance) continue;
       const lo = topSurf(x, z);
@@ -892,7 +893,7 @@ export function* makeChunk(D, T, ci, cj) {
   if (maxLandY > -1.5) {
     let seqRk = 0;
     const stone = (x, z, sc, kind, lh, fallen = '') => {
-      if (!inC(x, z) || nearSpawn(x, z, 6) || cityAt(x, z, 3)) return;
+      if (!inC(x, z) || nearSpawn(x, z, 6) || cityAt(x, z, 3) || onRoad(x, z, sc)) return;
       const y = topSurf(x, z);
       if (y === null || abs(y - lh) > 2.2) return;
       const sy = y - sc * rr(0.2, 0.45);
@@ -1357,7 +1358,7 @@ export function* makeChunk(D, T, ci, cj) {
     return ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => claim(i + a, j + b) > own && high(i + a, j + b));
   };
   const landLoopOk = (cx, cz, R, kz, minH, maxH, allowMystic = false) => {
-    if (cityAt(cx, cz, R + 2)) return false;
+    if (cityAt(cx, cz, R + 2) || onRoad(cx, cz, R + 2)) return false;
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * TAU;
       const b = biomeAt(cx + R * cos(a), cz + R * kz * sin(a));
@@ -1591,6 +1592,33 @@ export function* makeChunk(D, T, ci, cj) {
 
   // --- Milestone 8: Procedural Civilization Ruins & Lore Archives (Ring 1–3 + Diagonal War Zones)
   {
+    const stand = (rx, ry, rz, cAt, id) => {
+      const kind =
+        cAt.dominant === 'north' ? 0 :
+        cAt.dominant === 'south' ? 1 :
+        cAt.dominant === 'west' ? 2 :
+        cAt.dominant === 'east' ? 3 : 4;
+      const mat = kind === 2 || kind === 3 ? 17 : 18;
+      const rot = rnd() * TAU;
+      const q = qAxis(0, 1, 0, rot);
+      const sc = kind === 4 ? rr(0.85, 1.15) : rr(0.92, 1.18);
+      const instIdx = ruins[kind].length / 12;
+      ruins[kind].push(rx, ry - 0.15, rz, sc, q[0], q[1], q[2], q[3], mat, kind === 1 || kind === 3 ? 0.8 + 0.19 * rnd() : 0.77 * rnd(), 1, 0); // above 0.78: Solaris alloy and heartwood
+      addSph(rx, ry + 1.1 * sc, rz, 1.9 * sc);
+      const lore = pickLoreForLocation(cAt, rnd());
+      nodes.push({
+        id,
+        name: lore.title,
+        type: 'ruin',
+        loreId: lore.id,
+        scanned: isHarvested(id),
+        x: rx, y: ry + 1.2 * sc, z: rz, r: 2.6 * sc, h: 0,
+        hp: 1, maxHp: 1,
+        drops: lore.drops,
+        bufKind: 'ruin', variant: kind, instIdx,
+        sphRefs: [], capRefs: [], dead: false,
+      });
+    };
     cs(47);
     const midX = X0 + CHK * 0.5, midZ = Z0 + CHK * 0.5;
     const midCard = cardinalAt(midX, midZ);
@@ -1605,37 +1633,13 @@ export function* makeChunk(D, T, ci, cj) {
           const rx = T.wp[k], ry = T.wp[k + 1], rz = T.wp[k + 2];
           if (ry < 2.2 || T.wn[k + 1] < 0.84) continue;
           const cAt = cardinalAt(rx, rz);
-          if (cAt.ring < 1 || cityAt(rx, rz, 6)) continue;
-          const kind =
-            cAt.dominant === 'north' ? 0 :
-            cAt.dominant === 'south' ? 1 :
-            cAt.dominant === 'west' ? 2 :
-            cAt.dominant === 'east' ? 3 : 4;
-          const mat = kind === 2 || kind === 3 ? 17 : 18;
-          const rot = rnd() * TAU;
-          const q = qAxis(0, 1, 0, rot);
-          const sc = kind === 4 ? rr(0.85, 1.15) : rr(0.92, 1.18);
-          const instIdx = ruins[kind].length / 12;
-          ruins[kind].push(rx, ry - 0.15, rz, sc, q[0], q[1], q[2], q[3], mat, kind === 1 || kind === 3 ? 0.8 + 0.19 * rnd() : 0.77 * rnd(), 1, 0); // above 0.78: Solaris alloy and heartwood
-          addSph(rx, ry + 1.1 * sc, rz, 1.9 * sc);
-          const lore = pickLoreForLocation(cAt, rnd());
-          const id = `ruin:${ci}:${cj}:${seqR++}`;
-          nodes.push({
-            id,
-            name: lore.title,
-            type: 'ruin',
-            loreId: lore.id,
-            scanned: isHarvested(id),
-            x: rx, y: ry + 1.2 * sc, z: rz, r: 2.6 * sc, h: 0,
-            hp: 1, maxHp: 1,
-            drops: lore.drops,
-            bufKind: 'ruin', variant: kind, instIdx,
-            sphRefs: [], capRefs: [], dead: false,
-          });
+          if (cAt.ring < 1 || cityAt(rx, rz, 6) || onRoad(rx, rz, 4)) continue;
+          stand(rx, ry, rz, cAt, `ruin:${ci}:${cj}:${seqR++}`);
           break;
         }
       }
     }
+    const by = roadRuin(X0, Z0, CHK); if (by) { cs(48); stand(by.x, landH(by.x, by.z), by.z, cardinalAt(by.x, by.z), `ruin:road:${ci}:${cj}`); } // and the one that lies by the old road
   }
 
   for (const w of wrecks) if (inC(w.x, w.z)) solid(11, w.x, w.y, w.z, 1, w.q, 3, 0);
@@ -1753,7 +1757,7 @@ export function* makeChunk(D, T, ci, cj) {
     for (let t = 0; t < 24 && seqSp < wantSp; t++) {
       const x = X0 + rr(12, CHK - 12), z = Z0 + rr(12, CHK - 12);
       const sp = biomeSpec(x, z);
-      if (sp.h < 3.4 || sp.card.ring <= 0 || isWet(x, z, 3) || cityAt(x, z, 60)) continue; // no nests under a city's walls
+      if (sp.h < 3.4 || sp.card.ring <= 0 || isWet(x, z, 3) || cityAt(x, z, 60) || onRoad(x, z, 3)) continue; // no nests under a city's walls
       if (abs(landH(x + 2, z) - landH(x - 2, z)) > 2.2 || abs(landH(x, z + 2) - landH(x, z - 2)) > 2.2) continue;
       const kind = pickSpawnerKind(sp.card, sp.subBiome, rnd());
       if (kind < 0) continue;
@@ -1779,7 +1783,7 @@ export function* makeChunk(D, T, ci, cj) {
       for (let t = 0; t < 12; t++) {
         const x = X0 + rr(14, CHK - 14), z = Z0 + rr(14, CHK - 14);
         const sp = biomeSpec(x, z);
-        if (sp.h < 3.6 || sp.card.ring <= 0 || isWet(x, z, 1) || cityAt(x, z, 20)) continue;
+        if (sp.h < 3.6 || sp.card.ring <= 0 || isWet(x, z, 1) || cityAt(x, z, 20) || onRoad(x, z, 1)) continue;
         const mobId = pickSolitaryMob(sp.card, sp.subBiome, rnd());
         if (!mobId) continue;
         solitarySpawns.push({ id: `sol:${ci}:${cj}:0`, mobId, x, z, ring: sp.card.ring, spawned: false });

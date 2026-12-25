@@ -8,6 +8,7 @@ import { CHK, TAU, clamp, cos, floor, hypot, max, min, mix, sin } from '../engin
 import { cavesNear } from './caves.js';
 import { SKIRT, cityAt, fromCity, levelLand } from './cities.js';
 import { isInsideDungeon } from './dungeons.js';
+import { onRoad } from './roads.js';
 import { memo } from './memo.js';
 import { biomeAt, findSpawn, hash2u, isStarterZone, landH, rawH } from './terrain.js';
 
@@ -31,7 +32,7 @@ function onReach(s, x, z) {
 // ---------------------------------------------------------------- where it lies
 const still = memo('still'), running = memo('running');
 const near = (s, x, z) => { const q = onReach(s, x, z); return q[1] - q[2]; };
-const clearOf = (x, z, r) => !isInsideDungeon(x, z, r + 4) && !cityAt(x, z, r + SKIRT + 6), caved = (x, z, r) => cavesNear(x, z, r + 45).length > 0; // caves are slow to find: ask about them last
+const clearOf = (x, z, r, roads) => !isInsideDungeon(x, z, r + 4, roads) && !cityAt(x, z, r + SKIRT + 6), caved = (x, z, r) => cavesNear(x, z, r + 45).length > 0; // caves are slow to find: ask about them last
 
 let spring; // the pool on the first island, so there is always water within a short walk of where you start
 function firstPool() {
@@ -135,7 +136,7 @@ function trace(i, j) {
     }
   };
   const dir0 = [b.out[0] - b.x, b.out[1] - b.z], l0 = hypot(...dir0), pts = [];
-  let dx = dir0[0] / l0, dz = dir0[1] / l0, x = b.out[0], z = b.out[1], L = b.level, r = clamp(b.r * 0.11 + 0.7, 1.35, 2.3), end = null;
+  let along = 0, dx = dir0[0] / l0, dz = dir0[1] / l0, x = b.out[0], z = b.out[1], L = b.level, r = clamp(b.r * 0.11 + 0.7, 1.35, 2.3), end = null;
   pts.push([x - dx * 2.5, z - dz * 2.5, L, r]);
   for (let n = 0; n < LONGEST && !end; n++) {
     let bx = 0, bz = 0, low = 1e9, by = 0;
@@ -145,7 +146,8 @@ function trace(i, j) {
     }
     const px = x + bx * STEP, pz = z + bz * STEP;
     if (by > L + CUT || pts.some((p, q) => q < pts.length - 3 && hypot(p[0] - px, p[1] - pz) < 14) || (n > 1 && b.segs.some((s) => near(s, px, pz) < 8))) { end = 'sink'; break; }
-    if (hypot(px - sx, pz - sz) < 9 || !clearOf(px, pz, 8) || caved(px, pz, 8)) return null;
+    if (hypot(px - sx, pz - sz) < 9 || !clearOf(px, pz, 8, false) || caved(px, pz, 8)) return null;
+    if (onRoad(px, pz, 6) && (onRoad(px, pz, 5, true) || ++along > 4)) return null; // it may cross an old road, but not run down it
     r = min(r + 0.05, 3.4);
     const side = min(rawH(px - bz * (r + 1), pz + bx * (r + 1)), rawH(px + bz * (r + 1), pz - bx * (r + 1)));
     let next = min(L - 0.02, min(by, side) - 0.3);

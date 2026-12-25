@@ -24,10 +24,12 @@ import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
 import { BEAM_Y, inLight, standsAt, trace } from './world/beams.js';
 import { HALF as CITY_HALF, KINDS as CITY_PARTS, cityAt, cityBars, cityD, cityStep, cityStruck, cityOf, cityParts, cityRoof, citiesNear, isBelow, outOf, partOf } from './world/cities.js';
 import { createCityDraw, sphereSeen } from './world/citydraw.js';
+import { createRoadDraw } from './world/roaddraw.js';
+import { roadD, roadOf, roadParts, roadsNear } from './world/roads.js';
 import { BURNS_ROOT, CORD, ELDER, HEALED, ROOTS, WATER as DRAWN, burrow, chorus, cutKnot, stepElder, DARK, FLAME, LAMPS, LORDS, MISCALLED, SPOILS, freshWar, getsUp, inLamp, known, ringAt, shroud, speakName, stepKeeper, turnRing, wardOf, holds, FEED, SUN as GLASS, VENT, batterGate, sear, shieldOf, stepHeliarch, sunStrikes, isOpen, scald, standGuard, stepMarshal, takeWard, turnTo, undone } from './game/conquest.js';
 import { lightAt } from './world/sunlight.js';
 import { DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
-import { beginWorld, biomeAt, biomeSpec, cardinalAt, isleAt, landH, regionName, SHORES, WORLD_SEED } from './world/terrain.js';
+import { beginWorld, biomeAt, biomeSpec, cardinalAt, isleAt, kindOf, landH, regionName, SHORES, WORLD_SEED } from './world/terrain.js';
 import { learn } from './world/memo.js';
 import { inOutcrop } from './world/outcrops.js';
 import { steepness, STEEP, upCliff } from './world/relief.js';
@@ -684,7 +686,7 @@ async function boot() {
       if (hypot(b.x - F[CX], b.z - F[CZ]) < 60) { playSfx('collapse', 2, [b.x, b.y + 1, b.z]); player.setStatus(`🔥 ${PIECE_MAP[b.type].name} burnt down`, 2.2); }
     },
   });
-  const puffs = [];
+  const puffs = []; let knockAt = -1;
   const steam = (x, y, z, life = 2.5) => { if (puffs.length > 11) puffs.shift(); puffs.push({ x, y, z, life, t: life }); };
   // enemies break what stands between them and you, if they are let
   let siegeHarm = localStorage.vorxSiege !== '0';
@@ -883,6 +885,10 @@ async function boot() {
     if ((orchardT += dt) > 1) { growTrees(orchardT); orchardT = 0; }
     burning.emit(fires, F[TIME], [UB[76], UB[77]], UB[63] * UB[99]);
     blaze.emit(fires, F[TIME], [UB[76], UB[77]], UB[63] * UB[99], [F[CX], F[CY], F[CZ]]);
+    for (const R of roadsNear(F[CX], F[CZ], 150)) for (const p of roadParts(R)) if (p.kind === 'vent') { // the burst main by the Marshal: three knocks and a pause
+      const d = hypot(p.x - F[CX], p.z - F[CZ]), at = F[TIME] % 4.6, k = at < 1.8 ? floor(at / 0.6) : -1; if (d > 140 || k === knockAt) continue; knockAt = k; if (k < 0) continue;
+      const o = qRot(p.q, 0, 1.7, 0.9), to = qRot(p.q, 0, 2.6, 2.4); steam(p.x + o[0], p.y + o[1], p.z + o[2], 1.6); steam(p.x + to[0], p.y + to[1], p.z + to[2], 2.4); playSfx('hiss', 0.7, [p.x, p.y + 1.6, p.z]);
+    }
     for (let i = puffs.length - 1; i >= 0; i--) {
       const p = puffs[i];
       if ((p.t -= dt) <= 0) puffs.splice(i, 1); else fires.add(p.x, p.y, p.z, 0.3, 0.3, { on: 0, seed: p.x % 10, smoke: 0.9 * p.t / p.life, top: 60 });
@@ -2746,6 +2752,7 @@ async function boot() {
     if (parts.length) Q.writeBuffer(placeBuf, 0, placeData, 0, parts.length * 12);
   }
   const cityDraw = createCityDraw({ device, queue: Q, BU, buf, onReady: () => { lastSunSh = [0, -1, 0]; } }); // the shadows are drawn anew once there is something to cast them
+  const roadDraw = createRoadDraw({ device, queue: Q, BU, buf, onReady: () => { lastSunSh = [0, -1, 0]; } });
   // ---------------------------------------------------------------- rolling shadow maps
   const shS = [0, 1].map(() => ({ cx: 0, cz: 0, set: new Set(), clear: true, view: null }));
   shS[0].view = tShadow[0].createView(); shS[1].view = tShadow[1].createView();
@@ -2803,6 +2810,7 @@ async function boot() {
       for (const [k, first, n] of placeParts) for (let i = first; i < first + n; i++) { const p = placeOwner[i], m = PLACE_M[k]; if (floor(p.x / CHK) === c.ci && floor(p.z / CHK) === c.cj) r.drawIndexed(m.ib.length, 1, m.i0, m.v0, i); }
     }
     if (cityDraw.casts(c.ci, c.cj)) { r.setPipeline(pSolidSh.gpu); cityDraw.shade(r, c.ci, c.cj, (id) => !!hereCity && gatesOf(hereCity)(id)); }
+    if (roadDraw.casts(c.ci, c.cj)) { r.setPipeline(pSolidSh.gpu); roadDraw.shade(r, c.ci, c.cj); }
     if (c.big.n) { r.setPipeline(pLeafSh.gpu); r.setVertexBuffer(0, c.big.buf); r.draw(6, c.big.n); }
     r.end();
   }
@@ -3078,7 +3086,8 @@ async function boot() {
     vis.sort((a, b) => a.dist - b.dist);
 
     framePlaces();
-    cityDraw.frame({ x: cx, y: cy, z: cz, sees: sphereSeen(cx, cy, cz, [fx, fy, fz], [rx, 0, rz], [ux, uy, uz], fTx, viewT) }, clamp(F[TIME] - cityT, 0, 0.1), (c, id) => gatesOf(c)(id), cityLook, partYaw, hereCity?.civ === 'south' ? (flash ? [...beamParts, ...flash.parts] : beamParts) : []); cityT = F[TIME];
+    const eyeAt = { x: cx, y: cy, z: cz, sees: sphereSeen(cx, cy, cz, [fx, fy, fz], [rx, 0, rz], [ux, uy, uz], fTx, viewT) }; roadDraw.frame(eyeAt);
+    cityDraw.frame(eyeAt, clamp(F[TIME] - cityT, 0, 0.1), (c, id) => gatesOf(c)(id), cityLook, partYaw, hereCity?.civ === 'south' ? (flash ? [...beamParts, ...flash.parts] : beamParts) : []); cityT = F[TIME];
     const e = device.createCommandEncoder();
     updateShadow(e, blocking ? 1e9 : 3); patchShadows(e);
     let tsSlot = null;
@@ -3137,7 +3146,7 @@ async function boot() {
     }
     if (F[CY] > 0) { r.setPipeline(pGrass.gpu); r.setIndexBuffer(ibGrass, 'uint16'); for (const c of vis) if (c.dist < GRASS.range * GRASS.range) drawGrass(r, c); }
     r.setPipeline(pSolid.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
-    if (cityDraw.draw(r)) { r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); }
+    if ([cityDraw.draw(r), roadDraw.draw(r)].some(Boolean)) { r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); }
     if (placeParts.length && F[CY] > -2) { r.setVertexBuffer(1, placeBuf); for (const [k, first, n] of placeParts) r.drawIndexed(PLACE_M[k].ib.length, n, PLACE_M[k].i0, PLACE_M[k].v0, first); }
     for (const c of vis) if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
     for (let k = 0; k < 5; k++) for (const c of vis) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
@@ -3567,6 +3576,7 @@ async function boot() {
     best = max(best, flotsam.depth(px, py, pz));
     for (const w of wrecksNear(px, pz, 28)) best = max(best, wreckD(w, px, py, pz));
     for (const p of closePlaces) best = max(best, placeD(p, px, py, pz));
+    best = max(best, roadD(px, py, pz));
     best = max(best, wallD(px, py, pz));
     const fd = max(faunaD(px, py, pz), horses.depth(px, py, pz));
     if (fd > best) best = fd;
@@ -3596,6 +3606,7 @@ async function boot() {
       if (bd > best) best = bd;
     }
     for (const p of closePlaces) best = max(best, placeD(p, px, py, pz, true));
+    best = max(best, roadD(px, py, pz));
     return best;
   }
   // the height of the water a boat floats on: a lake's or a stream's, or the sea's. (At a mouth, whichever is higher.) still: without the waves
@@ -4910,7 +4921,7 @@ async function boot() {
       dead = true;
       await backupSave();
       if (Array.isArray(data.harvested)) setHarvestedList(data.harvested);
-      if (data.seed) beginWorld(data.seed, data.shores ? 1 : 0);
+      if (data.seed) beginWorld(data.seed, kindOf(data.shores));
       await writeSave(data);
       location.reload();
     } catch (err) {
@@ -6324,8 +6335,8 @@ async function boot() {
   // ---------------------------------------------------------------- load IndexedDB save & initial world build
   await say('Loading saved world…', 0.16, 400);
   let saved = await loadSave();
-  if (saved && saved.land === LAND && saved.seed && (saved.seed !== WORLD_SEED || (saved.shores ? 1 : 0) !== SHORES)) { // the browser has forgotten which world this is: what was saved knows
-    beginWorld(saved.seed, saved.shores ? 1 : 0); let kept = false; try { kept = localStorage.vorxShores === String(saved.shores ? 1 : 0) && +localStorage.vorxSeed === saved.seed >>> 0; } catch {}
+  if (saved && saved.land === LAND && saved.seed && (saved.seed !== WORLD_SEED || kindOf(saved.shores) !== SHORES)) { // the browser has forgotten which world this is: what was saved knows
+    beginWorld(saved.seed, kindOf(saved.shores)); let kept = false; try { kept = localStorage.vorxShores === String(kindOf(saved.shores)) && +localStorage.vorxSeed === saved.seed >>> 0; } catch {}
     if (kept) { dead = true; location.reload(); return; }
   }
   if (saved && (saved.land !== LAND || saved.seed !== WORLD_SEED)) { // made on other land: what it says of places means nothing here
@@ -6333,6 +6344,7 @@ async function boot() {
     setHarvestedList([]); saved = null;
   }
   await say('Sculpting starting coast…', 0.20, 800);
+  for (const civ of ['north', 'south', 'west', 'east']) { cityOf(civ); roadOf(civ); } // sought now, not in the middle of a voyage
   if (saved && Array.isArray(saved.pos)) {
     F[CX] = saved.pos[0]; F[CY] = saved.pos[1]; F[CZ] = saved.pos[2];
     F[YAW] = saved.yaw || 0; F[PIT] = saved.pitch || 0;

@@ -145,7 +145,7 @@ export async function listWorlds() {
   const db = await openDB();
   return Promise.all(WORLDS.map((key) => new Promise((resolve, reject) => {
     const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(key);
-    req.onsuccess = () => { const s = req.result; resolve(s ? { savedAt: s.savedAt || 0, buildings: s.buildings?.length || 0, seed: s.seed, shores: s.shores ? 1 : 0, land: s.land } : null); };
+    req.onsuccess = () => { const s = req.result; resolve(s ? { savedAt: s.savedAt || 0, buildings: s.buildings?.length || 0, seed: s.seed, shores: s.shores || 0, land: s.land } : null); };
     req.onerror = () => reject(req.error);
   })));
 }

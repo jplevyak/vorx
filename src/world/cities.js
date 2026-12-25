@@ -6,7 +6,7 @@ import { CHK, abs, floor, hypot, max, min, mix, sstep } from '../engine/math.js'
 import { getDungeonSites } from './dungeons.js';
 import { placesNear } from './places.js';
 import { RING_R } from './rings.js';
-import { hash2u, rawH } from './terrain.js';
+import { FIRST_SEED, SHORES, WORLD_SEED, hash2u, rawH } from './terrain.js';
 
 export const HALF = 212, SKIRT = 90; // the level ground reaches this far from the middle, and as much further it slopes back into the land
 export const WALL = 186, WALK = 14; // how far out the middle of the outer wall is; how high its walk
@@ -339,20 +339,20 @@ export function seat(civ) {
     let lo = y, hi = y, sum = 0, n = 0;
     for (let k = 0; k < 8 && lo > 3; k++) { const v = rawH(x + (k % 3 - 1) * 200 || x + 200, z + (floor(k / 3) - 1) * 200); lo = min(lo, v); hi = max(hi, v); }
     if (lo <= 3) continue;
-    for (let i = -5; i <= 5; i++) for (let j = -5; j <= 5; j++) { const v = rawH(x + i * 58, z + j * 58); lo = min(lo, v); hi = max(hi, v); sum += v; n++; }
+    for (let i = -5; i <= 5 && lo > 2.5; i++) for (let j = -5; j <= 5; j++) { const v = rawH(x + i * 58, z + j * 58); lo = min(lo, v); hi = max(hi, v); sum += v; n++; }
     if (lo > 2.5) tried.push([hi - lo, x, z, sum / n]);
   }
   tried.sort((a, b) => a[0] - b[0]);
   for (const [, x, z, y] of tried) if (!placesNear(x, z, HALF + 140).length) return { x, z, y: max(least, min(most, y)) };
   return null;
 }
-// what seat() finds, kept here because it takes a tenth of a second and would be asked for in the middle of a walk (a test holds the two together)
+// what seat() finds in the first world (a test holds the two together). For a while every world had its capitals there, whatever land it had, and those begun then keep them
 const SEATS = { north: { x: 2555, z: -21348, y: 20 }, south: { x: -5124, z: 20691, y: 15.354135362623653 }, west: { x: -22187, z: 3450, y: 34 }, east: { x: 22647, z: 3555, y: 8.396249443995417 } };
 const built = new Map();
 export function cityOf(civ) {
   if (built.has(civ)) return built.get(civ);
   built.set(civ, null); // while it is sought there is none
-  const at = MADE[civ] && (SEATS[civ] || seat(civ)); if (!at) return null;
+  const at = MADE[civ] && ((SHORES < 2 || WORLD_SEED === FIRST_SEED ? null : seat(civ)) || SEATS[civ]); if (!at) return null;
   const c = { id: `city:${civ}`, civ, type: 'city', ring: 3, name: MADE[civ].name, title: MADE[civ].title, mat: MADE[civ].mat, wards: MADE[civ].wards, gates: MADE[civ].gates, prize: MADE[civ].prize, delved: MADE[civ].delved && [...MADE[civ].delved, ...seams(MADE[civ].delved)], ...at };
   built.set(civ, c); return c;
 }

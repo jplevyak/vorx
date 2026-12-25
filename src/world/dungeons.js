@@ -6,6 +6,7 @@ import { cityAt } from './cities.js';
 import { rawH as landH, WORLD_SEED } from './terrain.js';
 import { RING_R } from './rings.js';
 import { onPlace } from './places.js';
+import { onRoad } from './roads.js';
 import { getSanctumForge } from '../game/sanctums.js';
 
 // Deterministic lightweight PRNG for dungeon layout generation
@@ -141,14 +142,14 @@ export function findNearestDungeon(civ, ring, fromX = 0, fromZ = 0) {
   return best;
 }
 
-export function isInsideDungeon(x, z, pad = 3.0) {
+export function isInsideDungeon(x, z, pad = 3.0, roads = true) {
   const sites = getDungeonSites();
   for (let i = 0; i < sites.length; i++) {
     const s = sites[i];
     const half = s.gridN * s.cellSize * 0.5 + pad;
     if (abs(x - s.x) < half && abs(z - s.z) < half) return true;
   }
-  return onPlace(x, z, pad) || !!cityAt(x, z, pad); // nor where a harbour, a landmark or a capital stands
+  return onPlace(x, z, pad) || !!cityAt(x, z, pad) || (roads && onRoad(x, z, pad)); // nor where a harbour, a landmark or a capital stands, nor on the old roads
 }
 
 // The maze of a complex: hWalls[row][col] on the north side of a cell, vWalls[row][col] on its west side, 1 where one stands
