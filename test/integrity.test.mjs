@@ -1087,6 +1087,18 @@ describe('the shores of the starting islands', () => {
   it('are as they always were in a world begun before the beaches', () => {
     assert.equal(in_(0, 'let n = 0, h = 0; for (let x = -1590; x <= 1600; x += 29) for (let z = -1590; z <= 1600; z += 31) { h = (Math.imul(h, 31) + Math.round(T.landH(x, z) * 1000)) | 0; n++; } console.log(n, h, T.findSpawn().join());'), '11433 972218754 -39,-40', 'or what is built there would float, or be buried');
   });
+  it('and so is the rest of its land, with the island chains in the sea lanes', () => {
+    assert.equal(in_(0, 'let n = 0, h = 0; for (let x = -26000; x <= 26000; x += 211) for (let z = -26000; z <= 26000; z += 223) { h = (Math.imul(h, 31) + Math.round(T.rawH(x, z) * 1000)) | 0; n++; } console.log(n, h);'), '57798 -1569733303');
+  });
+  it('give nearly every island of the chains a beach to land on, and the chains cays and peaks', () => {
+    let none = 0, n = 0, low = 0, high = 0;
+    for (let lane = 0; lane < 8; lane++) for (const g of [1, 4, 7, 10]) for (const [x, z, r] of chainIsles(lane, g)) {
+      let beach = false, top = 0; n++;
+      for (let k = 0; k < 48; k++) { const a = k / 48 * 2 * Math.PI, at = (d) => rawH(x + Math.cos(a) * d, z + Math.sin(a) * d); for (let d = 4; d < r; d += 9) top = Math.max(top, at(d)); for (let d = r * 1.8; d > 4 && !beach; d -= 2) if (at(d) > 0) { beach = at(d - 10) < 1.6 && at(d + 16) > -4; break; } }
+      none += !beach; low += top < 12; high += top > 24;
+    }
+    assert.ok(none / n < 0.04, `${none} of ${n} without`); assert.ok(low > n * 0.08 && high > n * 0.08, `${low} low, ${high} high`);
+  });
   it('are left to the world that is stored: the old ones if it does not say, the new for a new world', () => {
     const go = (store) => execFileSync(process.execPath, ['--input-type=module', '-e', `globalThis.localStorage = ${JSON.stringify(store)}; const T = await import('${new URL('../src/world/terrain.js', import.meta.url)}'); console.log(T.WORLD_SEED, T.SHORES, localStorage.vorxShores); T.beginWorld(7); console.log(localStorage.vorxSeed, localStorage.vorxShores);`]).toString().trim().split('\n');
     assert.deepEqual(go({ vorxSeed: '5' }), ['5 0 undefined', '7 1']); assert.equal(go({ vorxSeed: '5', vorxShores: '1' })[0], '5 1 1'); assert.equal(go({})[0], '20261207 1 1');

@@ -7,7 +7,7 @@ import { keep } from '../engine/quality.js';
 import { clamp, floor, hypot, max, min, mix, pow, sstep } from '../engine/math.js';
 import { levelLand } from './cities.js';
 import { relief } from './relief.js';
-import { islandH } from './shores.js';
+import { chainH, islandH } from './shores.js';
 import { carveLand } from './water.js';
 import { ARCHIPELAGO_R, INNER_R, RING_R, ringMid, ringOf } from './rings.js';
 
@@ -100,6 +100,22 @@ function isleHere(x, z) {
   }
   return f;
 }
+// the same island as it stands in new worlds: its height, or -99 well away from one
+const EDGE = 0.93, WIND = 1.2; // where the water's edge lies, in radii; how much its bends steepen what is measured
+function isleH(x, z) {
+  const s0 = floor(LF[0] / ISLE_STEP); let s = -90, lee = 0, tall = 0, bend = -1;
+  if (s0 < ISLE_LO - 1 || s0 > ISLE_HI + 1) return -99;
+  for (let i = s0 - 1; i <= s0 + 1; i++) {
+    const q = isleOf(LF[2], i); if (!q) continue;
+    const u = LF[0] - q[0], v = LF[1] - q[1], d = hypot(u, v); if (d > q[2] * 1.7 + 120) continue;
+    if (bend < 0) bend = fbm2(x * 0.014, z * 0.014, 2, 1301);
+    const at = (EDGE * q[2] - d - (bend - 0.5) * 0.9 * q[2]) / WIND;
+    if (at > s) { // the biggest, with the mast, is never a cay
+      s = at; lee = (q[1] > 0 ? -v : v) / (d + 1e-6); const h = hash2u(LF[2], i, 98200); tall = i - floor(i / CHAIN) * CHAIN === 2 ? mix(0.56, 0.75, h) : h < 0.42 ? 0.4 : h < 0.8 ? mix(0.46, 0.58, hash2u(LF[2], i, 98201)) : 0.74;
+    }
+  }
+  return s > -90 ? chainH(x, z, s, lee, tall) : -99;
+}
 export function isleAt(x, z) { inlandOf(x, z, hypot(x, z)); return isleHere(x, z); }
 // the islands of chain g of a lane, in the world: x, z, radius
 export function chainIsles(lane, g) {
@@ -120,9 +136,11 @@ export const THIN = 0.18; // how much rarer islands are in the outer part of the
 export function rawH(x, z) {
   if (!SHORES) return firstH(x, z);
   const d = hypot(x, z), k = sstep(ARCHIPELAGO_R - 110, ARCHIPELAGO_R - 60, d); // the two meet in deep water
-  return k >= 1 ? firstH(x, z) : clamp(k > 0 ? mix(islandH(x, z, d), firstH(x, z), k) : islandH(x, z, d), -46, 39);
+  if (k >= 1) { const h = firstH(x, z); return offshore ? clamp(max(h, isleH(x, z)), -46, 39) : h; }
+  return clamp(k > 0 ? mix(islandH(x, z, d), firstH(x, z), k) : islandH(x, z, d), -46, 39);
 }
 // all of the land but the new shores. In the first worlds an island may be cut off sheer 60 m inside the edge; that is left as it was
+let offshore = false; // whether it was in a sea lane, where new worlds have islands of their own (isleH)
 function firstH(x, z) {
   // Subtle domain warp for organic coastlines
   const wx = (fbm2(x * 0.0022, z * 0.0022, 3, 11) - 0.5) * 140;
@@ -132,8 +150,8 @@ function firstH(x, z) {
   // Continentalness (0..1): > 0.50 becomes large landmass
   let cont = fbm2(qx * 0.00115, qz * 0.00115, 4, 101);
   const d0 = hypot(x, z);
-  let open = 0, isle = 0, own = 0; // own: how much the land has the shape of its people's country (relief.js)
-  if (d0 > ARCHIPELAGO_R - (SHORES ? 120 : 60)) { const w = inlandOf(x, z, d0); own = sstep(0, 260, w); open = sstep(-1200, -3000, w); cont = min(cont + mix(-0.32, 0.11, sstep(-130, 450, w)), mix(1, 0.4, open)); if (w < 0) isle = isleHere(x, z); }
+  let open = 0, isle = 0, own = 0; offshore = false; // own: how much the land has the shape of its people's country (relief.js)
+  if (d0 > ARCHIPELAGO_R - (SHORES ? 120 : 60)) { const w = inlandOf(x, z, d0); own = sstep(0, 260, w); open = sstep(-1200, -3000, w); cont = min(cont + mix(-0.32, 0.11, sstep(-130, 450, w)), mix(1, 0.4, open)); if (w < 0) { if (SHORES) offshore = true; else isle = isleHere(x, z); } }
   // Castaway Archipelago (r < ARCHIPELAGO_R): open sea ringed with tropical islands around a central starter island
   const archFade = sstep(ARCHIPELAGO_R + 80, ARCHIPELAGO_R - 60, d0);
   cont = mix(cont, 0.28, archFade);
