@@ -1539,7 +1539,7 @@ async function boot() {
   }
   // ---- to bed. Raiders on their way to this very base wake you as they come, unless you press again to sleep through
   let dozing = null; // { b, t }: seconds left to say so
-  const DOZE = 3;
+  const DOZE = 4;
   function sleep(through = false) {
     if (dozing) player.setStatus('', 0);
     dozing = null; const st = player.state, p = raids.plan;
@@ -4983,7 +4983,7 @@ async function boot() {
             const isNight = dayTime < 0.25 || dayTime > 0.72;
             if (isNight) {
               if (siegeHarm && !dozing && wakes(raids.plan, bb)) {
-                dozing = { b: bb, t: DOZE }; player.setStatus(`🥁 Raiders come here tonight and will wake you. ${mob ? 'Press again' : 'E again'}: sleep through, and leave it to your defences`, DOZE);
+                dozing = { b: bb, t: DOZE }; player.setStatus(`🥁 Raiders will wake you tonight. ${mob ? 'Act' : 'E'} again: sleep on`, DOZE);
               } else sleep(true);
             } else {
               playSfx('craft');
