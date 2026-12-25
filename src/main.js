@@ -686,7 +686,7 @@ async function boot() {
       if (hypot(b.x - F[CX], b.z - F[CZ]) < 60) { playSfx('collapse', 2, [b.x, b.y + 1, b.z]); player.setStatus(`🔥 ${PIECE_MAP[b.type].name} burnt down`, 2.2); }
     },
   });
-  const puffs = []; let knockAt = -1;
+  const puffs = []; let knockAt = -1, pounded = -1;
   const steam = (x, y, z, life = 2.5) => { if (puffs.length > 11) puffs.shift(); puffs.push({ x, y, z, life, t: life }); };
   // enemies break what stands between them and you, if they are let
   let siegeHarm = localStorage.vorxSiege !== '0';
@@ -889,6 +889,11 @@ async function boot() {
       const k = 7 + 7 * sin(F[TIME] * 0.09), o = qRot(p.q, 0.35 * sin(k * 0.55), 0.06, 1.9 + k * 0.42); fires.add(p.x + o[0], p.y + o[1], p.z + o[2], 0.1, 0.16, { on: 1, seed: 3.3, smoke: 0.35, top: 60 });
     } else if (p.kind === 'heldlamp') { // it goes out before whoever comes near, and is lit again when they have gone
       const d = hypot(p.x - F[CX], p.z - F[CZ]), on = p.lit === undefined ? d > 13 : p.lit ? d > 13 : d > 21; if (p.lit && !on) playSfx('douse', 0.8, [p.x, p.y + 1.7, p.z]); p.lit = on; if (on) fires.light(p.x, p.y + 1.9, p.z, 22, [1.7, 1.75, 2.3, 0.05], 1.6 * (1 - 0.7 * UB[63]));
+    } else if (p.kind === 'table') { // laid for two. One of the two is still warm; and at night, if nobody is near enough to see, the bowl is pounded
+      const d = hypot(p.x - F[CX], p.z - F[CZ]), beat = floor(F[TIME] / 1.15); if (d > 90 || beat === pounded) continue; pounded = beat; const o = qRot(p.q, 0, 0.6, 0.72), b = qRot(p.q, 1.9, 0.5, 0.9);
+      if (beat % 2 === 0 && d < 60) steam(p.x + o[0], p.y + o[1], p.z + o[2], 1.3); if (UB[67] > 0.5 && d > 9 && beat % 9 < 6) playSfx('clunk', 0.7, [p.x + b[0], p.y + b[1], p.z + b[2]]);
+    } else if ((p.kind === 'podlamp' || p.kind === 'sickpod' || p.kind === 'moongate') && UB[67] > 0.2 && hypot(p.x - F[CX], p.z - F[CZ]) < 55) {
+      const o = p.kind === 'moongate' ? [0, 4.2, 0] : qRot(p.q, 0.68, 2.6, 0); fires.light(p.x + o[0], p.y + o[1], p.z + o[2], p.kind === 'moongate' ? 20 : 11, p.kind === 'sickpod' ? [1.6, 0.35, 1.3, 0.04] : [1.1, 2, 0.95, 0.04], 1.1 * UB[67]);
     } else if (p.kind === 'vent') { // the burst main by the Marshal: three knocks and a pause
       const d = hypot(p.x - F[CX], p.z - F[CZ]), at = F[TIME] % 4.6, k = at < 1.8 ? floor(at / 0.6) : -1; if (d > 140 || k === knockAt) continue; knockAt = k; if (k < 0) continue;
       const o = qRot(p.q, 0, 1.7, 0.9), to = qRot(p.q, 0, 2.6, 2.4); steam(p.x + o[0], p.y + o[1], p.z + o[2], 1.6); steam(p.x + to[0], p.y + to[1], p.z + to[2], 2.4); playSfx('hiss', 0.7, [p.x, p.y + 1.6, p.z]);

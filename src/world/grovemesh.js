@@ -8,16 +8,16 @@ import { bend, block, gem, hoop, rod, turned } from './shapes.js';
 
 const WOOD = partCode(BARK, 1), ALONG = partCode(BARK, 0), GREEN = 0.1;
 const B = (m, x0, x1, y0, y1, z0, z1, aux, bev = 0.06) => block(m, [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], [(x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2], aux, { bev });
-const limb = (m, pts, r0, r1, aux = WOOD, sides = 7, n = 4) => { const p = n > 1 ? bend(pts, n) : pts, l = p.length - 1; m.tube(p, (k) => mix(r0, r1, k / l), sides, true, () => aux); };
+export const limb = (m, pts, r0, r1, aux = WOOD, sides = 7, n = 4) => { const p = n > 1 ? bend(pts, n) : pts, l = p.length - 1; m.tube(p, (k) => mix(r0, r1, k / l), sides, true, () => aux); };
 // a mass of leaves: a lump, and sprays that stand out of it
-function tuft(m, c, r, far, leaf = LEAF, n = 7) {
+export function tuft(m, c, r, far, leaf = LEAF, n = 7) {
   const mass = leaf === LEAF ? FOLIAGE : leaf, lump = (x, y, z, q) => turned(m, [x, y, z], [[0, -0.6 * q], [0.66 * q, -0.42 * q], [q, 0.02 * q], [0.82 * q, 0.44 * q], [0.42 * q, 0.7 * q], [0, 0.78 * q]], mass, { sides: far ? 6 : 8, phase: rr(0, 3), dir: far ? [0, 1, 0] : [rr(-0.35, 0.35), 1, rr(-0.35, 0.35)] });
   lump(c[0], c[1], c[2], r); if (!far && r > 1.8) for (let k = 0; k < 5; k++) { const a = k * 1.26 + rr(-0.3, 0.3), q = r * rr(0.4, 0.62); lump(c[0] + cos(a) * r * 0.78, c[1] + rr(-0.25, 0.35) * r, c[2] + sin(a) * r * 0.78, q); }
   if (!far && leaf === LEAF) for (let k = 0; k < n; k++) { const a = rr(0, TAU), h = rr(-0.3, 0.8), q = Math.sqrt(1 - h * h * 0.8); sprig(m, [c[0] + cos(a) * r * q * 0.95, c[1] + h * r * 0.68, c[2] + sin(a) * r * q * 0.95], r * 0.3, 5); }
 }
 // roots that spread from a foot, out to R
-const spread = (m, r, R, n, th, far, aux = WOOD) => { for (let k = 0; k < n; k++) { const a = (k + rr(-0.2, 0.2)) / n * TAU, b = a + rr(-0.3, 0.3); limb(m, [[r * 0.7 * cos(a), r * 0.9, r * 0.7 * sin(a)], [mix(r, R, 0.4) * cos(a), th * 1.1, mix(r, R, 0.4) * sin(a)], [R * cos(b), -th * 0.5, R * sin(b)]], th * 1.3, th * 0.3, aux, far ? 5 : 7, far ? 2 : 4); } };
-const veins = (m, r, y0, y1, n, aux) => { for (let k = 0; k < n; k++) { const a = k / n * TAU + 0.3, s = rr(-0.5, 0.5); limb(m, [0, 0.33, 0.66, 1].map((t) => { const q = a + s * t + 0.12 * sin(t * 7 + k), e = r(mix(y0, y1, t)) * 0.99; return [e * cos(q), mix(y0, y1, t), e * sin(q)]; }), 0.11, 0.05, aux, 5, 3); } };
+export const spread = (m, r, R, n, th, far, aux = WOOD) => { for (let k = 0; k < n; k++) { const a = (k + rr(-0.2, 0.2)) / n * TAU, b = a + rr(-0.3, 0.3); limb(m, [[r * 0.7 * cos(a), r * 0.9, r * 0.7 * sin(a)], [mix(r, R, 0.4) * cos(a), th * 1.1, mix(r, R, 0.4) * sin(a)], [R * cos(b), -th * 0.5, R * sin(b)]], th * 1.3, th * 0.3, aux, far ? 5 : 7, far ? 2 : 4); } };
+export const veins = (m, r, y0, y1, n, aux, th = 0.11) => { for (let k = 0; k < n; k++) { const a = k / n * TAU + 0.3, s = rr(-0.5, 0.5); limb(m, [0, 0.33, 0.66, 1].map((t) => { const q = a + s * t + 0.12 * sin(t * 7 + k), e = r(mix(y0, y1, t)) * 0.99; return [e * cos(q), mix(y0, y1, t), e * sin(q)]; }), th, th * 0.45, aux, 5, 3); } };
 // a heart-tree: healed, it is green and lit from within; sick, it is bare, and the blight runs in its veins
 function heartTree(m, far, well) {
   const r = (y) => 1.9 + 1.5 * max(0, 1 - y / 5) ** 2 - y * 0.03, leaf = well ? LEAF : WILT, glow = well ? RUNE : BLIGHT;

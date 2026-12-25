@@ -6,7 +6,7 @@ import { PIECES, roadParts, roadsNear } from './roads.js';
 import { meshRoad } from './roadmesh.js';
 
 const FAR = 1500, MAX = 420; // big things are seen from far off; the track itself is not
-const SEEN = { crane: FAR, statue: 1100, walker: 900, engine: 700, signal: 700, booth: 600, wagon: 500, helio: FAR, stage: 700, mast: 700, burner: 450, pool: 450, lampost: 600, watcher: 420, needle: 700, house: 600, hooded: 500, wards: 500, heldlamp: 500, tombs: 400 }, FINE = { crane: 90, statue: 110, walker: 90, engine: 80, helio: 110, stage: 80, mast: 80, pool: 70, house: 80 };
+const SEEN = { crane: FAR, statue: 1100, walker: 900, engine: 700, signal: 700, booth: 600, wagon: 500, helio: FAR, stage: 700, mast: 700, burner: 450, pool: 450, lampost: 600, watcher: 420, needle: 700, house: 600, hooded: 500, wards: 500, heldlamp: 500, tombs: 400, moongate: FAR, goodtree: 900, halftree: 900, sicktree: 900, strangled: 900, ironwood: 1100, saw: 600, podlamp: 420, sickpod: 420, shrine: 400, sickshrine: 400 }, FINE = { crane: 90, statue: 110, walker: 90, engine: 80, helio: 110, stage: 80, mast: 80, pool: 70, house: 80, moongate: 90, strangled: 80, ironwood: 80 };
 for (let i = 1; i < 8; i++) { SEEN[`door${i}`] = 1100; FINE[`door${i}`] = 90; }
 
 export function createRoadDraw({ device, queue, BU, buf, onReady }) {

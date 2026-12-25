@@ -12,8 +12,8 @@ import { carveLand } from './water.js';
 import { ARCHIPELAGO_R, INNER_R, RING_R, ringMid, ringOf } from './rings.js';
 
 export const FIRST_SEED = 20261207; // the world everybody begins in
-// what a world is made like: 0 as they first were, 1 with beaches and headlands (shores.js), 2 with its capitals where its own land is fit for them (seat in cities.js) and the north's old road (roads.js), 3 with the south's, 4 with the west's
-export const NEWEST = 4, kindOf = (v) => (+v >= 2 ? Math.min(NEWEST, Math.floor(+v)) : v && v !== '0' ? 1 : 0);
+// what a world is made like: 0 as they first were, 1 with beaches and headlands (shores.js), 2 with its capitals where its own land is fit for them (seat in cities.js) and the north's old road (roads.js), 3 with the south's, 4 with the west's, 5 with the east's
+export const NEWEST = 5, kindOf = (v) => (+v >= 2 ? Math.min(NEWEST, Math.floor(+v)) : v && v !== '0' ? 1 : 0);
 let seed = (typeof self !== 'undefined' && self.__WORX_SEED) ? (self.__WORX_SEED >>> 0) : FIRST_SEED;
 let shores = (typeof self !== 'undefined' && self.__WORX_SHORES !== undefined) ? self.__WORX_SHORES : NEWEST;
 if (!(typeof self !== 'undefined' && self.__WORX_SEED)) {
