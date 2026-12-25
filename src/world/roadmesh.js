@@ -2,7 +2,7 @@
 // the meshes of what lies along the old roads (roads.js says where, and what of it is solid), each for near by and for a distance. z runs along the road
 // ============================================================================
 import { Mesh, PI, TAU, cos, rr, rseed, sin } from '../engine/math.js';
-import { AMBER, CONCRETE, COPPER, DARK, PLATE, STEEL } from './masonry.js';
+import { AMBER, CERAMIC, CONCRETE, COPPER, DARK, PLATE, STEEL } from './masonry.js';
 import { block, bolt, hoop, pipe, plate, rod, turned } from './shapes.js';
 import { PIECES, STEP } from './roads.js';
 
@@ -27,6 +27,8 @@ function figure(m, y, s, far, eaten) {
   } else { block(m, P(0, 1.24, 0), [0.28 * s, 0.33 * s, 0.17 * s], C, { bev: 0.09 * s }); block(m, P(0, 1.3, 0.16), [0.17 * s, 0.19 * s, 0.04 * s], STEEL, { bev: 0.03 * s }); block(m, P(0, 0.95, 0), [0.24 * s, 0.09 * s, 0.17 * s], COPPER, { bev: 0.03 * s }); }
   turned(m, P(0, 1.6, 0), [[0.1 * s, -0.04 * s], [0.15 * s, 0], [0.16 * s, 0.14 * s], [0.13 * s, 0.26 * s], [0.05 * s, 0.33 * s], [0, 0.34 * s]], C, { sides: N }); block(m, P(0, 1.7, 0.14), [0.1 * s, 0.018 * s, 0.03 * s], DARK, { bev: 0.005 }); block(m, P(0, 1.95, -0.02), [0.02 * s, 0.05 * s, 0.14 * s], STEEL, { bev: 0.01 * s });
 }
+const rrs = [-0.7, 0.4, 0.1, -0.3, 0.8, -0.9];
+const standing = (m, far) => { turned(m, [0, -1, 0], [[0.62, 0], [0.62, 1.2], [0.36, 1.42], [0.2, 1.75], [0, 1.8]], (k) => (k < 2 ? CERAMIC : COPPER), { sides: far ? 7 : 16 }); hoop(m, [0, 2, 0], 1.08, 0.1, COPPER, { dir: [0, 0, 1], n: far ? 12 : 32 }); for (const s of [-1, 1]) pipe(m, [[s * 0.1, 0.55, 0], [s * 0.8, 0.8, 0], [s * 1.22, 1.5, 0], [s * 1.16, 2, 0]], 0.06, COPPER, 5, 3); };
 const MAKE = {
   track(m, far) { bed(m); if (far) B(m, -1.3, 1.3, 0, 0.09, -L, L, DARK); else sleepers(m, 8, far); for (const s of [-1, 1]) rail(m, s * GAUGE, -L, L); },
   torn(m, far) {
@@ -100,6 +102,53 @@ const MAKE = {
   // the graves of the line: a length of rail stood on end for each, and a helmet on it
   markers(m, far) { for (let i = 0; i < 9; i++) { const x = (i % 3 - 1) * 2.9 + rr(-0.2, 0.2), z = (((i / 3) | 0) - 1) * 3.2 + rr(-0.2, 0.2), a = rr(-0.13, 0.13), h = rr(1.05, 1.3); rod(m, [x, -0.6, z], [x + a, h, z], 0.07, STEEL, { sides: 5 }); block(m, [x + a * 0.7, h * 0.72, z + 0.07], [0.2, 0.12, 0.02], COPPER, { bev: 0.01, roll: -a }); if (i !== 4 && i !== 6) turned(m, [x + a, h - 0.05, z], [[0.2, -0.02], [0.17, 0.02], [0.16, 0.12], [0.08, 0.22], [0, 0.23]], PLATE, { sides: far ? 6 : 14 }); else if (!far) turned(m, [x + 0.45, 0.06, z + 0.3], [[0.2, -0.02], [0.17, 0.02], [0.16, 0.12], [0.08, 0.22], [0, 0.23]], PLATE, { sides: 14, dir: [0.8, 0.5, 0.2] }); if (!far) block(m, [x, 0.0, z + 1], [0.5, 0.12, 0.95], CONCRETE, { bev: 0.08 }); } },
   armour(m, far) { B(m, -0.5, 0.5, -0.8, 0.12, -0.45, 0.45, CONCRETE, 0.06); figure(m, 0.12, 1.12, far, false); rod(m, [0.14, 0.1, 0.42], [0.14, 2.75, 0.4], 0.028, STEEL, { sides: 6 }); turned(m, [0.14, 2.7, 0.4], [[0.03, 0], [0.09, 0.1], [0, 0.5]], COPPER, { sides: 4 }); },
+  // ---- the south: a causeway of white stone with copper let into it
+  pave(m, far) { B(m, -2.3, 2.3, -0.9, 0.07, -L, L, CERAMIC, 0.05); for (const s of [-1, 1]) { B(m, s * 2.42 - 0.2, s * 2.42 + 0.2, -0.9, 0.2, -L, L, CERAMIC, 0.06); B(m, s * 1.7 - 0.05, s * 1.7 + 0.05, 0.05, 0.085, -L, L, COPPER, 0.01); } if (!far) { for (const z of [-1, 1]) B(m, -2.2, 2.2, 0.05, 0.075, z - 0.02, z + 0.02, DARK, 0.005); hoop(m, [0, 0.075, 0], 0.62, 0.035, COPPER, { n: 24, sides: 4 }); } },
+  heaved(m, far) { for (let i = 0; i < 6; i++) { const x = (i & 1 ? 1 : -1) * 1.15 + rr(-0.2, 0.2), z = ((i >> 1) - 1) * 2 + rr(-0.15, 0.15); block(m, [x, -0.02, z], [1.08, 0.13, 0.94], CERAMIC, { yaw: rr(-0.25, 0.25), tilt: rr(-0.16, 0.16), roll: rr(-0.16, 0.16), bev: 0.04 }); } if (!far) for (let k = 0; k < 9; k++) block(m, [rr(-2.6, 2.6), 0.08, rr(-2.8, 2.8)], [rr(0.08, 0.24), 0.07, rr(0.08, 0.2)], k % 4 ? CERAMIC : COPPER, { yaw: rr(0, 3), tilt: rr(-0.3, 0.3), bev: 0.03 }); },
+  worn(m, far) { B(m, -2.62, -2.22, -0.9, 0.2, -L, 0.8, CERAMIC, 0.06); for (const [x, z, a, b] of [[-1.3, -1.9, 0.9, 1.05], [-1.35, 0.5, 0.95, 1.1], [0.8, -2.2, 0.9, 0.7], [1.2, 2.3, 0.7, 0.6]]) block(m, [x, -0.06, z], [a, 0.13, b], CERAMIC, { yaw: x * 0.04, bev: 0.04 }); if (!far) B(m, -1.75, -1.65, 0.05, 0.085, -L, 1.5, COPPER, 0.01); },
+  span(m, far) { B(m, -2.1, 2.1, -0.35, 0.07, -L, L, CERAMIC, 0.05); for (const z of [-2.2, 2.2]) for (const x of [-1.6, 1.6]) { B(m, x - 0.3, x + 0.3, -4.5, -0.3, z - 0.3, z + 0.3, CERAMIC, 0.08); if (!far) hoop(m, [x, -0.5, z], 0.4, 0.05, COPPER, { n: 12, sides: 4 }); } },
+  // the great signal mirror of the landing, cracked across
+  helio(m, far) {
+    turned(m, [0, -2, 0], [[2.2, 0], [2.2, 2.4], [1.7, 2.6], [1.5, 3.2], [0.75, 4.2], [0.5, 9], [0.5, 13], [0.9, 13.5], [0, 13.6]], (k) => (k === 3 || k > 5 ? COPPER : CERAMIC), { sides: far ? 8 : 18, smooth: false });
+    for (const s of [-1, 1]) pipe(m, [[0, 11.2, 0], [s * 2.6, 11.4, 0], [s * 3.5, 12.6, 0], [s * 3.4, 13.4, 0]], 0.16, COPPER, 6, 3); const w = [0, 0.32, 0.95];
+    hoop(m, [0, 13.4, 0], 3.2, 0.2, COPPER, { dir: w, n: far ? 16 : 40 }); const at = (a, b, t) => [a, 13.4 + b * 0.947 + t * 0.32, -b * 0.32 + t * 0.947], arc = (from, to) => Array.from({ length: 9 }, (_, i) => { const a = from + (to - from) * i / 8; return [3.1 * cos(a), 3.1 * sin(a)]; });
+    plate(m, [...arc(-0.4, 2.3), [0.3, 0.2]], 0.05, at, 0.2); plate(m, [...arc(2.45, 4.6), [0.1, -0.1]], 0.05, (a, b, t) => at(a, b, t - 0.05 + a * 0.03), 0.2); // a third of it has fallen
+    if (far) return; plate(m, [[-1.1, 0], [1, 0.1], [0.4, 1.9], [-0.6, 1.5]], 0.05, (a, b, t) => [a + 1.6, b * 0.9 - 0.1, 2.6 - b * 0.4 + t], 0.2); for (let k = 0; k < 7; k++) plate(m, [[-0.2, 0], [0.25, 0.05], [0.05, 0.4]], 0.02, (a, b, t) => [a * (1 + k * 0.2) + (k - 3) * 0.7, 0.08 + t, b + 2.2 + (k * 7 % 5) * 0.5], 0.2);
+  },
+  glassman(m, far) { standing(m, far); turned(m, [0, 2, -0.04], [[0, 0], [0.98, 0], [0.98, 0.08], [0, 0.08]], 0.2, { sides: far ? 10 : 30, dir: [0, 0, 1] }); },
+  frame(m, far) { standing(m, far); for (const [a, b] of [[0.3, 1.2], [2.6, 3.9], [4.6, 5.3]]) { const c = (a + b) / 2; plate(m, [[0.95 * cos(a), 0.95 * sin(a)], [0.97 * cos(c), 0.97 * sin(c)], [0.95 * cos(b), 0.95 * sin(b)], [0.45 * cos(c + 0.2), 0.45 * sin(c + 0.2)]], 0.03, (x, y, t) => [x, 2 + y, t], 0.2); } if (!far) for (let k = 0; k < 6; k++) plate(m, [[-0.12, 0], [0.14, 0.03], [0, 0.3]], 0.015, (a, b, t) => [a + rrs[k] * 1.4, 0.06 + t, b + 0.5 + (k % 3) * 0.35], 0.2); },
+  fallen(m, far) { turned(m, [0, -0.6, -1.3], [[0.55, 0], [0.55, 0.9], [0.3, 1.1], [0, 1.1]], CERAMIC, { sides: far ? 7 : 16 }); hoop(m, [0, 0.14, 0.6], 1.05, 0.09, COPPER, { dir: [0.06, 1, -0.08], n: far ? 12 : 28 }); plate(m, [[-0.9, -0.3], [0.2, -0.95], [0.5, 0.1], [-0.4, 0.8]], 0.03, (a, b, t) => [a, 0.12 + t, b + 0.6], 0.2); if (!far) plate(m, [[0.62, 0], [0.95, -0.2], [0.8, 0.5]], 0.03, (a, b, t) => [a, 0.12 + t, b + 0.6], 0.2); },
+  // it turns to you (roaddraw.js), and it is whole, and polished
+  watcher(m, far) { MAKE.glassman(m, far); hoop(m, [0, 2, 0.06], 0.72, 0.022, AMBER, { dir: [0, 0, 1], n: far ? 14 : 32, sides: 4 }); hoop(m, [0, 2, 0.06], 0.2, 0.022, AMBER, { dir: [0, 0, 1], n: far ? 8 : 18, sides: 4 }); },
+  lampost(m, far) { turned(m, [0, -1, 0], [[0.4, 0], [0.4, 1.15], [0.16, 1.4], [0.1, 4.6], [0.24, 4.9], [0, 4.95]], (k) => (k < 2 ? CERAMIC : COPPER), { sides: far ? 6 : 14 }); turned(m, [0, 3.95, 0], [[0, 0], [0.22, 0.1], [0.3, 0.4], [0.16, 0.75], [0, 0.82]], 0.935, { sides: far ? 6 : 14, smooth: true }); hoop(m, [0, 4.35, 0], 0.42, 0.035, COPPER, { n: far ? 8 : 20, sides: 4 }); },
+  // a mast of the light-lines, down along the ground with its arms and its dead lamps
+  mast(m, far) {
+    turned(m, [0, -2, 10.3], [[1.9, 0], [1.9, 2.8], [1.5, 3.4], [0.8, 3.7], [0, 3.6]], CERAMIC, { sides: far ? 7 : 16 }); const N = far ? 7 : 16;
+    turned(m, [0, 1, 8], [[0, 0], [0.95, 0], [0.8, 5], [0.62, 11], [0.45, 18.5], [0, 18.6]], CERAMIC, { sides: N, dir: [0, 0, -1] }); for (const z of [5, 0, -5]) hoop(m, [0, 1, z], 0.95 - (8 - z) * 0.026, 0.1, COPPER, { dir: [0, 0, 1], n: N });
+    for (const [z, l] of [[-3, 4.4], [-7, 3.4]]) { B(m, -l, l, 0.85, 1.15, z - 0.16, z + 0.16, COPPER, 0.05); for (const s of [-1, 1]) { turned(m, [s * (l - 0.3), 1, z], [[0.3, 0], [0.34, 0.2], [0.14, 0.35], [0.34, 0.5], [0.14, 0.65], [0.34, 0.8], [0, 0.9]], 0.2, { sides: far ? 6 : 12, dir: [0, 0, -1], flat: false }); if (!far) pipe(m, [[s * (l - 0.3), 1, z - 0.9], [s * (l + 0.6), 0.25, z - 2.2], [s * (l + 0.2), 0.08, z - 4.5], [s * (l + 1.4), 0.05, z - 6]], 0.035, COPPER, 4, 4); } }
+  },
+  // a pool with nothing in it but the stain where the water stood
+  pool(m, far) {
+    B(m, -6.2, 6.2, -2, 0.08, -6.2, 6.2, 0.2, 0.03); for (const s of [-1, 1]) { B(m, -7, 7, -2, 0.8, s * 6.5 - 0.5, s * 6.5 + 0.5, CERAMIC, 0.1); if (s < 0) B(m, -7, -6, -2, 0.8, -6, 6, CERAMIC, 0.1); else for (const [a, b] of [[-6, -1.6], [1.6, 6]]) B(m, 6, 7, -2, 0.8, a, b, CERAMIC, 0.1); B(m, -5.98, 5.98, 0.42, 0.5, s * 5.99 - 0.02, s * 5.99 + 0.02, COPPER, 0.005); }
+    turned(m, [0, 0, 0], [[1.2, 0], [1.2, 0.4], [0.35, 0.6], [0.28, 1.5], [0.8, 1.8], [0.75, 1.9], [0, 1.75]], (k) => (k === 1 || k === 4 ? COPPER : CERAMIC), { sides: far ? 8 : 20 }); if (far) return;
+    for (let k = 0; k < 10; k++) block(m, [rr(-5.4, 5.4), 0.09, rr(-5.4, 5.4)], [rr(0.4, 1.3), 0.02, 0.02], DARK, { yaw: rr(0, 3), bev: 0.005 }); for (const [x, z] of [[-6.5, -6.5], [6.5, -6.5], [-6.5, 6.5], [6.5, 6.5]]) turned(m, [x, 0.8, z], [[0.5, 0], [0.5, 0.2], [0.2, 0.4], [0.35, 0.8], [0, 1.15]], (k) => (k < 2 ? CERAMIC : COPPER), { sides: 12 });
+  },
+  // the fisherman's jar, open
+  jar(m, far) { turned(m, [0, 0.45, 0.85], [[0, 0], [0.3, 0.02], [0.52, 0.45], [0.5, 0.9], [0.24, 1.3], [0.22, 1.5], [0.32, 1.62], [0.24, 1.6], [0.16, 1.3], [0, 1.2]], (k) => (k === 2 || k === 5 ? AMBER : k > 6 ? DARK : COPPER), { sides: far ? 8 : 22, dir: [0.25, -0.05, -1] }); turned(m, [0.95, 0.12, -0.85], [[0.26, 0], [0.26, 0.08], [0.08, 0.14], [0.08, 0.24], [0, 0.26]], COPPER, { sides: far ? 6 : 14 }); },
+  // where stories were told: two seats, benches before them and nobody there. z is towards those who listen
+  stage(m, far) {
+    const N = far ? 12 : 36; turned(m, [0, -3, 0], [[4.7, 0], [4.7, 3.45], [4.3, 3.5], [4.3, 3.9], [0, 3.9]], (k) => (k === 1 ? COPPER : CERAMIC), { sides: N }); hoop(m, [0, 0.91, 0], 3.3, 0.05, COPPER, { n: N, sides: 4 });
+    for (const s of [-1, 1]) { rod(m, [s * 3.5, 0.9, -3.5 + 1.2], [s * 3.5, 5, -2.3], 0.16, COPPER, { sides: far ? 6 : 12 }); pipe(m, [[s * 3.5, 5, -2.3], [s * 2.6, 6.2, -2.2], [0, 6.9, -2.1]], 0.13, COPPER, 6, 4); } for (let k = 0; k < 7; k++) { if (k === 4) continue; const x = -3 + k; plate(m, [[-0.48, 0], [0.48, 0], [0.42, 3.4 + (k % 3) * 0.3], [-0.45, 3.1]], 0.02, (a, b, t) => [x + a, 6.85 - x * x * 0.13 - b * 0.35, -2.2 + b * 0.94 + t], k & 1 ? COPPER : CERAMIC); }
+    B(m, -1.5, 1.5, 0.9, 1.35, -2.9, -0.9, CERAMIC, 0.08); B(m, -1.45, 1.45, 1.35, 1.6, -2.85, -0.95, COPPER, 0.1); block(m, [0.9, 1.72, -2.4], [0.38, 0.12, 0.28], 0.2, { bev: 0.08 }); B(m, -0.4, 0.4, 0.9, 1.25, 0, 0.7, COPPER, 0.1); // his couch, and at the foot of it the stool of the one who asks
+    for (const [r, n] of [[6.2, 5], [8.2, 7]]) for (let k = 0; k < n; k++) { if (r > 7 && k === 2) continue; const a = (k - (n - 1) / 2) * 0.42; block(m, [r * sin(a), 0.2, r * cos(a)], [1, 0.32, 0.32], CERAMIC, { yaw: a, bev: 0.06 }); } if (far) return;
+    turned(m, [-2.5, 0.9, 0.6], [[0.3, 0], [0.3, 0.1], [0.07, 0.25], [0.07, 1.1], [0.2, 1.25], [0.26, 1.5], [0, 1.6]], (k) => (k > 3 ? AMBER : COPPER), { sides: 14 }); for (let k = 0; k < 5; k++) block(m, [0.7 + k * 0.05, 1.29 + 0.01 * k, 0.3], [0.13, 0.008, 0.18], CERAMIC, { yaw: k * 0.3, bev: 0.002 });
+  },
+  // a sun-glass left where it stood, and the groove of melted sand it has drawn since, along z
+  burner(m, far) {
+    turned(m, [0, -1, 0], [[1.5, 0], [1.5, 1.3], [1, 1.5], [0.35, 1.7], [0.28, 2]], (k) => (k < 2 ? CERAMIC : COPPER), { sides: far ? 8 : 20 }); hoop(m, [0, 2.3, 0], 1.3, 0.13, COPPER, { dir: [0, 0, 1], n: far ? 14 : 36 }); hoop(m, [0, 2.3, 0], 1.1, 0.05, AMBER, { dir: [0, 0, 1], n: far ? 12 : 32, sides: 4 });
+    for (let k = 0; k < 8; k++) { const a = k * PI / 4; rod(m, [1.1 * cos(a), 2.3 + 1.1 * sin(a), 0], [0.8 * cos(a), 2.3 + 0.8 * sin(a), 0], 0.04, 0.935, { sides: 5, r1: 0.01 }); } if (far) return;
+    for (let k = 0; k < 15; k++) { const x = 0.35 * sin(k * 0.55), z = 1.9 + k * 0.42; block(m, [x, 0, z], [0.17, 0.05, 0.25], DARK, { yaw: 0.2 * cos(k * 0.55), bev: 0.03 }); if (k % 2) turned(m, [x + (k % 4 - 2) * 0.13, 0, z], [[0.09, 0], [0.1, 0.05], [0, 0.11]], 0.2, { sides: 7 }); }
+  },
 };
 export const ROAD_KINDS = Object.keys(PIECES);
 export function meshRoad(kind, far) { rseed(6200 + ROAD_KINDS.indexOf(kind) * 23); rr(0, 1); const m = new Mesh(); MAKE[kind](m, far); return m; }

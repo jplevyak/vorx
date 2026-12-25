@@ -12,10 +12,10 @@ import { carveLand } from './water.js';
 import { ARCHIPELAGO_R, INNER_R, RING_R, ringMid, ringOf } from './rings.js';
 
 export const FIRST_SEED = 20261207; // the world everybody begins in
-// what a world is made like: 0 as they first were, 1 with beaches and headlands (shores.js), 2 with its capitals where its own land is fit for them, too (seat in cities.js)
-export const kindOf = (v) => (+v >= 2 ? 2 : v && v !== '0' ? 1 : 0);
+// what a world is made like: 0 as they first were, 1 with beaches and headlands (shores.js), 2 with its capitals where its own land is fit for them (seat in cities.js) and the north's old road (roads.js), 3 with the south's
+export const NEWEST = 3, kindOf = (v) => (+v >= 2 ? Math.min(NEWEST, Math.floor(+v)) : v && v !== '0' ? 1 : 0);
 let seed = (typeof self !== 'undefined' && self.__WORX_SEED) ? (self.__WORX_SEED >>> 0) : FIRST_SEED;
-let shores = (typeof self !== 'undefined' && self.__WORX_SHORES !== undefined) ? self.__WORX_SHORES : 2;
+let shores = (typeof self !== 'undefined' && self.__WORX_SHORES !== undefined) ? self.__WORX_SHORES : NEWEST;
 if (!(typeof self !== 'undefined' && self.__WORX_SEED)) {
   try {
     const s = parseInt(localStorage.vorxSeed, 10);
@@ -27,7 +27,7 @@ if (!(typeof self !== 'undefined' && self.__WORX_SEED)) {
 export const WORLD_SEED = seed >>> 0;
 export const SHORES = shores; // what this one is made like (kindOf)
 // which world to make the next time the page loads
-export function beginWorld(s = (Math.random() * 0x7fffffff) | 1, kind = 2) { keep('vorxSeed', s >>> 0); keep('vorxShores', kind); }
+export function beginWorld(s = (Math.random() * 0x7fffffff) | 1, kind = NEWEST) { keep('vorxSeed', s >>> 0); keep('vorxShores', kind); }
 
 // 2D hash (returns 0..1)
 export function hash2u(ix, iz, s = 0) {

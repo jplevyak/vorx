@@ -3,24 +3,29 @@
 // ============================================================================
 import { CHK, floor, hypot, max } from '../engine/math.js';
 import { PIECES, roadParts, roadsNear } from './roads.js';
-import { ROAD_KINDS, meshRoad } from './roadmesh.js';
+import { meshRoad } from './roadmesh.js';
 
 const FAR = 1500, MAX = 420; // big things are seen from far off; the track itself is not
-const SEEN = { crane: FAR, statue: 1100, walker: 900, engine: 700, signal: 700, booth: 600, wagon: 500 }, FINE = { crane: 90, statue: 110, walker: 90, engine: 80 };
+const SEEN = { crane: FAR, statue: 1100, walker: 900, engine: 700, signal: 700, booth: 600, wagon: 500, helio: FAR, stage: 700, mast: 700, burner: 450, pool: 450, lampost: 600, watcher: 420 }, FINE = { crane: 90, statue: 110, walker: 90, engine: 80, helio: 110, stage: 80, mast: 80, pool: 70 };
 
 export function createRoadDraw({ device, queue, BU, buf, onReady }) {
-  const made = new Map(), queueUp = ROAD_KINDS.flatMap((k) => [[k, 1], [k, 0]]), data = new Float32Array(MAX * 12), inst = device.createBuffer({ size: data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
+  const made = new Map(), queueUp = [], asked = new Set(), data = new Float32Array(MAX * 12), inst = device.createBuffer({ size: data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   const runs = [], keyOf = (k, far) => k + (far ? '~' : ''); let near = [], at = [1e9, 0], still = null;
-  const put = (D, o, p, s) => D.set([p.x, p.y, p.z, 1, ...p.q, 18, p.seed * 0.77, s, 0], o);
+  const put = (D, o, p, s) => D.set([p.x, p.y, p.z, 1, ...(p.now || p.q), 18, p.pale ? 0.8 + 0.19 * p.seed : p.seed * 0.77, s, 0], o);
   function layShadows() {
     const L = near.flatMap(roadParts).filter((p) => PIECES[p.kind].h > 1), D = new Float32Array(max(1, L.length) * 12), cast = new Map();
     L.forEach((p, i) => { put(D, i * 12, p, 1); const k = `${floor(p.x / CHK)},${floor(p.z / CHK)}`; if (!cast.has(k)) cast.set(k, []); cast.get(k).push([p.kind, i]); });
     still?.buf.destroy(); still = { buf: buf(D, BU.VERTEX), cast };
   }
+  // a mirror that turns to whoever comes near, not fast
+  function watch(p, cam, dt) {
+    p.yaw ??= Math.atan2(2 * (p.q[0] * p.q[2] + p.q[3] * p.q[1]), 1 - 2 * (p.q[0] ** 2 + p.q[1] ** 2)); if (hypot(p.x - cam.x, p.z - cam.z) > 45) return;
+    const d = Math.atan2(cam.x - p.x, cam.z - p.z) - p.yaw, t = Math.atan2(Math.sin(d), Math.cos(d)); p.yaw += max(-1.1 * dt, Math.min(1.1 * dt, t)); p.now = [0, Math.sin(p.yaw / 2), 0, Math.cos(p.yaw / 2)];
+  }
   // cam: { x, y, z, sees(x, y, z, r) }
-  function frame(cam) {
+  function frame(cam, dt) {
     runs.length = 0;
-    if (hypot(cam.x - at[0], cam.z - at[1]) > 60) { at = [cam.x, cam.z]; const was = near; near = roadsNear(cam.x, cam.z, FAR); if (near[0] !== was[0]) layShadows(); }
+    if (hypot(cam.x - at[0], cam.z - at[1]) > 60) { at = [cam.x, cam.z]; const was = near; near = roadsNear(cam.x, cam.z, FAR); if (near[0] !== was[0]) { layShadows(); for (const k of new Set(near.flatMap(roadParts).map((p) => p.kind))) if (!asked.has(k)) { asked.add(k); queueUp.push([k, 1], [k, 0]); } } }
     if (!near.length || cam.y < -2) return;
     if (queueUp.length) {
       const [k, far] = queueUp.shift(), m = meshRoad(k, !!far).build(), ib = new Uint32Array(m.ib);
@@ -30,6 +35,7 @@ export function createRoadDraw({ device, queue, BU, buf, onReady }) {
     for (const R of near) for (const p of roadParts(R)) {
       const d = hypot(p.x - cam.x, p.z - cam.z), K = PIECES[p.kind], seen = SEEN[p.kind] ?? 320; if (d > seen || !cam.sees(p.x, p.y + K.h / 2, p.z, max(K.r, K.h / 2) + 3)) continue;
       const k = made.has(keyOf(p.kind, d > (FINE[p.kind] ?? 45))) ? keyOf(p.kind, d > (FINE[p.kind] ?? 45)) : keyOf(p.kind, 1); if (!made.has(k)) continue;
+      if (p.kind === 'watcher') watch(p, cam, dt);
       if (!lists.has(k)) lists.set(k, []); lists.get(k).push(p);
     }
     for (const [k, l] of lists) { const first = n; for (const p of l) if (n < MAX) put(data, n++ * 12, p, (SEEN[p.kind] ?? 0) > 320 ? 1.5 : 1); if (n > first) runs.push([made.get(k), first, n - first]); } // 1.5: seen from afar (fogFar in wgsl.js)

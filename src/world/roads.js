@@ -27,12 +27,26 @@ export const PIECES = {
   vent: { r: 3, h: 3, solid: [[-1, 1, -1, 1.1, -1, 1]] },
   markers: { r: 6, h: 2, solid: [] },
   armour: { r: 1.6, h: 3, solid: [[-0.45, 0.45, -0.5, 2.3, -0.4, 0.4]] },
+  // the south's
+  pave: { r: 3, h: 1, solid: [] }, heaved: { r: 3, h: 1, solid: [] }, worn: { r: 3, h: 1, solid: [] }, span: { r: 3, h: 1, solid: [] },
+  helio: { r: 6, h: 17, solid: [[-1.6, 1.6, -2, 1.2, -1.6, 1.6], [-0.6, 0.6, 1.2, 11.5, -0.6, 0.6]] },
+  glassman: { r: 1.8, h: 4, solid: [[-0.45, 0.45, -1, 3.2, -0.45, 0.45]] }, frame: { r: 1.8, h: 4, solid: [[-0.45, 0.45, -1, 3.2, -0.45, 0.45]] }, fallen: { r: 2.4, h: 1, solid: [] },
+  watcher: { r: 1.8, h: 4, solid: [[-0.45, 0.45, -1, 3.2, -0.45, 0.45]] },
+  lampost: { r: 1.5, h: 5, solid: [[-0.25, 0.25, -1, 4.4, -0.25, 0.25]] },
+  mast: { r: 13, h: 5, solid: [[-1.5, 1.5, -0.5, 3, -11, 6], [-1.7, 1.7, -2, 1.6, 8.6, 12]] },
+  pool: { r: 8.5, h: 2, solid: [[-7, 7, -2, 0.8, -7, -6], [-7, 7, -2, 0.8, 6, 7], [-7, -6, -2, 0.8, -6, 6], [6, 7, -2, 0.8, -6, -1.6], [6, 7, -2, 0.8, 1.6, 6]] },
+  jar: { r: 1.5, h: 2, solid: [[-0.6, 0.6, -0.5, 1, -0.9, 0.9]] },
+  stage: { r: 10.5, h: 7, solid: [[-4, 4, -3, 0.9, -4, 4], [-3.7, -3.3, 0.9, 5, -3.7, -3.3], [3.3, 3.7, 0.9, 5, -3.7, -3.3], [-1.5, 1.5, 0.9, 1.6, -2.9, -0.9]] },
+  burner: { r: 4, h: 5, solid: [[-1.2, 1.2, -1, 0.9, -1.2, 1.2], [-1.3, 1.3, 0.9, 3.6, -0.15, 0.15]] },
 };
 // what stands by the road of each people: [how much of the way to the gate, kind, how far to the side (0: whichever is leveller), more]. lie: how far it leans with the ground, 0 to 1
 const beside = (at, kind, side, more = {}) => ({ at, kind, side, ...more });
 const ROWS = Array.from({ length: 8 }, (_, i) => [-1, 1].map((s) => beside(0.88 + i * 0.012, 'armour', s * 4.6, { turn: -s * Math.PI / 2, roll: i === 5 && s > 0 ? 1.5 : i === 2 && s < 0 ? 0.16 : 0, lift: i === 5 && s > 0 ? 0.3 : 0 }))).flat();
+// the mirrors along the south's causeway: at first more frames than glass, and before the gate those that still turn to whoever comes
+const glass = () => Array.from({ length: 18 }, (_, i) => [-1, 1].map((s) => { const r = hash2u(i, s, 99310), t = 0.1 + i * 0.041; return beside(t, r < 0.42 - t * 0.4 ? 'fallen' : r < 0.95 - t * 0.7 ? 'frame' : 'glassman', s * 4.2, { turn: -s * Math.PI / 2 + (r - 0.5) * 0.5, lean: r < 0.3 ? 0.1 : 0 }); })).flat();
+const WATCHERS = Array.from({ length: 6 }, (_, i) => [-1, 1].map((s) => beside(0.865 + i * 0.022, 'watcher', s * 4.4, { turn: -s * Math.PI / 2 }))).flat();
 const ALONG = {
-  north: [
+  north: () => [
     beside(0.03, 'crane', 8.5), beside(0.09, 'signal', 3.4, { lean: 0.12 }), beside(0.14, 'wagon', -5.5, { roll: 1.42, lift: 1, turn: 0.4, lie: 1 }),
     beside(0.2, 'booth', 5.4), beside(0.2, 'teeth', -6.4), beside(0.215, 'teeth', -8.2), beside(0.25, 'signal', -3.4),
     beside(0.31, 'walker', 15, { turn: 2.2, roll: 0.24, lift: -1.45, lie: 1 }), beside(0.37, 'markers', -9, { lie: 1 }),
@@ -42,8 +56,17 @@ const ALONG = {
     beside(0.71, 'markers', 9, { lie: 1 }), beside(0.725, 'markers', -9, { lie: 1 }), beside(0.76, 'walker', -14, { turn: -0.7, roll: -0.3, lift: -0.9, lie: 1 }), beside(0.77, 'signal', 3.4, { lean: 0.2 }),
     beside(0.82, 'booth', 5.4), beside(0.82, 'booth', -5.4, { turn: Math.PI }), beside(0.832, 'teeth', 7), beside(0.832, 'teeth', -7), beside(0.85, 'teeth', 9), beside(0.85, 'teeth', -9), ...ROWS,
   ],
+  south: () => [
+    beside(0.035, 'helio', 8, { turn: Math.PI }), beside(0.075, 'lampost', -3.6), ...glass(),
+    beside(0.17, 'mast', 0, { off: 19, turn: 0.5, lift: -0.65, lie: 1 }), beside(0.23, 'lampost', 3.6), beside(0.3, 'pool', 0, { off: 14, lie: 1 }),
+    beside(0.4, 'burner', 0, { off: 13, turn: 0.3 }), beside(0.45, 'lampost', -3.6), beside(0.5, 'pool', 0, { off: 14, turn: Math.PI / 2, lie: 1, holds: 'jar' }),
+    beside(0.575, 'ruin', 0, { r: 7 }), beside(0.65, 'stage', 0, { off: 16, faces: true }), beside(0.7, 'lampost', 3.6), beside(0.76, 'mast', 0, { off: 19, turn: -0.6, lift: -0.65, lie: 1 }),
+    beside(0.84, 'lampost', 3.6), beside(0.84, 'lampost', -3.6), ...WATCHERS,
+  ],
 };
-export const TORN = { north: [[0.115, 0.135], [0.295, 0.32], [0.44, 0.5], [0.75, 0.775]] }; // where the way itself is broken
+export const SINCE = { north: 2, south: 3 }; // from which kind of world on (kindOf)
+const BED = { north: { whole: 'track', torn: 'torn', bare: 'bare', hang: 'hang' }, south: { whole: 'pave', torn: 'heaved', bare: 'worn', hang: 'span' } }; // what the way is made of: whole, broken, half gone, and over a stream
+export const TORN = { north: [[0.115, 0.135], [0.295, 0.32], [0.44, 0.5], [0.75, 0.775]], south: [[0.15, 0.2], [0.33, 0.42], [0.73, 0.78]] }; // where the way itself is broken
 
 // the way from the gate down to the shore over the easiest ground, by the shortest path on a map of squares; in lengths of STEP from the shore to the gate
 function wayTo(c) {
@@ -77,15 +100,15 @@ const roads = new Map();
 // { civ, city, way: [x, z] from the shore to the gate, pieces: what stands by it, box }, or null
 export function roadOf(civ) {
   if (roads.has(civ)) return roads.get(civ);
-  roads.set(civ, null); if (SHORES < 2 || !ALONG[civ]) return null; // while it is sought there is none
+  roads.set(civ, null); if (!(SHORES >= SINCE[civ])) return null; // while it is sought there is none
   const city = cityOf(civ), way = city && wayTo(city); if (!way || way.length < 40) return null;
   const pieces = [], n = way.length;
-  ALONG[civ].forEach((p, i) => {
+  ALONG[civ]().forEach((p, i) => {
     const k = min(n - 2, max(1, floor(p.at * n))), [x, z] = way[k], dx = way[k + 1][0] - way[k - 1][0], dz = way[k + 1][1] - way[k - 1][1], l = hypot(dx, dz), fx = dx / l, fz = dz / l, by = p.by || 0;
     const r = p.r || PIECES[p.kind].r, at = (s) => [x + fz * s + fx * by, z - fx * s + fz * by];
     const rough = (s) => { const [a, b] = at(s), h = rawH(a, b); let w = h < 1.2 ? 50 : 0; for (const [u, v] of [[r, 0], [-r, 0], [0, r], [0, -r]]) w = max(w, abs(rawH(a + u * 0.7, b + v * 0.7) - h)); return w; };
-    const side = p.side || (rough(12) < rough(-12) ? 12 : -12), [px, pz] = at(side), yaw = atan2(fx, fz) + (p.turn || 0);
-    if (rawH(px, pz) < 0.9 && p.kind !== 'crane') return;
+    const off = p.off || 12, side = p.side || (rough(off) < rough(-off) ? off : -off), [px, pz] = at(side), yaw = atan2(fx, fz) + (p.faces ? -Math.sign(side) * Math.PI / 2 : p.turn || 0);
+    if (rawH(px, pz) < 0.9 && p.kind !== 'crane' && p.kind !== 'helio') return;
     pieces.push({ ...p, i, side, r, x: px, z: pz, yaw });
   });
   const X = way.map((p) => p[0]), Z = way.map((p) => p[1]), pad = 60;
@@ -126,14 +149,16 @@ export function roadParts(R) {
   const ends = R.way.map(([x, z]) => { const h = landH(x, z), was = levelLand(rawH(x, z), x, z); return [x, max(h, was - 0.35), z, was - h > 0.5]; });
   for (let i = 0; i < n - 1; i++) {
     const a = ends[i], b = ends[i + 1], t = i / n, r = hash2u(i, 7, 99300), broken = TORN[R.civ].some(([u, v]) => t > u && t < v); if (a[1] < -5) continue;
-    const kind = a[3] || b[3] || abs(a[1] - b[1]) > STEP * 0.8 ? 'hang' : r < (broken ? 0.45 : 0.05) ? 'torn' : r < (broken ? 0.7 : 0.17) ? 'bare' : r > 0.97 ? null : 'track'; if (!kind) continue;
-    const x = (a[0] + b[0]) / 2, z = (a[2] + b[2]) / 2; L.push({ kind, x, y: (a[1] + b[1]) / 2, z, q: facing(lean(x, z, 1.5, kind === 'hang' ? 0 : 1), [b[0] - a[0], b[1] - a[1], b[2] - a[2]].map((v) => v / hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]))), seed: r });
+    const what = a[3] || b[3] || abs(a[1] - b[1]) > STEP * 0.8 ? 'hang' : r < (broken ? 0.45 : 0.05) ? 'torn' : r < (broken ? 0.7 : 0.17) ? 'bare' : r > 0.97 ? null : 'whole'; if (!what) continue; const kind = BED[R.civ][what];
+    const x = (a[0] + b[0]) / 2, z = (a[2] + b[2]) / 2; L.push({ kind, x, y: (a[1] + b[1]) / 2, z, q: facing(lean(x, z, 1.5, what === 'hang' ? 0 : 1), [b[0] - a[0], b[1] - a[1], b[2] - a[2]].map((v) => v / hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]))), seed: r });
   }
   for (const p of R.pieces) {
     if (p.kind === 'ruin') continue; const k = p.lie || 0, up = lean(p.x, p.z, 3, k); let y = landH(p.x, p.z);
     if (!k) for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) y = min(y, landH(p.x + u * min(p.r, 4) * 0.5, p.z + v * min(p.r, 4) * 0.5) + 0.5); // what stands upright is sunk in on the high side
     L.push({ kind: p.kind, x: p.x, y: y + (p.lift || 0), z: p.z, q: rolled(facing(up, [sin(p.yaw), 0, cos(p.yaw)]), (p.roll || 0) + (p.lean || 0)), seed: hash2u(p.i, 9, 99300) });
+    if (p.holds) { const o = L[L.length - 1], d = qRot(o.q, 1.6, 0.12, -1.4); L.push({ ...o, kind: p.holds, x: o.x + d[0], y: o.y + d[1], z: o.z + d[2] }); }
   }
+  if (R.civ === 'south') for (const p of L) p.pale = true; // its alloy is white
   laid.set(R.civ, L); return L;
 }
 // the roads within r of x, z

@@ -885,7 +885,9 @@ async function boot() {
     if ((orchardT += dt) > 1) { growTrees(orchardT); orchardT = 0; }
     burning.emit(fires, F[TIME], [UB[76], UB[77]], UB[63] * UB[99]);
     blaze.emit(fires, F[TIME], [UB[76], UB[77]], UB[63] * UB[99], [F[CX], F[CY], F[CZ]]);
-    for (const R of roadsNear(F[CX], F[CZ], 150)) for (const p of roadParts(R)) if (p.kind === 'vent') { // the burst main by the Marshal: three knocks and a pause
+    for (const R of roadsNear(F[CX], F[CZ], 150)) for (const p of roadParts(R)) if (p.kind === 'burner' && SUN[1] > 0.15) { // while the sun is up its glass goes on drawing the line, to and fro
+      const k = 7 + 7 * sin(F[TIME] * 0.09), o = qRot(p.q, 0.35 * sin(k * 0.55), 0.06, 1.9 + k * 0.42); fires.add(p.x + o[0], p.y + o[1], p.z + o[2], 0.1, 0.16, { on: 1, seed: 3.3, smoke: 0.35, top: 60 });
+    } else if (p.kind === 'vent') { // the burst main by the Marshal: three knocks and a pause
       const d = hypot(p.x - F[CX], p.z - F[CZ]), at = F[TIME] % 4.6, k = at < 1.8 ? floor(at / 0.6) : -1; if (d > 140 || k === knockAt) continue; knockAt = k; if (k < 0) continue;
       const o = qRot(p.q, 0, 1.7, 0.9), to = qRot(p.q, 0, 2.6, 2.4); steam(p.x + o[0], p.y + o[1], p.z + o[2], 1.6); steam(p.x + to[0], p.y + to[1], p.z + to[2], 2.4); playSfx('hiss', 0.7, [p.x, p.y + 1.6, p.z]);
     }
@@ -3086,7 +3088,7 @@ async function boot() {
     vis.sort((a, b) => a.dist - b.dist);
 
     framePlaces();
-    const eyeAt = { x: cx, y: cy, z: cz, sees: sphereSeen(cx, cy, cz, [fx, fy, fz], [rx, 0, rz], [ux, uy, uz], fTx, viewT) }; roadDraw.frame(eyeAt);
+    const eyeAt = { x: cx, y: cy, z: cz, sees: sphereSeen(cx, cy, cz, [fx, fy, fz], [rx, 0, rz], [ux, uy, uz], fTx, viewT) }; roadDraw.frame(eyeAt, clamp(F[TIME] - cityT, 0, 0.1));
     cityDraw.frame(eyeAt, clamp(F[TIME] - cityT, 0, 0.1), (c, id) => gatesOf(c)(id), cityLook, partYaw, hereCity?.civ === 'south' ? (flash ? [...beamParts, ...flash.parts] : beamParts) : []); cityT = F[TIME];
     const e = device.createCommandEncoder();
     updateShadow(e, blocking ? 1e9 : 3); patchShadows(e);

@@ -1103,7 +1103,7 @@ describe('the shores of the starting islands', () => {
   });
   it('are left to the world that is stored: the old ones if it does not say, the new for a new world', () => {
     const go = (store) => execFileSync(process.execPath, ['--input-type=module', '-e', `globalThis.localStorage = ${JSON.stringify(store)}; const T = await import('${new URL('../src/world/terrain.js', import.meta.url)}'); console.log(T.WORLD_SEED, T.SHORES, localStorage.vorxShores); T.beginWorld(7); console.log(localStorage.vorxSeed, localStorage.vorxShores);`]).toString().trim().split('\n');
-    assert.deepEqual(go({ vorxSeed: '5' }), ['5 0 undefined', '7 2']); assert.equal(go({ vorxSeed: '5', vorxShores: '1' })[0], '5 1 1'); assert.equal(go({ vorxSeed: '5', vorxShores: '2' })[0], '5 2 2'); assert.equal(go({})[0], '20261207 2 2');
+    assert.deepEqual(go({ vorxSeed: '5' }), ['5 0 undefined', '7 3']); assert.equal(go({ vorxSeed: '5', vorxShores: '1' })[0], '5 1 1'); assert.equal(go({ vorxSeed: '5', vorxShores: '2' })[0], '5 2 2'); assert.equal(go({ vorxSeed: '5', vorxShores: '3' })[0], '5 3 3'); assert.equal(go({})[0], '20261207 3 3');
   });
   it('have the capitals on dry land of their own people in a world begun now, and where they were in one begun before', () => {
     const seats = `const C = await import('${new URL('../src/world/cities.js', import.meta.url)}'); const L = C.allCities(); console.log(L.map((c) => [c.x, c.z]).join(), L.filter((c) => { const at = T.cardinalAt(c.x, c.z); let dry = at.ring === 3 && at.dominant === c.civ; for (let i = -10; i <= 10; i++) for (let j = -10; j <= 10; j++) dry &&= T.rawH(c.x + i * 21, c.z + j * 21) > 0.5; return dry; }).length);`;
@@ -1111,15 +1111,16 @@ describe('the shores of the starting islands', () => {
     for (const seed of [777, 31337, 1234567]) { const [at, dry] = in_(2, seats, seed).split(' '); assert.equal(dry, '4', `${seed}`); assert.notEqual(at, FIRST); }
     assert.equal(in_(1, seats, 31337).split(' ')[0], FIRST); assert.equal(in_(0, seats, 777).split(' ')[0], FIRST); assert.equal(in_(2, seats), `${FIRST} 4`);
   });
-  it('have an old road from the shore to the gate of the north, in a world begun now', () => {
-    const road = `const u = (f) => new URL('../src/world/' + f, '${import.meta.url}').href, D = await import(u('dungeons.js')), R = await import(u('roads.js')); const r = R.roadOf('north'); if (!r) console.log('none'); else {
+  it('have the old roads of the north and the south from the shore to the gate, each only in worlds begun since it was laid', () => {
+    const road = (civ, kinds) => `const u = (f) => new URL('../src/world/' + f, '${import.meta.url}').href, D = await import(u('dungeons.js')), R = await import(u('roads.js')); const r = R.roadOf('${civ}'); if (!r) console.log('none'); else {
       const W = r.way, end = W[W.length - 1], c = r.city, L = R.roadParts(r), bad = [];
       if (Math.max(Math.abs(end[0] - c.x), Math.abs(end[1] - c.z)) > 240 || end[1] < c.z) bad.push('gate'); if (T.rawH(...W[0]) > 0.5) bad.push('shore'); if (W.slice(12).some(([x, z]) => T.rawH(x, z) < 0)) bad.push('wet');
       if (W.some(([x, z]) => D.getDungeonSites().some((s) => Math.hypot(s.x - x, s.z - z) < s.gridN * s.cellSize * 0.72))) bad.push('dungeon'); if (L.some((p) => ![p.x, p.y, p.z, ...p.q].every(Number.isFinite) || Math.abs(Math.hypot(...p.q) - 1) > 1e-6)) bad.push('turn');
       const q = r.pieces.find((p) => p.kind === 'ruin'), ci = Math.floor(q.x / 96) * 96, cj = Math.floor(q.z / 96) * 96; if (R.roadRuin(ci, cj, 96) !== q || R.roadRuin(ci + 96, cj, 96) || !D.isInsideDungeon(...W[30], 0)) bad.push('ruin');
-      const w = L.find((p) => p.kind === 'walker'); if (w && !(R.roadD(w.x, w.y + 2.5, w.z) > 0.5)) bad.push('solid'); for (const k of ['statue', 'vent', 'engine', 'armour', 'booth']) if (!L.some((p) => p.kind === k)) bad.push(k); console.log(W.length * 6 > 400 && W.length * 6 < 4000, bad.join() || 'good'); }`;
-    for (const seed of [20261207, 777, 31337, 337947]) assert.equal(in_(2, road, seed), 'true good', `${seed}`);
-    assert.equal(in_(1, road), 'none', 'what is built in an older world is not to be built over');
+      for (const w of L) if (w.kind === 'walker' ? !(R.roadD(w.x, w.y + 2.5, w.z) > 0.5) : w.kind === 'helio' && !(R.roadD(w.x, w.y + 6, w.z) > 0.3)) bad.push('solid'); for (const k of ${JSON.stringify(kinds)}) if (!L.some((p) => p.kind === k)) bad.push(k); console.log(W.length * 6 > 400 && W.length * 6 < 4000, bad.join() || 'good'); }`;
+    const north = road('north', ['statue', 'vent', 'engine', 'armour', 'booth']), south = road('south', ['helio', 'pool', 'jar', 'stage', 'burner', 'watcher']);
+    for (const seed of [20261207, 777, 31337, 337947]) { assert.equal(in_(3, north, seed), 'true good', `north ${seed}`); assert.equal(in_(3, south, seed), 'true good', `south ${seed}`); }
+    assert.equal(in_(2, north), 'true good'); assert.equal(in_(2, south), 'none', 'it was laid after that world was begun'); assert.equal(in_(1, north), 'none', 'what is built in an older world is not to be built over');
   });
   it('hold mana crystals enough near the start of any world, in caves or in the open', () => {
     const count = `const { cavesNear, lodesNear } = await import('${new URL('../src/world/caves.js', import.meta.url)}'); const [x, z] = T.findSpawn(), L = lodesNear(x, z, 500);
