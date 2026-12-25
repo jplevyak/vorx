@@ -81,7 +81,7 @@ import { DMG_TYPE_META, FAUNA, weakText, dmgMult, hitText, profileOf, profileTex
 import { batter, between, hpOf, matOf, regrow, repairCost, soundness, stopAt } from './game/siege.js';
 import { SWIM } from './game/skills.js';
 import { useBed, wakeIn, wakeText } from './game/beds.js';
-import { DUSK, FIGHT_IN, LEAVE_AT, createRaids, crossed, reckon, report, undaunted } from './game/raids.js';
+import { DUSK, FIGHT_IN, LEAVE_AT, createRaids, crossed, reckon, report, undaunted, wakes } from './game/raids.js';
 import { LEOPARD as AMBUSH, stepAmbush } from './game/ambush.js';
 import { breedOf } from './game/breeds.js';
 import { SWARMS as MOBBERS } from './game/swarm.js';
@@ -781,7 +781,7 @@ async function boot() {
     } else if (dayTime >= DAWN && dayTime < DUSK) endRaid(); // a night missed
     else if (raids.due(dayTime, DAWN)) {
       if (d > FIGHT_IN) { reckonRaid(); return; }
-      const came = undaunted(p.force, p, buildings, Math.random); if (!came.length) { endRaid('🔥 Your fires have turned the raiders back'); return; }
+      const came = p.sure ? p.force : undaunted(p.force, p, buildings, Math.random); if (!came.length) { endRaid('🔥 Your fires have turned the raiders back'); return; }
       raiders = [];
       for (const [i, f] of came.entries()) {
         const a = i * 2.4, m = spawnDynMob(f.id, p.sx + cos(a) * (1 + i * 0.6), p.sz + sin(a) * (1 + i * 0.6), p.ring, null, f.stars);
@@ -1528,14 +1528,42 @@ async function boot() {
   let fireT = 0;
   // on to the next dawn, asleep or after dying: the sky moves on, trees grow, and you get hungry
   const DAWN = 0.27; // 06:30
-  function passNight() {
-    const before = dayTime, secs = ((DAWN - dayTime + 1) % 1) * DAY_LEN, st = player.state;
+  function passNight(until = DAWN) {
+    const before = dayTime, secs = ((until - dayTime + 1) % 1) * DAY_LEN, st = player.state, whole = until === DAWN;
     for (let left = secs; left > 0; left--) { weather.step(min(left, 1), F[CX], F[CZ]); tickFires(1, true); }
-    growTrees(secs); clouds.redraw(); dayTime = DAWN;
-    if (crossed(before, DAWN, DUSK)) duskFalls();
-    const thieves = crossed(before, DAWN, 0.02) ? nightThieves() : null;
-    pets.pass(secs); horses.pass(secs); reckonRaid(); if (thieves) { const was = news; news = was ? () => `${typeof was === 'function' ? was() : was} · ${thieves}` : thieves; } pets.dawn(); horses.dawn(); lastDay = dayTime;
+    growTrees(secs); clouds.redraw(); dayTime = until;
+    if (whole && crossed(before, DAWN, DUSK)) duskFalls();
+    const thieves = crossed(before, until, 0.02) ? nightThieves() : null;
+    pets.pass(secs); horses.pass(secs); if (whole) reckonRaid(); if (thieves) { const was = news; news = was ? () => `${typeof was === 'function' ? was() : was} · ${thieves}` : thieves; } if (whole) { pets.dawn(); horses.dawn(); } lastDay = dayTime;
     st.fed = max(0, st.fed - secs * 0.4); st.wet = max(0, st.wet - secs * 0.35);
+  }
+  // ---- to bed. Raiders on their way to this very base wake you as they come, unless you press again to sleep through
+  let dozing = null; // { b, t }: seconds left to say so
+  const DOZE = 3;
+  function sleep(through = false) {
+    if (dozing) player.setStatus('', 0);
+    dozing = null; const st = player.state, p = raids.plan;
+    if (siegeHarm && !through && p) {
+      const came = undaunted(p.force, p, buildings, Math.random);
+      if (!came.length) endRaid('🔥 Your fires turned the raiders back while you slept');
+      else {
+        const part = ((p.at - dayTime + 1) % 1) / ((DAWN - dayTime + 1) % 1); // how much of the night you had
+        p.force = came; p.sure = true; passNight(p.at);
+        if (st.fed > 0 && st.wet > 0) st.health += (st.maxHealth - st.health) * part;
+        st.stamina = st.maxStamina; st.mana += (st.maxMana - st.mana) * part;
+        player.setStatus('🥁 Drums! You start from your sleep', 3.5); return;
+      }
+    }
+    passNight();
+    const ate = st.fed > 0 && st.wet > 0;
+    if (ate) st.health = st.maxHealth; // nobody heals on an empty stomach
+    st.stamina = st.maxStamina; st.mana = st.maxMana; playSfx('mana');
+    player.showLoot(ate ? '🛏️ Slept until dawn · Spawn point set & Vitals restored!' : '🛏️ Slept until dawn, but too hungry or thirsty to heal', 2.8);
+  }
+  function frameDoze(dt) {
+    if (!dozing) return;
+    if (raiders || dead || hypot(dozing.b.x - F[CX], dozing.b.z - F[CZ]) > 7 || blaze.near(dozing.b.x, dozing.b.z, 60)) { dozing = null; return; } // got up again
+    if ((dozing.t -= dt) <= 0) { sleep(!wakes(raids.plan, dozing.b)); scheduleSave(); hudUI.sync(); }
   }
   function tickFires(dt, asleep = false) {
     if ((fireT += dt) < 1) return;
@@ -4954,13 +4982,9 @@ async function boot() {
             player.state.beds = useBed(player.state.beds, bb);
             const isNight = dayTime < 0.25 || dayTime > 0.72;
             if (isNight) {
-              passNight();
-              const ate = player.state.fed > 0 && player.state.wet > 0;
-              if (ate) player.state.health = player.state.maxHealth; // nobody heals on an empty stomach
-              player.state.stamina = player.state.maxStamina;
-              player.state.mana = player.state.maxMana;
-              playSfx('mana');
-              player.showLoot(ate ? '🛏️ Slept until dawn · Spawn point set & Vitals restored!' : '🛏️ Slept until dawn, but too hungry or thirsty to heal', 2.8);
+              if (siegeHarm && !dozing && wakes(raids.plan, bb)) {
+                dozing = { b: bb, t: DOZE }; player.setStatus(`🥁 Raiders come here tonight and will wake you. ${mob ? 'Press again' : 'E again'}: sleep through, and leave it to your defences`, DOZE);
+              } else sleep(true);
             } else {
               playSfx('craft');
               player.showLoot('🛏️ Respawn point set! (Rest here after dusk to sleep until dawn)', 2.4);
@@ -5753,7 +5777,7 @@ async function boot() {
         // Dynamic Spawners, Solitary Roamers, Mob Subtype AI & Enemy Bolts
         combatAI.tick({ dt, tNow, loud: mount?.kind === 'bike' ? loudness(mount) : 1, px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], shaded, canAggro, fx: F[FX], fz: F[FZ], ciP, cjP, chunks, ckey,
           dark: isNightPred, lit: torchAt.on, lures: [...lightOrbs, ...buildings.filter((b) => b.type === 'campfire' && !b.out)] });
-        frameCity(dt); frameRaids();
+        frameCity(dt); frameRaids(); frameDoze(dt);
         frameHunters(dt, !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.noclip && !dev.god && F[CY] - EYE < -0.9 && !waterAt(F[CX], F[CZ]));
         frameReef(dt, !dev.god && F[CY] - EYE < -0.9 && !inSanctuary && calmTimer <= 0 && !invOpen && !machOpen);
         framePrey(dt, !dev.fly && !dev.noclip && !drivingTank, canAggro);

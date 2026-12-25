@@ -126,4 +126,6 @@ export function createRaids(saved, { landH, cardinalAt, rnd = Math.random }) {
     export: () => ({ rest: S.rest, plan: S.plan && { ...S.plan }, omen: S.omen && { ...S.omen } }),
   };
 }
+// whether what is planned comes for the base this bed is in, and so wakes whoever sleeps there
+export const wakes = (plan, bed) => !!plan && hypot(bed.x - plan.x, bed.z - plan.z) < plan.r + 12;
 export const crossed = (from, to, at) => (from <= to ? from < at && to >= at : from < at || to >= at); // whether the clock passed `at`; it wraps at 1

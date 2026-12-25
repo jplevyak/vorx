@@ -76,7 +76,7 @@ import { CRAB_GAIT, SHELL_ITEMS, crawlPos, fishOnLine, fishPos, shellOnLine } fr
 import { enclosure, natural } from '../src/game/enclosure.js';
 import { AT_HAND, LASTS, MAX_CHESTS, createLoot, timeLeft } from '../src/game/loot.js';
 import { MAX_PETS, TAME, canTame, createPets, hunting, might, offerText, quarry, turnOn, fairGame } from '../src/game/pets.js';
-import { approach, createRaids, crossed, findBases, reckon, report, undaunted } from '../src/game/raids.js';
+import { approach, createRaids, crossed, findBases, reckon, report, undaunted, wakes } from '../src/game/raids.js';
 import { MAX_BEDS, readBeds, useBed, wakeIn, wakeText } from '../src/game/beds.js';
 import { SWIM, computeSkillBonuses } from '../src/game/skills.js';
 import { createPipelines } from '../src/engine/pipelines.js';
@@ -2055,6 +2055,10 @@ describe('raids by night', () => {
     const go = (o) => createRaids({ rest: 0 }, { landH: flat, cardinalAt: () => ({ ring: 2, dominant: 'north' }), rnd: seeded(5), ...o }).dusk(all, true);
     const p = go(); assert.ok(p.force.length >= 3 && p.force.filter((f) => SPAWNER_DEFS.some((d) => d.subtypes.at(-1) === f.id)).length === 1 && p.force.every((f) => MOB_DEFS[f.id]) && p.at > 0.8 && p.at < 1);
     assert.equal(go({ cardinalAt: () => ({ ring: 0, dominant: 'neutral' }) }), null); assert.equal(go({ landH: () => -3 }), null); assert.equal(approach(b[0], (x) => (x > 0 ? 5 : -5), seeded(3)) !== null, true);
+  });
+  it('wakes whoever sleeps in the base it comes for, and nobody else', () => {
+    const p = plan({ x: 100, z: 50, r: 9 }); assert.ok(wakes(p, { x: 104, z: 52 }) && wakes(p, { x: 118, z: 50 }), 'a bed beside the wall counts');
+    assert.ok(!wakes(p, { x: 140, z: 50 }) && !wakes(null, { x: 100, z: 50 }));
   });
   it('goes easy on a first hut: quiet nights once it stands, then two common raiders who break little', () => {
     const lead = (f) => SPAWNER_DEFS.some((d) => d.subtypes.at(-1) === f.id), make = (ring) => createRaids(undefined, { landH: flat, cardinalAt: () => ({ ring, dominant: 'north' }), rnd: () => 0.01 });
