@@ -98,7 +98,7 @@ npm run build      # single-file production bundle -> dist/index.html
 
 Most worth doing first:
 
-- [ ] **A Proper Ending**: a scene for each way out in place of a panel of text: the launch seen from the ground, and the arch opening with somebody standing in it
+- [x] **A Proper Ending**: a scene for each way out: the launch seen from the ground and then from past the moon, and the arch opening with somebody standing in it. Each ends in a choice, to go on to a new world or to go home
 - [ ] **Someone Alive to Meet**: one of the four who signed, or a trader with a boat, to pay off the story of the old trade
 - [ ] **A Full Playthrough**: from the first beach to an ending, noting where it is dull, confusing or unfair, to set the balance and the pace
 

@@ -29,6 +29,22 @@ const insulator = (m, x, y, z, s = 1) => { turned(m, [x, y, z], [[0, 0], [0.07, 
 const gauge = (m, p, dir, r = 0.08) => { turned(m, p, [[r, 0], [r, 0.04], [r * 0.82, 0.05]], COPPER, { sides: 12, dir }); turned(m, p, [[r * 0.82, 0.035], [0, 0.036]], SCREEN, { sides: 12, dir }); };
 const louvres = (m, c, w, n, step, yaw, aux, tilt = 0.5) => { for (let i = 0; i < n; i++) block(m, [c[0], c[1] + (i - (n - 1) / 2) * step, c[2]], [w, step * 0.12, step * 0.5], aux, { yaw, tilt, bev: 0.005 }); };
 
+// the booster is in two pieces, as it leaves one of them behind (endings.js)
+const pad = (m) => {
+  slab8(m, 0.25, 0.25, 1.95, CONCRETE, 0.96); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; block(m, [1.35 * cos(a), 0.52, 1.35 * sin(a)], [0.36, 0.02, 0.05], COPPER, { yaw: -a }); }
+  const g = [-1.5, -1.3]; for (const [a, b] of [[-0.16, -0.16], [0.16, -0.16], [-0.16, 0.16], [0.16, 0.16]]) rod(m, [g[0] + a, 0.5, g[1] + b], [g[0] + a, 7.5, g[1] + b], 0.028, STEEL, { sides: 6 }); // the gantry
+  for (let i = 0; i < 14; i++) { const y = 0.6 + i * 0.49, s = i & 1 ? 1 : -1; for (const d of [-0.16, 0.16]) { rod(m, [g[0] - 0.16 * s, y, g[1] + d], [g[0] + 0.16 * s, y + 0.49, g[1] + d], 0.013, STEEL, { sides: 4 }); rod(m, [g[0] + d, y, g[1] - 0.16 * s], [g[0] + d, y + 0.49, g[1] + 0.16 * s], 0.013, STEEL, { sides: 4 }); } } for (const y of [3.4, 5.6]) { block(m, [-0.98, y, -0.85], [0.42, 0.03, 0.1], COPPER, { yaw: -0.72 }); } block(m, [g[0], 7.53, g[1]], [0.22, 0.04, 0.22], STEEL); turned(m, [g[0], 7.57, g[1]], [[0.07, 0], [0.07, 0.1], [0, 0.14]], AMBER, { sides: 10 });
+};
+const rocket = (m) => {
+  turned(m, [0, 0.95, 0], [[0.5, 0], [0.66, 0.15], [0.66, 2.6], [0.69, 2.62], [0.69, 2.74], [0.66, 2.76], [0.66, 5.2], [0.69, 5.22], [0.69, 5.34], [0.6, 5.4]], (k) => (k === 3 || k === 7 ? COPPER : k === 0 ? STEEL : CERAMIC), { sides: 22 }); turned(m, [0, 6.35, 0], [[0.6, 0], [0.62, 0.4], [0.58, 0.95], [0.44, 1.45], [0.22, 1.85], [0, 2.02]], CERAMIC, { sides: 22, smooth: true }); turned(m, [0, 0.55, 0], [[0.42, 0], [0.3, 0.25], [0.2, 0.42]], DARK, { sides: 16, smooth: true }); turned(m, [0, 0.6, 0], [[0.36, 0], [0, 0.02]], AMBER, { sides: 16 });
+  four((yaw) => { const P = (r, y) => spin([r, y, 0], yaw), p = P(1.02, 0); turned(m, [p[0], 0.95, p[2]], [[0.2, 0], [0.28, 0.1], [0.28, 2.7], [0.22, 3.15], [0.1, 3.45], [0, 3.52]], (k) => (k === 1 ? PLATE : STEEL), { sides: 14 }); turned(m, [p[0], 0.55, p[2]], [[0.25, 0], [0.18, 0.2], [0.12, 0.42]], COPPER, { sides: 12, smooth: true }); turned(m, [p[0], 0.58, p[2]], [[0.22, 0], [0, 0.02]], AMBER, { sides: 12 }); for (const y of [1.5, 3.3]) block(m, P(0.74, y), [0.1, 0.05, 0.12], STEEL, { yaw }); const q = yaw + PI / 4; plate(m, [[0.62, 0.95], [1.05, 0.8], [1.05, 1.1], [0.62, 1.9]], 0.02, (a, b, t) => spin([a, b, t], q), COPPER); });
+  for (let k = 0; k < 3; k++) turned(m, [0.645 * sin(k * 2.09), 7.0, 0.645 * cos(k * 2.09)], [[0.11, -0.03], [0.1, 0.0], [0, 0.0]], SCREEN, { sides: 12, dir: [sin(k * 2.09), 0, cos(k * 2.09)] });
+};
+const gateFrame = (m) => {
+  for (const [y, w, d] of [[0.1, 2.18, 0.7], [0.29, 1.98, 0.56], [0.47, 1.8, 0.45]]) for (let i = 0; i < 4; i++) block(m, [(i - 1.5) * w / 2, y, 0], [w / 4 - 0.005, 0.095, d], 0.04, { bev: 0.025 });
+  const N = 15, R = 1.62, cy = 2.5; for (let i = 0; i < N; i++) { const a = -0.62 + (i + 0.5) / N * (PI + 1.24), top = i === 7; block(m, [R * cos(a), cy + R * sin(a) * 1.16, 0], [0.31, 0.215, top ? 0.45 : 0.33 + (i & 1) * 0.04], 0, { roll: a, bev: 0.04 }); if (!top) sides((s) => glyph(m, [R * cos(a), cy + R * sin(a) * 1.16, s * (0.332 + (i & 1) * 0.04)], 0.11, s > 0 ? 0 : PI, RUNE, i)); else sides((s) => { gem(m, [0, cy + R * 1.16, s * 0.46], 0.17, 0.26, GLOW); hoop(m, [0, cy + R * 1.16, s * 0.45], 0.22, 0.022, BRONZE, { dir: [0, 0, 1] }); }); }
+  sides((s) => { block(m, [s * 1.42, 0.95, 0], [0.34, 0.42, 0.42], 0.05, { bev: 0.05 }); for (const z of [-0.5, 0.5]) { turned(m, [s * 1.9, 0.18, z], [[0.14, 0], [0.11, 0.2], [0.08, 0.7], [0.13, 0.75], [0.1, 0.82], [0, 0.82]], 0.05, { sides: 6, flat: true }); gem(m, [s * 1.9, 1.2, z], 0.08, 0.16, GLOW); } });
+};
 const MADE = {
   lantern(m) {
     for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; block(m, [0.13 * cos(a), 0.06, 0.13 * sin(a)], [0.08, 0.065, 0.075], ROUGH, { yaw: -a, bev: 0.03 }); } // stones about its foot
@@ -261,14 +277,7 @@ const MADE = {
     rod(m, [0, 1.52, -0.9], [0, 1.54, -2.85], 0.095, STEEL, { sides: 14, r1: 0.075 }); rod(m, [0, 1.53, -1.5], [0, 1.535, -1.95], 0.12, STEEL, { sides: 14 }); turned(m, [0, 1.54, -2.72], [[0.08, 0], [0.125, 0.02], [0.125, 0.22], [0.08, 0.24], [0.055, 0.24], [0.055, 0.1]], DARK, { sides: 14, dir: [0, 0, -1] });
     turned(m, [0.32, 1.78, 0.4], [[0.26, 0], [0.26, 0.1], [0.2, 0.14], [0, 0.15]], STEEL, { sides: 16 }); turned(m, [-0.3, 1.78, 0.35], [[0.1, 0], [0.1, 0.14], [0.06, 0.18], [0, 0.19]], (k) => (k === 0 ? AMBER : STEEL), { sides: 12 }); rod(m, [-0.5, 1.7, 0.9], [-0.55, 2.9, 1.05], 0.01, STEEL, { sides: 4 }); block(m, [0, 1.5, 1.2], [0.5, 0.16, 0.16], 0.2, { bev: 0.03 });
   },
-  booster(m) {
-    slab8(m, 0.25, 0.25, 1.95, CONCRETE, 0.96); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; block(m, [1.35 * cos(a), 0.52, 1.35 * sin(a)], [0.36, 0.02, 0.05], COPPER, { yaw: -a }); }
-    turned(m, [0, 0.95, 0], [[0.5, 0], [0.66, 0.15], [0.66, 2.6], [0.69, 2.62], [0.69, 2.74], [0.66, 2.76], [0.66, 5.2], [0.69, 5.22], [0.69, 5.34], [0.6, 5.4]], (k) => (k === 3 || k === 7 ? COPPER : k === 0 ? STEEL : CERAMIC), { sides: 22 }); turned(m, [0, 6.35, 0], [[0.6, 0], [0.62, 0.4], [0.58, 0.95], [0.44, 1.45], [0.22, 1.85], [0, 2.02]], CERAMIC, { sides: 22, smooth: true }); turned(m, [0, 0.55, 0], [[0.42, 0], [0.3, 0.25], [0.2, 0.42]], DARK, { sides: 16, smooth: true }); turned(m, [0, 0.6, 0], [[0.36, 0], [0, 0.02]], AMBER, { sides: 16 });
-    four((yaw) => { const P = (r, y) => spin([r, y, 0], yaw), p = P(1.02, 0); turned(m, [p[0], 0.95, p[2]], [[0.2, 0], [0.28, 0.1], [0.28, 2.7], [0.22, 3.15], [0.1, 3.45], [0, 3.52]], (k) => (k === 1 ? PLATE : STEEL), { sides: 14 }); turned(m, [p[0], 0.55, p[2]], [[0.25, 0], [0.18, 0.2], [0.12, 0.42]], COPPER, { sides: 12, smooth: true }); turned(m, [p[0], 0.58, p[2]], [[0.22, 0], [0, 0.02]], AMBER, { sides: 12 }); for (const y of [1.5, 3.3]) block(m, P(0.74, y), [0.1, 0.05, 0.12], STEEL, { yaw }); const q = yaw + PI / 4; plate(m, [[0.62, 0.95], [1.05, 0.8], [1.05, 1.1], [0.62, 1.9]], 0.02, (a, b, t) => spin([a, b, t], q), COPPER); });
-    const g = [-1.5, -1.3]; for (const [a, b] of [[-0.16, -0.16], [0.16, -0.16], [-0.16, 0.16], [0.16, 0.16]]) rod(m, [g[0] + a, 0.5, g[1] + b], [g[0] + a, 7.5, g[1] + b], 0.028, STEEL, { sides: 6 }); // the gantry
-    for (let i = 0; i < 14; i++) { const y = 0.6 + i * 0.49, s = i & 1 ? 1 : -1; for (const d of [-0.16, 0.16]) { rod(m, [g[0] - 0.16 * s, y, g[1] + d], [g[0] + 0.16 * s, y + 0.49, g[1] + d], 0.013, STEEL, { sides: 4 }); rod(m, [g[0] + d, y, g[1] - 0.16 * s], [g[0] + d, y + 0.49, g[1] + 0.16 * s], 0.013, STEEL, { sides: 4 }); } } for (const y of [3.4, 5.6]) { block(m, [-0.98, y, -0.85], [0.42, 0.03, 0.1], COPPER, { yaw: -0.72 }); } block(m, [g[0], 7.53, g[1]], [0.22, 0.04, 0.22], STEEL); turned(m, [g[0], 7.57, g[1]], [[0.07, 0], [0.07, 0.1], [0, 0.14]], AMBER, { sides: 10 });
-    for (let k = 0; k < 3; k++) turned(m, [0.645 * sin(k * 2.09), 7.0, 0.645 * cos(k * 2.09)], [[0.11, -0.03], [0.1, 0.0], [0, 0.0]], SCREEN, { sides: 12, dir: [sin(k * 2.09), 0, cos(k * 2.09)] });
-  },
+  booster(m) { pad(m); rocket(m); },
   solar(m) {
     slab8(m, 0.14, 0.14, 0.76, CERAMIC); turned(m, [0, 0.28, 0], [[0.34, 0], [0.3, 0.1], [0.13, 0.2], [0.1, 1.3], [0.1, 2.0], [0, 2.0]], CERAMIC, { sides: 14 }); hoop(m, [0, 0.42, 0], 0.3, 0.014, GLOW); rod(m, [-1.5, 1.9, 0], [1.5, 1.9, 0], 0.05, STEEL); insulator(m, 0, 2.16, 0, 0.95); // two wings on an axle, leaning to the sun
     sides((s) => {
@@ -295,10 +304,8 @@ const MADE = {
     for (const [x, z, s, a] of [[0.05, 0.42, 0.28, POTION], [0.22, 0.45, 0.2, RUNE], [-0.75, 0.42, 0.24, RUNE], [0.75, -0.4, 0.3, POTION]]) turned(m, [x, 0.965, z], [[0, 0], [0.22, 0], [0.24, 0.1], [0.22, 0.4], [0.09, 0.55], [0.08, 0.75], [0.1, 0.78], [0, 0.78]].map((p) => p.map((v) => v * s)), a, { sides: 10 }); block(m, [-0.1, 0.36, 0.1], [0.16, 0.035, 0.12], wood(X), { yaw: 0.3 }); block(m, [-0.08, 0.43, 0.1], [0.15, 0.03, 0.11], BRONZE, { yaw: 0.1 });
   },
   plan_gate(m) {
-    for (const [y, w, d] of [[0.1, 2.18, 0.7], [0.29, 1.98, 0.56], [0.47, 1.8, 0.45]]) for (let i = 0; i < 4; i++) block(m, [(i - 1.5) * w / 2, y, 0], [w / 4 - 0.005, 0.095, d], 0.04, { bev: 0.025 });
-    const N = 15, R = 1.62, cy = 2.5; for (let i = 0; i < N; i++) { const a = -0.62 + (i + 0.5) / N * (PI + 1.24), top = i === 7; block(m, [R * cos(a), cy + R * sin(a) * 1.16, 0], [0.31, 0.215, top ? 0.45 : 0.33 + (i & 1) * 0.04], 0, { roll: a, bev: 0.04 }); if (!top) sides((s) => glyph(m, [R * cos(a), cy + R * sin(a) * 1.16, s * (0.332 + (i & 1) * 0.04)], 0.11, s > 0 ? 0 : PI, RUNE, i)); else sides((s) => { gem(m, [0, cy + R * 1.16, s * 0.46], 0.17, 0.26, GLOW); hoop(m, [0, cy + R * 1.16, s * 0.45], 0.22, 0.022, BRONZE, { dir: [0, 0, 1] }); }); }
-    sides((s) => { block(m, [s * 1.42, 0.95, 0], [0.34, 0.42, 0.42], 0.05, { bev: 0.05 }); for (const z of [-0.5, 0.5]) { turned(m, [s * 1.9, 0.18, z], [[0.14, 0], [0.11, 0.2], [0.08, 0.7], [0.13, 0.75], [0.1, 0.82], [0, 0.82]], 0.05, { sides: 6, flat: true }); gem(m, [s * 1.9, 1.2, z], 0.08, 0.16, GLOW); } });
-    plate(m, [...Array.from({ length: 19 }, (_, i) => { const a = -0.45 + i / 18 * (PI + 0.9); return [1.33 * cos(a), cy + 1.58 * sin(a)]; }), [-1.09, 0.56], [1.09, 0.56]], 0.03, (a, b, t) => [a, b, t], VEIL);
+    gateFrame(m);
+    plate(m, [...Array.from({ length: 19 }, (_, i) => { const a = -0.45 + i / 18 * (PI + 0.9); return [1.33 * cos(a), 2.5 + 1.58 * sin(a)]; }), [-1.09, 0.56], [1.09, 0.56]], 0.03, (a, b, t) => [a, b, t], VEIL);
   },
   sanctuary(m) {
     for (let i = 0; i < 6; i++) { const a = i / 6 * TAU, h = [2.35, 1.9, 2.2, 1.75, 2.4, 2.0][i]; monolith(m, 1.2 * cos(a), 1.2 * sin(a), 0.2, h, 0.14, -a, i); }
@@ -478,6 +485,7 @@ const FORGES = [
 const orb = (m, c, r, aux) => turned(m, c, Array.from({ length: 9 }, (_, i) => [r * sin(i / 8 * PI), -r * cos(i / 8 * PI)]), aux, { sides: 14, smooth: true });
 const ready = (seed, f, ...a) => { const m = new Mesh(); rseed(seed); f(m, ...a); return m; };
 export const isMachine = (type) => type in MADE;
+export const meshPad = () => ready(951, pad), meshRocket = () => ready(952, rocket), meshGateFrame = () => ready(953, gateFrame);
 export const meshMachine = (type) => ready(500 + Object.keys(MADE).indexOf(type) * 13, MADE[type]);
 // a leg of the obsidian strider, up +y from its upper joint: 0 the thigh, 1 the shin, which comes to a point
 const striderLeg = (m, part) => {

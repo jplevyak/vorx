@@ -167,10 +167,10 @@ function mkSound(ac) {
     rush.gain.setTargetAtTime(0.45 * pow(min(v / 26, 1), 1.2), t, 0.3);
     rushF.frequency.setTargetAtTime(220 + v * 14, t, 0.3);
     const s = clamp(1 + cy / 30, 0, 1);
-    const W = weatherSound, in_ = 1 - 0.45 * W.roof, k = W.under ? 0.12 : 1;
-    const sh = W.under ? 1 : W.shore, still = W.cave ? 0.1 : 1;
+    const W = weatherSound, in_ = 1 - 0.45 * W.roof, k = W.void ? 0 : W.under ? 0.12 : 1; // void: past the air
+    const sh = W.under ? 1 : W.shore, still = W.void ? 0 : W.cave ? 0.1 : 1;
     wash.gain.setTargetAtTime((0.2 + 0.45 * s * s) * (0.55 + 0.45 * W.sea) * (0.05 + 0.95 * sh) * still, t, 0.5); washP.pan.setTargetAtTime(W.under ? 0 : W.shorePan * (1 - sh * 0.5), t, 0.3);
-    land.gain.setTargetAtTime(W.under ? 1 : 0.16 + 0.5 * sh, t, 1);
+    land.gain.setTargetAtTime(W.void ? 0 : W.under ? 1 : 0.16 + 0.5 * sh, t, 1);
     // gusts: slow swells that never quite repeat
     const gust = 0.72 + 0.28 * sin(now * 0.53) * sin(now * 0.23 + 1) + 0.18 * sin(now * 1.37 + 2);
     skyF.frequency.setTargetAtTime(W.under ? 260 : W.roof ? 1100 : 9000, t, 0.25);
@@ -200,7 +200,7 @@ function mkSound(ac) {
     }
     if (t > tC) {
       const { root, scale } = MOODS[mood], f = freqOf(root + 24 + scale[[0, 1, 2, 4, 5][(rnd() * 5) | 0]]);
-      if (quiet) play(chime, t, f, f, 5, rr(0.015, 0.03) * quiet, 0.03);
+      if (quiet && !W.void) play(chime, t, f, f, 5, rr(0.015, 0.03) * quiet, 0.03);
       tC = t + rr(4, 12);
     }
   };
@@ -217,6 +217,7 @@ function hush(secs) {
   if (out) { out.gain.setTargetAtTime(0, now, secs / 4); setTimeout(() => out.disconnect(), secs * 2000 + 500); }
 }
 // where: a mood (moodOf); dt: seconds since the last time
+export const stopMusic = () => { if (AC) hush(2); };
 export function playMusic(dt, where, night) {
   if (!AC || AC.state !== 'running' || !MUS) return;
   mood = where; const o = conduct(dt, where); if (!o) return;

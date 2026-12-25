@@ -122,13 +122,14 @@ export async function writeSave(payload) {
   }
 }
 
-export async function backupSave(key = BACKUP_KEY) {
+// from: which world is copied, 0 to 2; the one being played if it is not said
+export async function backupSave(key = BACKUP_KEY, from = SLOT) {
   try {
     const db = await openDB();
     await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite');
       const store = tx.objectStore(STORE);
-      const req = store.get(KEY);
+      const req = store.get(WORLDS[from]);
       req.onsuccess = () => {
         if (req.result) store.put({ ...req.result, backedUpAt: Date.now() }, key);
       };
@@ -150,13 +151,13 @@ export async function listWorlds() {
   })));
 }
 
-export async function clearSave() {
-  harvestedSet.clear();
+export async function clearSave(n = SLOT) {
+  if (n === SLOT) harvestedSet.clear();
   try {
     const db = await openDB();
     await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).delete(KEY);
+      tx.objectStore(STORE).delete(WORLDS[n]);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });

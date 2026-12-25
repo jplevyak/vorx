@@ -1,6 +1,7 @@
 // ============================================================================
 // first-person HUD, target prompt, inventory & crafting modal
 // ============================================================================
+import { SCENES } from '../game/endings.js';
 import { shaken } from '../game/guard.js';
 import { mob } from '../engine/quality.js';
 import { createBin, letBy, onPress, touchWords } from './touch.js';
@@ -39,7 +40,7 @@ export function findBuildPage(pieceIdx) {
 }
 
 const CIV_WAY = { north: 'in the north', south: 'in the south', west: 'in the west', east: 'in the east' };
-export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiece, onSelectBuildMat, onMachineClose, onMachineChanged, onQuickStack, onGateTeleport, onVoyage, voyages, dishLooks, carvings, mirrorPlaces, onMirror, getBuildings, onNewWorld } = {}) {
+export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiece, onSelectBuildMat, onMachineClose, onMachineChanged, onQuickStack, onGateTeleport, onVoyage, voyages, dishLooks, carvings, mirrorPlaces, onMirror, getBuildings, onNewWorld, onEnding } = {}) {
   const hpFill = document.getElementById('hp-fill');
   const hpVal = document.getElementById('hp-val');
   const staFill = document.getElementById('sta-fill');
@@ -1881,9 +1882,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       return;
     }
     if (btn.dataset.victory) {
-      const path = btn.dataset.victory;
-      onCraft?.();
-      setMachineOpen({ id: 'victory', type: 'victory', path }, lastMachGrid);
+      onEnding?.(btn.dataset.victory);
       return;
     }
     if (btn.dataset.newWorld) {
@@ -1904,9 +1903,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       return;
     }
     if (btn.dataset.victory) {
-      const path = btn.dataset.victory;
-      onCraft?.();
-      setMachineOpen({ id: 'victory', type: 'victory', path }, lastMachGrid);
+      onEnding?.(btn.dataset.victory);
       return;
     }
     if (btn.dataset.newWorld) {
@@ -1948,9 +1945,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       return;
     }
     if (btn.dataset.victory) {
-      const path = btn.dataset.victory;
-      onCraft?.();
-      setMachineOpen({ id: 'victory', type: 'victory', path }, lastMachGrid);
+      onEnding?.(btn.dataset.victory);
       return;
     }
     if (btn.dataset.newWorld) {
@@ -1982,9 +1977,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       return;
     }
     if (btn.dataset.victory) {
-      const path = btn.dataset.victory;
-      onCraft?.();
-      setMachineOpen({ id: 'victory', type: 'victory', path }, lastMachGrid);
+      onEnding?.(btn.dataset.victory);
       return;
     }
     if (btn.dataset.newWorld) {
@@ -2104,13 +2097,10 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const bCount = (getBuildings?.() || []).length;
       machTitle.textContent = isTech ? '🚀 INTERSTELLAR STARSHIP LAUNCHED' : '✨ INTERPLANAR GATE CROSSED';
       setSub(isTech ? 'Tech Axis Victory (North Iron Dominion × South Solaris Lattice)' : 'Magic Axis Victory (West Obsidian Conclave × East Verdant Communion)');
-      const story = isTech
-        ? 'Northern heavy-lift boosters thunder through the upper atmosphere, carrying the Solaris Lattice’s quantum Star-Drive Core intact into high orbit. As the booster stages separate, photonic navigation locks onto distant stars—breaking free of this solar system forever.'
-        : 'Western obsidian gate geometry locks around the Eastern spirit-choir’s harmonic frequency. The veil parts without collapsing, revealing shimmering uncharted planes of existence—and you step across in the flesh.';
       const bothDone = s.capstones.north && s.capstones.south && s.capstones.west && s.capstones.east;
       const html = `
         <div class="m-sec">
-          <div style="font-size:13px;color:#e8fbff;line-height:1.55;padding:10px 12px;border-radius:8px;background:#082232;border:1px solid ${isTech ? '#fbbf2466' : '#c084fc66'}">${story}<p style="margin-top:9px;font-style:italic">${PARTINGS[b.path]}</p></div>
+          <div style="font-size:13px;color:#e8fbff;line-height:1.55;padding:10px 12px;border-radius:8px;background:#082232;border:1px solid ${isTech ? '#fbbf2466' : '#c084fc66'}"><p style="font-style:italic">${PARTINGS[b.path]}</p></div>
         </div>
         <div class="m-sec">
           <h4>Expedition Summary</h4>
@@ -2123,7 +2113,8 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         </div>
         <div class="m-row" style="justify-content:flex-end;margin-top:6px">
           <button class="m-btn" id="btn-cont-world" onclick="document.getElementById('mach-close').click()">Continue Exploring</button>
-          <button class="m-btn primary" data-new-world="1">🌍 Chart New Planet (New Seed)</button>
+          ${getBuildings?.().some((g) => g.type === SCENES[b.path].piece) ? `<button class="m-btn" data-victory="${b.path}">🎬 Watch Again</button>` : ''}
+          <button class="m-btn primary" data-new-world="1">🌍 Begin a New World</button>
         </div>`;
       if (html !== lastMachHtml) {
         lastMachHtml = html;

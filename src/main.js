@@ -60,7 +60,7 @@ import { wreckD, wrecksNear } from './world/wrecks.js';
 import { cavesNear, inCave } from './world/caves.js';
 import { createFlotsam, mapPiece, meshCrate, wayTo } from './world/flotsam.js';
 import { meshHand } from './world/hand.js';
-import { MAX_FIRES, createFires, flicker } from './world/fire.js';
+import { BURNERS, MAX_FIRES, createFires, flicker } from './world/fire.js';
 import { createBurning } from './world/burning.js';
 import { FALL_FAR, createFelling, reachOf } from './world/felling.js';
 import { CARCASS, MAX_CARCASSES, carcassAt, carcassMatrix, layCarcass, comeDown, matMul, wreckFire } from './game/bodies.js';
@@ -72,7 +72,10 @@ import { createSteps, surfaceOf } from './game/steps.js';
 import { FRIGHT, HUNT, PAIN, createCallers, createSurvey, leavesOf, sideOf } from './game/earshot.js';
 import { moodOf } from './engine/music.js';
 import { createForge, createHelm, createWorkshop } from './game/workshop.js';
-import { holdSounds, initAudio, playMusic, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
+import { SCENES, bestWay, sceneAt, treadAt, ARCH } from './game/endings.js';
+import { PROPS } from './world/endmesh.js';
+import { createSpace } from './ui/space.js';
+import { holdSounds, initAudio, playMusic, stopMusic, sound, mute, playSfx, thunder, weatherSound } from './engine/audio.js';
 import { createPlayer } from './game/player.js';
 import { FED } from './game/hunger.js';
 import { WET } from './game/thirst.js';
@@ -577,7 +580,7 @@ async function boot() {
   };
   let ears = null;
   function frameEars(dt) {
-    if ((earT += dt) < 0.1) return;
+    if (scene || (earT += dt) < 0.1) return; // an ending has sounds of its own
     const step = min(earT, 0.5), W = weatherSound, h = weather.here, x = F[CX], z = F[CZ], yaw = F[YAW]; earT = 0;
     ears = survey.look(x, F[CY], z);
     if (leafN-- <= 0) { leafN = 9; const l = []; for (const c of chunksNear(x, z)) for (const n of c.nodes || []) if (n.type === 'tree' && !n.dead && abs(n.x - x) < 38 && abs(n.z - z) < 38) l.push([n.x - x, n.z - z, n.h]); lv = leavesOf(l); }
@@ -729,6 +732,85 @@ async function boot() {
     if (r.lost.length) { for (const b of r.lost) buildings.splice(buildings.indexOf(b), 1); rebuildBuildingBuffers(); }
     endRaid(force.length ? () => report(r, baseWay(p)) : null);
   }
+  // ---- the endings (endings.js). scene: the one that is playing, or null. The world stands still: frame() does nothing else while there is one
+  let scene = null;
+  const endEl = $('ending'), endSky = $('end-sky'), endAsk = $('end-ask'), endSay = $('end-say'), space = createSpace(endSky), PROP_MAX = 128, propData = new Float32Array(PROP_MAX * 12), propBuf = device.createBuffer({ size: propData.byteLength, usage: BU.VERTEX | BU.COPY_DST });
+  // path: 'tech', 'magic', or null for no more than the question of where a new world goes
+  function startScene(path) {
+    if (scene || dead || menu) return;
+    const S = SCENES[path], b = S && buildings.filter((q) => q.type === S.piece).sort((p, q) => hypot(p.x - F[CX], p.z - F[CZ]) - hypot(q.x - F[CX], q.z - F[CZ]))[0], near = b && hypot(b.x - F[CX], b.z - F[CZ]) < 60;
+    if (S && !near) { toggleMach({ id: 'victory', type: 'victory', path }); return; } // it was taken down since, or it stands elsewhere
+    const saved = doSave(); if (machOpen) toggleMach(null, false); setGlass(null); release();
+    scene = { path, S, b, t: 0, saved, runs: [], lights: [], heard: 0, said: null, was: F.slice(), day: dayTime, sky: weather, snuffed: new Set(), lamps: [], asked: false };
+    body.className = 'g scene'; endEl.hidden = false; endAsk.hidden = endSky.hidden = true; $('end-skip').hidden = !S; $('end-white').style.opacity = 0; $('end-dark').style.opacity = 1; endSay.className = ''; stopMusic(); holdSounds({});
+    if (!S) { newWorld(); return; }
+    if (path === 'tech') space.ready();
+    // room: nothing built, no rock and no trunk
+    const ways = path === 'magic' ? [[sin(b.rot), cos(b.rot)], [-sin(b.rot), -cos(b.rot)]] : Array.from({ length: 16 }, (_, i) => [sin(i / 16 * TAU), cos(i / 16 * TAU)]), rest = buildings.filter((q) => q !== b);
+    const room = (x, y, z) => { const X = b.x + x, Y = b.y + y, Z = b.z + z, c = chunkAt(X, Z); return Y > landH(X, Z) + 0.3 && buildingsD(rest, X, Y, Z) < -0.3 && (!c || propDChunk(c, X, Y, Z) < -0.2) && wallD(X, Y, Z) < -0.3; };
+    scene.way = bestWay(ways, path === 'magic' ? [[9, 1.7, 1.9], [5.6, 1.15, -1.7], [-14, 8, 0], [-30, 17, 1]] : [[9.5, 1, 3.4], [15, 2.5, -4], [15, 9, -4]], room);
+    if (path === 'tech') scene.fly = ways.map(([x, z]) => [[x, z], [20, 35, 50, 65, 80, 95, 110].filter((d) => landH(b.x - x * d, b.z - z * d) > 0.5).length]).sort((p, q) => q[1] - p[1])[0][0]; // over land, if there is any
+    scene.lamps = buildings.filter((q) => (BURNERS[q.type] || q.type === 'lantern') && !q.out && hypot(q.x - b.x, q.z - b.z) < 60).sort((p, q) => hypot(q.x - b.x, q.z - b.z) - hypot(p.x - b.x, p.z - b.z)); // the furthest goes out first
+    const [g, i] = drawnAt.get(b) || []; if (g?.buf) Q.writeBuffer(g.buf, i * 48 + 12, new Float32Array([0])); // its place is taken by pieces that can come apart
+    dayTime = 0.03; weather = createWeather(WORLD_SEED); weather.force('clear'); weather.step(6, b.x, b.z); clouds.redraw(); vmDraw.length = 0; torchAt.on = false; viewT = TANH; eyes.at = -1;
+  }
+  const outThere = ([u, y, v]) => { const { b, way: [x, z] } = scene; return [b.x + x * u + z * v, b.y + y, b.z + z * u - x * v]; };
+  function frameScene(dt) {
+    const s = scene, { S, path } = s; if (!S || s.asked) return;
+    const t = s.t += dt; if (t >= S.secs) { askEnding(); return; }
+    const line = S.says.find(([at, secs]) => t >= at && t < at + secs) || null; if (line !== s.said) { s.said = line; endSay.className = line ? 'show' : ''; if (line) { endSay.firstChild.textContent = line[2]; endSay.lastChild.textContent = `“${line[3]}”`; } }
+    for (; s.heard < S.hears.length && S.hears[s.heard][0] <= t; s.heard++) { const [, kind, loud, at] = S.hears[s.heard]; playSfx(kind, loud, at ? outThere(at) : null); }
+    if (S.space && t >= S.space) { // home again, so that the land there is ready
+      if (endSky.hidden) { endSky.hidden = false; for (const k of [CX, CY, CZ]) F[k] = s.was[k]; Object.assign(weatherSound, { void: true, rain: 0, wind: 0, fire: 0 }); } weatherSound.void = true; space.paint(t);
+      $('end-dark').style.opacity = max(1 - sstep(S.space, S.space + 1.2, t), sstep(57.4, 58.8, t)); return;
+    }
+    if (s.fly && t >= 20) s.way = s.fly;
+    const q = s.at = sceneAt(path, t), eye = outThere(q.eye), to = outThere(q.look); eye[1] = max(eye[1], landH(eye[0], eye[2]) + 0.55, 0.6); if (q.shake) for (let k = 0; k < 3; k++) eye[k] += q.shake * (Math.random() - 0.5);
+    const dx = to[0] - eye[0], dy = to[1] - eye[1], dz = to[2] - eye[2]; [F[CX], F[CY], F[CZ]] = eye; F[YAW] = Math.atan2(dx, -dz); F[PIT] = clamp(Math.atan2(dy, hypot(dx, dz)), -1.55, 1.55); F[VX] = F[VY] = F[VZ] = 0;
+    s.lamps.forEach((l, i) => { if (q.out > (i + 0.5) / s.lamps.length) s.snuffed.add(l); });
+    // what stands about
+    const list = {}, side = 2.9, yaw = Math.atan2(s.way[0], s.way[1]), Y = qAxis(0, 1, 0, yaw), O = qAxis(0, 1, 0, s.b.rot); s.lights.length = 0;
+    const put = (kind, at, turn = Y, scale = 1) => (list[kind] ||= []).push([...outThere(at), scale, ...turn, PROPS[kind][1], PROPS[kind][2], 1, 0]);
+    if (path === 'tech') {
+      const R = qMul(Y, qAxis(1, 0, 0, -q.lean)), turn = q.up || q.lean > 1 ? R : O, foot = qRot(R, 0, 0.62, 0), W = outThere(q.ship); put('pad', [0, 0, 0], O); put('rocket', q.ship, q.lean > 1 ? qMul(R, O) : qMul(R, qMul(qAxis(0, 1, 0, -yaw), O)));
+      if (q.burn > 0) { const f = q.burn * (0.92 + 0.08 * sin(t * 47) * sin(t * 31)); put('plume', q.ship, turn, f); const p = list.plume[0]; for (let k = 0; k < 3; k++) p[k] += foot[k]; s.lights.push([W[0], W[1] - 2, W[2], q.lean > 1 ? 105 : 70, q.lean > 1 ? [34 * f, 16 * f, 5 * f, 0.003] : [9 * f, 4.2 * f, 1.3 * f, 0.012], 1]); }
+      if (t < 20 && (s.puff = (s.puff || 0) - dt) < 0) { s.puff = t < 8 ? 0.55 : 0.16; const a = Math.random() * TAU, r = t < 8 ? 1.4 : 2.2 + 2.5 * Math.random(); steam(s.b.x + r * cos(a), s.b.y + 0.3, s.b.z + r * sin(a), t < 8 ? 1.8 : 3); }
+    } else {
+      put('frame', [0, 0, 0], O); put(q.lamp > 0.5 ? 'lamp_lit' : 'lamp', [0.7, landH(...((p) => [p[0], p[2]])(outThere([0.7, 0, side]))) - s.b.y + 0.25, side], Y, 0.8);
+      if (q.lamp) s.lights.push([...outThere([0.9, 1.7, side - 0.1]), 16, [1.5, 2.3, 2.7, 0.12], q.lamp * flicker(t, 3)]);
+      if (q.open > 0) { put('ring', [0, ARCH, 0], Y, q.open); s.lights.push([...outThere([-1.2, 2.2, 0]), 26, [2.4, 3.4, 4, 0.06], q.open]); }
+      for (let k = 0; k < q.treads; k++) put('tread', treadAt(k), Y, min(1, q.treads - k));
+      if (q.there) put('watcher', [0.05, 0.57, -0.72], Y);
+      if (q.heng) { const W = outThere(q.heng), d = hypot(W[0] - eye[0], W[1] - eye[1], W[2] - eye[2]); put('lantern', q.heng, Y, max(1.9, d * 0.095) * (1 - 0.65 * q.turn * (t < 50.5 ? sin((t - 47) * 0.9) : 0))); s.lights.push([...W, 30, [5, 2.6, 0.9, 0.05], 1]); }
+      if (q.rabbit) { const at = q.rabbit.at.slice(), W = outThere(at); if (at[1] < 0.55) at[1] += landH(W[0], W[2]) - s.b.y; put('rabbit', at, qMul(qAxis(0, 1, 0, yaw + PI + (t < 60.6 ? 0.24 : 0)), qAxis(1, 0, 0, q.rabbit.tip)), 1.15); }
+    }
+    s.runs = []; let n = 0; for (const k in list) { const l = list[k].slice(0, PROP_MAX - n); l.forEach((d, i) => propData.set(d, (n + i) * 12)); if (l.length) s.runs.push([k, n, l.length]); n += l.length; } Q.writeBuffer(propBuf, 0, propData, 0, n * 12);
+    $('end-dark').style.opacity = q.dark; $('end-white').style.opacity = q.white || 0; render();
+  }
+  function sceneFires() { // called once the fires of the place are reckoned
+    for (const l of scene.lights) fires.light(...l);
+    const q = scene.at; if (scene.path === 'tech' && q?.burn > 0) { const p = outThere([0, 0.45, 0]), k = q.burn * (1 - sstep(14, 60, q.up)); if (k > 0.02) for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; fires.add(p[0] + 1.1 * cos(a), p[1], p[2] + 1.1 * sin(a), 0.7 * k, 2.2 * k, { seed: i * 1.7, on: k, smoke: k, sound: 3 }); } }
+  }
+  function skipScene() { if (scene?.S && !scene.asked) askEnding(); }
+  const askWith = (html) => { scene.asked = true; scene.runs = []; $('end-dark').style.opacity = 1; $('end-skip').hidden = true; endSay.className = ''; endAsk.innerHTML = html; endAsk.hidden = false; };
+  function askEnding() { const a = scene.S.ask; askWith(`<b>${a.who}</b><p>“${a.line}”</p><div><button type="button" data-end="on">${a.on}<small>${a.onto}</small></button><button type="button" data-end="off">${a.off}<small>${a.back}</small></button></div>`); }
+  async function newWorld() { // an empty place if there is one. If not they say which world is to go, twice
+    let all; try { all = await listWorlds(); } catch { all = null; } if (!scene) return; const n = all ? all.findIndex((w, i) => !w && i !== SLOT) : -1, sorry = () => scene && askWith('<p>The world could not be saved, so nothing has been changed.</p><div><button type="button" data-end="off">Go Back</button></div>');
+    if (!all || !(await scene.saved)) { sorry(); return; } if (n >= 0) { if (!(await goToWorld(n, true))) sorry(); return; }
+    askWith(`<p>All three worlds are in use.</p><p class="small">A new one has to take the place of one of them. Which may go?</p><div>${all.map((w, i) => `<button type="button" data-end="${i}"><span>World ${i + 1}</span><small>${i === SLOT ? 'Playing now' : `Played ${new Date(w.savedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`} · ${w?.buildings || 0} built</small></button>`).join('')}</div><div><button type="button" data-end="off">Keep Them All</button></div>`);
+  }
+  function endScene() { // back where they stood, at the hour it was
+    const s = scene, now = [F[TIME], F[LAST], F[HUDT]]; scene = null; F.set(s.was); [F[TIME], F[LAST], F[HUDT]] = now; dayTime = s.day; weather = s.sky; weatherSound.void = false; fires.snuffed = null; clouds.redraw(); eyes.at = -1; lkx = lky = l2x = l2y = mdx = mdy = 0; placesAt = [1e9, 0]; windowAt(F[CX], F[CZ]);
+    if (s.b) rebuildBuildingBuffers(); endEl.hidden = true; endSky.hidden = true; body.className = 'g'; release(); hudUI.sync();
+    if (s.path) toggleMach({ id: 'victory', type: 'victory', path: s.path }); else { suppressMenuUntil = performance.now() + 400; if (!mob) capture(); }
+  }
+  $('end-skip').onclick = () => skipScene();
+  endAsk.onclick = (e) => {
+    const b = e.target.closest('[data-end]'), what = b?.dataset.end; if (!b || !scene) return;
+    if (what === 'off') { if (!leaving) endScene(); } else if (what === 'on') newWorld();
+    else if (b.dataset.sure) { goToWorld(+what, true).then((ok) => { if (!ok && !dead && scene) askWith('<p>The world could not be saved, so nothing has been changed.</p><div><button type="button" data-end="off">Go Back</button></div>'); }); }
+    else { for (const o of endAsk.querySelectorAll('[data-sure]')) { delete o.dataset.sure; o.firstChild.textContent = `World ${+o.dataset.end + 1}`; } b.dataset.sure = 1; b.firstChild.textContent = `⚠️ Again to erase World ${+what + 1}`; }
+  };
   // ---- the Obsidian Scrying Mirror (mirror.js)
   const mirrorEl = $('mirror'), mirrorTag = $('mirror-tag');
   const mirrorPlaces = (b) => placesFor([{ id: 'home', kind: 'home', name: 'The Starting Islands', x: SPAWN_XZ[0], z: SPAWN_XZ[1] }, ...player.state.beds.map(([x, y, z]) => ({ id: `bed:${round(x)},${round(z)}`, kind: 'bed', name: 'Where you slept', x, y, z })),
@@ -872,7 +954,7 @@ async function boot() {
   const growTrees = (dt) => { orchard.tick(dt, () => chunks.values()); planting.tick(dt); flotsam.tick(dt); loot.tick(dt); };
   function frameFires(dt) {
     const yw = F[YAW], cp = cos(F[PIT]), right = [cos(yw), sin(yw)];
-    fires.update(dt, F[TIME], [F[CX], F[CY], F[CZ]], buildings, [UB[76], UB[77]], lightOrbs, UB[63] * UB[99]); cityFires(UB[63]); groundStirs();
+    fires.snuffed = scene?.snuffed || null; fires.update(dt, F[TIME], [F[CX], F[CY], F[CZ]], buildings, [UB[76], UB[77]], lightOrbs, UB[63] * UB[99]); cityFires(UB[63]); groundStirs();
     for (const c of cavesNear(F[CX], F[CZ], 75)) for (const [from, to, reach, k] of [[0, 3, 10, 1.1], [3, 7, 11, 0.8]]) { // sea caves are lit by their crystals, those on the ledge and those in the pool, till you mine them
       const left = c.gems.slice(from, to).filter((g, i) => !isHarvested(`${c.id}:${from + i}`)); if (!left.length) continue;
       const mid = (v) => left.reduce((t, g) => t + g[v], 0) / left.length; fires.light(mid('x'), mid('y') + 1.2, mid('z'), reach, CAVE_GLOW, k * (left.length / (to - from)));
@@ -883,7 +965,7 @@ async function boot() {
       torchAt.lz += (clamp(UB[77] * open - F[VZ] * 0.13, -1.1, 1.1) - torchAt.lz) * k;
       fires.add(torchAt.x, torchAt.y, torchAt.z, 0.036, 0.21, { seed: 4.2, lx: torchAt.lx, lz: torchAt.lz, open: 0.3, sound: 0.12, held: true });
     }
-    burning.update(dt); felling.update(dt);
+    if (scene) sceneFires(); else burning.update(dt); felling.update(dt);
     for (const b of combatAI.bodies) { const k = wreckFire(b), s = b.m.scale; if (b.at && k > 0.02) fires.add(b.at.x, b.at.y + 0.35 * s, b.at.z, 0.22 * s, 0.7 * s, { on: k * 0.8, seed: b.m.cseed * 97 % 10, smoke: 0.8 * k, sound: 0.3 * k, wild: true, top: 40 }); } // a machine burns out
     if ((orchardT += dt) > 1) { growTrees(orchardT); orchardT = 0; }
     burning.emit(fires, F[TIME], [UB[76], UB[77]], UB[63] * UB[99]);
@@ -2087,6 +2169,7 @@ async function boot() {
 
   const doSave = async (toast = false) => {
     if (dead) return false; // the page is on its way out: a late save would undo a wipe or an import
+    if (scene) return scene.saved; // it was saved as the scene began, and nothing has happened since
     const kept = await writeSave({
       seed: WORLD_SEED, land: LAND, shores: SHORES,
       dayTime,
@@ -2390,12 +2473,7 @@ async function boot() {
     onMachineClose: () => toggleMach(null),
     onMachineChanged: () => { rebuildBuildingBuffers(); scheduleSave(); },
     getBuildings: () => buildings,
-    onNewWorld: async () => {
-      dead = true;
-      await clearSave();
-      beginWorld();
-      location.reload();
-    },
+    onNewWorld: () => startScene(null), onEnding: (path) => startScene(path),
     voyages: (id) => {
       const from = placeById(id), boat = mooredAt(from), HOME = { id: 'home', name: 'The Starting Islands', x: SPAWN_XZ[0], z: SPAWN_XZ[1] };
       return { boat: boat && PIECE_MAP[boat.type].name, to: [HOME, ...player.state.places.filter((k) => k !== id).map(placeById).filter((p) => p?.type === 'harbor')].map((p) => {
@@ -2525,6 +2603,7 @@ async function boot() {
   const SKELETON_M = meshSkeleton().build(); meshes.push(SKELETON_M);
   const STRIDE_M = [0, 1].map((k) => meshStriderLeg(k).build()); meshes.push(...STRIDE_M);
   const CASE_M = meshCase().build(); meshes.push(CASE_M);
+  const PROP_M = Object.fromEntries(Object.entries(PROPS).map(([k, [make]]) => [k, make().build()])); meshes.push(...Object.values(PROP_M));
   const CRATE_M = [0, 1, 2, 3, 4].map((k) => meshCrate(k).build()); meshes.push(...CRATE_M);
   const TIER_MESH = {};
   for (const t of TIER_KEYS) {
@@ -3082,7 +3161,7 @@ async function boot() {
     frameWeather();
     m[56] *= eyes.gain * gogGain;
     // Held light source (Torch emits warm flickering firelight above water; Mana Focus emits cool cyan glow anywhere)
-    const heldId = player.getSelectedDef()?.id;
+    const heldId = scene ? null : player.getSelectedDef()?.id;
     if (heldId === 'torch' && air) {
       const flk = flicker(F[TIME], 4.2);
       m[68] = 3.2 * flk; m[69] = 1.55 * flk; m[70] = 0.48 * flk; m[71] = 18.0;
@@ -3131,7 +3210,7 @@ async function boot() {
     clouds.update(e, cloudFrame, weather, UB, 80);
     const wdt = min(F[TIME] - rainT, 0.1); rainT = F[TIME];
     raining = frameRain(e, wdt); const eyeF = home && F.slice(); if (home) F.set(home);
-    striking = frameStorm(wdt); frameSound(wdt); frameEars(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameCritters(wdt); frameHorses(wdt); frameFlotsam(); if (!menu) { frameGoals(wdt); frameMarks(); }
+    striking = frameStorm(wdt); frameSound(wdt); frameEars(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameCritters(wdt); frameHorses(wdt); frameFlotsam(); if (!menu && !scene) { frameGoals(wdt); frameMarks(); }
     Q.writeBuffer(ubo, 0, UB); frameCarcasses(wdt); if (home) { home = F.slice(); F.set(eyeF); }
 
     flora.gather(vis.filter((c) => c.dist < 110 * 110), { x: cx, y: cy, z: cz, f: [fx, fy, fz], r: [rx, 0, rz], u: [ux, uy, uz], tx: viewT * asp, ty: viewT, det });
@@ -3158,6 +3237,7 @@ async function boot() {
     if (strideLegs.n) STRIDE_M.forEach((q, k) => { r.setVertexBuffer(1, strideLegs.bufs[k]); r.drawIndexed(q.ib.length, strideLegs.n, q.i0, q.v0, 0); });
     if (loot.count) { r.setVertexBuffer(1, lootBuf); r.drawIndexed(CRATE_M[3].ib.length, loot.count, CRATE_M[3].i0, CRATE_M[3].v0, 0); }
     if (caseThere() && caseAt && hypot(caseAt.at[0] - F[CX], caseAt.at[2] - F[CZ]) < 130) { r.setVertexBuffer(1, caseBuf); r.drawIndexed(CASE_M.ib.length, 1, CASE_M.i0, CASE_M.v0, 0); }
+    if (scene?.runs.length) { r.setVertexBuffer(1, propBuf); for (const [k, first, n] of scene.runs) r.drawIndexed(PROP_M[k].ib.length, n, PROP_M[k].i0, PROP_M[k].v0, first); }
     if (flotsam.count) { r.setVertexBuffer(1, flotsamBuf); for (const [k, first, n] of flotsam.draws) r.drawIndexed(CRATE_M[k].ib.length, n, CRATE_M[k].i0, CRATE_M[k].v0, first); }
     for (let k = 0; k < 3; k++) for (const c of vis) if (c.pines[k].n) { const m = PINE_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(m.ib.length, c.pines[k].n, m.i0, m.v0, 0); }
     for (let k = 0; k < 2; k++) for (const c of vis) if (c.oaks[k].n) { const m = OAK_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(m.ib.length, c.oaks[k].n, m.i0, m.v0, 0); }
@@ -4938,6 +5018,7 @@ async function boot() {
   goalBtns.forEach((b, i) => { b.onclick = () => { goalsOn = !!i; keep('vorxGoals', i); showGoals(); }; });
   showGoals();
   document.addEventListener('pointerlockchange', () => {
+    if (scene) return;
     if (!document.pointerLockElement && !invOpen && !machOpen && !devOpen && performance.now() > suppressMenuUntil) ui(true);
     else if (document.pointerLockElement) ui(false);
   });
@@ -4993,15 +5074,17 @@ async function boot() {
       return `<button type="button" data-world="${i}" class="${i === SLOT ? 'on' : ''}"><b>World ${i + 1}</b><small>${i === SLOT ? 'Playing now' : w ? `${day ? `Played ${day}` : 'Saved'}${w.buildings ? ` · ${w.buildings} built` : ''}` : 'Empty: start new'}</small></button>`;
     }).join('');
   }
-  async function goToWorld(n) {
-    if (leaving || n === SLOT || dead) return;
+  // fresh: a new world there, whatever was in it
+  async function goToWorld(n, fresh = false) {
+    if (leaving || (n === SLOT && !fresh) || dead) return false;
     leaving = true;
     try {
       const to = (await listWorlds())[n]; if (!(await doSave())) throw new Error('not saved');
       if (!chooseSlot(n)) throw new Error('not kept');
-      dead = true; if (to?.seed) beginWorld(to.seed, to.shores); else beginWorld();
-      location.reload();
-    } catch (err) { console.error('[worx] cannot change worlds:', err); leaving = false; const say = $('worlds').querySelector(`[data-world="${n}"] small`); if (say) say.textContent = 'Could not save this world, so you are still in it'; }
+      dead = true; if (fresh && to) { await backupSave(undefined, n); await clearSave(n); }
+      if (to?.seed && !fresh) beginWorld(to.seed, to.shores); else beginWorld();
+      location.reload(); return true;
+    } catch (err) { console.error('[worx] cannot change worlds:', err); leaving = false; const say = $('worlds').querySelector(`[data-world="${n}"] small`); if (say) say.textContent = 'Could not save this world, so you are still in it'; return false; }
   }
   $('worlds').onclick = (e) => { const b = e.target.closest('[data-world]'); if (b) goToWorld(+b.dataset.world); };
   showWorlds();
@@ -5303,6 +5386,7 @@ async function boot() {
     }
   };
   addEventListener('keydown', (e) => {
+    if (scene) { if (!scene.asked && !e.repeat && ['Escape', 'Space', 'Enter', 'KeyE'].includes(e.code)) { e.preventDefault(); skipScene(); } return; }
     if (menu && e.code !== 'F3' && e.code !== 'KeyH' && e.code !== 'KeyP') return;
     if (devOpen) return;
     if (invOpen && e.code !== 'Tab' && e.code !== 'KeyI' && e.code !== 'Escape' && e.code !== 'F3') return;
@@ -5313,6 +5397,7 @@ async function boot() {
   addEventListener('keyup', (e) => key(e, 0));
   // Wheel / two-finger trackpad scroll intentionally unbound (no-op in gameplay)
   canvas.addEventListener('mousedown', (e) => {
+    if (scene) return;
     if (devOpen) { toggleDev(false, true); return; }
     if (menu || invOpen || machOpen) return;
     if (document.pointerLockElement !== canvas) { capture(); return; }
@@ -5373,6 +5458,7 @@ async function boot() {
     }
 
     F[TIME] += dt;
+    if (scene) { deadline = performance.now() + 5; for (const w of waiters.splice(0)) w(); stream(); frameScene(dt); return; } // the world waits
     if (!menu) dayTime = (dayTime + dt / DAY_LEN) % 1;
     deadline = performance.now() + (menu ? 12 : 5);
     for (const w of waiters.splice(0)) w();

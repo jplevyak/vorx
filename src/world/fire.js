@@ -24,7 +24,7 @@ export const flicker = (t, seed) => 0.86 + 0.09 * sin(t * 11.3 + seed * 9) * cos
 export function createFires({ clearance }) {
   const data = new Float32Array(MAX_FIRES * FIRE_FLOATS), lights = new Float32Array(MAX_LIGHTS * 8);
   const mem = new WeakMap(), list = [], lamps = [];
-  const out = { data, lights, n: 0, nLights: 0, roar: 0, pan: 0, update, add, light, heat };
+  const out = { data, lights, n: 0, nLights: 0, roar: 0, pan: 0, snuffed: null, update, add, light, heat };
   let ex = 0, ey = 0, ez = 0;
 
   // one more fire this frame. sound: how loud, against a campfire; far: how far off it is drawn; wild: not in a hearth or ring of stones
@@ -43,15 +43,15 @@ export function createFires({ clearance }) {
   function update(dt, t, eye, buildings, wind, orbs, day = 0) {
     [ex, ey, ez] = eye; list.length = lamps.length = 0;
     for (const b of buildings) {
-      const s = STEADY[b.type];
-      if (s) light(b.x, b.y + s[0], b.z, s[1], MANA, 1);
+      const s = STEADY[b.type], snuffed = out.snuffed?.has(b); // put out for an ending
+      if (s && !snuffed) light(b.x, b.y + s[0], b.z, s[1], MANA, 1);
       const B = BURNERS[b.type];
       if (!B || hypot(b.x - ex, b.z - ez) > 170) continue;
       let m = mem.get(b);
       if (!m) mem.set(b, m = { on: b.out ? 0 : 1, smoulder: 0, seed: hash(String(b.id)), top: 30, look: 0 });
       if ((m.look -= dt) <= 0) { m.look = 2 + m.seed * 0.05; m.top = clearance(b.x, b.y + 1.5, b.z) + 1.5; }
       // catches in a second or so, dies down as it soaks, and smokes for a while once it is out
-      const want = b.out ? 0 : 1 - 0.55 * min(1, b.soak || 0);
+      const want = b.out || snuffed ? 0 : 1 - 0.55 * min(1, b.soak || 0);
       if (b.out && m.on > 0.3) m.smoulder = 1;
       m.on += (want - m.on) * (1 - Math.exp(-dt * 1.8)); if (b.out && m.on < 0.02) m.on = 0;
       m.smoulder = max(0, m.smoulder - dt / 45);

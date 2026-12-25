@@ -182,6 +182,25 @@ p { margin: 0; }
 #goggles .gog.foe i b { background: #ff7a4d; }
 
 /* Before the Scrying Mirror: dark until it clears, then the far place in a dark oval */
+/* an ending: only the picture and its words are left */
+body.scene > :not(#c, #ending) { display: none !important; }
+#ending { position: absolute; inset: 0; z-index: 30; }
+#ending[hidden], #ending [hidden] { display: none; }
+#end-sky, #end-white, #end-dark { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#end-white { background: #fff3dc; opacity: 0; }
+#end-dark { background: #000; opacity: 0; }
+#end-say { position: absolute; left: 50%; bottom: max(9%, 34px); transform: translateX(-50%); width: min(34em, 86%); text-align: center; font: 500 clamp(16px, 2.6vmin, 26px)/1.5 Georgia, 'Times New Roman', serif; color: #fff; text-shadow: 0 1px 3px #000, 0 0 14px #000; opacity: 0; transition: opacity .8s; }
+#end-say.show { opacity: 1; }
+#end-say b { display: block; font: 800 11px/2 system-ui, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: #fde68a; }
+#end-skip { position: absolute; right: max(16px, env(safe-area-inset-right)); top: 14px; padding: 9px 15px; border: 1px solid #ffffff33; border-radius: 9px; background: #0008; color: #ffffffb0; font: 700 13px/1.2 system-ui, sans-serif; cursor: pointer; }
+#end-ask { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 16px; text-align: center; }
+#end-ask > b { font: 800 12px/1 system-ui, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: #fde68a; }
+#end-ask > p { max-width: 30em; margin: 0 0 10px; font: 500 clamp(20px, 4vmin, 34px)/1.4 Georgia, 'Times New Roman', serif; color: #fff; }
+#end-ask > p.small { font: 500 15px/1.5 system-ui, sans-serif; color: #cfe6ee; }
+#end-ask > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+#end-ask button { min-width: 200px; padding: 12px 18px; border: 1px solid #ffffff3d; border-radius: 11px; background: #10222cd9; color: #fff; font: 700 16px/1.3 system-ui, sans-serif; cursor: pointer; }
+#end-ask button:hover, #end-ask button:focus-visible { border-color: #fde68a; background: #1b3340; }
+#end-ask button small { display: block; margin-top: 3px; font: 500 12px/1.35 system-ui, sans-serif; color: #a9c4cf; }
 #mirror { position: absolute; inset: 0; pointer-events: none; z-index: 5; background: radial-gradient(ellipse 56% 62% at center, #0000 0 72%, #1a0b2ecc 90%, #07030f 100%); }
 #mirror[hidden] { display: none; }
 #mirror.dim { background: radial-gradient(ellipse at center, #2a1548, #07030f 75%); }

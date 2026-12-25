@@ -1189,6 +1189,36 @@ describe('the masters of the capitals', () => {
   });
 });
 
+describe('the two endings', async () => {
+  const { SCENES, TREADS, bestWay, lightOn, sceneAt, treadAt } = await import('../src/game/endings.js'), { PROPS } = await import('../src/world/endmesh.js'), { CALLS, WORKS } = await import('../src/engine/calls.js'), { PIECE_MAP } = await import('../src/game/buildings.js');
+  const paths = Object.keys(SCENES);
+  it('say one line at a time, in order, within the scene, and make sounds there are', () => {
+    for (const S of Object.values(SCENES)) {
+      assert.ok(PIECE_MAP[S.piece]); let end = 0; for (const [at, secs, who, line] of S.says) { assert.ok(at >= end && at + secs <= S.secs && secs >= 2 + line.length / 20, `${who}: ${line}`); end = at + secs; }
+      let was = 0; for (const [at, kind] of S.hears) { assert.ok(at >= was && at < S.secs, kind); was = at; if (kind !== 'crystal') assert.ok(kind in CALLS || kind in WORKS, kind); }
+    }
+  });
+  it('begin and end in the dark, and never jump but where they are dark or the shot is changed', () => {
+    for (const p of paths) {
+      const end = SCENES[p].space ?? SCENES[p].secs; assert.equal(sceneAt(p, 0).dark, 1); assert.ok(sceneAt(p, end - 1e-6).dark > 0.99); let was = sceneAt(p, 0), cuts = [];
+      for (let t = 0.05; t < end; t += 0.05) { const s = sceneAt(p, t); assert.ok([...s.eye, ...s.look, s.dark].every(Number.isFinite)); assert.ok(s.dark >= 0 && s.dark <= 1); if (Math.hypot(...s.eye.map((v, i) => v - was.eye[i])) > 0.7) cuts.push(Math.round(t)); was = s; }
+      assert.deepEqual(cuts, p === 'tech' ? [8, 20] : [32, 44]);
+    }
+  });
+  it('leave the pad only once it burns, and bring the light down to the foot of the stair', () => {
+    assert.equal(sceneAt('tech', 7).burn, 0); assert.equal(sceneAt('tech', 10.9).ship[1], 0); assert.ok(sceneAt('tech', 19.9).ship[1] > 40);
+    assert.ok(lightOn(49) > 50 && lightOn(63.4) < 3 && lightOn(63.4) >= 0); for (let t = 50.5; t < 63; t += 0.5) assert.ok(lightOn(t + 0.5) < lightOn(t)); assert.ok(lightOn(49) < TREADS - 1);
+    for (let k = 1; k < TREADS; k++) assert.ok(treadAt(k)[1] > treadAt(k - 1)[1] && treadAt(k)[0] < treadAt(k - 1)[0]);
+  });
+  it('are watched from where there is most room', () => {
+    const ways = [[0, 1], [1, 0], [0, -1], [-1, 0]]; assert.deepEqual(bestWay(ways, [[9, 1, 0]], (x) => x < 0.5), [0, 1]); assert.deepEqual(bestWay(ways, [[9, 1, 0]], (x) => x < -0.5), [-1, 0]); assert.deepEqual(bestWay(ways, [[9, 1, 0]], () => false), [0, 1]);
+  });
+  it('are made of parts that can be built, and the booster and the gate are still whole', () => {
+    for (const [k, [make, mat]] of Object.entries(PROPS)) { const m = make().build(); assert.ok(m.ib.length > 30 && m.ib.length < 60000 && mat >= 17, k); }
+    const n = (k) => PROPS[k][0]().build().ib.length; assert.equal(meshBuilding('booster').build().ib.length, n('pad') + n('rocket')); assert.ok(meshBuilding('plan_gate').build().ib.length > n('frame'));
+  });
+});
+
 describe('worlds side by side', () => {
   const slot = (v) => execFileSync(process.execPath, ['--input-type=module', '-e', `globalThis.localStorage = ${v}; const S = await import('${new URL('../src/engine/save.js', import.meta.url)}');
     const was = S.SLOT, ok = S.chooseSlot(2); console.log(S.WORLDS.join(), was, ok, S.SLOT);`], { encoding: 'utf8' }).trim();
