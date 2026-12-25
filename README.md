@@ -2,7 +2,7 @@
 
 A first-person procedural survival, base-building, and factory automation game built in **pure WebGPU** (no external 3D engine), inspired by *Valheim*, *Satisfactory*, *The Planet Crafter*, and *Astroneer*.
 
-All game state persists client-side in browser **IndexedDB** with JSON export/import.
+All game state persists client-side in browser **IndexedDB** with JSON export/import. Three worlds are kept side by side; the pause menu switches between them, saving the one you leave.
 
 **Play online:** https://plevyak.com/worx/ (auto-deployed from `main` via GitHub Pages)
 

@@ -1122,6 +1122,16 @@ describe('the shores of the starting islands', () => {
   });
 });
 
+describe('worlds side by side', () => {
+  const slot = (v) => execFileSync(process.execPath, ['--input-type=module', '-e', `globalThis.localStorage = ${v}; const S = await import('${new URL('../src/engine/save.js', import.meta.url)}');
+    const was = S.SLOT, ok = S.chooseSlot(2); console.log(S.WORLDS.join(), was, ok, S.SLOT);`], { encoding: 'utf8' }).trim();
+  it('keeps the world there was in the first place, and changes only when the page loads again', () => {
+    assert.equal(slot('{}'), 'primary,world2,world3 0 true 0'); assert.equal(slot("{ vorxSlot: '1' }"), 'primary,world2,world3 1 true 1');
+    for (const odd of ['7', '-1', 'x', '1.5', '']) assert.match(slot(`{ vorxSlot: '${odd}' }`), / 0 true 0$/, odd);
+  });
+  it('says so when the browser will not remember the choice', () => assert.match(slot('Object.freeze({})'), / 0 false 0$/));
+});
+
 describe('flowers', () => {
   const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
   const chunk = (ci, cj) => {

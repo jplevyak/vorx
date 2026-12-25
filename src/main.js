@@ -116,7 +116,7 @@ import { createDevConsole } from './ui/devconsole.js';
 import { createTouch } from './ui/touch.js';
 import { COMPASS, fmtClock, createMapHud } from './ui/minimap.js';
 import { gammaOf, initBrightness, initFullscreen } from './ui/screen.js';
-import { isHarvested, loadSave, writeSave, backupSave, clearSave, validateSaveData, setHarvestedList, markHarvested, getHarvestedList } from './engine/save.js';
+import { SLOT, chooseSlot, listWorlds, isHarvested, loadSave, writeSave, backupSave, clearSave, validateSaveData, setHarvestedList, markHarvested, getHarvestedList } from './engine/save.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -2028,7 +2028,8 @@ async function boot() {
   }
 
   const doSave = async (toast = false) => {
-    await writeSave({
+    if (dead) return false; // the page is on its way out: a late save would undo a wipe or an import
+    const kept = await writeSave({
       seed: WORLD_SEED, land: LAND, shores: SHORES,
       dayTime,
       pos: [F[CX], F[CY], F[CZ]],
@@ -2042,7 +2043,8 @@ async function boot() {
       weather: weather.export(),
       burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), vision: readVision(vision), pets: pets.export(), horses: horses.export(), loot: loot.export(),
     });
-    if (toast) { player.showLoot('💾 Game Saved', 1.6); hudUI.sync(); }
+    if (toast) { player.showLoot(kept ? '💾 Game Saved' : '⚠️ The game could not be saved', 1.6); hudUI.sync(); }
+    return !!kept;
   };
   const scheduleSave = () => {
     clearTimeout(saveTimer);
@@ -4822,7 +4824,7 @@ async function boot() {
     if (dead) return;
     menu = m;
     body.className = m ? 'm' : document.pointerLockElement ? 'g p' : 'g';
-    if (m) { release(); setTimeout(() => menu && bPlay.focus(), 100); }
+    if (m) { release(); showWorlds(); setTimeout(() => menu && bPlay.focus(), 100); }
     else document.activeElement?.blur?.();
   };
   const capture = () => {
@@ -4853,7 +4855,7 @@ async function boot() {
     else if (document.pointerLockElement) ui(false);
   });
 
-  // Save / Export / Import / New World buttons in Pause Menu
+  // Save / Export / Import / Start Over buttons in Pause Menu
   $('btn-save').onclick = () => doSave(true);
   $('btn-export').onclick = async () => {
     const rec = await writeSave({
@@ -4895,6 +4897,27 @@ async function boot() {
       impFile.value = '';
     }
   };
+  // ---- three worlds side by side: the one you leave is saved first
+  let leaving = false;
+  async function showWorlds() {
+    let all; try { all = await listWorlds(); } catch { $('worlds').hidden = true; return; }
+    $('worlds').innerHTML = all.map((w, i) => {
+      const day = w?.savedAt ? new Date(w.savedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
+      return `<button type="button" data-world="${i}" class="${i === SLOT ? 'on' : ''}"><b>World ${i + 1}</b><small>${i === SLOT ? 'Playing now' : w ? `${day ? `Played ${day}` : 'Saved'}${w.buildings ? ` · ${w.buildings} built` : ''}` : 'Empty: start new'}</small></button>`;
+    }).join('');
+  }
+  async function goToWorld(n) {
+    if (leaving || n === SLOT || dead) return;
+    leaving = true;
+    try {
+      const to = (await listWorlds())[n]; if (!(await doSave())) throw new Error('not saved');
+      if (!chooseSlot(n)) throw new Error('not kept');
+      dead = true; if (to?.seed) beginWorld(to.seed, to.shores); else beginWorld();
+      location.reload();
+    } catch (err) { console.error('[worx] cannot change worlds:', err); leaving = false; const say = $('worlds').querySelector(`[data-world="${n}"] small`); if (say) say.textContent = 'Could not save this world, so you are still in it'; }
+  }
+  $('worlds').onclick = (e) => { const b = e.target.closest('[data-world]'); if (b) goToWorld(+b.dataset.world); };
+  showWorlds();
   let resetConfirmT = 0;
   const resetBtn = $('btn-reset');
   const resetBtnLabel = resetBtn.textContent;
@@ -4902,7 +4925,7 @@ async function boot() {
     const now = performance.now();
     if (now > resetConfirmT) {
       resetConfirmT = now + 4000;
-      resetBtn.textContent = '⚠️ Click Again to Wipe Save';
+      resetBtn.textContent = `⚠️ Again to Wipe World ${SLOT + 1}`;
       setTimeout(() => {
         if (performance.now() >= resetConfirmT) resetBtn.textContent = resetBtnLabel;
       }, 4100);
@@ -6277,12 +6300,12 @@ async function boot() {
   // ---------------------------------------------------------------- load IndexedDB save & initial world build
   await say('Loading saved world…', 0.16, 400);
   let saved = await loadSave();
-  if (saved && saved.land === LAND && saved.seed === WORLD_SEED && (saved.shores ? 1 : 0) !== SHORES) { // the browser has forgotten which shores this world has: it keeps the ones it was built on
-    beginWorld(saved.seed, saved.shores ? 1 : 0); let kept = false; try { kept = localStorage.vorxShores === String(saved.shores ? 1 : 0); } catch {}
+  if (saved && saved.land === LAND && saved.seed && (saved.seed !== WORLD_SEED || (saved.shores ? 1 : 0) !== SHORES)) { // the browser has forgotten which world this is: what was saved knows
+    beginWorld(saved.seed, saved.shores ? 1 : 0); let kept = false; try { kept = localStorage.vorxShores === String(saved.shores ? 1 : 0) && +localStorage.vorxSeed === saved.seed >>> 0; } catch {}
     if (kept) { dead = true; location.reload(); return; }
   }
   if (saved && (saved.land !== LAND || saved.seed !== WORLD_SEED)) { // made on other land: what it says of places means nothing here
-    if (saved.land !== LAND) { await backupSave(`before:${LAND}`); player.showLoot('🗺 The world has been remade, and old saves no longer fit it. This is a new game', 9); }
+    if (saved.land !== LAND) { await backupSave(`before:${LAND}${SLOT ? `:${SLOT}` : ''}`); player.showLoot('🗺 The world has been remade, and old saves no longer fit it. This is a new game', 9); }
     setHarvestedList([]); saved = null;
   }
   await say('Sculpting starting coast…', 0.20, 800);

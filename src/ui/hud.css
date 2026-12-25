@@ -73,6 +73,7 @@ p { margin: 0; }
 #q, #v, #mu, #br, #k, #h, #fs, #fb, #sb { padding: .9em 1.4em; border-radius: .7em; background: #03131cc0; border: 1px solid #7ff3ff26; }
 #q, #fs, #fb, #sb { display: flex; align-items: center; gap: .4em; padding: .4em; }
 #q span, #fs span, #fb span, #sb span { flex: 1; color: #7ff3ff; }
+#fb span, #sb span { flex: 2; }
 #q button, #fs button, #fb button, #sb button { flex: 1.2; padding: .65em 0; background: none; box-shadow: none; color: #e8fbff; }
 #q button:hover, #fs button:hover, #fb button:hover, #sb button:hover { background: #7ff3ff2a; }
 #q .on, #fs .on, #fb .on, #sb .on { background: linear-gradient(#9ff6ff, #19c3d6); box-shadow: inset 0 -.2em #0003; color: #03222d; pointer-events: none; }
@@ -92,10 +93,11 @@ p { margin: 0; }
   box-shadow: inset 0 -.15em #0004; color: #03222d; text-align: center;
 }
 #h { display: none; }
+@media (max-height: 48em), (pointer: coarse) { #m .subtitle { display: none; } }
 @media (pointer: coarse), (max-height: 30em) { #k { display: none; } }
 @media (pointer: coarse) { #h { display: block; } }
 @media (min-aspect-ratio: 5/4), (orientation: portrait) and (pointer: coarse) { /* (a phone held upright is drawn on its side) wider than high: the settings two by two, or they would not all fit */
-  #a { width: 46em; } #g { grid-template-columns: 1fr 1fr; gap: min(.8em, 2vmin); } #d, #save-bar, #k, #h { grid-column: 1 / -1; }
+  #a { width: 46em; } #g { grid-template-columns: 1fr 1fr; gap: min(.8em, 2vmin); } #d, #worlds, #save-bar, #k, #h { grid-column: 1 / -1; }
 }
 
 /* Corner menu button (when mouse unlocked) */
@@ -405,6 +407,16 @@ p { margin: 0; }
 }
 .cr-btn:disabled { opacity: .35; cursor: not-allowed; filter: grayscale(.6); }
 
+/* The three worlds, in the pause menu */
+#worlds { display: grid; grid-template-columns: repeat(3, 1fr); gap: .45em; }
+#worlds button {
+  display: grid; gap: .3em; padding: .55em .4em !important; font-size: .78em !important; background: #0b2b3d !important;
+  color: #e8fbff !important; box-shadow: none !important; border: 1px solid #7ff3ff30 !important;
+}
+#worlds button:hover { background: #14445e !important; }
+#worlds button.on { border-color: #7ff3ff !important; background: #0f4a5c !important; cursor: default; }
+#worlds small { font-size: .85em; font-weight: 600; opacity: .75; text-transform: none; letter-spacing: 0; }
+
 /* Save controls bar in Pause Menu */
 #save-bar {
   display: grid; grid-template-columns: repeat(4, 1fr); gap: .45em;
@@ -414,6 +426,7 @@ p { margin: 0; }
   padding: .55em .4em !important; font-size: .72em !important; background: #0b2b3d !important;
   color: #e8fbff !important; box-shadow: none !important; border: 1px solid #7ff3ff30 !important;
 }
+#save-bar button[hidden] { display: none; }
 #save-bar button:hover { background: #14445e !important; }
 #save-bar button#btn-reset { color: #fca5a5 !important; border-color: #f8717144 !important; }
 
@@ -541,7 +554,7 @@ p { margin: 0; }
 #dev-quick, #dev-run, #dev-close { display: none; }
 .touch #dev-console { top: 8px; bottom: auto; left: 8px; box-sizing: border-box; width: min(640px, calc(100% - 16px)); }
 @media (pointer: coarse) { /* the menu is made to fit, not to scroll: Chrome on a phone cuts a scrolling box off wrongly when the page is drawn on its side */
-  #m { font-size: min(1em, 3.05vmin); gap: .9em; padding: .5em; } #m h1 { font-size: 2.6em; } #m .subtitle { margin-top: -.5em; }
+  #m { font-size: min(1em, 3.05vmin); gap: .9em; padding: .5em; } #m h1 { font-size: 2.6em; }
   #save-bar { grid-template-columns: repeat(5, 1fr); }
 }
 .touch #dev-log { max-height: 84px; }

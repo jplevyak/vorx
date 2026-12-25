@@ -1,10 +1,17 @@
 // ============================================================================
 // client-side browser persistence via IndexedDB (with JSON export/import)
 // ============================================================================
+import { keep } from './quality.js';
+
 const DB_NAME = 'vorx-db'; // the game's first name. This and the vorx… keys of localStorage stay: another name would lose every saved world and setting
 const DB_VER = 1;
 const STORE = 'saves';
-const KEY = 'primary';
+// Three worlds are kept side by side. The first is where the only one used to be
+export const WORLDS = ['primary', 'world2', 'world3'];
+const readSlot = () => { try { const n = +localStorage.vorxSlot; return WORLDS[n] ? n : 0; } catch { return 0; } };
+export const SLOT = readSlot(); // the one being played: 0, 1 or 2. Fixed until the page loads again, so nothing is ever saved over another
+export function chooseSlot(n) { keep('vorxSlot', n); return readSlot() === n; }
+const KEY = WORLDS[SLOT];
 const BACKUP_KEY = 'backup';
 
 // land: the lie of the land now (LAND in rings.js); a save made on any other does not fit it
@@ -106,7 +113,7 @@ export async function writeSave(payload) {
       const tx = db.transaction(STORE, 'readwrite');
       tx.objectStore(STORE).put(record, KEY);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onerror = tx.onabort = () => reject(tx.error); // no room left ends in an abort
     });
     return record;
   } catch (e) {
@@ -131,6 +138,16 @@ export async function backupSave(key = BACKUP_KEY) {
   } catch (e) {
     console.warn('[worx] IndexedDB backup failed:', e);
   }
+}
+
+// what is in each place: null, or { savedAt, buildings, seed, shores, land }
+export async function listWorlds() {
+  const db = await openDB();
+  return Promise.all(WORLDS.map((key) => new Promise((resolve, reject) => {
+    const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(key);
+    req.onsuccess = () => { const s = req.result; resolve(s ? { savedAt: s.savedAt || 0, buildings: s.buildings?.length || 0, seed: s.seed, shores: s.shores ? 1 : 0, land: s.land } : null); };
+    req.onerror = () => reject(req.error);
+  })));
 }
 
 export async function clearSave() {
