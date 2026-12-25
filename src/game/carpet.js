@@ -8,11 +8,12 @@ import { abs, clamp, cos, hypot, max, min, PI, sin, TAU } from '../engine/math.j
 export const CARPET = { glide: 7, run: 14, back: 3, drift: 1.8, pull: 5.5, sink: 3, lasts: 80, idle: 0.3, climb: 6, high: 40, low: 0.3, soaks: 5, dries: 12, wet: 0.5, eye: 1.25, half: 0.8 };
 const wrap = (a) => (((a + PI) % TAU) + TAU) % TAU - PI, toward = (v, to, by) => v + clamp(to - v, -by, by);
 
-export const mountCarpet = (b) => ({ kind: 'carpet', b, name: 'Flying Carpet', x: b.x, y: b.y, z: b.z, yaw: wrap(b.rot + PI), speed: 0, vy: 0, air: false, over: 0, nose: 0, lean: 0, soak: 0, daze: 0, down: false });
+export const mountCarpet = (b) => ({ kind: 'carpet', b, name: 'Flying Carpet', x: b.x, y: b.y, z: b.z, yaw: wrap(b.rot + PI), speed: 0, vy: 0, air: false, over: 0, nose: 0, lean: 0, soak: 0, daze: 0, snag: 0, down: false });
 export const dewOf = (b) => clamp(Number(b.dew) || 0, 0, 1);
 export const grounded = (m) => m.soak >= CARPET.wet;
-// struck: it drops, and loses its way for a moment. hurt: health lost
-export const buffet = (m, hurt) => { m.daze = min(1.2, 0.5 + hurt * 0.02); m.vy = max(-9, min(m.vy, 0) - 2 - hurt * 0.1); m.speed *= 0.6; };
+// struck: it drops, and loses its way for a moment; but within reach of the ground (SNAG.over, m) it is only dragged at, and climbs at a share of its pace (SNAG.climb) for a while (SNAG.lasts, s), so that a pack cannot hold it down. hurt: health lost
+export const SNAG = { over: 3.5, climb: 0.4, lasts: 1.2 };
+export const buffet = (m, hurt) => { if (m.over < SNAG.over) { m.snag = SNAG.lasts; m.speed *= 0.8; return; } m.daze = min(1.2, 0.5 + hurt * 0.02); m.vy = max(-9, min(m.vy, 0) - 2 - hurt * 0.1); m.speed *= 0.6; };
 
 // e: under(x, y, z): what is beneath, ground, roof or water, or null; bar(x, y, z): solid there; ready(x, z): the land there is loaded and may be entered; rain: 0..1
 // fwd, turn, look, tilt: how far up you look, rad; gallop, rise: 1 up, -1 down, 0; more(): another drop of dew from your pack, as a share of one, or 0
@@ -29,6 +30,7 @@ export function carpetStep(m, dt, e) {
   const sx = sin(m.yaw), sz = cos(m.yaw), at = (d) => e.under(m.x + sx * d, m.y, m.z + sz * d) ?? -1e9, here = at(0); let floor = here; for (const d of [2, 4.5, 8]) if (m.speed > 1 && d < 1.5 + m.speed * 0.7) floor = max(floor, min(at(d), m.y + 12)); // a cliff ahead: it starts up in time
   let vy = 0; if (!lit) vy = -CARPET.sink; else if (m.down) vy = -CARPET.climb * 0.7; else { vy = clamp((e.rise || 0) * CARPET.climb * 0.8 + (abs(steep) > 0.12 ? sin(steep) * max(3, m.speed) * 1.1 : 0), -CARPET.climb, CARPET.climb); }
   if (m.daze > 0) { m.daze -= dt; vy = min(vy, -4); }
+  if (m.snag > 0) { m.snag -= dt; if (vy > 0) vy *= SNAG.climb; }
   if (vy > 0) vy *= clamp((here + CARPET.high - m.y) / 4, 0, 1); else if (vy < 0 && m.y > here + CARPET.high + 1) vy = min(vy, -1);
   const low = floor + CARPET.low + (lit && m.speed > 2 ? 0.5 : 0); if (lit && m.y < low) vy = max(vy, min(CARPET.climb * 1.6, (low - m.y) * 5));
   m.vy += (vy - m.vy) * (1 - Math.exp(-dt * 5));

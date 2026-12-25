@@ -2300,7 +2300,7 @@ describe('the flying carpet', () => {
     assert.ok(fly(M, 14, { fwd: 1, gallop: true, ready: (x, z) => z < 50 })[0].z < 50); assert.ok(fly(M, 14, { fwd: 1, gallop: true, bar: (x, y, z) => z > 50 && z < 51 })[0].z < 50);
   });
   it('comes down when told, and drops when you are struck', async () => {
-    const M = await load(); const [m] = fly(M, 4, { rise: 1 }); M.buffet(m, 20); const { y } = m; fly(M, 0.3, {}, m); assert.ok(m.y < y - 0.5); m.down = true; const [, landed] = fly(M, 12, {}, m); assert.ok(landed && !m.down); const [n] = fly(M, 4, { rise: 1 }); M.parkCarpet(n, () => 5); assert.ok(Math.abs(n.b.y - 5.3) < 1e-9);
+    const M = await load(); const [m] = fly(M, 4, { rise: 1 }); const rise = (bitten) => { const [q] = fly(M, 0.2, {}); for (let i = 0; i < 6; i++) { if (bitten && !M.outOfReach(q.y, 5)) M.buffet(q, 12); fly(M, 0.5, { rise: 1 }, q); } return q.over; }; assert.ok(rise(true) > 3.5 && rise(true) < rise(false) * 0.7, `a pack cannot hold it down ${rise(true)} ${rise(false)}`); M.buffet(m, 20); const { y } = m; fly(M, 0.3, {}, m); assert.ok(m.y < y - 0.5); m.down = true; const [, landed] = fly(M, 12, {}, m); assert.ok(landed && !m.down); const [n] = fly(M, 4, { rise: 1 }); M.parkCarpet(n, () => 5); assert.ok(Math.abs(n.b.y - 5.3) < 1e-9);
   });
   it('is above the reach of what stands below, and harder to notice', async () => {
     const M = await load(); assert.ok(!M.outOfReach(6, 5) && M.outOfReach(12, 5, 1.5) && !M.outOfReach(4, 5)); assert.equal(M.farFrom(10, 5, 5), 10); assert.ok(M.farFrom(10, 35, 5) > 28);
