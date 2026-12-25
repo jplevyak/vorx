@@ -94,7 +94,7 @@ import { PACK, createPacks } from './game/packs.js';
 import { FAIR, NEAR as BRAWL, apart, maul, quarrel, spoils, yourShare } from './game/rivals.js';
 import { HORSE, SORTS, sortOf, MAX_HORSES, TREATS, createHorses, getDown, mountUp, paces, rideStep } from './game/horse.js';
 import { HOVER, charge, fill, hoverStep, mountHover, parkHover, steadiness } from './game/hovercar.js';
-import { CARPET, buffet, carpetStep, dewOf, grounded, mountCarpet, parkCarpet } from './game/carpet.js';
+import { CARPET, buffet, carpetStep, dewOf, grounded, mountCarpet, parkCarpet, outOfReach } from './game/carpet.js';
 import { STRIDER, bodyAt, joints, level, mountStrider, newLegs, packLegs, parkStrider, striderStep, turnOf, walkLegs } from './game/strider.js';
 import { BIKE, COALS, bikeStep, crashHurt, landHurt, loudness, lumps, mountBike, parkBike, ramHurt } from './game/motorbike.js';
 import { FOOD, MAX_PETS, TAME, canTame, createPets, hunting, posePet, quarry, turnOn, fairGame } from './game/pets.js';
@@ -996,6 +996,7 @@ async function boot() {
     mountUp(h); mount = h; horseHp = player.state.health; F[YAW] = PI - h.yaw; F[VX] = F[VY] = F[VZ] = 0; aimTarget = null; hudUI.setTarget(null); playSfx('snort', 0.7);
     player.setStatus(mob ? `Riding ${h.name} · push the stick right up to gallop` : `Riding ${h.name} · it goes where you look`, 2.4);
   }
+  const LINE = 0.9; let lineT = 0; // while you guard, strike or shoot, and for so long after, s: what you ride keeps its line, and you may look aside
   let steedT = 0, steedOn = ''; // what is under its feet
   let horseHp = 0, horseSaid = -1e9; // your health a moment ago, for what your horse takes of a blow; when what you ride last said why it will not go on
   // down beside it, on whichever side there is room
@@ -5251,8 +5252,9 @@ async function boot() {
 
       const wantFast = !!ks;
       guard.step(dt, !!kg && !menu && !invOpen && !machOpen && !devOpen && !dead && !sailingRaft && !drivingTank && player.getSelectedDef()?.kind !== 'build', player.state.actionCooldown <= 0 && !dodge.on && !glassUp);
+      lineT = kg || player.state.actionCooldown > 0 ? LINE : max(0, lineT - dt); const heading = lineT > 0 && mount ? mount.yaw : PI - yaw;
       if (guard.up) player.state.staminaDelay = max(player.state.staminaDelay, 0.15); body.classList.toggle('guard', guard.up);
-      const fast = wantFast && !guard.up && player.canSprint();
+      const fast = wantFast && (!!mount || (!guard.up && player.canSprint())); // what you ride has a breath of its own
       const mf = kf - kb;
       const mr = kr - kl;
       const moving = abs(mf) > 0.01 || abs(mr) > 0.01;
@@ -5354,18 +5356,18 @@ async function boot() {
         F[WALK] = 1; F[GND] = sailingRaft.y + boat.deck;
         if (swamp > 14) { swamp = 0; sailingRaft = null; raftSpeed = 0; F[WALK] = 0; playSfx('splash'); player.showLoot('🌊 A wave tips you out of your canoe', 3); }
       } else if (mount?.kind === 'carpet') {
-        const m = mount; yaw += frameCarpet(dt, { fwd: kf - kb, turn: kr - kl, look: PI - yaw, tilt: pitch, gallop: fast, rise: (kj ? 1 : 0) - (ksink ? 1 : 0) });
+        const m = mount; yaw += frameCarpet(dt, { fwd: kf - kb, turn: kr - kl, look: heading, tilt: lineT > 0 ? 0 : pitch, gallop: fast, rise: (kj ? 1 : 0) - (ksink ? 1 : 0) });
         if (mount) { x = m.x; y = m.y + CARPET.eye + 0.035 * sin(F[TIME] * 1.9) * min(1, m.over); z = m.z; vx = sin(m.yaw) * m.speed; vz = cos(m.yaw) * m.speed; vy = m.vy; F[WALK] = 1; F[GND] = m.y; wadeWas = 0; } else { x = F[CX]; y = F[CY]; z = F[CZ]; vx = vy = vz = 0; }
       } else if (mount?.kind === 'strider') {
-        const m = mount, tip = m.nose; yaw += frameStrider(dt, { fwd: kf - kb, turn: kr - kl, look: PI - yaw, gallop: fast }); const s = legsOf(m.b), up = qRot(turnOf(m.b), 0, 1, 0), h = s.rise + STRIDER.eye + 0.02 * sin(s.phase * TAU * 2) * min(1, abs(m.speed) / 5), k = m.speed; pitch = clamp(pitch + (m.nose - tip) * 0.85, -1.5, 1.5); // you are tipped back with the throne
+        const m = mount, tip = m.nose; yaw += frameStrider(dt, { fwd: kf - kb, turn: kr - kl, look: heading, gallop: fast }); const s = legsOf(m.b), up = qRot(turnOf(m.b), 0, 1, 0), h = s.rise + STRIDER.eye + 0.02 * sin(s.phase * TAU * 2) * min(1, abs(m.speed) / 5), k = m.speed; pitch = clamp(pitch + (m.nose - tip) * 0.85, -1.5, 1.5); // you are tipped back with the throne
         x = m.x + up[0] * h; y = m.y + up[1] * h; z = m.z + up[2] * h; vx = sin(m.yaw) * k; vz = cos(m.yaw) * k; vy = 0; F[WALK] = 1; F[GND] = m.y; wadeWas = 0;
       } else if (mount?.b) {
-        const m = mount, H = m.kind === 'hover'; yaw += (H ? frameHover : frameBike)(dt, { fwd: kf - kb, turn: kr - kl, look: PI - yaw, gallop: fast });
+        const m = mount, H = m.kind === 'hover'; yaw += (H ? frameHover : frameBike)(dt, { fwd: kf - kb, turn: kr - kl, look: heading, gallop: fast });
         x = m.x; y = m.y + (H ? HOVER.eye + HOVER.lift * m.lift + 0.02 * sin(F[TIME] * 2.1) * m.lift : BIKE.eye); z = m.z; vx = sin(m.way ?? m.yaw) * m.speed; vz = cos(m.way ?? m.yaw) * m.speed; vy = 0; F[WALK] = 1; F[GND] = m.y; wadeWas = 0;
       } else if (mount) {
         const h = mount, out = { turned: 0 }, n = ceil(max(1, abs(h.speed) * dt / 0.3)), lost = horseHp - player.state.health, S = sortOf(h); horseHp = player.state.health; if ((steedT -= dt) <= 0) { steedT = 0.25; steedOn = underfoot(); }
         const seat = S.steep ? { ...saddle, cliff: (x, z, nx, nz, y) => saddle.cliff(x, z, nx, nz, y, S.steep) } : saddle;
-        for (let i = 0; i < n; i++) { const o = rideStep(h, dt / n, { ...seat, ground: steedOn, fwd: kf - kb, turn: kr - kl, look: PI - yaw, gallop: fast, jump: !!kj, pace: dev.speed }); yaw += o.turned; if (o.stopped) out.stopped = o.stopped; if (o.landed) out.landed = o.landed; }
+        for (let i = 0; i < n; i++) { const o = rideStep(h, dt / n, { ...seat, ground: steedOn, fwd: kf - kb, turn: kr - kl, look: heading, gallop: fast, jump: !!kj, pace: dev.speed }); yaw += o.turned; if (o.stopped) out.stopped = o.stopped; if (o.landed) out.landed = o.landed; }
         x = h.x; if (S.hooks) runDown(h, dt, S.hooks); y = h.y + S.eye * h.size + (h.air ? 0 : 0.035 * sin(h.phase * TAU * (abs(h.speed) > 9 ? 1 : 2)) * min(1, abs(h.speed) / 6)); z = h.z; vx = sin(h.yaw) * h.speed; vz = cos(h.yaw) * h.speed; vy = 0; F[WALK] = 1; F[GND] = h.y; wadeWas = 0;
         if (out.stopped && (kf || kb) && performance.now() - horseSaid > 2500) { const why = cityAt(h.x + sin(h.yaw) * 2, h.z + cos(h.yaw) * 2, 1) ? 'It will not go in there' : BALK[out.stopped]; if (why) { horseSaid = performance.now(); player.setStatus(`${S.icon} ${why}`, 1.6); playSfx('snort', 0.8); } }
         if (out.landed > 3) playSfx('land', 0.8); const jar = max(0, (out.landed || 0) - 11) * 9;
@@ -5891,7 +5893,7 @@ async function boot() {
             const nx = ai.x + cos(ai.yaw) * 8.6 * dt;
             const nz = ai.z + sin(ai.yaw) * 8.6 * dt;
             if (landH(nx, nz) > -0.35) [ai.x, ai.z] = stopAt(buildings, ai.x, ai.y, ai.z, nx, nz, 0.45);
-            if (!ai.didHit && ai.lungeT >= 0.35 && keen && hypot(qx - ai.x, qz - ai.z) < 2.8 && !between(buildings, ai.x, ai.y + 0.8, ai.z, qx, prey ? prey.y + 0.6 : F[CY] - 0.3, qz)) {
+            if (!ai.didHit && ai.lungeT >= 0.35 && keen && hypot(qx - ai.x, qz - ai.z) < 2.8 && (prey || !outOfReach(F[CY] - EYE, ai.y)) && !between(buildings, ai.x, ai.y + 0.8, ai.z, qx, prey ? prey.y + 0.6 : F[CY] - 0.3, qz)) {
               ai.didHit = true;
               const dmg = breed?.swipe || breed?.dmg || 12; f.landed = true;
               if (prey) foeHurt(prey, dmg, f.asFoe, FAUNA[f.kind].atk); else if (struckYou(dmg, (n) => `${f.name} lunged! (-${n} HP)`, FAUNA[f.kind].atk, ai, f)) playSfx('hurt'); else { ai.state = 'recover'; ai.timer = 2; } // turned aside

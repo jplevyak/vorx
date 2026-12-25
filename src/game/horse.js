@@ -16,9 +16,9 @@ export const COATS = ['Bay', 'Chestnut', 'Black', 'Grey', 'Palomino', 'Pinto', '
 // steep: the rise over run it goes up where others balk; thirst: how fast you grow thirsty on it; shy: how early it runs, beside a horse; head: how high that is; leap, step: m/s and m; full: seconds of riding a full belly lasts
 const FULL = 1500, LEAP = 6;
 export const SORTS = {
-  horse: { ...HORSE, name: 'Horse', icon: '🐴', coats: COATS, voice: 'neigh', soft: { step_sand: 0.85, step_snow: 0.72 }, hooks: 0, steep: 0, thirst: 1, shy: 1, head: 1.75, leap: LEAP, step: 0.75, full: FULL, say: 'It lives on open plains everywhere' },
+  horse: { ...HORSE, name: 'Horse', icon: '🐴', coats: COATS, voice: 'neigh', soft: { step_sand: 0.85, step_snow: 0.72 }, hooks: 0.3, steep: 0, thirst: 1, shy: 1, head: 1.75, leap: LEAP, step: 0.75, full: FULL, say: 'It lives on open plains everywhere' },
   elk: { walk: 1.7, trot: 6, run: 11.5, hp: 230, wind: 60, need: 4, ford: 1.7, eye: 2.5, r: 0.66, mid: 1.25, most: HORSE.most, drops: { raw_meat: 7, hide: 5, bone: 4, sinew: 3, antler: 2 }, name: 'Great Elk', icon: '🦌', coats: ['Tawny', 'Dark', 'Silver'], voice: 'bugle', soft: { step_sand: 0.8 }, hooks: 0.7, steep: 2.4, thirst: 1, shy: 1.25, head: 1.9, leap: 7.4, step: 1, full: FULL },
-  camel: { walk: 1.5, trot: 5.6, run: 9.5, hp: 250, wind: 170, need: 3, ford: 1.7, eye: 3.02, r: 0.7, mid: 1.5, most: HORSE.most, drops: { raw_meat: 6, hide: 6, bone: 4, sinew: 2 }, name: 'Camel', icon: '🐪', coats: ['Sandy', 'Brown', 'White'], voice: 'groan', soft: { step_snow: 0.6 }, hooks: 0, steep: 0, thirst: 0.35, shy: 0.8, head: 2.15, leap: 4.2, step: 0.8, full: FULL * 5 },
+  camel: { walk: 1.5, trot: 5.6, run: 9.5, hp: 250, wind: 170, need: 3, ford: 1.7, eye: 3.02, r: 0.7, mid: 1.5, most: HORSE.most, drops: { raw_meat: 6, hide: 6, bone: 4, sinew: 2 }, name: 'Camel', icon: '🐪', coats: ['Sandy', 'Brown', 'White'], voice: 'groan', soft: { step_snow: 0.6 }, hooks: 0.35, steep: 0, thirst: 0.35, shy: 0.8, head: 2.15, leap: 4.2, step: 0.8, full: FULL * 5 },
 };
 export const sortOf = (h) => SORTS[h.sort] || SORTS.horse;
 // which coats are met with in a land, as places in COATS
