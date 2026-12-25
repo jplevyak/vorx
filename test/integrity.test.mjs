@@ -43,7 +43,9 @@ import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, st
 import { FARZ, W_DENS, W_POST, W_RAYS } from '../src/shaders/wgsl.js';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { LORE_ENTRIES, PAGES, SIGNERS, askFor, cutBy, loreIn, nextPage, pickLoreForLocation } from '../src/game/lore.js';
+import { LORE_ENTRIES, PAGES, MASTERS_SAY, SIGNERS, askFor, cutBy, lineOf, loreIn, nextPage, pickLoreForLocation } from '../src/game/lore.js';
+import { stepKeeper } from '../src/game/conquest.js';
+import { cityOf } from '../src/world/cities.js';
 import { coatResist } from '../src/game/coats.js';
 import { lightAt } from '../src/world/sunlight.js';
 import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
@@ -1155,6 +1157,15 @@ describe('the four who signed', () => {
     const got = read('north', [2, 2, 2, 2, 2, 2]); assert.equal(new Set(got).size, 6);
     assert.equal(loreIn('wz_ne', 2, []).id, 'wz_ne');
     for (let h = 0; h < 1; h += 0.05) for (const ring of [1, 2, 3]) assert.ok(!pickLoreForLocation({ dominant: 'south', ring }, h).page);
+  });
+});
+
+describe('the masters of the capitals', () => {
+  it('speak six times each: on seeing you, as they shield themselves and as that is broken, twice, and as they fall', () => {
+    for (const [civ, M] of Object.entries(MASTERS_SAY)) { assert.equal(M.says.length, 6); assert.ok(cityOf(civ).wards.some((w) => w.guard.some((g) => g.id === M.id)), civ); }
+    const m = { hp: 1000, maxHp: 1000 }, heard = [], look = (k = 3) => { for (let i = 0; i < k; i++) { const l = lineOf(m); if (l >= 0) heard.push(l); stepKeeper(m, 0.1, m.lit || 0); } };
+    look(); assert.deepEqual(heard, []); m.aggro = true; look(); m.hp = 600; look(); assert.deepEqual(heard, [0, 1]); m.lit = 4; look(); m.lit = 0; m.hp = 300; look(); m.lit = 4; look(); assert.deepEqual(heard, [0, 1, 2, 3, 4]); look(9); assert.equal(heard.length, 5);
+    assert.equal(lineOf({ hp: 900, maxHp: 1000 }), 0, 'struck unseen');
   });
 });
 

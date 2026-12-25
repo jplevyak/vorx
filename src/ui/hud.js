@@ -1645,7 +1645,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
     if (label !== lastStatus) {
       lastStatus = label;
       statusEl.textContent = label;
-      statusEl.classList.toggle('long', label.length > 90);
+      statusEl.classList.toggle('long', label.length > (mob ? 50 : 90));
     }
     syncModeBar();
 
@@ -2455,5 +2455,13 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   }
 
   sync();
-  return { sync, syncInventory, setInventoryOpen, setInvTab, setTarget, syncBuild, syncPower, syncResonance, syncActionHint, setMachineOpen, syncMachine, selectModeSlot, cycleModePage };
+  // a line of a capital's master. Each stands at least long enough to be read before the next takes its place
+  const saysEl = document.getElementById('boss-says'), toSay = []; let saysT = 0;
+  function speak(who, line, secs = 5.5) { toSay.push([who, line, secs]); if (!saysT) sayNext(); }
+  function sayNext() {
+    const q = toSay.shift(); saysT = 0; if (!q) { saysEl.classList.remove('show'); return; }
+    saysEl.firstElementChild.textContent = q[0]; saysEl.lastElementChild.innerHTML = `“${q[1]}”`; saysEl.classList.add('show');
+    const from = performance.now(), wait = () => { const t = performance.now() - from; if (t > q[2] * 1000 || (toSay.length && t > 2400)) sayNext(); else saysT = setTimeout(wait, 150); }; saysT = setTimeout(wait, 150);
+  }
+  return { speak, sync, syncInventory, setInventoryOpen, setInvTab, setTarget, syncBuild, syncPower, syncResonance, syncActionHint, setMachineOpen, syncMachine, selectModeSlot, cycleModePage };
 }

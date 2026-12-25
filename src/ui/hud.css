@@ -354,6 +354,15 @@ p { margin: 0; }
   font-size: 13px; font-weight: 800; letter-spacing: .04em; color: #e8fbff;
   box-shadow: 0 4px 18px #0009; pointer-events: none; opacity: 0; transition: opacity .2s, transform .2s; z-index: 9;
 }
+/* What the master of a capital says in a fight: apart from the status line, so that no blow wipes it away */
+#boss-says {
+  position: absolute; left: 50%; top: 21%; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: min(620px, 50vw);
+  padding: 8px 16px; border-radius: 8px; background: #160a12d9; border: 1px solid #fca5a555; color: #fff; text-align: center;
+  font: 600 17px/1.4 Georgia, 'Times New Roman', serif; opacity: 0; transition: opacity .35s; pointer-events: none; z-index: 7;
+}
+#boss-says b { display: block; font: 800 10px/1.6 system-ui, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #fca5a5; }
+.g #boss-says.show { opacity: 1; }
+.touch #boss-says { font-size: 15px; padding: 5px 12px; }
 #loot-toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* Inventory & Crafting Modal (Tab / I) */

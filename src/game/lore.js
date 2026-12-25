@@ -215,3 +215,17 @@ const ASK = {
 export function askFor(civ, cost, tools, nameOf) {
   return Object.keys(cost).filter((k) => MADE_WITH[k] && tools[MADE_WITH[k]].civ !== civ).map((item) => { const tool = MADE_WITH[item], to = tools[tool].civ; return { item, tool, civ: to, says: ASK[civ][to](nameOf(item)) }; });
 }
+
+// what the masters of the four capitals say: on seeing you (or being struck), as they shield themselves, as that is broken, both again, and as they fall. id: which of the garrison that is (cities.js)
+export const MASTERS_SAY = {
+  north: { id: 'marshal', who: 'The Marshal', says: ['You are not on the shift list.', 'Nobody leaves until I say so.', 'That valve. <em>He</em> fitted that valve.', 'Six-inch plate. He swore to me it had no weakness.', 'He swore it sitting down. He was smiling.', 'Every night, that knocking. Three, and a pause. Is he still…'] },
+  south: { id: 'heliarch', who: 'The Heliarch', says: ['Sit. Begin. It has been so quiet.', 'And then?', 'No. That is not how it goes.', 'And then? And <em>then?</em>', 'She would have stopped there. She would have left me the morning.', 'Oh. So that is how it ends.'] },
+  west: { id: 'keeper', who: 'The Gatekeeper', says: ['Nim? No. Put out that light, whoever you are.', 'Dark. Quickly. It sees by the lamps.', 'You do not know what you are letting in.', 'Seven doors. I held the lamp for her myself.', '<em>Good morning, Nim.</em> No. That was not me. That was not me.', 'Is it morning? Then tell her I have found my spectacles.'] },
+  east: { id: 'elder', who: 'The Hollow Elder', says: ['We were told someone would come back. You are not her.', 'Drink. There was enough for four.', 'That was hers. We were keeping it warm.', 'She went up. We came in. The door was open on this side.', 'Somebody pounds a bowl at night. We do not know why it hurts.', 'Oh, that is lighter. Tell Yu it was very good soup.'] },
+};
+// the line a master (m) has come to, 0 to 4, or -1. Asked every frame; it remembers on m what has been said
+export function lineOf(m) {
+  if (!m.met) { if (!m.aggro && !(m.hp < m.maxHp)) return -1; m.met = true; return 0; }
+  const was = !!m.wasShut; m.wasShut = !!m.locked;
+  return was === m.wasShut ? -1 : m.locked ? m.locks * 2 - 1 : m.locks * 2;
+}

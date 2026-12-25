@@ -116,7 +116,7 @@ import { createDevConsole } from './ui/devconsole.js';
 import { createTouch } from './ui/touch.js';
 import { COMPASS, fmtClock, createMapHud } from './ui/minimap.js';
 import { gammaOf, initBrightness, initFullscreen } from './ui/screen.js';
-import { LORE_ENTRIES, SIGNERS, askFor, cutBy, loreIn, loreTitle, nextPage } from './game/lore.js';
+import { LORE_ENTRIES, MASTERS_SAY, SIGNERS, lineOf, askFor, cutBy, loreIn, loreTitle, nextPage } from './game/lore.js';
 import { SLOT, chooseSlot, listWorlds, isHarvested, loadSave, writeSave, backupSave, clearSave, validateSaveData, setHarvestedList, markHarvested, getHarvestedList } from './engine/save.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1245,14 +1245,15 @@ async function boot() {
       player.showLoot(`♜ ${c.name}, ${c.title}, on your map`, 4.5);
     }
     const w = warOf(c), fell = standGuard(c, w, posts, x, z, (g, ward) => { const m = spawnDynMob(g.mob, c.x + g.u, c.z + g.v, 3, `${c.id}:${g.id}`, g.stars); if (m) { if (ward.up) { m.base = c.y + ward.up; m.y = m.base + m.hoverY; } if (g.name) m.name = g.name; if (g.still) { m.still = true; m.yaw = 0; } } return m; }, F[TIME], F[CY] - EYE - c.y);
-    for (const g of fell) { const ward = c.wards.find((q) => q.guard.includes(g)), left = holds(w, ward).length; player.setStatus(left ? `${ward.name}: ${left} of its garrison left` : ward.id === c.prize.last ? BOSS[c.civ].fell : `${ward.name} has no defenders left. ${c.civ === 'east' ? 'Heal its heart-tree' : 'Take its command post'}`, 3); scheduleSave(); }
+    const M = MASTERS_SAY[c.civ], master = alive(M.id), line = master ? lineOf(master) : -1; if (line >= 0) hudUI.speak(M.who, M.says[line]);
+    for (const g of fell) { if (g.id === M.id) hudUI.speak(M.who, M.says[5], 9); const ward = c.wards.find((q) => q.guard.includes(g)), left = holds(w, ward).length; player.setStatus(left ? `${ward.name}: ${left} of its garrison left` : ward.id === c.prize.last ? BOSS[c.civ].fell : `${ward.name} has no defenders left. ${c.civ === 'east' ? 'Heal its heart-tree' : 'Take its command post'}`, 3); scheduleSave(); }
     const boss = marshalOf(); if (boss && stepMarshal(boss, dt) === 'lock') {
       player.setStatus('🔒 The Marshal locks his armour! Draw him to a steam vent and open it', 4); playSfx('klaxon', 1.2, [boss.x, boss.y + 2, boss.z]);
       for (const s of [-1, 1]) { const t = spawnDynMob('shield_trooper', c.x + s * 9, c.z - 32, 3, `${c.id}:called`, 0); if (t) t.aggro = true; }
     }
     frameGuns(c, w); if (c.civ === 'south') frameLight(c, w, dt); if (c.delved) frameDark(c, w, dt); if (c.civ === 'east') frameGrove(c, w, dt);
   }
-  // ---- Elderbough: the water you carry, the song, what goes under the ground, and the Elder with his cords. water: seconds it has left
+  // ---- Elderbough: the water you carry, the song, what goes under the ground, and the Elder with its cords. water: seconds it has left
   let water = 0, waterHp = 0, heldT = 0, dirgeT = 3; const cordHurt = new Map();
   function frameGrove(c, w, dt) {
     const x = F[CX], z = F[CZ], hp = player.state.health; heldT = max(0, heldT - dt);
@@ -1268,8 +1269,8 @@ async function boot() {
       if (did === 'grabs' && canBeSeen()) { heldT = ROOTS.holds; m.swingT = m.swingDur = 0.42; player.takeDamage(m.dmg, '🌱 Roots burst from the ground and hold you!', m.atk); playSfx('hurt'); }
     }
     const b = elderOf(); if (!b) { cordsUp.clear(); return; } const four = cityParts(c).filter((p) => p.kind === 'cord'), did = stepElder(b, dt, cordsUp.size);
-    if (did === 'roots') { for (const p of four) { cordsUp.add(p.id); cordHurt.delete(p.id); } player.setStatus('🌳 The Elder takes root and mends! Cut three of the cords that feed him', 4.5); playSfx('erupt', 2, [b.x, b.y + 1, b.z]); for (const s of [-1, 1]) { const m = spawnDynMob('root_strangler', c.x + 12 + s * 8, c.z + s * 14, 3, `${c.id}:called`, 0); if (m) m.aggro = true; } }
-    else if (did === 'torn') { player.setStatus('🪓 He is torn from his roots! Strike now', 3.5); playSfx('erupt', 2, [b.x, b.y + 2, b.z]); }
+    if (did === 'roots') { for (const p of four) { cordsUp.add(p.id); cordHurt.delete(p.id); } player.setStatus('🌳 The Elder takes root and mends! Cut three of the cords that feed it', 4.5); playSfx('erupt', 2, [b.x, b.y + 1, b.z]); for (const s of [-1, 1]) { const m = spawnDynMob('root_strangler', c.x + 12 + s * 8, c.z + s * 14, 3, `${c.id}:called`, 0); if (m) m.aggro = true; } }
+    else if (did === 'torn') { player.setStatus('🪓 It is torn from its roots! Strike now', 3.5); playSfx('erupt', 2, [b.x, b.y + 2, b.z]); }
   }
   // a blow at one of its knots or cords. They want an edge, or fire
   function hitRoot(c, p, dmg, type) {

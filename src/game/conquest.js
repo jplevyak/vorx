@@ -150,7 +150,7 @@ export function burrow(m, d, dt, calm) {
   if (m.under) { if (kept) { m.under = false; m.upT = ROOTS.up; } else if (d < ROOTS.grab && m.aggro) { m.under = false; m.upT = ROOTS.up; m.atkT = 1.1; did = 'grabs'; } else m.atkT = max(m.atkT || 0, 0.3); } else if (!m.upT && !kept && d > 3.4) { m.under = true; did = 'under'; }
   m.guard = m.under ? 0.1 : 1; return did;
 }
-// the Hollow Elder: twice he takes root, and the four cords he drinks through grow back; he mends until three of them are cut. grown: how many there are
+// the Hollow Elder: twice it takes root, and the four cords it drinks through grow back; it mends until three of them are cut. grown: how many there are
 export const ELDER = { left: 1, stun: 5, mends: 0.008 };
 export function stepElder(m, dt, grown) {
   m.locks ??= 0; if (m.bared > 0) m.bared = max(0, m.bared - dt); let did = null;
