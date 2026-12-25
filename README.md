@@ -92,6 +92,25 @@ npm run build      # single-file production bundle -> dist/index.html
 - [x] **Life in the Sea**: shells to collect (`E`), most of them under water, and crabs and lobsters to take from the seabed and cook. Fusiliers, moorish idols, butterflyfish and tuna are caught as before. Reef sharks and barracudas leave you alone until you strike or crowd them, then fight back; a rare great white, never found among the home islands, needs no excuse. Leaving the water shakes them off (`src/game/sharks.js`, `src/world/shoal.js`). Moray eels lie in holes under stones, gape at you before they bite, and pull back in when hurt; octopuses take the colour of the seabed, and like cuttlefish they shoot off behind a cloud of ink unless you come slowly. Both are good to eat, and their ink makes a tattoo that saves breath (`src/game/reeflife.js`)
 - [x] **Buildings Under Attack**: walls, doors and pillars stop enemies and predators, and structures stop their shots. Enemies already after you break what is in their way; each material resists some types of damage and fears others. Look at a damaged piece with the hammer and press `E` to repair it, or build in Heartwood, which mends itself. Machines and crates cannot be broken, and **Enemies harm buildings** in the menu turns it all off (`src/game/siege.js`)
 
+### Still to come
+
+Most worth doing first:
+
+- [ ] **A First Hour That Teaches**: a few short goals at a time for a new player (make an axe, find water, build a bed, raise a sail, reach another land), perhaps as notes from the castaway whose papers are already in the game
+- [ ] **A Proper Ending**: a scene for each way out in place of a panel of text: the launch seen from the ground, and the arch opening with somebody standing in it
+- [ ] **Someone Alive to Meet**: one of the four who signed, or a trader with a boat, to pay off the story of the old trade
+- [ ] **A Full Playthrough**: from the first beach to an ending, noting where it is dull, confusing or unfair, to set the balance and the pace
+
+Smaller gaps:
+
+- [ ] **Difficulty**: a peaceful mode and a harder one
+- [ ] **Controls**: gamepad support, and keys that can be changed
+- [ ] **Offline Play**: install it on a phone as an app, and play without a connection
+- [ ] **Fishing With a Rod**: a rod and line, beside catching fish by hand
+- [ ] **Photo Mode**: hide the display and move the camera freely
+
+Not planned: multiplayer. Saves, enemies, machines and changes to the world would all have to be reworked, for a game that works well alone.
+
 ## License
 
 MIT — built on the pure WebGPU rendering and shader foundation of [abyssal-garden](https://github.com/maksymiliandendura/abyssal-garden) (see [LICENSE](LICENSE)).
