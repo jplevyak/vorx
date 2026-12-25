@@ -5,6 +5,7 @@ import { Mesh, PI, TAU, cos, rr, rseed, sin } from '../engine/math.js';
 import { AMBER, CERAMIC, CONCRETE, COPPER, DARK, PLATE, STEEL } from './masonry.js';
 import { block, bolt, hoop, pipe, plate, rod, turned } from './shapes.js';
 import { PIECES, STEP } from './roads.js';
+import { DOORS } from './doorsmesh.js';
 
 const B = (m, x0, x1, y0, y1, z0, z1, aux, bev = 0.05) => block(m, [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], [(x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2], aux, { bev });
 const L = STEP / 2 + 0.04, GAUGE = 0.85, RAIL = 0.24;
@@ -151,4 +152,5 @@ const MAKE = {
   },
 };
 export const ROAD_KINDS = Object.keys(PIECES);
+Object.assign(MAKE, DOORS);
 export function meshRoad(kind, far) { rseed(6200 + ROAD_KINDS.indexOf(kind) * 23); rr(0, 1); const m = new Mesh(); MAKE[kind](m, far); return m; }

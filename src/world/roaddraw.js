@@ -6,12 +6,13 @@ import { PIECES, roadParts, roadsNear } from './roads.js';
 import { meshRoad } from './roadmesh.js';
 
 const FAR = 1500, MAX = 420; // big things are seen from far off; the track itself is not
-const SEEN = { crane: FAR, statue: 1100, walker: 900, engine: 700, signal: 700, booth: 600, wagon: 500, helio: FAR, stage: 700, mast: 700, burner: 450, pool: 450, lampost: 600, watcher: 420 }, FINE = { crane: 90, statue: 110, walker: 90, engine: 80, helio: 110, stage: 80, mast: 80, pool: 70 };
+const SEEN = { crane: FAR, statue: 1100, walker: 900, engine: 700, signal: 700, booth: 600, wagon: 500, helio: FAR, stage: 700, mast: 700, burner: 450, pool: 450, lampost: 600, watcher: 420, needle: 700, house: 600, hooded: 500, wards: 500, heldlamp: 500, tombs: 400 }, FINE = { crane: 90, statue: 110, walker: 90, engine: 80, helio: 110, stage: 80, mast: 80, pool: 70, house: 80 };
+for (let i = 1; i < 8; i++) { SEEN[`door${i}`] = 1100; FINE[`door${i}`] = 90; }
 
 export function createRoadDraw({ device, queue, BU, buf, onReady }) {
   const made = new Map(), queueUp = [], asked = new Set(), data = new Float32Array(MAX * 12), inst = device.createBuffer({ size: data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   const runs = [], keyOf = (k, far) => k + (far ? '~' : ''); let near = [], at = [1e9, 0], still = null;
-  const put = (D, o, p, s) => D.set([p.x, p.y, p.z, 1, ...(p.now || p.q), 18, p.pale ? 0.8 + 0.19 * p.seed : p.seed * 0.77, s, 0], o);
+  const put = (D, o, p, s) => D.set([p.x, p.y, p.z, 1, ...(p.now || p.q), p.mat, p.pale ? 0.8 + 0.19 * p.seed : p.seed * 0.77, s, 0], o);
   function layShadows() {
     const L = near.flatMap(roadParts).filter((p) => PIECES[p.kind].h > 1), D = new Float32Array(max(1, L.length) * 12), cast = new Map();
     L.forEach((p, i) => { put(D, i * 12, p, 1); const k = `${floor(p.x / CHK)},${floor(p.z / CHK)}`; if (!cast.has(k)) cast.set(k, []); cast.get(k).push([p.kind, i]); });
@@ -25,7 +26,7 @@ export function createRoadDraw({ device, queue, BU, buf, onReady }) {
   // cam: { x, y, z, sees(x, y, z, r) }
   function frame(cam, dt) {
     runs.length = 0;
-    if (hypot(cam.x - at[0], cam.z - at[1]) > 60) { at = [cam.x, cam.z]; const was = near; near = roadsNear(cam.x, cam.z, FAR); if (near[0] !== was[0]) { layShadows(); for (const k of new Set(near.flatMap(roadParts).map((p) => p.kind))) if (!asked.has(k)) { asked.add(k); queueUp.push([k, 1], [k, 0]); } } }
+    if (hypot(cam.x - at[0], cam.z - at[1]) > 60) { at = [cam.x, cam.z]; const was = near; near = roadsNear(cam.x, cam.z, FAR); if (near[0] !== was[0]) { layShadows(); for (const k of new Set(near.flatMap(roadParts).map((p) => p.kind))) if (!asked.has(k)) { asked.add(k); for (const q of k === 'heldlamp' ? [k, 'heldlamp_lit'] : [k]) queueUp.push([q, 1], [q, 0]); } } }
     if (!near.length || cam.y < -2) return;
     if (queueUp.length) {
       const [k, far] = queueUp.shift(), m = meshRoad(k, !!far).build(), ib = new Uint32Array(m.ib);
@@ -34,7 +35,7 @@ export function createRoadDraw({ device, queue, BU, buf, onReady }) {
     const lists = new Map(); let n = 0;
     for (const R of near) for (const p of roadParts(R)) {
       const d = hypot(p.x - cam.x, p.z - cam.z), K = PIECES[p.kind], seen = SEEN[p.kind] ?? 320; if (d > seen || !cam.sees(p.x, p.y + K.h / 2, p.z, max(K.r, K.h / 2) + 3)) continue;
-      const k = made.has(keyOf(p.kind, d > (FINE[p.kind] ?? 45))) ? keyOf(p.kind, d > (FINE[p.kind] ?? 45)) : keyOf(p.kind, 1); if (!made.has(k)) continue;
+      const as = p.lit ? 'heldlamp_lit' : p.kind, k = made.has(keyOf(as, d > (FINE[p.kind] ?? 45))) ? keyOf(as, d > (FINE[p.kind] ?? 45)) : keyOf(as, 1); if (!made.has(k)) continue;
       if (p.kind === 'watcher') watch(p, cam, dt);
       if (!lists.has(k)) lists.set(k, []); lists.get(k).push(p);
     }
