@@ -20,7 +20,7 @@ import { ARCHIPELAGO_R, treeRingAt } from './rings.js';
 import { isWet, waterAt } from './water.js';
 import { isHarvested } from '../engine/save.js';
 import { pickLoreForLocation, CASTAWAY_JOURNALS } from '../game/lore.js';
-import { SPAWNER_DEFS, pickSpawnerKind, pickSolitaryMob } from '../game/encounters.js';
+import { SPAWNER_DEFS, menace, pickSpawnerKind, pickSolitaryMob } from '../game/encounters.js';
 import { buildDungeonInChunk, isInsideDungeon } from './dungeons.js';
 import { GIANT, LANDMARKS, bellOf, onPlace, placesNear } from './places.js';
 import { LEADER, catOf, coatSeed, wolvesOf } from '../game/breeds.js';
@@ -1536,13 +1536,13 @@ export function* makeChunk(D, T, ci, cj) {
         const R = rr(9, 16);
         if (!landLoopOk(cx, cz, R + 2, 0.75, 10.5, 26.5, true)) continue;
         const breed = wolvesOf(wildCard, hash2u(ci, cj, 71 + p));
-        packs.push([cx, cz]);
+        const here = hash2u(ci, cj, 91 + p) < menace('packs', wildCard); if (here) packs.push([cx, cz]);
         const dir = rnd() < 0.5 ? 1 : -1;
         const spd = dir * rr(0.08, 0.13) / (R / 10);
         const ph0 = rnd() * TAU;
         for (let i = 0, nw = 2 + (rnd() < 0.5 ? 1 : 0); i < nw; i++) {
           const id = `wf:${ci}:${cj}:${seqWf++}`;
-          if (isHarvested(id)) continue;
+          if (!here || isHarvested(id)) continue;
           const ox = cx + rr(-3.0, 3.0), oz = cz + rr(-3.0, 3.0);
           const r = R * rr(0.9, 1.1), ph = ph0 + rr(-0.32, 0.32), first = i === 0, sz = rr(0.92, 1.15) * breed.size * (first ? LEADER.size : 1), sd = coatSeed(breed, rnd());
           if (i >= (breed.most || 9)) continue;
@@ -1559,7 +1559,7 @@ export function* makeChunk(D, T, ci, cj) {
 
     // 6) The great cats (outer worlds): one to a territory, or a pride of lions, and away from the packs
     const catBreed = catOf(wildCard, hash2u(ci, cj, 77));
-    if (!chunkStarter && maxLandY > catBreed.low && (catBreed.low > 15 || hash2u(ci, cj, 78) < 0.5) && leopardLand(ci, cj, catBreed)) {
+    if (!chunkStarter && maxLandY > catBreed.low && (catBreed.low > 15 || hash2u(ci, cj, 78) < 0.5) && hash2u(ci, cj, 93) < menace('cats', wildCard) && leopardLand(ci, cj, catBreed)) {
       for (let t = 0; t < 12 && seqLp < 1; t++) {
         const cx = X0 + rr(22, CHK - 22), cz = Z0 + rr(22, CHK - 22);
         const R = rr(10, 18);
@@ -1740,7 +1740,7 @@ export function* makeChunk(D, T, ci, cj) {
   const solitarySpawns = [];
   if (!isStarterZone(X0 + CHK * 0.5, Z0 + CHK * 0.5)) {
     let seqSp = 0;
-    const wantSp = rnd() < 0.28 ? 1 : 0;
+    const card = cardinalAt(X0 + CHK / 2, Z0 + CHK / 2), wantSp = rnd() < 0.28 * menace('nests', card) ? 1 : 0;
     for (let t = 0; t < 24 && seqSp < wantSp; t++) {
       const x = X0 + rr(12, CHK - 12), z = Z0 + rr(12, CHK - 12);
       const sp = biomeSpec(x, z);
@@ -1765,8 +1765,8 @@ export function* makeChunk(D, T, ci, cj) {
         spawnTimer: rr(2, 6),
       });
     }
-    // Rare independent Solitary Roamer (~24% of Ring 1..3 land chunks)
-    if (rnd() < 0.24) {
+    // Rare independent Solitary Roamer (up to 24% of Ring 1..3 land chunks: MENACE)
+    if (rnd() < 0.24 * menace('lone', card)) {
       for (let t = 0; t < 12; t++) {
         const x = X0 + rr(14, CHK - 14), z = Z0 + rr(14, CHK - 14);
         const sp = biomeSpec(x, z);

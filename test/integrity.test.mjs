@@ -2307,6 +2307,17 @@ describe('the flying carpet', () => {
   });
 });
 
+describe('how dangerous the land is', () => {
+  it('is quiet where you first come ashore, and grows with every ring', async () => {
+    const { MENACE, menace } = await import('../src/game/encounters.js'), { RING_R, ringMid } = await import('../src/world/rings.js'), at = (dist, dominant = 'north') => ({ dist, dominant });
+    for (const what of ['packs', 'nests', 'lone', 'cats']) {
+      let was = 0; for (let d = RING_R[0]; d < RING_R[3]; d += 200) { const v = menace(what, at(d)); assert.ok(v >= was - 1e-9 && v <= 1, `${what} ${d}`); was = v; }
+      assert.equal(menace(what, at(RING_R[0])), MENACE[what][0]); assert.ok(menace(what, at(ringMid(1))) < 0.65 && menace(what, at(ringMid(1))) < menace(what, at(ringMid(2)))); assert.ok(Math.abs(menace(what, at(ringMid(3))) - MENACE[what][3]) < 1e-9);
+      assert.ok(menace(what, at(3000, 'warzone')) > menace(what, at(3000)) && menace(what, at(25000, 'warzone')) <= 1);
+    }
+  });
+});
+
 describe('trained animals', () => {
   it('are not shot by turrets, drones or imps while wild and peaceful, or while you win them over', () => {
     const f = (o) => ({ kind: 'wolf', ai: { state: 'chase' }, ...o });

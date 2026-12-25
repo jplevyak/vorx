@@ -2,6 +2,17 @@
 // Destroyable Spawner Structures, Group Mob Subtypes, Solitary Giants & Elites
 // ============================================================================
 
+import { RING_R, ringMid } from '../world/rings.js';
+
+// How much of what is dangerous there is, by how far out you are: little where you first come ashore, more across the first ring, and the most in the third.
+// Of each: where the first ring begins, where it ends, and at the middle of the second and the third; beyond that as there. war: how much more in the war zones between two peoples
+export const MENACE = { packs: [0.1, 0.3, 0.45, 0.65], nests: [0.35, 0.7, 0.9, 1], lone: [0.35, 0.7, 0.9, 1], cats: [0.35, 0.8, 1, 1], war: 1.25 };
+const AT = [RING_R[0], RING_R[1], ringMid(2), ringMid(3)];
+export function menace(what, card) {
+  const m = MENACE[what]; let v = m[3]; if (card.dist <= AT[0]) v = m[0]; else for (let i = 1; i < 4; i++) if (card.dist < AT[i]) { v = m[i - 1] + (m[i] - m[i - 1]) * (card.dist - AT[i - 1]) / (AT[i] - AT[i - 1]); break; }
+  return Math.min(1, v * (card.dominant === 'warzone' ? MENACE.war : 1));
+}
+
 // later: who joins them from the second ring on, and from the third. rich: what more there is in one of the third
 export const SPAWNER_DEFS = [
   {
