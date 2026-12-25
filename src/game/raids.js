@@ -10,7 +10,8 @@ import { MOB_DEFS, SPAWNER_DEFS, nestlings, rollStars, starStats } from './encou
 import { SIEGE, batter, matOf } from './siege.js';
 
 export const DUSK = 0.70, FIGHT_IN = 90, LEAVE_AT = 112; // time of day they are seen; how near the player has to be to fight, and how far off to leave it to the defences
-const LINK = 7, LEAST = 8, REST = 3; // m between pieces of one base; pieces that make a base worth it; quiet nights after a raid
+const LINK = 7, LEAST = 8, REST = 3; // m between pieces of one base; pieces that make a base worth it; quiet nights after a raid, and after the first base is built
+const HUT = 25; // a base of the first ring with fewer pieces draws only two common raiders, who break one piece less
 const GUN = 200, SPELL = 25;         // damage one powered turret or drone does as they come; seconds each raider that gets through has at the walls
 const SHY = new Set(['beast', 'insect', 'plant']); // half of these turn back at each lit campfire
 const FOLK = { north: [3, 3, 4], south: [4, 4, 5], west: [1], east: [2, 2, 5] };
@@ -90,15 +91,15 @@ export function report(r, way) {
 // saved: { rest, plan }. plan: { x, z, r, ring, force: [{ id, stars }], cap, broken, sx, sz, at }
 export function createRaids(saved, { landH, cardinalAt, rnd = Math.random }) {
   const read = (p) => (p && Array.isArray(p.force) && p.force.every((f) => MOB_DEFS[f?.id]) && [p.x, p.z, p.r, p.sx, p.sz].every(Number.isFinite) ? { ...p } : null);
-  const S = { rest: clamp(saved?.rest ?? 1, 0, REST), plan: read(saved?.plan), omen: saved?.omen === null ? null : read(saved?.omen) || undefined }; // omen: what has been foreseen of tonight
+  const S = { rest: clamp(saved?.rest ?? REST, 0, REST), plan: read(saved?.plan), omen: saved?.omen === null ? null : read(saved?.omen) || undefined }; // omen: what has been foreseen of tonight
   const draw = (base) => {
     const at = cardinalAt(base.x, base.z); if (at.ring < 1) return null; // the home islands are left in peace
     const from = approach(base, landH, rnd); if (!from) return null;
     const folk = FOLK[at.dominant] || [0, 1, 2, 3, 4, 5], pick = (l) => l[floor(rnd() * l.length)];
-    const kind = SPAWNER_DEFS[at.ring === 1 && rnd() < 0.5 ? 0 : pick(folk)], folks = nestlings(kind, at.ring), n = min(8, 2 + at.ring + floor(base.n / 25));
-    const force = Array.from({ length: n }, (_, i) => ({ id: i ? pick(folks.slice(0, -1)) : folks[folks.length - 1], // one leader, the strongest of its kind
+    const kind = SPAWNER_DEFS[at.ring === 1 && rnd() < 0.5 ? 0 : pick(folk)], folks = nestlings(kind, at.ring), hut = at.ring === 1 && base.n < HUT, n = min(8, (at.ring === 1 ? 2 : 2 + at.ring) + floor(base.n / 25));
+    const force = Array.from({ length: n }, (_, i) => ({ id: i || hut ? pick(folks.slice(0, -1)) : folks[folks.length - 1], // one leader, the strongest of its kind
       stars: rollStars(rnd(), at.ring) }));
-    return { x: base.x, z: base.z, r: base.r, ring: at.ring, force, cap: 2 + at.ring, broken: 0, sx: from[0], sz: from[1], at: 0.82 + rnd() * 0.14 };
+    return { x: base.x, z: base.z, r: base.r, ring: at.ring, force, cap: hut ? 2 : 2 + at.ring, broken: 0, sx: from[0], sz: from[1], at: 0.82 + rnd() * 0.14 };
   };
   const roll = (buildings, sure) => {
     const bases = findBases(buildings);
@@ -115,7 +116,7 @@ export function createRaids(saved, { landH, cardinalAt, rnd = Math.random }) {
     // evening comes: returns the raid planned, or null
     dusk(buildings, sure = false) {
       if (S.plan) return null;
-      if (S.rest > 0 && !sure) { S.rest--; return null; }
+      if (S.rest > 0 && !sure) { if (findBases(buildings).some((b) => cardinalAt(b.x, b.z).ring >= 1)) S.rest--; return null; } // the quiet nights are not used up before there is a base to raid
       const o = S.omen; S.omen = undefined;
       if (o !== undefined && !sure) return (S.plan = o && findBases(buildings).some((b) => hypot(b.x - o.x, b.z - o.z) < b.r + o.r) ? o : null); // unless the base has been taken down since
       return (S.plan = roll(buildings, sure));

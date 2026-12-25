@@ -2052,9 +2052,15 @@ describe('raids by night', () => {
   it('finds bases, and leaves small huts, the home islands and what stands at sea alone', () => {
     const all = [...hut('wood'), ...hut('stone', 200, 20), ...hut('wood', 400, 5), { id: 'c', type: 'crate', x: 0, y: 2, z: 0 }], b = findBases(all);
     assert.deepEqual(b.map((q) => q.n), [12, 20]); assert.ok(all.slice(0, 12).every((p) => Math.hypot(p.x - b[0].x, p.z - b[0].z) < b[0].r));
-    const go = (o) => createRaids({ rest: 0 }, { landH: flat, cardinalAt: north, rnd: seeded(5), ...o }).dusk(all, true);
+    const go = (o) => createRaids({ rest: 0 }, { landH: flat, cardinalAt: () => ({ ring: 2, dominant: 'north' }), rnd: seeded(5), ...o }).dusk(all, true);
     const p = go(); assert.ok(p.force.length >= 3 && p.force.filter((f) => SPAWNER_DEFS.some((d) => d.subtypes.at(-1) === f.id)).length === 1 && p.force.every((f) => MOB_DEFS[f.id]) && p.at > 0.8 && p.at < 1);
     assert.equal(go({ cardinalAt: () => ({ ring: 0, dominant: 'neutral' }) }), null); assert.equal(go({ landH: () => -3 }), null); assert.equal(approach(b[0], (x) => (x > 0 ? 5 : -5), seeded(3)) !== null, true);
+  });
+  it('goes easy on a first hut: quiet nights once it stands, then two common raiders who break little', () => {
+    const lead = (f) => SPAWNER_DEFS.some((d) => d.subtypes.at(-1) === f.id), make = (ring) => createRaids(undefined, { landH: flat, cardinalAt: () => ({ ring, dominant: 'north' }), rnd: () => 0.01 });
+    const r = make(1); for (let i = 0; i < 9; i++) assert.equal(r.dusk([]), null); // nothing built yet
+    const quiet = []; while (!r.dusk(hut('wood'))) quiet.push(1); assert.equal(quiet.length, 3, 'however long it took to build'); assert.equal(r.plan.force.length, 2); assert.equal(r.plan.cap, 2); assert.ok(!r.plan.force.some(lead));
+    const big = make(1).dusk(hut('wood', 0, 30), true), far = make(2).dusk(hut('wood'), true); assert.equal(big.force.length, 3); assert.equal(big.force.filter(lead).length, 1); assert.equal(big.cap, 3); assert.equal(far.force.length, 4); assert.equal(far.force.filter(lead).length, 1);
   });
   it('comes now and then, rests between, and is kept in a save', () => {
     const r = createRaids(undefined, { landH: flat, cardinalAt: north, rnd: seeded(11) }), base = hut('wood', 0, 24), nights = [];

@@ -753,7 +753,7 @@ async function boot() {
   const startVision = (v) => (v ? { ...v, marks: [], todo: chunksAbout(v.x, v.z, DISH.life, CHK) } : null);
   function tonight() { // what it says of raids, and the raid itself
     const dark = dayTime >= DUSK || dayTime < DAWN, p = siegeHarm ? (dark ? raids.plan : raids.foresee(buildings)) : null; if (!p) return { omen: dark ? 'No more raiders come this night' : 'No raiders will come tonight' };
-    const n = p.force.length; return { raid: p, omen: `🥁 ${n} raiders ${dark ? 'come' : 'will come'} from the ${wayTo(p.sx - p.x, p.sz - p.z)} at ${fmtClock(p.at)}, led by a ${MOB_DEFS[p.force[0].id].name}` };
+    const n = p.force.length; return { raid: p, omen: `🥁 ${n} raiders ${dark ? 'come' : 'will come'} from the ${wayTo(p.sx - p.x, p.sz - p.z)} at ${fmtClock(p.at)}${n > 2 ? `, led by a ${MOB_DEFS[p.force[0].id].name}` : ''}` }; // two come without a leader
   }
   function lookInDish(b) {
     if (!vision) {
