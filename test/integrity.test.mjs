@@ -1083,13 +1083,19 @@ describe('Weather', () => {
 });
 
 describe('the shores of the starting islands', () => {
-  const in_ = (shores, code) => execFileSync(process.execPath, ['--input-type=module', '-e', `globalThis.self = { __WORX_SEED: 20261207, __WORX_SHORES: ${shores} }; const T = await import('${new URL('../src/world/terrain.js', import.meta.url)}'); ${code}`]).toString().trim();
+  const in_ = (shores, code, seed = 20261207) => execFileSync(process.execPath, ['--input-type=module', '-e', `globalThis.self = { __WORX_SEED: ${seed}, __WORX_SHORES: ${shores} }; const T = await import('${new URL('../src/world/terrain.js', import.meta.url)}'); ${code}`]).toString().trim();
   it('are as they always were in a world begun before the beaches', () => {
     assert.equal(in_(0, 'let n = 0, h = 0; for (let x = -1590; x <= 1600; x += 29) for (let z = -1590; z <= 1600; z += 31) { h = (Math.imul(h, 31) + Math.round(T.landH(x, z) * 1000)) | 0; n++; } console.log(n, h, T.findSpawn().join());'), '11433 972218754 -39,-40', 'or what is built there would float, or be buried');
   });
   it('are left to the world that is stored: the old ones if it does not say, the new for a new world', () => {
     const go = (store) => execFileSync(process.execPath, ['--input-type=module', '-e', `globalThis.localStorage = ${JSON.stringify(store)}; const T = await import('${new URL('../src/world/terrain.js', import.meta.url)}'); console.log(T.WORLD_SEED, T.SHORES, localStorage.vorxShores); T.beginWorld(7); console.log(localStorage.vorxSeed, localStorage.vorxShores);`]).toString().trim().split('\n');
     assert.deepEqual(go({ vorxSeed: '5' }), ['5 0 undefined', '7 1']); assert.equal(go({ vorxSeed: '5', vorxShores: '1' })[0], '5 1 1'); assert.equal(go({})[0], '20261207 1 1');
+  });
+  it('hold mana crystals enough near the start of any world, in caves or in the open', () => {
+    const count = `const { cavesNear, lodesNear } = await import('${new URL('../src/world/caves.js', import.meta.url)}'); const [x, z] = T.findSpawn(), L = lodesNear(x, z, 500);
+      const ok = L.every((c) => c.gems.length === 5 && c.gems.every((g) => T.rawH(g.x, g.z) > 0.5) && !cavesNear(c.x, c.z, 40).length && Math.hypot(c.x - x, c.z - z) > 55); console.log(cavesNear(x, z, 500).length * 7 + L.length * 5, ok);`;
+    for (const seed of [20261207, 31337, 1234567]) { const [n, ok] = in_(1, count, seed).split(' '); assert.ok(+n >= 28, `${seed}: ${n}`); assert.equal(ok, 'true'); }
+    assert.match(in_(0, `const { lodesNear } = await import('${new URL('../src/world/caves.js', import.meta.url)}'); console.log(lodesNear(0, 0, 1400).length);`), /^0$/, 'none in the open in an old world');
   });
   it('are mostly gentle, with rocks and headlands among them, shallows before the beaches, and no sudden steps', () => {
     let n = 0, soft = 0, sheer = 0, wade = 0;

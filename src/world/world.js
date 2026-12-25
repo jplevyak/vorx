@@ -11,7 +11,7 @@ import {
 } from '../engine/math.js';
 import { cityAt, cityCuts } from './cities.js';
 import { wrecksNear } from './wrecks.js';
-import { caveCuts, cavesNear } from './caves.js';
+import { caveCuts, cavesNear, lodesNear } from './caves.js';
 import { HUNTERS } from '../game/sharks.js';
 import { REEF, REEF_KINDS } from '../game/reeflife.js';
 import { fbm2, hash2u, landH, biomeAt, biomeSpec, cardinalAt, findSpawn, isStarterZone, isleWay } from './terrain.js';
@@ -872,6 +872,14 @@ export function* makeChunk(D, T, ci, cj) {
       nodes.push({ id, name: 'Mana Crystal', type: 'crystal', x, y: cy + 0.7 * sc, z, r: 0.85 * sc, h: 0, hp, maxHp: hp, drops: { mana_shard: max(2, round(3 * sc)) }, bufKind: 'crystals', variant: 0, instIdx, sphRefs, capRefs: [], dead: false });
     }
   }
+
+  // and stand in the open on some headlands of the starting islands
+  for (const c of lodesNear(X0 + CHK / 2, Z0 + CHK / 2, CHK)) c.gems.forEach((g, k) => {
+    if (!inC(g.x, g.z)) return; const lo = topSurf(g.x, g.z); if (lo === null) return;
+    const id = `${c.id}:${k}`, cy = lo - 0.12 * g.s; boulders.push(g.x, lo + 0.5 * g.s, g.z, 0.8 * g.s); if (isHarvested(id)) return;
+    const q = qMul(qAxis(0, 1, 0, g.seed * TAU), qAxis(1, 0, 0, 0.24 * (g.seed - 0.5))), instIdx = crystals.length / 12, hp = round(85 * g.s); crystals.push(g.x, cy, g.z, g.s, q[0], q[1], q[2], q[3], 13, g.seed, 1, 0);
+    nodes.push({ id, name: 'Mana Crystal', type: 'crystal', x: g.x, y: cy + 0.7 * g.s, z: g.z, r: 0.85 * g.s, h: 0, hp, maxHp: hp, drops: { mana_shard: max(1, round(2 * g.s)) }, bufKind: 'crystals', variant: 0, instIdx, sphRefs: addSph(g.x, cy + 0.65 * g.s, g.z, 0.55 * g.s), capRefs: [], dead: false });
+  });
 
   // crystals light the sea caves. Drawn from the cave itself, so that nothing else in the chunk shifts
   for (const c of cavesNear(X0 + CHK / 2, Z0 + CHK / 2, CHK)) c.gems.forEach((g, k) => {

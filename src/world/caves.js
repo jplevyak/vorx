@@ -5,7 +5,9 @@
 import { CHK, PI, TAU, abs, clamp, cos, floor, hypot, max, min, mix, sin } from '../engine/math.js';
 import { isInsideDungeon } from './dungeons.js';
 import { memo } from './memo.js';
-import { hash2u, rawH as landH } from './terrain.js';
+import { ARCHIPELAGO_R } from './rings.js';
+import { kindAt, shoreAt } from './shores.js';
+import { SHORES, findSpawn, hash2u, rawH as landH } from './terrain.js';
 import { wrecksNear } from './wrecks.js';
 
 const CELL = 260, ODDS = 0.8, REACH = 62, BED = -3.4; // metres between chances; share that may hold one; the most one can span; depth of the sea bed at the mouth
@@ -43,6 +45,25 @@ function caveOf(i, j) {
 export function cavesNear(x, z, r) {
   const out = []; // the middle of a cave is about 30 m from its mouth, and its mouth is in its cell
   for (let j = floor((z - r - REACH) / CELL); j <= floor((z + r + REACH) / CELL); j++) for (let i = floor((x - r - REACH) / CELL); i <= floor((x + r + REACH) / CELL); i++) { if (hypot(max(i * CELL - x, 0, x - (i + 1) * CELL), max(j * CELL - z, 0, z - (j + 1) * CELL)) > r + 32) continue; const c = caveOf(i, j); if (c && hypot(c.x - x, c.z - z) <= r) out.push(c); }
+  return out;
+}
+// Beaches leave the sea fewer cliffs to cut into. So among the starting islands of new worlds, where a cell has no cave, its crystals stand in the open: a handful
+// together on a headland, or else on a rocky shore. { id, x, z, gems: [{ x, z, s, seed }] }
+const LODE = 5, lodes = memo('lodes');
+function lodeOf(i, j) {
+  const key = `${i},${j}`; if (lodes.has(key)) return lodes.get(key);
+  const h = (k) => hash2u(i, j, 97500 + k), [sx, sz] = findSpawn(); let c = null;
+  if (!caveOf(i, j)) for (let t = 0; t < 160 && !c; t++) {
+    const x = (i + h(t * 2)) * CELL, z = (j + h(t * 2 + 1)) * CELL, d = hypot(x, z); if (d < 100 || d > ARCHIPELAGO_R - 130 || hypot(x - sx, z - sz) < 60) continue;
+    const y = landH(x, z); if (y < 2.5 || y > 26 || abs(landH(x + 2.5, z) - y) + abs(landH(x, z + 2.5) - y) > 2.2) continue;
+    const [s, ox, oz] = shoreAt(x, z, d), [rock, head] = kindAt(x, z, (ox * x + oz * z) / d, d); if (s > 26 || (t < 80 ? head : rock) < 0.8 || cavesNear(x, z, 45).length) continue;
+    c = { id: `lode:${key}`, x, z, gems: Array.from({ length: LODE }, (_, n) => { const a = n * 1.2566 + h(400 + n), r = n ? 1.3 + 1.1 * h(410 + n) : 0; return { x: x + cos(a) * r, z: z + sin(a) * r, s: n ? mix(0.45, 0.8, h(420 + n)) : 1, seed: h(430 + n) }; }) };
+  }
+  lodes.set(key, c); return c;
+}
+export function lodesNear(x, z, r) {
+  const out = []; if (!SHORES || hypot(x, z) > ARCHIPELAGO_R + r) return out;
+  for (let j = floor((z - r) / CELL); j <= floor((z + r) / CELL); j++) for (let i = floor((x - r) / CELL); i <= floor((x + r) / CELL); i++) { const c = lodeOf(i, j); if (c && hypot(c.x - x, c.z - z) <= r) out.push(c); }
   return out;
 }
 // what hollows out chunk ci, cj: pairs of spheres [x, y, z, r], with the rock between them
