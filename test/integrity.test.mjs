@@ -72,6 +72,8 @@ import { BRANCHES, meshBranch } from '../src/world/branches.js';
 import { CLOUD_SPEED, PRESETS, createWeather, snowLine, waveHeight, windMs } from '../src/world/weather.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectHome, insectMood } from '../src/world/insects.js';
 import { createPlayer } from '../src/game/player.js';
+import { CASE, GOALS, freshGoals, goalLine, goalNow, met, newPage, pagesOf, readGoals } from '../src/game/goals.js';
+import { caseOnRay, caseSpot } from '../src/world/chartcase.js';
 import { FED, MEALS } from '../src/game/hunger.js';
 import { JUICE, WET } from '../src/game/thirst.js';
 import { CARRY, cleanCarry } from '../src/game/carriers.js';
@@ -3618,5 +3620,31 @@ describe('the Obsidian Scrying Mirror', async () => {
     const face = (v, p) => { const dx = p.x - v.x, dz = p.z - v.z, d = Math.hypot(dx, dz); assert.ok(Math.abs(Math.sin(v.yaw) * dx / d - Math.cos(v.yaw) * dz / d - 1) < 1e-6); return d; };
     const hill = (x, z) => (Math.hypot(x - 1015, z) < 9 ? 60 : 3); for (const kind of ['harbor', 'landmark', 'forge']) { const p = { x: 1000, z: 0, kind }, v = viewOf(hill, p); assert.ok(face(v, p) > 20); assert.ok(v.y > hill(v.x, v.z) + 5 && v.y < 30); }
     const sea = viewOf(() => -20, { x: 0, z: 0, kind: 'isles' }); assert.ok(sea.y > 5);
+  });
+});
+
+describe('the first hour', () => {
+  it('shows one goal at a time and frees a page of the diary with each', () => {
+    const g = freshGoals([1, 2, 3]); assert.equal(goalLine(g), CASE); assert.equal(newPage(g), null); g.open = true; assert.equal(newPage(g).day, 1); assert.equal(newPage(g), null);
+    GOALS.forEach((q, k) => { assert.equal(goalLine(g), q); assert.equal(pagesOf(g).length, k + 1); assert.ok(met(g, q.id)); assert.ok(!met(g, q.id)); assert.equal(newPage(g), GOALS[k + 1] || null); });
+    assert.equal(goalNow(g), null); assert.equal(pagesOf(g).length, GOALS.length); assert.ok(!met(g, 'nonsense')); assert.ok(!met(null, 'axe'));
+  });
+  it('ticks off what was done already, and does without the case', () => {
+    const g = freshGoals([0, 0, 0]); met(g, 'axe'); met(g, 'hammer'); assert.equal(goalLine(g).id, 'drink'); assert.equal(newPage(g), null); g.open = true; assert.equal(newPage(g).day, 2);
+    met(g, 'drink'); assert.equal(goalLine(g).id, 'bed'); assert.equal(newPage(g).day, 10, 'of several pages the last'); assert.equal(pagesOf(g).length, 4);
+  });
+  it('asks for what things really cost, on days that fit the papers', () => {
+    const costs = (line) => Object.fromEntries([...line.matchAll(/(\d+) (frond|stone|wood|fiber)s?/g)].map((m) => [m[2], +m[1]])), line = (id) => GOALS.find((q) => q.id === id), recipe = (id) => RECIPES.find((r) => r.id === id).cost;
+    assert.deepEqual(costs(line('axe').line), recipe('r_crude_axe')); assert.deepEqual(costs(line('hammer').line), recipe('r_hammer')); assert.deepEqual(costs(line('bed').line), PIECE_MAP.crude_bed.cost); assert.deepEqual(costs(line('boat').line), PIECE_MAP.raft.cost); assert.deepEqual(costs(line('cook').how[0]), PIECE_MAP.campfire.cost);
+    GOALS.forEach((q, k) => { assert.ok(!k || q.day > GOALS[k - 1].day); assert.equal(q.how.length, 2); assert.ok(!/\[(E|Tab)\]/.test(q.how[1])); }); assert.ok(GOALS.at(-1).day < 94);
+  });
+  it('is kept in saves, and older saves have none', () => {
+    const p = createPlayer(); assert.equal(p.state.goals, null); p.state.goals = freshGoals([4, 5, 6]); p.drinkFresh(); p.state.goals.open = true; newPage(p.state.goals); p.setStations(() => new Set(['fire'])); p.addItem('raw_crab', 1); assert.ok(p.craft('r_cook_crab')); assert.deepEqual(p.state.goals.did, ['drink', 'cook']);
+    const d = JSON.parse(JSON.stringify(p.exportState())), q = createPlayer(); q.loadState(d); assert.deepEqual(q.state.goals, p.state.goals); delete d.goals; q.loadState(d); assert.equal(q.state.goals, null);
+    assert.equal(readGoals({ at: [1, NaN, 2] }), null); assert.deepEqual(readGoals({ at: [1, 2, 3], did: ['axe', 'axe', 'x'], told: 99 }), { at: [1, 2, 3], open: false, did: ['axe'], told: GOALS.length });
+  });
+  it('stands the case ahead on dry ground, where it can be looked at', () => {
+    for (const yaw of [0, 1.7, -2.4]) { const p = caseSpot(0, 0, yaw, () => 3); assert.ok(p[0] * Math.sin(yaw) - p[2] * Math.cos(yaw) > 4); const o = [p[0] - 2, p[1] + 1.6, p[2]], v = [2.15, -1.15, 0.08], l = Math.hypot(...v); assert.ok(caseOnRay(p, o, v.map((n) => n / l), 4.5) > 1); assert.equal(caseOnRay(p, o, [-1, 0, 0], 4.5), 0); }
+    assert.ok(caseSpot(0, 0, 0, (x) => (x < 0.5 ? -1 : 3))[0] > 0.5);
   });
 });

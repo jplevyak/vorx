@@ -13,6 +13,7 @@ import { STATUS, afflicted, statusIcon, statusText } from '../game/status.js';
 import { offerText } from '../game/pets.js';
 import { DMG_TYPE_META, profileText, resistText, weakText } from '../game/damage.js';
 import { SANCTUM_FORGES, recipesForSanctum } from '../game/sanctums.js';
+import { pagesOf } from '../game/goals.js';
 import { CIV_META, LAST_PAGE, LORE_ENTRIES, LORE_MAP, PAGES, PARTINGS, SIGNERS, loreTitle } from '../game/lore.js';
 import { AUGMENTS, AUG_LIST, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS } from '../game/augments.js';
 import { SKILL_DEFS, MAX_SKILL_LVL, xpForLevel } from '../game/skills.js';
@@ -1529,6 +1530,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         node.type === 'herb' ? '[LMB] Pick' :
         node.type === 'bird' || node.type === 'critter' ? `[LMB] ${player.getSelectedDef()?.ammoType ? 'Shoot' : 'Strike'}` :
         node.type === 'loot' || node.type === 'city' ? node.hint :
+        node.type === 'case' ? '[E] Open' :
         node.type === 'flotsam' ? (node.flotsam.whole ? '[E] Open' : '[E] Search') :
         node.type === 'fish' ? (player.getSelectedDef()?.id === 'hands' ? (node.pinches ? '[LMB] Grab (mind the claws)' : '[LMB] Grab (slippery)') : '[LMB] Catch') :
         node.type === 'shell' ? '[E] Pick Up' :
@@ -2140,6 +2142,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const now = LORE_MAP[b.read], NOTE = 'color:#d7f3fa;margin-top:9px;line-height:1.5';
       const margin = (e) => (e.note ? `<p><em>In the margin: ${e.note}</em></p><p class="lore-find">${ITEMS[e.find].icon} <strong>${ITEMS[e.find].name}</strong>: ${e.where}</p>` : '');
       const lately = now ? `<div class="m-sec"><h4>Just Read</h4><div class="lore-now"><strong>${loreTitle(now)}</strong><p>${now.text}</p>${margin(now)}</div></div>` : '';
+      const wren = pagesOf(player.state.goals), diary = wren.length ? `<div class="m-sec"><h4>Wren’s Diary</h4>${wren.map((p) => `<div class="cr-desc" style="${NOTE}"><strong>Day ${p.day}.</strong> ${p.text}</div>`).join('')}</div>` : '';
       const cut = carvings?.() || [], told = (q) => `<div class="cr-desc" style="${NOTE}">🪨 ${q.says}${q.have ? ` <strong class="lore-have">✓ ${q.have === 'built' ? 'Built' : 'You have the part'}</strong>` : ''}${q.have === 'built' ? '' : q.asks.map((a) => `<p><em>${a.says}</em></p><p class="lore-find">${ITEMS[a.item].icon} <strong>${ITEMS[a.item].name}</strong>: made with the ${PIECE_MAP[a.tool].name.replace(/ \(.*/, '')} of the ${CIV_META[a.civ].name}, ${CIV_WAY[a.civ]}</p>`).join('')}</div>`;
       const signers = Object.entries(SIGNERS).map(([civ, g]) => {
         const c = CIV_META[civ], all = PAGES.filter((p) => p.civ === civ), read = all.filter((p) => player.state.codex.includes(p.id)), next = all.find((p) => !read.includes(p));
@@ -2155,7 +2158,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         }
         return `<div class="craft-row" style="grid-template-columns:32px 1fr"><div class="cr-ico">${c.icon}</div><div><div class="cr-name">${e.title} <span style="color:${c.color};font-size:11px">(${tag})</span></div><div class="cr-desc" style="color:#d7f3fa;margin-top:3px;line-height:1.4">${e.text}</div></div></div>`;
       }).join('');
-      const html = `<div style="display:flex;flex-direction:column;gap:9px;max-height:56vh;overflow-y:auto;padding-right:4px">${lately}<div class="m-sec"><h4>Cultural Mastery</h4><div class="m-row">${civCards}</div></div><div class="m-sec"><h4>The Four Who Signed</h4><div style="display:flex;flex-direction:column;gap:7px">${signers}</div></div><div class="m-sec"><h4>Archives</h4><div style="display:flex;flex-direction:column;gap:7px">${entries}</div></div></div>`;
+      const html = `<div style="display:flex;flex-direction:column;gap:9px;max-height:56vh;overflow-y:auto;padding-right:4px">${lately}${diary}<div class="m-sec"><h4>Cultural Mastery</h4><div class="m-row">${civCards}</div></div><div class="m-sec"><h4>The Four Who Signed</h4><div style="display:flex;flex-direction:column;gap:7px">${signers}</div></div><div class="m-sec"><h4>Archives</h4><div style="display:flex;flex-direction:column;gap:7px">${entries}</div></div></div>`;
       if (html !== lastMachHtml) {
         lastMachHtml = html;
         drawMach(html);
@@ -2457,11 +2460,14 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
   sync();
   // a line of a capital's master. Each stands at least long enough to be read before the next takes its place
   const saysEl = document.getElementById('boss-says'), toSay = []; let saysT = 0;
-  function speak(who, line, secs = 5.5) { toSay.push([who, line, secs]); if (!saysT) sayNext(); }
+  function speak(who, line, secs = 5.5, diary = false) { toSay.push([who, line, secs, diary]); if (!saysT) sayNext(); }
   function sayNext() {
     const q = toSay.shift(); saysT = 0; if (!q) { saysEl.classList.remove('show'); return; }
-    saysEl.firstElementChild.textContent = q[0]; saysEl.lastElementChild.innerHTML = `“${q[1]}”`; saysEl.classList.add('show');
+    saysEl.firstElementChild.textContent = q[0]; saysEl.lastElementChild.innerHTML = `“${q[1]}”`; saysEl.classList.toggle('diary', q[3]); saysEl.classList.add('show');
     const from = performance.now(), wait = () => { const t = performance.now() - from; if (t > q[2] * 1000 || (toSay.length && t > 2400)) sayNext(); else saysT = setTimeout(wait, 150); }; saysT = setTimeout(wait, 150);
   }
-  return { speak, sync, syncInventory, setInventoryOpen, setInvTab, setTarget, syncBuild, syncPower, syncResonance, syncActionHint, setMachineOpen, syncMachine, selectModeSlot, cycleModePage };
+  // the goal of the moment: { line, how: [by key, by finger] }, or null
+  const goalEl = document.getElementById('goal'); let goalWas = null;
+  function syncGoal(q) { if (q === goalWas) return; goalWas = q; goalEl.hidden = !q; if (q) { goalEl.firstElementChild.textContent = q.line; goalEl.lastElementChild.textContent = q.how[+!!mob]; } }
+  return { speak, syncGoal, sync, syncInventory, setInventoryOpen, setInvTab, setTarget, syncBuild, syncPower, syncResonance, syncActionHint, setMachineOpen, syncMachine, selectModeSlot, cycleModePage };
 }

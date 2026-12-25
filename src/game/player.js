@@ -3,6 +3,7 @@
 // ============================================================================
 import { readBeds } from './beds.js';
 import { readWars } from './conquest.js';
+import { met, readGoals } from './goals.js';
 import { clamp } from '../engine/math.js';
 import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS } from './items.js';
 import { SANCTUM_RECIPES } from './sanctums.js';
@@ -65,6 +66,7 @@ export function createPlayer() {
     research: { t1: false, t2: false, t3: false, t4: false },
     capstones: { north: false, south: false, west: false, east: false },
     codex: [],
+    goals: null, // the first hour's, in worlds begun since there were any (goals.js)
     mastery: { north: 0, south: 0, west: 0, east: 0 },
     augments: { head: null, body: null, legs: null, feet: null, socket: null, offhand: null, implant: null, relic: null, rings: [], piercings: [], tattoos: [] },
     discoveredAugs: { piercing: false, tattoo: false, implant: false, relic: false },
@@ -385,7 +387,7 @@ export function createPlayer() {
       for (let i = 0; i < n; i++) if (Math.random() < bc) bonus += 1;
     }
     const total = r.count * n + bonus;
-    addItem(r.out, total);
+    addItem(r.out, total); if (r.at === 'fire' && MEALS[r.out]) met(state.goals, 'cook');
     gainSkillXp('industry', 6 * n);
     showLoot(`Crafted ${def.icon} ${def.name}${total > 1 ? ` ×${total}` : ''}${bonus ? ` (+${bonus} skill)` : ''}`);
     return true;
@@ -537,7 +539,7 @@ export function createPlayer() {
   }
   // at the water's edge: drink, and fill the flask
   function drinkFresh() {
-    const w = state.carry.drink, cap = w ? ITEMS[w.id].sips : 0, had = state.wet, fill = w && w.water < cap;
+    const w = state.carry.drink, cap = w ? ITEMS[w.id].sips : 0, had = state.wet, fill = w && w.water < cap; met(state.goals, 'drink');
     if (had > WET.full - 5 && !fill) { setStatus('💧 You are not thirsty', 1.2); return false; }
     state.wet = Math.min(WET.full, had + WET.gulp); state.parch = 0; state.exhausted = false;
     if (fill) w.water = cap;
@@ -895,7 +897,7 @@ export function createPlayer() {
       return false;
     }
     if (!consumeIngredients(rec.cost)) return false;
-    addItem(rec.out, rec.count);
+    addItem(rec.out, rec.count); met(state.goals, 'cook');
     const out = ITEMS[rec.out];
     showLoot(`🍳 Cooked +${rec.count} ${out.icon} ${out.name}`, 2.2);
     return true;
@@ -1094,7 +1096,7 @@ export function createPlayer() {
       upgrades: { ...state.upgrades },
       research: { ...state.research },
       capstones: { ...state.capstones },
-      codex: [...state.codex],
+      codex: [...state.codex], goals: state.goals && { ...state.goals, did: [...state.goals.did] },
       mastery: { ...state.mastery },
       augments: {
         head: state.augments.head,
@@ -1157,6 +1159,7 @@ export function createPlayer() {
     if (data.capstones) {
       for (const k of ['north', 'south', 'west', 'east']) state.capstones[k] = !!data.capstones[k];
     }
+    state.goals = readGoals(data.goals);
     if (Array.isArray(data.codex)) state.codex = data.codex.filter((id) => !!LORE_MAP[id]);
     if (data.mastery) {
       for (const k of ['north', 'south', 'west', 'east']) state.mastery[k] = Math.max(0, data.mastery[k] | 0);

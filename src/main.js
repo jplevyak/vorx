@@ -83,6 +83,8 @@ import { DMG_TYPE_META, FAUNA, weakText, dmgMult, hitText, profileOf, profileTex
 import { batter, between, hpOf, matOf, regrow, repairCost, soundness, stopAt } from './game/siege.js';
 import { SWIM } from './game/skills.js';
 import { useBed, wakeIn, wakeText } from './game/beds.js';
+import { freshGoals, goalLine, goalNow, met, newPage } from './game/goals.js';
+import { caseOnRay, caseSpot, meshCase } from './world/chartcase.js';
 import { DUSK, FIGHT_IN, LEAVE_AT, createRaids, crossed, reckon, report, undaunted, wakes } from './game/raids.js';
 import { LEOPARD as AMBUSH, stepAmbush } from './game/ambush.js';
 import { breedOf } from './game/breeds.js';
@@ -689,7 +691,7 @@ async function boot() {
   const puffs = []; let knockAt = -1, pounded = -1;
   const steam = (x, y, z, life = 2.5) => { if (puffs.length > 11) puffs.shift(); puffs.push({ x, y, z, life, t: life }); };
   // enemies break what stands between them and you, if they are let
-  let siegeHarm = localStorage.vorxSiege !== '0';
+  let siegeHarm = localStorage.vorxSiege !== '0', goalsOn = localStorage.vorxGoals !== '0';
   function batterBuilding(b, amount, type, who) {
     if (!siegeHarm || !buildings.includes(b) || !batter(b, amount, type)) return;
     const name = `${matOf(b).name} ${PIECE_MAP[b.type].name}`;
@@ -1205,6 +1207,23 @@ async function boot() {
     playSfx(got.length ? 'crystal' : 'rummage'); player.showLoot(`${got.join(' · ')}${rest ? `${got.length ? ' · ' : ''}No room for the rest` : ''}`, 3);
     aimTarget = null; hudUI.setTarget(null); scheduleSave(); hudUI.sync();
   }
+  // the first hour: what has been done is looked at a few times a second, and the pages come loose once no panel is in the way
+  const caseBuf = device.createBuffer({ size: 48, usage: BU.VERTEX | BU.COPY_DST }), caseThere = () => player.state.goals && !player.state.goals.open; let goalT = 0, caseAt = null;
+  const DID = {
+    axe: (s) => Object.keys(s.bag).some((id) => s.bag[id] > 0 && ITEMS[id]?.wclass === 'axe'), hammer: () => player.countItem('hammer') > 0, bed: (s) => s.beds.length > 0,
+    pack: (s) => s.bagTier > 0 && (!!s.carry.drink || Object.keys(s.bag).some((id) => s.bag[id] > 0 && ITEMS[id]?.carrier === 'drink')), boat: () => !!sailingRaft,
+    land: () => !sailingRaft && !dev.fly && F[WALK] && cardinalAt(F[CX], F[CZ]).ring > 0 && isleAt(F[CX], F[CZ]) <= 0 && landH(F[CX], F[CZ]) > 0.5, ruin: (s) => s.codex.some((id) => !id.startsWith('cast')),
+  };
+  function frameGoals(dt) {
+    const g = player.state.goals; if (caseThere() && caseAt !== g) { caseAt = g; Q.writeBuffer(caseBuf, 0, new Float32Array([...g.at, 1.35, 0, 0, 0, 1, 15, 0.4, 1, 0])); }
+    if ((goalT += dt) < 0.3 || invOpen || machOpen) return; goalT = 0; hudUI.syncGoal(goalsOn ? goalLine(g) : null); if (!g || !goalNow(g)) return;
+    const was = goalNow(g); for (const id in DID) if (!g.did.includes(id) && DID[id](player.state)) { met(g, id); scheduleSave(); }
+    if (!goalNow(g) && goalsOn) { player.showLoot('📖 That was the last of Wren’s goals', 3); playSfx('glint'); }
+    const p = newPage(g); if (p) { scheduleSave(); if (goalsOn) { hudUI.speak(`Wren’s diary · Day ${p.day}`, p.text, 11, true); playSfx('rummage'); } }
+    if (was !== goalNow(g) && goalsOn) hudUI.syncGoal(goalLine(g));
+  }
+  function openCase() { const g = player.state.goals; g.open = true; goalT = 1; playSfx('rummage'); player.showLoot(`📖 A chart case, and a diary. ${mob ? 'Tap the goal' : 'J'} to read it again`, 5); aimTarget = null; hudUI.setTarget(null); scheduleSave(); }
+  $('goal').onclick = () => { if (!machOpen && !invOpen) toggleMach({ id: 'codex', type: 'codex' }); };
   let flotsam = startFlotsam();
   const flotsamBuf = device.createBuffer({ size: flotsam.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   function frameFlotsam() {
@@ -2503,6 +2522,7 @@ async function boot() {
   const LIZARD_M = meshLizard().build(); meshes.push(LIZARD_M);
   const SKELETON_M = meshSkeleton().build(); meshes.push(SKELETON_M);
   const STRIDE_M = [0, 1].map((k) => meshStriderLeg(k).build()); meshes.push(...STRIDE_M);
+  const CASE_M = meshCase().build(); meshes.push(CASE_M);
   const CRATE_M = [0, 1, 2, 3, 4].map((k) => meshCrate(k).build()); meshes.push(...CRATE_M);
   const TIER_MESH = {};
   for (const t of TIER_KEYS) {
@@ -3109,7 +3129,7 @@ async function boot() {
     clouds.update(e, cloudFrame, weather, UB, 80);
     const wdt = min(F[TIME] - rainT, 0.1); rainT = F[TIME];
     raining = frameRain(e, wdt); const eyeF = home && F.slice(); if (home) F.set(home);
-    striking = frameStorm(wdt); frameSound(wdt); frameEars(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameCritters(wdt); frameHorses(wdt); frameFlotsam();
+    striking = frameStorm(wdt); frameSound(wdt); frameEars(wdt); frameFires(wdt); frameInsects(); frameFlocks(wdt); frameCritters(wdt); frameHorses(wdt); frameFlotsam(); if (!menu) frameGoals(wdt);
     Q.writeBuffer(ubo, 0, UB); frameCarcasses(wdt); if (home) { home = F.slice(); F.set(eyeF); }
 
     flora.gather(vis.filter((c) => c.dist < 110 * 110), { x: cx, y: cy, z: cz, f: [fx, fy, fz], r: [rx, 0, rz], u: [ux, uy, uz], tx: viewT * asp, ty: viewT, det });
@@ -3135,6 +3155,7 @@ async function boot() {
     for (const c of vis) if (c.skeletons.n) { r.setVertexBuffer(1, c.skeletons.buf); r.drawIndexed(SKELETON_M.ib.length, c.skeletons.n, SKELETON_M.i0, SKELETON_M.v0, 0); }
     if (strideLegs.n) STRIDE_M.forEach((q, k) => { r.setVertexBuffer(1, strideLegs.bufs[k]); r.drawIndexed(q.ib.length, strideLegs.n, q.i0, q.v0, 0); });
     if (loot.count) { r.setVertexBuffer(1, lootBuf); r.drawIndexed(CRATE_M[3].ib.length, loot.count, CRATE_M[3].i0, CRATE_M[3].v0, 0); }
+    if (caseThere() && caseAt && hypot(caseAt.at[0] - F[CX], caseAt.at[2] - F[CZ]) < 130) { r.setVertexBuffer(1, caseBuf); r.drawIndexed(CASE_M.ib.length, 1, CASE_M.i0, CASE_M.v0, 0); }
     if (flotsam.count) { r.setVertexBuffer(1, flotsamBuf); for (const [k, first, n] of flotsam.draws) r.drawIndexed(CRATE_M[k].ib.length, n, CRATE_M[k].i0, CRATE_M[k].v0, first); }
     for (let k = 0; k < 3; k++) for (const c of vis) if (c.pines[k].n) { const m = PINE_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(m.ib.length, c.pines[k].n, m.i0, m.v0, 0); }
     for (let k = 0; k < 2; k++) for (const c of vis) if (c.oaks[k].n) { const m = OAK_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(m.ib.length, c.oaks[k].n, m.i0, m.v0, 0); }
@@ -3796,6 +3817,7 @@ async function boot() {
       const l = loot.onRay([ox, oy, oz], [dx, dy, dz], min(bestT, 4.5));
       if (l) { bestT = l.dist; best = { chunk: null, dist: l.dist, node: { id: l.c.id, type: 'loot', name: 'Glowing Chest', hp: 1, maxHp: 1, loot: l.c, hint: `[E] Take · fades in ${timeLeft(l.c)}` } }; }
     }
+    if (caseThere()) { const u = caseOnRay(player.state.goals.at, [ox, oy, oz], [dx, dy, dz], min(bestT, 4.5)); if (u) { bestT = u; best = { chunk: null, dist: u, node: { id: 'case', type: 'case', name: 'Chart Case', hp: 1, maxHp: 1 } }; } }
     {
       const f = flotsam.onRay([ox, oy, oz], [dx, dy, dz], min(bestT, 4.5));
       if (f) { bestT = f.dist; best = { chunk: null, dist: f.dist, node: { id: `flotsam${f.f.key}`, type: 'flotsam', name: f.f.box ? 'Strongbox' : f.f.whole ? 'Washed-Up Crate' : 'Broken Crate', hp: 1, maxHp: 1, flotsam: f.f } }; }
@@ -4584,6 +4606,7 @@ async function boot() {
       return;
     }
     if (aimTarget?.node.type === 'loot') { if (player.consumeSwing(2, 0.4)) { triggerVmSwing(def, true); openLoot(aimTarget.node.loot); } return; }
+    if (aimTarget?.node.type === 'case') { if (player.consumeSwing(2, 0.4)) { triggerVmSwing(def, true); openCase(); } return; }
     if (aimTarget?.node.type === 'flotsam') { if (player.consumeSwing(2, 0.4)) { triggerVmSwing(def, true); searchFlotsam(aimTarget.node.flotsam); } return; }
     if (aimTarget?.node.type === 'shell') { if (player.state.actionCooldown <= 0) { triggerVmSwing(def, true); pickShell(aimTarget.node.shell); } return; }
     if (aimTarget?.node.type === 'pet' && !def.ammoType && def.kind !== 'wand') return; // never at your own
@@ -4893,6 +4916,9 @@ async function boot() {
   const siegeBtns = $('sb').querySelectorAll('button'), showSiege = () => siegeBtns.forEach((b, i) => { b.className = siegeHarm === !!i ? 'on' : ''; });
   siegeBtns.forEach((b, i) => { b.onclick = () => { siegeHarm = !!i; keep('vorxSiege', i); showSiege(); }; });
   showSiege();
+  const goalBtns = $('go').querySelectorAll('button'), showGoals = () => goalBtns.forEach((b, i) => { b.className = goalsOn === !!i ? 'on' : ''; });
+  goalBtns.forEach((b, i) => { b.onclick = () => { goalsOn = !!i; keep('vorxGoals', i); showGoals(); }; });
+  showGoals();
   document.addEventListener('pointerlockchange', () => {
     if (!document.pointerLockElement && !invOpen && !machOpen && !devOpen && performance.now() > suppressMenuUntil) ui(true);
     else if (document.pointerLockElement) ui(false);
@@ -5067,6 +5093,7 @@ async function boot() {
           if (!invOpen && aimTarget?.node?.type === 'fauna' && aimTarget.dist < 6 && canTame(aimTarget.node)) { offerMeat(aimTarget.chunk, aimTarget.node); break; }
           if (!invOpen && aimTarget?.node?.type === 'shell') { pickShell(aimTarget.node.shell); break; }
           if (!invOpen && aimTarget?.node?.type === 'loot') { openLoot(aimTarget.node.loot); break; }
+          if (!invOpen && aimTarget?.node?.type === 'case') { openCase(); break; }
           if (!invOpen && aimTarget?.node?.type === 'flotsam') { searchFlotsam(aimTarget.node.flotsam); break; }
           if (!invOpen && (aimTarget?.node?.type === 'ruin' || aimTarget?.node?.type === 'skeleton')) {
             const nd = aimTarget.node;
@@ -6385,6 +6412,7 @@ async function boot() {
     F[WALK] = 1;
     F[GND] = spawnGnd;
     revealFogAt(SPAWN_XZ[0], SPAWN_XZ[1], 150);
+    player.state.goals = freshGoals(caseSpot(SPAWN_XZ[0], SPAWN_XZ[1], F[YAW], landH));
   }
 
   setInterval(() => { if (!menu && !dead) doSave(false); }, 15000);
