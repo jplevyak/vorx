@@ -13,7 +13,7 @@ import { STATUS, afflicted, statusIcon, statusText } from '../game/status.js';
 import { offerText } from '../game/pets.js';
 import { DMG_TYPE_META, profileText, resistText, weakText } from '../game/damage.js';
 import { SANCTUM_FORGES, recipesForSanctum } from '../game/sanctums.js';
-import { CIV_META, LORE_ENTRIES } from '../game/lore.js';
+import { CIV_META, LAST_PAGE, LORE_ENTRIES, LORE_MAP, PAGES, PARTINGS, SIGNERS, loreTitle } from '../game/lore.js';
 import { AUGMENTS, AUG_LIST, MAX_RINGS, MAX_PIERCINGS, MAX_TATTOOS } from '../game/augments.js';
 import { SKILL_DEFS, MAX_SKILL_LVL, xpForLevel } from '../game/skills.js';
 import { SLOT_COUNT, SLOTS_PER_BAR, HOTBAR_PAGES, BUILD_HOTBAR_PAGES } from '../game/player.js';
@@ -2104,7 +2104,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       const bothDone = s.capstones.north && s.capstones.south && s.capstones.west && s.capstones.east;
       const html = `
         <div class="m-sec">
-          <div style="font-size:13px;color:#e8fbff;line-height:1.55;padding:10px 12px;border-radius:8px;background:#082232;border:1px solid ${isTech ? '#fbbf2466' : '#c084fc66'}">${story}</div>
+          <div style="font-size:13px;color:#e8fbff;line-height:1.55;padding:10px 12px;border-radius:8px;background:#082232;border:1px solid ${isTech ? '#fbbf2466' : '#c084fc66'}">${story}<p style="margin-top:9px;font-style:italic">${PARTINGS[b.path]}</p></div>
         </div>
         <div class="m-sec">
           <h4>Expedition Summary</h4>
@@ -2133,7 +2133,14 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         const pct = Math.min(100, Math.round((m / of) * 100));
         return `<div class="m-chip" style="border-color:${c.color}66"><span>${c.icon}</span><strong>${c.name} (${c.dir})</strong><span style="color:${c.color}">Mastery ${m}/${of} (${pct}%)</span></div>`;
       }).join('');
-      const entries = LORE_ENTRIES.map((e) => {
+      const now = LORE_MAP[b.read], NOTE = 'color:#d7f3fa;margin-top:3px;line-height:1.5';
+      const lately = now ? `<div class="m-sec"><h4>Just Read</h4><div class="lore-now"><strong>${loreTitle(now)}</strong><p>${now.text}</p></div></div>` : '';
+      const signers = Object.entries(SIGNERS).map(([civ, g]) => {
+        const c = CIV_META[civ], all = PAGES.filter((p) => p.civ === civ), read = all.filter((p) => player.state.codex.includes(p.id)), next = all.find((p) => !read.includes(p));
+        const where = next && (next.page === LAST_PAGE ? 'The last page lies in the capital' : next.ring > 1 ? `The next page lies in a ruin of the ${c.name}, in ring 2 or beyond` : `The next page lies in a ruin of the ${c.name}`);
+        return `<div class="craft-row" style="grid-template-columns:32px 1fr"><div class="cr-ico">${c.icon}</div><div><div class="cr-name">${g.who}, ${g.of} <span style="color:${c.color};font-size:11px">(${read.length}/${all.length})</span></div>${read.map((p) => `<div class="cr-desc" style="${NOTE}"><strong>${p.title}.</strong> ${p.text}</div>`).join('')}${where ? `<div class="cr-desc" style="margin-top:3px">🔒 ${where}</div>` : ''}</div></div>`;
+      }).join('');
+      const entries = LORE_ENTRIES.filter((e) => !e.page).map((e) => {
         const found = player.state.codex.includes(e.id);
         const c = CIV_META[e.civ] || { icon: '💀', name: 'Castaway Archipelago', dir: 'Isle', color: '#fde68a' };
         const tag = e.civ === 'castaway' ? 'Castaway Journal' : e.margin ? `${e.margin} War Zone` : `${c.dir} · Ring ${e.ring}`;
@@ -2142,7 +2149,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
         }
         return `<div class="craft-row" style="grid-template-columns:32px 1fr"><div class="cr-ico">${c.icon}</div><div><div class="cr-name">${e.title} <span style="color:${c.color};font-size:11px">(${tag})</span></div><div class="cr-desc" style="color:#d7f3fa;margin-top:3px;line-height:1.4">${e.text}</div></div></div>`;
       }).join('');
-      const html = `<div class="m-sec"><h4>Cultural Mastery</h4><div class="m-row">${civCards}</div></div><div class="m-sec"><h4>Discovered Archives</h4><div style="display:flex;flex-direction:column;gap:7px;max-height:46vh;overflow-y:auto;padding-right:4px">${entries}</div></div>`;
+      const html = `<div style="display:flex;flex-direction:column;gap:9px;max-height:56vh;overflow-y:auto;padding-right:4px">${lately}<div class="m-sec"><h4>Cultural Mastery</h4><div class="m-row">${civCards}</div></div><div class="m-sec"><h4>The Four Who Signed</h4><div style="display:flex;flex-direction:column;gap:7px">${signers}</div></div><div class="m-sec"><h4>Archives</h4><div style="display:flex;flex-direction:column;gap:7px">${entries}</div></div></div>`;
       if (html !== lastMachHtml) {
         lastMachHtml = html;
         drawMach(html);

@@ -43,7 +43,7 @@ import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, st
 import { FARZ, W_DENS, W_POST, W_RAYS } from '../src/shaders/wgsl.js';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { LORE_ENTRIES, pickLoreForLocation } from '../src/game/lore.js';
+import { LORE_ENTRIES, PAGES, SIGNERS, loreIn, nextPage, pickLoreForLocation } from '../src/game/lore.js';
 import { coatResist } from '../src/game/coats.js';
 import { lightAt } from '../src/world/sunlight.js';
 import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
@@ -1119,6 +1119,22 @@ describe('the shores of the starting islands', () => {
     assert.ok(soft / n > 0.4 && soft / n < 0.8, `${soft / n} soft`); assert.ok(sheer / n > 0.1 && sheer / n < 0.4, `${sheer / n} sheer`); assert.ok(wade / soft > 0.7, `${wade / soft} to wade in`);
     const [x, z] = findSpawn(), all = Array.from({ length: 12 }, (_, k) => rawH(x + 34 * Math.cos(k * 0.5236), z + 34 * Math.sin(k * 0.5236))); assert.ok(rawH(x, z) > 2 && rawH(x, z) < 3.5 && Math.min(...all) < 0, 'you wake above a beach');
     for (let a = 0; a < 6.28; a += 0.01) for (const r of [1390, 1440]) assert.ok(Math.abs(rawH((r - 0.01) * Math.cos(a), (r - 0.01) * Math.sin(a)) - rawH((r + 0.01) * Math.cos(a), (r + 0.01) * Math.sin(a))) < 0.35, 'a wall where the two kinds of land meet');
+  });
+});
+
+describe('the four who signed', () => {
+  const read = (civ, rings) => { const got = [], id = pickLoreForLocation({ dominant: civ, ring: rings[0] }, 0.5).id; for (const r of rings) got.push(loreIn(id, r, got).id); return got; };
+  it('leave five pages each, found in order wherever one looks, and the last only in the capital', () => {
+    for (const civ of Object.keys(SIGNERS)) {
+      const own = PAGES.filter((p) => p.civ === civ).map((p) => p.id); assert.equal(own.length, 5);
+      assert.deepEqual(read(civ, [2, 1, 3, 2]), own.slice(0, 4)); assert.deepEqual(read(civ, [1, 1]), own.slice(0, 2)); assert.ok(!read(civ, [1, 1, 1, 1]).slice(2).some((id) => own.includes(id)));
+      assert.ok(!read(civ, Array(12).fill(3)).includes(own[4])); assert.equal(nextPage(civ, own.slice(0, 4), 3, true).id, own[4]); assert.equal(nextPage(civ, own, 3, true), null);
+    }
+  });
+  it('do not make the ruins repeat themselves while anything is left to read, and leave the war zones their own', () => {
+    const got = read('north', [2, 2, 2, 2, 2, 2]); assert.equal(new Set(got).size, 6);
+    assert.equal(loreIn('wz_ne', 2, []).id, 'wz_ne');
+    for (let h = 0; h < 1; h += 0.05) for (const ring of [1, 2, 3]) assert.ok(!pickLoreForLocation({ dominant: 'south', ring }, h).page);
   });
 });
 

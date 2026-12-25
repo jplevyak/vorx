@@ -116,6 +116,7 @@ import { createDevConsole } from './ui/devconsole.js';
 import { createTouch } from './ui/touch.js';
 import { COMPASS, fmtClock, createMapHud } from './ui/minimap.js';
 import { gammaOf, initBrightness, initFullscreen } from './ui/screen.js';
+import { LORE_ENTRIES, SIGNERS, loreIn, loreTitle, nextPage } from './game/lore.js';
 import { SLOT, chooseSlot, listWorlds, isHarvested, loadSave, writeSave, backupSave, clearSave, validateSaveData, setHarvestedList, markHarvested, getHarvestedList } from './engine/save.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1389,6 +1390,7 @@ async function boot() {
     const w = warOf(c), node = { id: `${c.id}:${p.id}`, type: 'city', part: p, hp: 1, maxHp: 1 }, say = (name, hint, more) => ({ ...node, id: `${node.id}:${hint}`, name, hint, ...more }), up = gatesOf(c);
     const ward = c.wards.find((q) => q.id === p.ward), won = !!ward && w.won.includes(ward.id), left = ward ? holds(w, ward).length : 0;
     if (p.kind === 'bunk') return won ? { ...node, type: 'bed', name: c.civ === 'east' ? 'Moss Bed' : 'Garrison Bunk', building: cityBeds().find((b) => b.id === node.id) } : say(c.civ === 'east' ? 'Moss Bed' : 'Garrison Bunk', c.civ === 'east' ? 'Yours to sleep in once the heart-tree is healed' : 'Yours to sleep in once the ward is taken');
+    if (pageOn(c, p)) return say(p.kind === 'desk' && ward.id === c.prize.last ? BOSS[c.civ].desk : ward.name, `[E] Read the page ${SIGNERS[c.civ].who} left here`);
     if (p.kind === 'desk' && ward.id === c.prize.last) { const K = BOSS[c.civ], it = ITEMS[c.prize.item].name; return say(K.desk, won ? (needsCore(c) ? `[E] Take Another ${it}` : K.plans) : left ? K.stands : `[E] Take the ${it}`); }
     if (p.kind === 'desk') return say(`Command Post · ${ward.name}`, won ? 'The ward is yours' : left ? `Its garrison still holds it: ${left} left` : '[E] Take the Ward');
     const g = c.delved ? gravenNode(c, p, w, say) : c.civ === 'east' && groveNode(c, p, w, say); if (g) return g;
@@ -1405,9 +1407,12 @@ async function boot() {
     const G = c.gates[p.id], hp = G.hp ? G.hp - (w.hurt[p.id] || 0) : 1;
     return { ...say(G.name, G.needs ? `Sealed until ${G.needs.filter((q) => !w.won.includes(q)).map((q) => c.wards.find((k) => k.id === q).name.replace(/^The/, 'the')).join(' and ')} ${G.needs.filter((q) => !w.won.includes(q)).length > 1 ? 'are' : 'is'} taken` : p.id === 'rubble' ? 'Fallen stone, loosely packed. Beat a way through' : c.delved ? 'Sealed. The mouth beside it asks after one of the dead. Or beat it down' : p.id === 'door' ? 'Opens to light in the eye beside it, or to blows. A pane is broken high in the west wall' : p.id === 'gate' ? 'Raised from within, or beaten down. Water has worn a way under the west wall' : 'Its winch answers to the Gate Ward. Or beat it down, or go over the wall'), hp, maxHp: G.hp || 1 };
   };
+  // the signer's pages lie where a ward was held from, once it is yours
+  const pageOn = (c, p) => ((p.kind === 'desk' || p.kind === 'hearttree') && warOf(c).won.includes(p.ward) && !(p.ward === c.prize.last && needsCore(c)) ? nextPage(c.civ, player.state.codex, 3, true) : null);
   const needsCore = ({ prize }) => !player.state.capstones[prize.cap] && !player.countItem(prize.item) && !buildings.some((b) => b.type === prize.piece);
   function useCity(c, p) {
-    const w = warOf(c), at = [p.x, p.y + 1.4, p.z]; if (w === NO_WAR) return;
+    const w = warOf(c), at = [p.x, p.y + 1.4, p.z]; if (w === NO_WAR) return; const page = pageOn(c, p);
+    if (page) { player.discoverLore(page.id); playSfx('crystal'); scheduleSave(); hudUI.sync(); toggleMach({ id: 'codex', type: 'codex', read: page.id }); return; }
     if (isLamp(p) || p.door) { useGraven(c, w, p, at); scheduleSave(); hudUI.sync(); return; }
     if (c.civ === 'east' && useGrove(c, w, p, at)) { scheduleSave(); hudUI.sync(); return; }
     if (p.kind === 'mirror') { w.turns[p.id] = (standsAt(p, w.turns) + 1) % 4; playSfx('clunk', 0.7, at); layLight(c, w); scheduleSave(); hudUI.sync(); return; }
@@ -2292,7 +2297,7 @@ async function boot() {
         `Pos: (${F[CX].toFixed(1)}, ${F[CY].toFixed(1)}, ${F[CZ].toFixed(1)}) · ${regionName(F[CX], F[CZ])}`,
         `Ring ${card.ring} (${round(card.dist)} m) · N:${(card.wN * 100) | 0}% S:${(card.wS * 100) | 0}% E:${(card.wE * 100) | 0}% W:${(card.wW * 100) | 0}% · WarZone:${(card.warZone * 100) | 0}%`,
         `Resonance: ${r.mode} (Tech ${r.techLoad.toFixed(1)} @ ${round(r.techEff * 100)}% | Magic ${r.magicLoad.toFixed(1)} @ ${round(r.magicEff * 100)}%)`,
-        `Buildings: ${buildings.length} · Power: ${lastGrid.demand}/${lastGrid.gen} W · Codex: ${player.state.codex.length}/16 · Flags: ${flags}`,
+        `Buildings: ${buildings.length} · Power: ${lastGrid.demand}/${lastGrid.gen} W · Codex: ${player.state.codex.length}/${LORE_ENTRIES.length} · Flags: ${flags}`,
       ];
       if (aimTarget?.node) lines.push(`Aim Target: ${aimTarget.node.name} [${aimTarget.node.type}] @ ${aimTarget.dist.toFixed(1)} m`);
       return lines;
@@ -5027,8 +5032,9 @@ async function boot() {
           if (!invOpen && aimTarget?.node?.type === 'flotsam') { searchFlotsam(aimTarget.node.flotsam); break; }
           if (!invOpen && (aimTarget?.node?.type === 'ruin' || aimTarget?.node?.type === 'skeleton')) {
             const nd = aimTarget.node;
-            const { isNew, entry } = player.discoverLore(nd.loreId);
+            let read = null;
             if (!nd.scanned) {
+              const { isNew, entry } = player.discoverLore(nd.type === 'ruin' ? loreIn(nd.loreId, cardinalAt(nd.x, nd.z).ring, player.state.codex).id : nd.loreId); read = entry.id;
               nd.scanned = true;
               markHarvested(nd.id);
               const parts = [];
@@ -5041,7 +5047,7 @@ async function boot() {
               if (nd.type === 'ruin') {
                 const cAt = cardinalAt(nd.x, nd.z);
                 if (cAt.ring >= 2) {
-                  const civKey = cAt.warZone > 0.35 ? 'war' : (cAt.dom || 'north');
+                  const civKey = cAt.warZone > 0.35 ? 'war' : cAt.dominant;
                   const uid = UNIQUE_WEAPONS_BY_CIV[civKey];
                   if (uid && ITEMS[uid] && player.countItem(uid) === 0) {
                     player.addItem(uid, 1);
@@ -5049,10 +5055,10 @@ async function boot() {
                   }
                 }
               }
-              player.showLoot(`📜 ${isNew ? 'Journal Found: ' : ''}${entry?.title || nd.name}${parts.length ? ` (${parts.join(' ')})` : ''}${relicMsg}`, 3.2);
+              player.showLoot(`📜 ${isNew ? 'Journal Found: ' : ''}${loreTitle(entry)}${parts.length ? ` (${parts.join(' ')})` : ''}${relicMsg}`, 3.2);
               scheduleSave();
             }
-            toggleMach({ id: 'codex', type: 'codex' });
+            toggleMach({ id: 'codex', type: 'codex', read });
             break;
           }
           if (!invOpen && aimTarget?.node?.type === 'harbor') { const p = placeById(aimTarget.node.id); player.discoverPlace(p); playSfx('build'); toggleMach(aimTarget.node); break; }
