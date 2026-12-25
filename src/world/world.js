@@ -1710,6 +1710,7 @@ export function* makeChunk(D, T, ci, cj) {
       } else if (card.dominant === 'south' && nd.type !== 'tree') {
         nd.name = card.ring >= 3 ? 'Quantum Lattice Node' : card.ring === 2 ? 'Prismatic Silicon Monolith' : 'Quartz-Silicon Outcrop';
         nd.drops.silicon = (nd.drops.silicon || 0) + card.ring;
+        if (card.ring === 1 && nd.type === 'crystal' && hash2u(floor(nd.x * 8), floor(nd.z * 8), 95) < 0.05) { nd.name = 'Quartz-Grown Solaris Relay'; nd.drops.optic_chip = 1; } // else only the drone nests would have any, this far in
         if (card.ring >= 2 && nd.type === 'crystal') {
           nd.drops.optic_chip = (nd.drops.optic_chip || 0) + (card.ring - 1);
           nd.drops.astral_prism = (nd.drops.astral_prism || 0) + 1;

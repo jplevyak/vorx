@@ -1089,6 +1089,10 @@ describe('flowers', () => {
     return drain(makeChunk(D, drain(buildTerrain(D, ci, cj)), ci, cj));
   };
 
+  it('grow beside quartz that holds a photonic chip here and there in the first ring of the south, so that no drone nest need be found for one', () => {
+    const w = chunk(2, 25), relays = w.nodes.filter((n) => n.name === 'Quartz-Grown Solaris Relay'); assert.equal(cardinalAt(2.5 * CHK, 25.5 * CHK).ring, 1);
+    assert.ok(relays.length >= 1 && relays.every((n) => n.type === 'crystal' && n.drops.optic_chip === 1 && n.drops.silicon >= 1)); assert.ok(w.nodes.some((n) => n.type === 'crystal' && !n.drops.optic_chip));
+  });
   it('has something common and something rarer in every region and tier, and none out of place', () => {
     for (const home of ['isles', 'north', 'south', 'west', 'east', 'warzone']) for (const ring of home === 'isles' ? [0] : [1, 2, 3]) {
       const kinds = FLOWERS.filter((f) => f.home === home && f.tiers.includes(ring));
