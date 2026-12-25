@@ -851,6 +851,8 @@ html:not(.touch) #goal:not([hidden]) ~ :is(#power-pill, #res-pill, #dev-debug) {
   display: block; flex: none; margin: 0 8px 0 auto; padding: 10px 12px; border-radius: 7px; border: 1px solid #7ff3ff55; background: #092231; color: #cbeaf2;
   font: 800 12px/1 system-ui, sans-serif;
 }
+#inv-codex i { font-style: normal; } @media (max-width: 760px) { #inv-codex i { display: none; } }
+.touch #inv-codex { margin-right: 0; } .touch #inv-codex + .info-btn { margin-left: 8px; }
 .touch .info-btn.on { background: #7ff3ff; border-color: #fff; color: #03222d; }
 .asking button:disabled { pointer-events: none; } /* or a tap on one is lost to the row it is in */
 .touch #hover-tip { left: 50%; bottom: 10px; box-sizing: border-box; width: max-content; max-width: min(520px, 94%); transform: translateX(-50%); font-size: 13px; }

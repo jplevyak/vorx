@@ -1224,6 +1224,7 @@ async function boot() {
     if (was !== goalNow(g) && goalsOn) hudUI.syncGoal(goalLine(g));
   }
   function openCase() { const g = player.state.goals; g.open = true; goalT = 1; playSfx('rummage'); player.showLoot(`📖 A chart case, and a diary. ${mob ? 'Tap the goal' : 'J'} to read it again`, 5); aimTarget = null; hudUI.setTarget(null); scheduleSave(); }
+  $('inv-codex').onclick = () => { toggleInv(false); toggleMach({ id: 'codex', type: 'codex' }); }; // a phone has no J
   $('goal').onclick = () => { if (!machOpen && !invOpen) toggleMach({ id: 'codex', type: 'codex' }); };
   let flotsam = startFlotsam();
   const flotsamBuf = device.createBuffer({ size: flotsam.data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
