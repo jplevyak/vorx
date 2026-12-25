@@ -27,7 +27,7 @@ import { createCityDraw, sphereSeen } from './world/citydraw.js';
 import { BURNS_ROOT, CORD, ELDER, HEALED, ROOTS, WATER as DRAWN, burrow, chorus, cutKnot, stepElder, DARK, FLAME, LAMPS, LORDS, MISCALLED, SPOILS, freshWar, getsUp, inLamp, known, ringAt, shroud, speakName, stepKeeper, turnRing, wardOf, holds, FEED, SUN as GLASS, VENT, batterGate, sear, shieldOf, stepHeliarch, sunStrikes, isOpen, scald, standGuard, stepMarshal, takeWard, turnTo, undone } from './game/conquest.js';
 import { lightAt } from './world/sunlight.js';
 import { DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
-import { biomeAt, biomeSpec, cardinalAt, isleAt, landH, regionName, WORLD_SEED } from './world/terrain.js';
+import { beginWorld, biomeAt, biomeSpec, cardinalAt, isleAt, landH, regionName, SHORES, WORLD_SEED } from './world/terrain.js';
 import { learn } from './world/memo.js';
 import { inOutcrop } from './world/outcrops.js';
 import { steepness, STEEP, upCliff } from './world/relief.js';
@@ -2029,7 +2029,7 @@ async function boot() {
 
   const doSave = async (toast = false) => {
     await writeSave({
-      seed: WORLD_SEED, land: LAND,
+      seed: WORLD_SEED, land: LAND, shores: SHORES,
       dayTime,
       pos: [F[CX], F[CY], F[CZ]],
       yaw: F[YAW],
@@ -2311,7 +2311,7 @@ async function boot() {
     resetWorld: async (seed) => {
       dead = true;
       await clearSave();
-      keep('vorxSeed', (seed || (Math.random() * 0x7fffffff)) | 1);
+      beginWorld((seed || (Math.random() * 0x7fffffff)) | 1);
       location.reload();
     },
   });
@@ -2332,7 +2332,7 @@ async function boot() {
     onNewWorld: async () => {
       dead = true;
       await clearSave();
-      keep('vorxSeed', (Math.random() * 0x7fffffff) | 1);
+      beginWorld();
       location.reload();
     },
     voyages: (id) => {
@@ -2546,7 +2546,7 @@ async function boot() {
   const workerJobs = new Map();
   try {
     if (typeof Worker !== 'undefined' && typeof __CHUNK_WORKER_SRC__ === 'string') {
-      const wBlob = new Blob([`self.__WORX_SEED=${WORLD_SEED};self.__WORX_LV=${LV};${__CHUNK_WORKER_SRC__}`], { type: 'application/javascript' });
+      const wBlob = new Blob([`self.__WORX_SEED=${WORLD_SEED};self.__WORX_SHORES=${SHORES};self.__WORX_LV=${LV};${__CHUNK_WORKER_SRC__}`], { type: 'application/javascript' });
       const wUrl = URL.createObjectURL(wBlob);
       chunkWorker = new Worker(wUrl);
       URL.revokeObjectURL(wUrl);
@@ -4857,7 +4857,7 @@ async function boot() {
   $('btn-save').onclick = () => doSave(true);
   $('btn-export').onclick = async () => {
     const rec = await writeSave({
-      seed: WORLD_SEED, land: LAND, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
+      seed: WORLD_SEED, land: LAND, shores: SHORES, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
       player: player.exportState(), buildings, explored: packCells(explored), weather: weather.export(), burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), vision: readVision(vision), pets: pets.export(), horses: horses.export(), loot: loot.export(),
     });
     if (!rec) return;
@@ -4885,7 +4885,7 @@ async function boot() {
       dead = true;
       await backupSave();
       if (Array.isArray(data.harvested)) setHarvestedList(data.harvested);
-      if (data.seed) keep('vorxSeed', data.seed >>> 0);
+      if (data.seed) beginWorld(data.seed, data.shores ? 1 : 0);
       await writeSave(data);
       location.reload();
     } catch (err) {
@@ -4911,7 +4911,7 @@ async function boot() {
     dead = true;
     await backupSave();
     await clearSave();
-    keep('vorxSeed', (Math.random() * 0x7fffffff) | 1);
+    beginWorld();
     location.reload();
   };
 
@@ -6277,6 +6277,10 @@ async function boot() {
   // ---------------------------------------------------------------- load IndexedDB save & initial world build
   await say('Loading saved world…', 0.16, 400);
   let saved = await loadSave();
+  if (saved && saved.land === LAND && saved.seed === WORLD_SEED && (saved.shores ? 1 : 0) !== SHORES) { // the browser has forgotten which shores this world has: it keeps the ones it was built on
+    beginWorld(saved.seed, saved.shores ? 1 : 0); let kept = false; try { kept = localStorage.vorxShores === String(saved.shores ? 1 : 0); } catch {}
+    if (kept) { dead = true; location.reload(); return; }
+  }
   if (saved && (saved.land !== LAND || saved.seed !== WORLD_SEED)) { // made on other land: what it says of places means nothing here
     if (saved.land !== LAND) { await backupSave(`before:${LAND}`); player.showLoot('🗺 The world has been remade, and old saves no longer fit it. This is a new game', 9); }
     setHarvestedList([]); saved = null;

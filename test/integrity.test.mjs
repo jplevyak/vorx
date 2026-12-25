@@ -42,6 +42,7 @@ import { groupOf, inOutcrop, outcropCuts, roundRocks } from '../src/world/outcro
 import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, streamOf, waterAt, waterSurface } from '../src/world/water.js';
 import { FARZ, W_DENS, W_POST, W_RAYS } from '../src/shaders/wgsl.js';
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { LORE_ENTRIES, pickLoreForLocation } from '../src/game/lore.js';
 import { coatResist } from '../src/game/coats.js';
 import { lightAt } from '../src/world/sunlight.js';
@@ -1081,6 +1082,28 @@ describe('Weather', () => {
   });
 });
 
+describe('the shores of the starting islands', () => {
+  const in_ = (shores, code) => execFileSync(process.execPath, ['--input-type=module', '-e', `globalThis.self = { __WORX_SEED: 20261207, __WORX_SHORES: ${shores} }; const T = await import('${new URL('../src/world/terrain.js', import.meta.url)}'); ${code}`]).toString().trim();
+  it('are as they always were in a world begun before the beaches', () => {
+    assert.equal(in_(0, 'let n = 0, h = 0; for (let x = -1590; x <= 1600; x += 29) for (let z = -1590; z <= 1600; z += 31) { h = (Math.imul(h, 31) + Math.round(T.landH(x, z) * 1000)) | 0; n++; } console.log(n, h, T.findSpawn().join());'), '11433 972218754 -39,-40', 'or what is built there would float, or be buried');
+  });
+  it('are left to the world that is stored: the old ones if it does not say, the new for a new world', () => {
+    const go = (store) => execFileSync(process.execPath, ['--input-type=module', '-e', `globalThis.localStorage = ${JSON.stringify(store)}; const T = await import('${new URL('../src/world/terrain.js', import.meta.url)}'); console.log(T.WORLD_SEED, T.SHORES, localStorage.vorxShores); T.beginWorld(7); console.log(localStorage.vorxSeed, localStorage.vorxShores);`]).toString().trim().split('\n');
+    assert.deepEqual(go({ vorxSeed: '5' }), ['5 0 undefined', '7 1']); assert.equal(go({ vorxSeed: '5', vorxShores: '1' })[0], '5 1 1'); assert.equal(go({})[0], '20261207 1 1');
+  });
+  it('are mostly gentle, with rocks and headlands among them, shallows before the beaches, and no sudden steps', () => {
+    let n = 0, soft = 0, sheer = 0, wade = 0;
+    for (let x = -1300; x < 1300; x += 7) for (let z = -1300; z < 1300; z += 7) {
+      if (Math.hypot(x, z) > 1370) continue; const h = rawH(x, z); if (h <= 0 || h > 12) continue; const d = [[6, 0], [-6, 0], [0, 6], [0, -6]].find(([a, b]) => rawH(x + a, z + b) <= 0); if (!d) continue;
+      const u = -d[0] / 6, v = -d[1] / 6, up = Math.max(rawH(x + u * 8, z + v * 8), h); n++; if (up < 1.6) { soft++; if (rawH(x - u * 18, z - v * 18) > -3) wade++; } if (up > 5) sheer++;
+      assert.ok(Math.abs(rawH(x + 0.02, z) - h) < 0.35, `a step at ${x}, ${z}`);
+    }
+    assert.ok(soft / n > 0.4 && soft / n < 0.8, `${soft / n} soft`); assert.ok(sheer / n > 0.1 && sheer / n < 0.4, `${sheer / n} sheer`); assert.ok(wade / soft > 0.7, `${wade / soft} to wade in`);
+    const [x, z] = findSpawn(), all = Array.from({ length: 12 }, (_, k) => rawH(x + 34 * Math.cos(k * 0.5236), z + 34 * Math.sin(k * 0.5236))); assert.ok(rawH(x, z) > 2 && rawH(x, z) < 3.5 && Math.min(...all) < 0, 'you wake above a beach');
+    for (let a = 0; a < 6.28; a += 0.01) for (const r of [1390, 1440]) assert.ok(Math.abs(rawH((r - 0.01) * Math.cos(a), (r - 0.01) * Math.sin(a)) - rawH((r + 0.01) * Math.cos(a), (r + 0.01) * Math.sin(a))) < 0.35, 'a wall where the two kinds of land meet');
+  });
+});
+
 describe('flowers', () => {
   const drain = (g) => { let r; do r = g.next(); while (!r.done); return r.value; };
   const chunk = (ci, cj) => {
@@ -1938,7 +1961,7 @@ describe('hunting and gathering in the sea', () => {
   };
   it('puts crabs, lobsters, shells and hunters in the sea, and lets them be found', () => {
     let deep = 0, crabs = 0, hunters = 0; const den = [0, 0, 0];
-    for (const [ci, cj] of [[1, 0], [0, 1], [-1, -1], [2, 2]]) {
+    for (const [ci, cj] of [[1, 0], [-2, 0], [-1, -1], [0, -2]]) {
       const w = chunk(ci, cj); for (const L of w.shells) for (let i = 0; i < L.n; i++) if (L.data[i * 12 + 1] < -1) deep++;
       const c = { ci, cj, shells: w.shells, crawl: w.crawl.map((data) => ({ data })) };
       for (const [k, L] of w.shells.entries()) if (L.n) { const p = L.data, s = shellOnLine([c], [p[0], p[1] + 2, p[2]], [0, -1, 0], 4.5); assert.ok(s && ITEMS[s.item]); if (s.kind === k) assert.equal(SHELL_ITEMS[k], s.item); const was = s.list.data[s.at + 3]; s.list.data[s.at + 3] = 0; const n = shellOnLine([c], [p[0], p[1] + 2, p[2]], [0, -1, 0], 4.5); assert.ok(!n || n.at !== s.at || n.kind !== s.kind); s.list.data[s.at + 3] = was; }

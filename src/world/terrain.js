@@ -7,19 +7,24 @@ import { keep } from '../engine/quality.js';
 import { clamp, floor, hypot, max, min, mix, pow, sstep } from '../engine/math.js';
 import { levelLand } from './cities.js';
 import { relief } from './relief.js';
+import { islandH } from './shores.js';
 import { carveLand } from './water.js';
 import { ARCHIPELAGO_R, INNER_R, RING_R, ringMid, ringOf } from './rings.js';
 
 let seed = (typeof self !== 'undefined' && self.__WORX_SEED) ? (self.__WORX_SEED >>> 0) : 20261207;
+let shores = (typeof self !== 'undefined' && self.__WORX_SHORES !== undefined) ? self.__WORX_SHORES : 1;
 if (!(typeof self !== 'undefined' && self.__WORX_SEED)) {
   try {
     const s = parseInt(localStorage.vorxSeed, 10);
-    if (Number.isFinite(s) && s > 0) seed = s >>> 0;
-    else keep('vorxSeed', seed);
+    if (Number.isFinite(s) && s > 0) { seed = s >>> 0; shores = +(localStorage.vorxShores === '1'); } // a world begun before there was a choice has the old ones
+    else beginWorld(seed);
   } catch {}
 }
 
 export const WORLD_SEED = seed >>> 0;
+export const SHORES = shores; // the starting islands: 0 as they first were, 1 with beaches and headlands (shores.js)
+// which world to make the next time the page loads
+export function beginWorld(s = (Math.random() * 0x7fffffff) | 1, kind = 1) { keep('vorxSeed', s >>> 0); keep('vorxShores', kind); }
 
 // 2D hash (returns 0..1)
 export function hash2u(ix, iz, s = 0) {
@@ -113,6 +118,12 @@ export const chainName = (lane, g) => { const n = lane * 10 + g - 1; return `The
 // The land before fresh water has cut its beds into it. What decides where things of the land itself lie (caves, dungeons, the spawn) goes by this
 export const THIN = 0.18; // how much rarer islands are in the outer part of the archipelago
 export function rawH(x, z) {
+  if (!SHORES) return firstH(x, z);
+  const d = hypot(x, z), k = sstep(ARCHIPELAGO_R - 110, ARCHIPELAGO_R - 60, d); // the two meet in deep water
+  return k >= 1 ? firstH(x, z) : clamp(k > 0 ? mix(islandH(x, z, d), firstH(x, z), k) : islandH(x, z, d), -46, 39);
+}
+// all of the land but the new shores. In the first worlds an island may be cut off sheer 60 m inside the edge; that is left as it was
+function firstH(x, z) {
   // Subtle domain warp for organic coastlines
   const wx = (fbm2(x * 0.0022, z * 0.0022, 3, 11) - 0.5) * 140;
   const wz = (fbm2(x * 0.0022 + 5.2, z * 0.0022 + 1.3, 3, 29) - 0.5) * 140;
@@ -122,7 +133,7 @@ export function rawH(x, z) {
   let cont = fbm2(qx * 0.00115, qz * 0.00115, 4, 101);
   const d0 = hypot(x, z);
   let open = 0, isle = 0, own = 0; // own: how much the land has the shape of its people's country (relief.js)
-  if (d0 > ARCHIPELAGO_R - 60) { const w = inlandOf(x, z, d0); own = sstep(0, 260, w); open = sstep(-1200, -3000, w); cont = min(cont + mix(-0.32, 0.11, sstep(-130, 450, w)), mix(1, 0.4, open)); if (w < 0) isle = isleHere(x, z); }
+  if (d0 > ARCHIPELAGO_R - (SHORES ? 120 : 60)) { const w = inlandOf(x, z, d0); own = sstep(0, 260, w); open = sstep(-1200, -3000, w); cont = min(cont + mix(-0.32, 0.11, sstep(-130, 450, w)), mix(1, 0.4, open)); if (w < 0) isle = isleHere(x, z); }
   // Castaway Archipelago (r < ARCHIPELAGO_R): open sea ringed with tropical islands around a central starter island
   const archFade = sstep(ARCHIPELAGO_R + 80, ARCHIPELAGO_R - 60, d0);
   cont = mix(cont, 0.28, archFade);
@@ -188,10 +199,11 @@ function seekSpawn() {
       const sz = Math.abs(rawH(x, z + 4) - rawH(x, z - 4));
       if (sx > 2.4 || sz > 2.4) continue;
       // prefer scenic shore near both ocean and forested hills
-      const score = -r * 0.15 - b.mystic * 4 + b.moist * 3;
+      let score = -r * 0.15 - b.mystic * 4 + b.moist * 3;
+      if (SHORES) { if (b.h > 3.4) continue; for (let k = 0; k < 8; k++) if (rawH(x + 30 * Math.cos(k * 0.785398), z + 30 * Math.sin(k * 0.785398)) < -0.5) { score += 20; break; } } // on a beach, in sight of the water
       if (score > bestScore) { bestScore = score; best = [x, z]; }
     }
-    if (best && r >= 40) break;
+    if (best && r >= 40 && (!SHORES || bestScore > 0)) break;
   }
   return best || [0, 0];
 }
