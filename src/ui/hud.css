@@ -421,7 +421,7 @@ p { margin: 0; }
 #worlds button.on { border-color: #7ff3ff !important; background: #0f4a5c !important; cursor: default; }
 #worlds small { font-size: .85em; font-weight: 600; opacity: .75; text-transform: none; letter-spacing: 0; }
 
-.lore-now { padding: 10px 12px; border-radius: 8px; background: #082232; border: 1px solid #7ff3ff55; color: #e8fbff; font-size: 14px; line-height: 1.6; } .lore-now p { margin-top: 5px; } .lore-find { color: #ffe08a; }
+.lore-now { padding: 10px 12px; border-radius: 8px; background: #082232; border: 1px solid #7ff3ff55; color: #e8fbff; font-size: 14px; line-height: 1.6; } .lore-now p { margin-top: 5px; } .lore-find { color: #ffe08a; } .cr-desc p { margin-top: 3px; } .lore-have { color: #86efac; }
 
 /* Save controls bar in Pause Menu */
 #save-bar {

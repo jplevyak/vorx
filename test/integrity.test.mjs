@@ -43,7 +43,7 @@ import { bank, current, deepest, greatOf, groundMap, isWet, footing, stillOf, st
 import { FARZ, W_DENS, W_POST, W_RAYS } from '../src/shaders/wgsl.js';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { LORE_ENTRIES, PAGES, SIGNERS, cutBy, loreIn, nextPage, pickLoreForLocation } from '../src/game/lore.js';
+import { LORE_ENTRIES, PAGES, SIGNERS, askFor, cutBy, loreIn, nextPage, pickLoreForLocation } from '../src/game/lore.js';
 import { coatResist } from '../src/game/coats.js';
 import { lightAt } from '../src/world/sunlight.js';
 import { GRASS, clearGrass, grassBlades, grassIndices, packGrass } from '../src/world/grass.js';
@@ -1140,6 +1140,16 @@ describe('the four who signed', () => {
       const q = { p: ITEMS[t.part].name, t: PIECE_MAP[id].name, at: 'the Place', far: '800 m north', who: 'Warden' }, says = cutBy(t.civ, t.ring, q);
       for (const k of ['p', 't', 'at', 'far']) assert.ok(says.includes(q[k]), `${id} ${k}`); assert.equal(says.includes('Warden'), t.ring === 3, id); assert.ok(says.startsWith(SIGNERS[t.civ].who)); assert.ok(!/undefined|\ba [AEIOU]/.test(says), says);
     }
+  });
+  it('send you to one another for what their own people do not make', () => {
+    for (const [id, t] of Object.entries(TOOLS)) {
+      const cost = PIECE_MAP[id].cost, l = askFor(t.civ, cost, TOOLS, (k) => ITEMS[k].name); assert.equal(l.length > 1, t.ring > 1, id);
+      for (const a of l) { assert.ok(cost[a.item]); assert.notEqual(a.civ, t.civ); assert.ok(a.says.includes(ITEMS[a.item].name) && a.says.includes(SIGNERS[a.civ].who), a.says); assert.ok(MACHINE_RECIPES[a.tool].some((r) => r.out[a.item]), `${a.item} ${a.tool}`); assert.ok(TOOLS[a.tool].ring <= t.ring, id); }
+    }
+  });
+  it('and never round in a circle', () => {
+    const wants = (id, seen = []) => { assert.ok(!seen.includes(id), [...seen, id].join(' > ')); for (const a of askFor(TOOLS[id].civ, PIECE_MAP[id].cost, TOOLS, (k) => k)) wants(a.tool, [...seen, id]); };
+    for (const id of Object.keys(TOOLS)) wants(id);
   });
   it('do not make the ruins repeat themselves while anything is left to read, and leave the war zones their own', () => {
     const got = read('north', [2, 2, 2, 2, 2, 2]); assert.equal(new Set(got).size, 6);

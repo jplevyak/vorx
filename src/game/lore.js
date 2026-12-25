@@ -201,3 +201,17 @@ const CUT = {
     (q) => `The ${q.who} of ${q.at}, ${q.far}, keeps the ${q.p}, for ${q.t}. Go gently if you can. Below, scratched: OR QUICKLY.`],
 };
 export const cutBy = (civ, ring, q) => `${SIGNERS[civ].who}: “${CUT[civ][ring - 1]({ ...q, t: `${/^[AEIOU]/.test(q.t) ? 'an' : 'a'} ${q.t}` })}”`;
+
+// what the second and third tools want is made with the tools of other peoples: with which
+const MADE_WITH = { iron_fitting: 'trip_hammer', steel_plate: 'trip_hammer', steel_sheet: 'rolling_mill', glass: 'sand_kiln', prism_panel: 'prism_saw', tar: 'ash_retort', acid: 'ash_retort', obsidian_slab: 'wire_saw', board: 'shaving_horse', plank: 'sash_saw' };
+// and whom each of the four sends you to for it (g)
+const ASK = {
+  north: { south: (g) => `For the ${g}, ask Dunya. I would, but we are not speaking.`, west: (g) => `For the ${g}, ask Nim. She will tell you it is dangerous. It is.` },
+  south: { north: (g) => `For the ${g}, ask Eigil. Do not say who sent you.`, west: (g) => `For the ${g}, ask Nim. Do not read the label aloud.`, east: (g) => `For the ${g}, ask Yu, who will also give you lunch.` },
+  west: { north: (g) => `For the ${g}, ask Eigil. He is kind, once you are past the feathers.`, south: (g) => `For the ${g}, ask Dunya. Be ready to hear a story.` },
+  east: { north: (g) => `For the ${g}, ask Eigil. His people burned our grove. He did not.`, west: (g) => `For the ${g}, ask Nim. I have, every month. Perhaps she will answer you.` },
+};
+// for a tool of that people that costs this: [{ item, tool, civ, says }], one for each thing they do not make themselves. tools: TOOLS in factory.js
+export function askFor(civ, cost, tools, nameOf) {
+  return Object.keys(cost).filter((k) => MADE_WITH[k] && tools[MADE_WITH[k]].civ !== civ).map((item) => { const tool = MADE_WITH[item], to = tools[tool].civ; return { item, tool, civ: to, says: ASK[civ][to](nameOf(item)) }; });
+}

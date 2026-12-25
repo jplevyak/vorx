@@ -116,7 +116,7 @@ import { createDevConsole } from './ui/devconsole.js';
 import { createTouch } from './ui/touch.js';
 import { COMPASS, fmtClock, createMapHud } from './ui/minimap.js';
 import { gammaOf, initBrightness, initFullscreen } from './ui/screen.js';
-import { LORE_ENTRIES, SIGNERS, cutBy, loreIn, loreTitle, nextPage } from './game/lore.js';
+import { LORE_ENTRIES, SIGNERS, askFor, cutBy, loreIn, loreTitle, nextPage } from './game/lore.js';
 import { SLOT, chooseSlot, listWorlds, isHarvested, loadSave, writeSave, backupSave, clearSave, validateSaveData, setHarvestedList, markHarvested, getHarvestedList } from './engine/save.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1198,11 +1198,26 @@ async function boot() {
   }
   // what is cut into a quay, or the wall of a dungeon without one: where the nearest part for that people's tool of the ring lies
   const PEOPLE = ['north', 'south', 'west', 'east'];
+  const toolOf = (civ, ring) => Object.keys(TOOLS).find((k) => TOOLS[k].civ === civ && TOOLS[k].ring === ring), cutAt = new Map();
+  // the words, as cut at x, z: how far it is told from px, pz. Or null
+  function cutText(civ, ring, x, z, px, pz) {
+    const tool = toolOf(civ, ring), key = `${civ}${ring}:${x},${z}`; if (!cutAt.has(key)) cutAt.set(key, tool && partNearest(TOOLS[tool].part, x, z)); const q = cutAt.get(key); if (!q) return null;
+    const d = hypot(q.x - px, q.z - pz), far = d < 100 ? 'close by' : `${d < 2000 ? `${round(d / 100) * 100} m` : `${(d / 1000).toFixed(1)} km`} ${wayTo(q.x - px, q.z - pz)}`;
+    return { q, says: cutBy(civ, ring, { p: ITEMS[q.part].name, t: PIECE_MAP[tool].name.replace(/ \(.*/, ''), at: q.name.replace(/^(The )?/, 'the '), far, who: q.guard && MOB_DEFS[q.guard].name.replace(/^\W+/, '') }) };
+  }
   function carving(civ, ring, x, z, on) {
-    const tool = Object.keys(TOOLS).find((k) => TOOLS[k].civ === civ && TOOLS[k].ring === ring), q = tool && partNearest(TOOLS[tool].part, x, z); if (!q) return;
-    const d = hypot(q.x - x, q.z - z); if (d < 30) return;
-    const far = `${d < 2000 ? `${round(d / 100) * 100} m` : `${(d / 1000).toFixed(1)} km`} ${wayTo(q.x - x, q.z - z)}`;
-    player.setStatus(`Cut into the ${on} by ${cutBy(civ, ring, { p: ITEMS[q.part].name, t: PIECE_MAP[tool].name.replace(/ \(.*/, ''), at: q.name.replace(/^(The )?/, 'the '), far, who: q.guard && MOB_DEFS[q.guard].name.replace(/^\W+/, '') })}`, 14);
+    const c = cutText(civ, ring, x, z, x, z); if (!c || hypot(c.q.x - x, c.q.z - z) < 30) return;
+    player.setStatus(`Cut into the ${on} by ${c.says}`, 14);
+  }
+  // all that have been read, for the codex: the last come upon of each people and ring, told from where you stand
+  function carvings() {
+    const l = new Map(), s = player.state;
+    for (const f of s.discoveredForges) if (PEOPLE.includes(f.civ)) l.set(`${f.civ}${f.ring}`, f);
+    for (const id of s.places) { const p = placeById(id); if (p?.type === 'harbor' && p.kind < 4) l.set(`${PEOPLE[p.kind]}${p.ring}`, { civ: PEOPLE[p.kind], ring: p.ring, x: p.x, z: p.z }); }
+    return [...l.values()].sort((a, b) => a.ring - b.ring).map(({ civ, ring, x, z }) => {
+      const tool = toolOf(civ, ring), c = tool && cutText(civ, ring, x, z, F[CX], F[CZ]); if (!c) return null;
+      return { civ, ring, says: c.says, have: buildings.some((b) => b.type === tool) ? 'built' : player.countItem(TOOLS[tool].part) > 0 ? 'part' : '', asks: askFor(civ, PIECE_MAP[tool].cost, TOOLS, (k) => ITEMS[k].name) };
+    }).filter(Boolean);
   }
   const quayTalk = (p) => { if (p.type === 'harbor' && p.kind < 4) carving(PEOPLE[p.kind], p.ring, p.x, p.z, 'quay'); };
   // ---------------------------------------------------------------- the capitals (world/cities.js, game/conquest.js)
@@ -2325,6 +2340,7 @@ async function boot() {
   });
   player.setStations(() => stationsNear(buildings, F[CX], F[CY] - EYE, F[CZ]));
   const hudUI = createHud(player, {
+    carvings: () => carvings(),
     dishLooks: () => !!vision, mirrorPlaces: (b) => mirrorPlaces(b), onMirror: (b, id) => openMirror(b, id),
     onCraft: () => { playSfx('craft'); scheduleSave(); },
     onInventoryClose: () => toggleInv(false),
