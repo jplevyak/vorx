@@ -118,7 +118,7 @@ export function getDungeonSites() {
 const PART2 = { east: 'part_gang', north: 'part_roller', south: 'part_disc', west: 'part_wire' };
 // and in the third, in those whose master carries no part: a chart to that people's capital, and what is of use there. Eyes are lit with chips and wire,
 // lamps with shards, and thorns part for the dew (conquest.js); the gates of the north ask for nothing but force
-const FOR_CITY = { north: [['tungsten_plate', 2], ['iron_slug', 40], ['tonic_resin', 3]], south: [['optic_chip', 4], ['copper_wire', 12], ['prism_panel', 2]], west: [['mana_shard', 12], ['obsidian_slab', 4], ['void_alloy', 1]], east: [['spirit_dew', 6], ['laminate', 2], ['resin', 6]] };
+const FOR_CITY = { north: [['ore_tungsten', 4], ['iron_slug', 40], ['tonic_resin', 3]], south: [['optic_chip', 4], ['copper_wire', 12], ['glass', 4]], west: [['mana_shard', 12], ['obsidian', 4], ['void_heart', 1]], east: [['spirit_dew', 6], ['worldroot_bough', 2], ['resin', 6]] };
 export function dungeonChest(s) {
   if (s.ring === 3 ? !(s.idx % 2) : s.ring !== 2 || s.idx % 2) return null;
   const x = s.x + 4.3, z = s.z + 4.3;

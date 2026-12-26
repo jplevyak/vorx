@@ -55,10 +55,11 @@ export function batterGate(city, war, id, dmg) {
   war.hurt[id] = (war.hurt[id] || 0) + dmg; const left = G.hp - war.hurt[id];
   if (left > 0) return { left }; delete war.hurt[id]; war.open.push(id); return { broke: true };
 }
-export const SPOILS = { gate: { steel_plate: 8, mech_frame: 2, copper_wire: 6 }, foundry: { steel_sheet: 8, tungsten_plate: 3 }, reactor: { uranium_rod: 3, copper_wire: 10 }, silo: { launch_core: 1, mech_frame: 2 },
-  court: { prism_panel: 6, optic_chip: 2, silicon: 10 }, hall: { photonic_lattice: 2, optic_chip: 3 }, garden: { prism_panel: 6, mana_core: 1 }, observatory: { photonic_lattice: 4, optic_chip: 4 }, summit: { star_lens: 1, mana_core: 2 },
-  field: { obsidian_slab: 4, void_salt: 6 }, crypt: { obsidian_slab: 6, mana_core: 1 }, deep: { void_alloy: 3, mana_shard: 12 }, tombs: { void_alloy: 3, mana_core: 2 }, vault: { gate_keystone: 1, void_alloy: 2 },
-  market: { laminate: 4, spirit_dew: 4 }, weavers: { laminate: 6, resin: 10 }, choir: { spirit_dew: 6, mana_core: 1 }, nursery: { root_heart: 2, spirit_dew: 6, mana_core: 1 }, heart: { world_seed: 1, laminate: 4 } };
+// What a ward gives up: the one rare thing, raw goods, and what its people took from other lands, which their greatest machine is built of (buildings.js). The rest of the way out has to be made
+export const SPOILS = { gate: { prism_panel: 3, obsidian_slab: 4, steel_plate: 4 }, foundry: { ore_tungsten: 6, coal: 12 }, reactor: { uranium_rod: 1, copper_wire: 8 }, silo: { launch_core: 1, mech_frame: 1 },
+  court: { plank: 4, steel_sheet: 4, silicon: 6 }, hall: { optic_chip: 3, glass: 6 }, garden: { glass: 6, mana_core: 1 }, observatory: { optic_chip: 2, silicon: 6 }, summit: { star_lens: 1, mana_core: 1 },
+  field: { steel_sheet: 4, prism_panel: 2 }, crypt: { obsidian: 4, mana_core: 1 }, deep: { void_heart: 2, mana_shard: 8 }, tombs: { steel_plate: 2, mana_core: 1 }, vault: { gate_keystone: 1, void_salt: 6 },
+  market: { steel_sheet: 4, obsidian_slab: 4 }, weavers: { worldroot_bough: 4, resin: 4 }, choir: { spirit_dew: 6, mana_core: 1 }, nursery: { root_heart: 1, spirit_dew: 4 }, heart: { world_seed: 1, mana_core: 1 } };
 export const FEED = { optic_chip: 2, copper_wire: 6 }; // what will light an eye without any light
 
 

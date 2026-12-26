@@ -1715,16 +1715,15 @@ export function* makeChunk(D, T, ci, cj) {
       } else if (card.dominant === 'north' && nd.type === 'rock') {
         nd.name = card.ring >= 3 ? 'Tungsten Fission Bulkhead' : card.ring === 2 ? 'Heavy Iron-Slag Vein' : 'Coal-Slag Boulder';
         nd.drops.coal = (nd.drops.coal || 0) + card.ring;
-        nd.drops.ore_copper = (nd.drops.ore_copper || 0) + 1; nd.drops.ore_iron = 2 + card.ring;
+        nd.drops.ore_copper = (nd.drops.ore_copper || 0) + 1; nd.drops.ore_iron = card.ring === 1 ? 3 : card.ring * 2 + 1; // steel has to be made of it
         if (card.ring >= 3) nd.drops.ore_tungsten = 2;
-        if (card.ring >= 2) nd.drops.steel_plate = (nd.drops.steel_plate || 0) + (card.ring - 1);
-        if (card.ring >= 3 && rnd() < 0.35) nd.drops.uranium_rod = (nd.drops.uranium_rod || 0) + 1;
+        if (card.ring >= 3 && rnd() < 0.1) nd.drops.uranium_rod = (nd.drops.uranium_rod || 0) + 1;
       } else if (card.dominant === 'south' && nd.type !== 'tree') {
         nd.name = card.ring >= 3 ? 'Quantum Lattice Node' : card.ring === 2 ? 'Prismatic Silicon Monolith' : 'Quartz-Silicon Outcrop';
         nd.drops.silicon = (nd.drops.silicon || 0) + card.ring;
         if (card.ring === 1 && nd.type === 'crystal' && hash2u(floor(nd.x * 8), floor(nd.z * 8), 95) < 0.05) { nd.name = 'Quartz-Grown Solaris Relay'; nd.drops.optic_chip = 1; } // else only the drone nests would have any, this far in
         if (card.ring >= 2 && nd.type === 'crystal') {
-          nd.drops.optic_chip = (nd.drops.optic_chip || 0) + (card.ring - 1);
+          if (hash2u(floor(nd.x * 8), floor(nd.z * 8), 95) < 0.25) nd.drops.optic_chip = (nd.drops.optic_chip || 0) + (card.ring - 1); else nd.drops.silicon += 2;
           nd.drops.astral_prism = (nd.drops.astral_prism || 0) + 1;
         }
       } else if (card.dominant === 'west' && nd.type !== 'tree') {

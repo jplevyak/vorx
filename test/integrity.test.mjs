@@ -3731,6 +3731,24 @@ describe('Wren', () => {
   });
 });
 
+describe('what the capitals leave you to make', async () => {
+  const { SPOILS } = await import('../src/game/conquest.js'), { allCities } = await import('../src/world/cities.js'), { dungeonChest } = await import('../src/world/dungeons.js');
+  const OWN = { north: ['rolling_mill', 'fission_press'], south: ['prism_saw', 'laser_cutter'], west: ['wire_saw', 'void_crucible'], east: ['sash_saw', 'living_loom'] };
+  const makes = (m) => new Set(MACHINE_RECIPES[m].flatMap((r) => Object.keys(r.out)));
+  const took = (c) => { const got = {}, add = (o, k = 1) => { for (const [id, n] of Object.entries(o)) got[id] = (got[id] || 0) + n * k; }; for (const w of c.wards) { add(SPOILS[w.id]); for (const g of w.guard) add(MOB_DEFS[g.mob].drops, [1, 2, 4][g.stars || 0]); } return got; };
+  it('want something from each of that land’s two later machines, whatever its wards, guards and chests gave', () => {
+    for (const c of allCities()) {
+      const got = took(c); for (const s of getDungeonSites().filter((q) => q.civ === c.civ)) for (const [id, n] of dungeonChest(s)?.goods || []) got[id] = (got[id] || 0) + n;
+      const cost = PIECE_MAP[c.prize.piece].cost, lacks = Object.keys(cost).filter((id) => (got[id] || 0) < cost[id]); assert.equal(got[c.prize.item], 1);
+      if (c.civ !== 'south') for (const m of OWN[c.civ]) assert.ok(lacks.some((id) => makes(m).has(id)), `${c.civ}: ${m}, lacking ${lacks}`); else assert.ok(lacks.includes('photonic_lattice') && got.prism_panel < 6 + 2, 'panels for the cutter and the lattice');
+    }
+  });
+  it('give what the greatest machine of the land wants of other lands, so that nobody need sail for it', () => {
+    for (const c of allCities()) { const [second, third] = OWN[c.civ], got = {}; for (const w of c.wards) for (const [id, n] of Object.entries(SPOILS[w.id])) got[id] = (got[id] || 0) + n;
+      for (const [id, n] of Object.entries(PIECE_MAP[third].cost)) assert.ok(id.startsWith('part_') || makes(second).has(id) || got[id] >= n, `${third}: ${id}`); }
+  });
+});
+
 describe('the balance of arms, tools and masters', async () => {
   const { ammoAdds } = await import('../src/game/items.js'), { crown, stepBrace, BRACE } = await import('../src/game/foes.js'), { starStats } = await import('../src/game/encounters.js');
   const ringOf = (id) => SANCTUM_RECIPES.find((r) => r.out === id)?.ring ?? 1, roundsBy = (ring) => Object.values(ITEMS).filter((a) => a.kind === 'ammo' && (a.tier === 3 ? 3 : ringOf(a.id)) <= ring);
