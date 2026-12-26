@@ -113,7 +113,7 @@ import { AT_HAND, MAX_CHESTS, createLoot, timeLeft } from './game/loot.js';
 import { createRelics } from './game/relics.js';
 import { oilHit } from './game/oils.js';
 import { cure, paceOf, strike, tickStatus } from './game/status.js';
-import { ITEMS, UNIQUE_WEAPONS_BY_CIV, stationsNear } from './game/items.js';
+import { ITEMS, UNIQUE_WEAPONS_BY_CIV, ammoAdds, stationsNear } from './game/items.js';
 import { MOB_DEFS, SPAWNER_DEFS } from './game/encounters.js';
 import { getDungeonSites, findNearestDungeon, mazeOf, mazeStep, mazeStruck, mazeWay } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
@@ -1946,7 +1946,7 @@ async function boot() {
   const combatAI = createCombatAI({
     device, queue: Q, BU, player, playSfx,
     onDamageFlash: (v) => { player.state.damagePulse = max(player.state.damagePulse || 0, v); },
-    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who), onPet: (p, n, by, type) => foeHurt(p, n, by, type), wilds, packs, onMeet: meet, onSwarm: (S) => player.setStatus(`🐜 A swarm of ${S.name}s! ${S.hint}`, 3), onWarn: (m) => player.setStatus(`⚠️ ${m.name} warns you off. Back away!`, 1.8), onBreak: (m) => packBreaks(m, [m.x, m.y + 1, m.z]), gates: (c) => gatesOf(c),
+    buildings: () => buildings, onBatter: (b, amount, type, who) => batterBuilding(b, amount, type, who), onPet: (p, n, by, type) => foeHurt(p, n, by, type), wilds, packs, onMeet: meet, onBrace: (m) => player.setStatus(`🛡️ ${m.name.split(' · ')[0]} braces, and calls its guards! Blows do little for a moment`, 3.5), onSwarm: (S) => player.setStatus(`🐜 A swarm of ${S.name}s! ${S.hint}`, 3), onWarn: (m) => player.setStatus(`⚠️ ${m.name} warns you off. Back away!`, 1.8), onBreak: (m) => packBreaks(m, [m.x, m.y + 1, m.z]), gates: (c) => gatesOf(c),
   });
   const { dynMobs, enemyBolts, dynMobBufs, spawnDynMob, spawnDevSpawner } = combatAI;
   const beltSegBuf = { n: 0, buf: null };
@@ -4538,8 +4538,8 @@ async function boot() {
   // what to load: the most damaging to the creature in the sights, if there is one
   const LIVING = { fauna: 1, dynMob: 1, spawner: 1 };
   const ammoFor = (def, type) => {
-    const nd = aimTarget?.node, kind = nd && LIVING[nd.type] ? nd.kind : '', per = (def.pellets || 1) > 1 ? 2.5 : 1;
-    return player.findBestAmmo(type, (a) => ((def.huntDmg || 50) + (a.ammoDmg || 0) / per) * dmgMult(kind, a.dmgType || def.dmgType || 'pierce'));
+    const nd = aimTarget?.node, kind = nd && LIVING[nd.type] ? nd.kind : '';
+    return player.findBestAmmo(type, (a) => ((def.huntDmg || 50) + ammoAdds(def, a)) * dmgMult(kind, a.dmgType || def.dmgType || 'pierce'));
   };
   function primaryAction() {
     if (away) return;
@@ -4711,7 +4711,7 @@ async function boot() {
       const spd = def.projSpd || (isLaser ? 85 : isBow ? 44 : 58);
       const pellets = def.pellets || 1;
       const spread = def.spread || 0;
-      const baseDmg = (def.huntDmg || 50) + (ammo.ammoDmg || 0) / (pellets > 1 ? 2.5 : 1);
+      const baseDmg = (def.huntDmg || 50) + ammoAdds(def, ammo);
       const crit = def.special === 'silent_crit' && Math.random() < 0.35 ? 2.0 : 1.0;
       const shotDmg = max(1, round(baseDmg * mult * crit));
       const shotLife = clamp((def.range || 45) / spd + 0.35, 0.75, 2.6);
@@ -4821,8 +4821,8 @@ async function boot() {
       const toolT = def.tier ?? 0;
       if (minT > 0 && !player.state.creative && node.type !== 'fauna' && node.type !== 'spawner' && toolT < minT) {
         dmg = max(1, round(dmg * 0.15));
-        const reqLbl = minT === 1 ? 'Tier-1 Stone tool' : minT === 2 ? 'Tier-2 Copper/Antler tool' : 'Tier-3+ Capital tool';
-        specNote = ` · ⚠ Hard (Needs ${reqLbl})`;
+        const reqLbl = minT === 1 ? 'Tier-1 Stone tool' : 'Tier-2 Copper/Antler tool';
+        specNote = ` · ⚠ Hard (Needs ${minT > 2 ? (node.type === 'tree' ? 'a Great Felling Axe' : 'a Deep-Rock Pick') + ', made at any second-ring forge' : reqLbl})`;
       }
       if (living) {
         const at = node.type === 'fauna' ? faunaPos(node, F[TIME]) : [node.x, 0, node.z];

@@ -58,3 +58,13 @@ export const burstDmg = (dmg, d) => (d < BURST.reach ? dmg * (1 - 0.6 * d / BURS
 
 // ---------------------------------------------------------------- nests of the third ring are kept: while its warden stands, little harms the nest
 export const WARDED = { ring: 3, guard: 0.2, stars: 1, more: 1 };
+
+// ---------------------------------------------------------------- the master of a third-ring complex: far tougher than others of its kind, and once, half beaten, it braces and calls two of its guards
+export const BRACE = { hp: 3, at: 0.5, lasts: 4, guard: 0.06 };
+export function crown(m, calls) { m.maxHp = m.hp = Math.round(m.maxHp * BRACE.hp); m.calls = calls; return m; }
+// true as it does so; whoever steps it sends them, and clears m.calls
+export function stepBrace(m, dt) {
+  if (m.braced > 0 && (m.braced -= dt) <= 0) m.guard = 1;
+  if (!m.calls || m.hp <= 0 || m.hp > m.maxHp * BRACE.at) return false;
+  m.guard = BRACE.guard; m.braced = m.stun = BRACE.lasts; return true;
+}

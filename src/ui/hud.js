@@ -10,7 +10,7 @@ import { OIL_SHARE } from '../game/oils.js';
 import { FULL_COAT, coatResist, softWorn } from '../game/coats.js';
 import { canPick } from '../world/fruits.js';
 import { seedKind } from '../world/planting.js';
-import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS } from '../game/items.js';
+import { ITEMS, RECIPES, STATIONS, WORKBENCH_RECIPES, ALCHEMY_RECIPES, COOKING_RECIPES, RESEARCH_TIERS, SPELLS, QUICK, ammoShare } from '../game/items.js';
 import { STATUS, afflicted, statusIcon, statusText } from '../game/status.js';
 import { offerText } from '../game/pets.js';
 import { DMG_TYPE_META, profileText, resistText, weakText } from '../game/damage.js';
@@ -274,6 +274,7 @@ export function createHud(player, { onCraft, onInventoryClose, onSelectBuildPiec
       if (def.wclass) stats.push(def.twoHanded ? '2H' : '1H');
       if (def.huntDmg) stats.push(`Dmg ${def.huntDmg}`);
       if (def.atkSpeed) stats.push(`${def.atkSpeed.toFixed(2)}s`);
+      if (def.ammoType && def.atkSpeed < QUICK) stats.push(`${Math.round(ammoShare({ atkSpeed: def.atkSpeed }) * 100)}% of ammo dmg: it is so quick`);
       if (def.treeDmg > 20) stats.push(`Tree ${def.treeDmg}`);
       if (def.rockDmg > 20) stats.push(`Rock ${def.rockDmg}`);
       if (def.crystalDmg > 20) stats.push(`Crystal ${def.crystalDmg}`);

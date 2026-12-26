@@ -3730,3 +3730,40 @@ describe('Wren', () => {
     }
   });
 });
+
+describe('the balance of arms, tools and masters', async () => {
+  const { ammoAdds } = await import('../src/game/items.js'), { crown, stepBrace, BRACE } = await import('../src/game/foes.js'), { starStats } = await import('../src/game/encounters.js');
+  const ringOf = (id) => SANCTUM_RECIPES.find((r) => r.out === id)?.ring ?? 1, roundsBy = (ring) => Object.values(ITEMS).filter((a) => a.kind === 'ammo' && (a.tier === 3 ? 3 : ringOf(a.id)) <= ring);
+  // damage a second with the best rounds to be had by that ring
+  const worth = (d, ring) => { const best = Math.max(0, ...roundsBy(ring).filter((a) => a.ammoType === d.ammoType).map((a) => ammoAdds(d, a))); return (d.pellets || 1) * ((d.ammoType ? d.huntDmg : d.spellDmg || d.huntDmg) + (d.ammoType ? best : 0)) / d.atkSpeed; };
+  const arms = SANCTUM_RECIPES.map((r) => ITEMS[r.out]).filter((d) => (d.huntDmg || d.spellDmg) && d.wclass !== 'pick' && d.id !== 'great_axe');
+  it('make each ring’s weapons better than the last, whatever is loaded in the old ones', () => {
+    assert.ok(arms.length > 24); const BAND = { 1: [100, 300], 2: [290, 365], 3: [400, 485] };
+    for (const d of arms) { const r = ringOf(d.id), w = worth(d, r); assert.ok(w >= BAND[r][0] && w <= BAND[r][1], `${d.id}, ring ${r}: ${w.toFixed(0)}`); }
+    const least = Math.min(...arms.filter((d) => ringOf(d.id) === 3).map((d) => worth(d, 3))); for (const d of arms) if (ringOf(d.id) === 1) assert.ok(worth(d, 3) < least, `${d.id} with third-ring rounds: ${worth(d, 3).toFixed(0)}`);
+    for (const id of ['steel_sword', 'heavy_sword', 'steel_pike', 'steel_warhammer', 'hunter_bow']) assert.ok(worth(ITEMS[id], 1) <= 300, id);
+  });
+  it('say in their descriptions what they do', () => {
+    for (const d of arms) { const n = d.ammoType ? d.huntDmg : d.spellDmg || d.huntDmg, r = SANCTUM_RECIPES.find((q) => q.out === d.id); assert.ok(d.desc.includes(String(n)), d.id); if (/\d+ (\+|[A-Z][a-z]+)/.test(r.desc) && d.id !== 'scattergun') assert.ok(r.desc.includes(String(n)), r.id); const m = /Ring (\d)/.exec(d.desc); if (m) assert.equal(+m[1], r.ring, d.id); }
+  });
+  it('give the third ring a pick and an axe of its own, to be made in the second of any land', () => {
+    for (const civ of ['north', 'south', 'east', 'west']) for (const id of ['deep_pick', 'great_axe']) { const r = SANCTUM_RECIPES.filter((q) => q.out === id && q.civ === civ); assert.equal(r.length, 1); assert.equal(r[0].ring, 2); }
+    assert.ok(ITEMS.deep_pick.tier === 3 && ITEMS.great_axe.tier === 3); const rate = (id, k) => ITEMS[id][k] / ITEMS[id].atkSpeed;
+    for (const d of Object.values(ITEMS)) if (d.kind === 'tool' && !d.unique) { if (d.id !== 'deep_pick') assert.ok(rate(d.id, 'rockDmg') < rate('deep_pick', 'rockDmg'), d.id); if (d.id !== 'great_axe') assert.ok(rate(d.id, 'treeDmg') < rate('great_axe', 'treeDmg'), d.id); }
+    const p = createPlayer(); for (const [k, n] of [['steel_sheet', 4], ['wood', 2], ['sinew', 1]]) p.addItem(k, n); p.craftAtSanctum('sf_pick_north', 'north', 1); assert.equal(p.countItem('deep_pick'), 0); p.craftAtSanctum('sf_pick_north', 'north', 2); assert.equal(p.countItem('deep_pick'), 1);
+  });
+  it('have the bosses stand up to the best of it, and the Gatekeeper to what his own land forges', () => {
+    for (const id of ['iron_marshal', 'heliarch', 'gate_lord', 'hollow_elder']) { const hp = starStats(MOB_DEFS[id], 0, 3).maxHp; for (const d of arms) { const mult = dmgMult(id, d.dmgType); if (mult) assert.ok(hp / (worth(d, 3) * mult) > 10, `${id} by ${d.id}`); } }
+    assert.equal(dmgMult('gate_lord', 'dark'), 0.5);
+  });
+  it('have the master of a third-ring complex brace once, half beaten, and call two guards', () => {
+    const m = crown({ maxHp: 100, hp: 100 }, ['a', 'b']); assert.equal(m.hp, 300); assert.ok(!stepBrace(m, 0.1)); m.hp = 150; assert.ok(stepBrace(m, 0.1)); m.calls = null; assert.equal(m.guard, BRACE.guard); for (let t = 0; t < BRACE.lasts + 0.2; t += 0.1) assert.ok(!stepBrace(m, 0.1)); assert.equal(m.guard, 1);
+    for (const civ of ['north', 'south', 'east', 'west']) for (const ring of [2, 3]) {
+      const s = getDungeonSites().find((q) => q.civ === civ && q.ring === ring), out = { dungeonWalls: [], dungeonPillars: [], sanctumForges: [[], [], [], []], nodes: [], solitarySpawns: [], addBox() {} }; buildDungeonInChunk({ X0: s.x - 5, Z0: s.z - 5, X1: s.x + 5, Z1: s.z + 5, ...out });
+      const ss = out.solitarySpawns.find((q) => q.id === `sg:${s.siteId}:0`); assert.ok(ss, s.siteId); assert.equal(!!ss.calls, ring === 3); if (ring < 3) continue;
+      const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player: { ...createPlayer(), takeDamage: () => 0 }, playSfx() {}, onDamageFlash() {} }), chunks = new Map([['0,0', { solitarySpawns: [ss], nodes: [] }]]); let t = 0;
+      const run = (n) => { for (let k = 0; k < n * 30; k++) { t += 1 / 30; ai.tick({ dt: 1 / 30, tNow: t, px: s.x, py: landH(s.x, s.z) + 1.7, pz: s.z, vx: 0, vz: 0, canAggro: false, ciP: 0, cjP: 0, chunks, ckey: (i, j) => `${i},${j}` }); } };
+      run(0.2); const [b] = ai.dynMobs; assert.ok(b && b.maxHp >= 3 * starStats(MOB_DEFS[b.mobId], 0, 3).maxHp - 2); run(1); assert.equal(ai.dynMobs.length, 1); b.hp = b.maxHp * 0.45; run(0.2); assert.equal(ai.dynMobs.length, 3); assert.ok(b.braced > 3 && b.stun > 0); run(5); assert.equal(b.guard, 1); assert.equal(ai.dynMobs.length, 3, 'only once');
+    }
+  });
+});

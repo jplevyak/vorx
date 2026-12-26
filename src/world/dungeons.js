@@ -349,6 +349,7 @@ export function buildDungeonInChunk({
       x: fx + 3.0, z: fz - 2.5,
       ring: site.ring,
       part: heldPart(site),
+      calls: site.ring === 3 ? HALLS[site.civ].slice(0, 2) : null, // it is the master here
       spawned: false,
     });
     if (site.ring >= 2) {

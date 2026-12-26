@@ -28,7 +28,7 @@ import { FOLLOWERS, GUARD, LESSER, stepGuard, stroll, styleOf } from './styles.j
 import { DMG_TYPE_META } from './damage.js';
 import { has, paceOf } from './status.js';
 import { SPAWNER_DEFS, MOB_DEFS, nestlings, rollStars, starStats } from './encounters.js';
-import { BURST, CALL, RAM, RAY, WARDED, burstDmg, crashed, drop, onRay, stepCall, stepPod, stepRam, stepRay } from './foes.js';
+import { BURST, CALL, RAM, RAY, WARDED, burstDmg, crashed, crown, drop, onRay, stepBrace, stepCall, stepPod, stepRam, stepRay } from './foes.js';
 
 export const DYN_MOB_KEYS = ['moth', ...CREATURES];
 const BIG = { ram: 1.0, colossus: 1.2, gatekeeper: 1.25, elder: 1.0, archon: 0.9, basilisk: 0.9, wyvern: 1.2, griffin: 1, chimera: 1.1, golem: 1.15, brute: 1.05, siege: 1.3, strider: 1.2, heliarch: 0.95, tombguard: 0.8, gatelord: 1.05, hollow: 1.1, strangler: 0.85, loader: 1.1, briar: 1.1, walker: 1.15, dragon: 1.15, stag: 1, hulk: 1.1, scorpion: 1, spider: 1.1, mortar: 1, choir: 0.8 }; // how far round them they block, at scale 1
@@ -44,7 +44,7 @@ export function walkTo(m, x, z) {
   const [cx, cz] = upCliff(m.x, m.z, x, z); [m.x, m.z] = roundRocks(m.x, m.z, cx, cz, m);
 }
 
-export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {}, onBreak = () => {}, onWarn = () => {}, onSwarm = () => {}, onMeet = (n) => n, wilds = [], packs = null, gates = () => () => false }) { // onPet(foe, damage, by, type): one of yours, or a rival, is hurt; wilds: the beasts about, as foes; packs: packs.js; gates(city): which of its bars are up
+export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFlash, buildings = () => [], onBatter = () => {}, onPet = () => {}, onBreak = () => {}, onWarn = () => {}, onSwarm = () => {}, onBrace = () => {}, onMeet = (n) => n, wilds = [], packs = null, gates = () => () => false }) { // onPet(foe, damage, by, type): one of yours, or a rival, is hurt; wilds: the beasts about, as foes; packs: packs.js; gates(city): which of its bars are up
   const dynMobs = [];
   const enemyBolts = [];
   const bodies = []; // of those killed a moment ago (bodies.js)
@@ -240,6 +240,7 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
           if (hypot(ss.x - px, ss.z - pz) < 68 && crowd() < MOST) {
             ss.spawned = true;
             const m = spawnDynMob(ss.mobId, ss.x, ss.z, ss.ring || 1, ss.id);
+            if (m && ss.calls) crown(m, ss.calls);
             if (m && FOLLOWERS[ss.mobId]) { m.leader = true; for (let k = 0; k < LESSER.n; k++) { const q = spawnDynMob(ss.mobId, ss.x + 3 * (k ? 1 : -1), ss.z + 2, ss.ring || 1, ss.id, 0); if (q) { q.maxHp = q.hp = round(q.hp * LESSER.hp); q.dmg = round(q.dmg * LESSER.dmg); q.scale *= LESSER.scale; Object.assign(q, FOLLOWERS[ss.mobId], { drops: { ...FOLLOWERS[ss.mobId].drops } }); } } }
             if (m && (MOB_DEFS[ss.mobId].nocturnal || ss.part)) m.nest = ss; // goes at dawn, and is back the next night; or left behind, and there again when the player returns
             if (m && ss.part) { m.part = ss.part; m.drops[ss.part] = 1; m.name += ` · bears the ${ITEMS[ss.part].name}`; } // others of its kind roam about, without one
@@ -301,6 +302,10 @@ export function createCombatAI({ device, queue, BU, player, playSfx, onDamageFla
         continue;
       }
       if (m.reel > 0) m.reel = max(0, m.reel - time); if (m.wind > 0 && (m.stun > 0 || !m.aggro || !canAggro)) m.wind = 0; // put off its blow
+      if ((m.calls || m.braced > 0) && stepBrace(m, time)) { // the master of a complex, half beaten
+        const calls = m.calls; m.calls = null; playSfx('klaxon', 1.2, [m.x, m.y + 2, m.z]); onBrace(m);
+        calls.forEach((id, k) => { const s = k ? -2.6 : 2.6, x = m.x + cos(m.yaw) * s, z = m.z - sin(m.yaw) * s, clear = !barred(m.x, m.y - m.hoverY + 1.2, m.z, x, m.y - m.hoverY + 1.2, z), q = spawnDynMob(id, clear ? x : m.x, clear ? z : m.z, 3, m.spawnerId, 0); if (q) q.aggro = true; });
+      }
       if (m.stun > 0) { m.stun = max(0, m.stun - time); m.atkT = max(m.atkT, 0.3); m.rangedCd = max(m.rangedCd || 0, 0.3); }
       const dt = m.stun > 0 ? 0 : time * paceOf(m); // for one chilled or shocked, time goes slowly
       const dxP = px - m.x, dzP = pz - m.z;
