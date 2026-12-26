@@ -1,7 +1,7 @@
 // ============================================================================
 // modular building pieces, snap-point solver & solid OBB/ramp SDF collision
 // ============================================================================
-import { BOATS, inBoat } from './boats.js';
+import { HULLS, inBoat } from './boats.js';
 import { abs, atan2, ceil, clamp, cos, hypot, max, min, PI, qAxis, qMul, sin } from '../engine/math.js';
 
 export const BGRID = 3.0; // 3 m modular grid
@@ -94,7 +94,7 @@ export const BUILD_PIECES = [
   { id: 'carpet', name: 'Flying Carpet', icon: '🧞', mat: 15, cost: { laminate: 2, spirit_dew: 6, mana_core: 1, fiber: 24 }, alt: [{ spirit_dew: 10, mana_core: 3, hide: 8, fiber: 40 }], snap: 'prop', cat: 'magic', desc: 'Press [E] to fly: 50 km/h over everything, up to 40 m above the ground, rising and falling with where you look. Drinks a drop of Spirit Dew about every 80 seconds. Rain grounds it, archers and flyers can reach you, and it goes over no capital that is not yours.' },
   { id: 'planar_altar', name: 'Planar Altar', icon: '✨', mat: 17, cost: { world_seed: 1, stone_brick: 6, laminate: 6, plank: 4, mana_core: 2, spirit_dew: 2 }, snap: 'prop', cat: 'magic', machine: true, desc: 'East Capstone, grown from the Seed of the World-Tree kept in the heart of Elderbough, the capital of the east: communes with distant planes of existence (pair with West Gate).' },
   { id: 'torch_post', name: 'Standing Torch', icon: '🔥', mat: 15, cost: { wood: 2, fiber: 1, resin: 1 }, snap: 'prop', cat: 'struct', desc: 'A pitch torch on a stake: warm light for 18 m. Burns on through rain.' },
-  { id: 'outrigger', name: 'Outrigger Canoe', icon: '🛶', mat: 15, cost: { board: 4, wood: 4, fiber: 10, resin: 2 }, snap: 'prop', cat: 'factory', desc: 'Slim hull between two floats: quick to turn, the fastest to row, and steadier than a raft. Its crab-claw sail is fastest across the wind and points well up into it.' },
+  { id: 'outrigger', name: 'Outrigger Canoe', icon: '🛶', mat: 15, cost: { board: 4, wood: 4, fiber: 10, resin: 2 }, alt: [{ board: 4, wood: 4, fiber: 16, coconut: 4 }], snap: 'prop', cat: 'factory', desc: 'Slim hull between two floats: quick to turn, the fastest to row, and steadier than a raft. Its crab-claw sail is fastest across the wind and points well up into it.' },
   { id: 'longship', name: 'Longship', icon: '🚢', mat: 15, cost: { board: 14, fiber: 16, hide: 6, copper_ingot: 6 }, alt: [{ board: 14, fiber: 16, hide: 6, iron_fitting: 4 }], snap: 'prop', cat: 'factory', desc: 'Long keeled hull under a great square sail: very fast before the wind, fair across it, poor against it. Steady, and at home in a storm. Slow to turn and to row, and needs deeper water.' },
   { id: 'canoe', name: 'Canoe', icon: '🛶', mat: 15, cost: { canoe: 1 }, snap: 'prop', cat: 'factory', desc: 'Light enough to carry: goes on lakes, down streams and along the shore. Swamps in a rough sea.' },
   { id: 'clipper', name: 'Clipper', icon: '⛵', mat: 15, cost: { board: 24, fiber: 24, tar: 4, steel_sheet: 8 }, alt: [{ board: 24, fiber: 24, tar: 4, prism_panel: 6, astral_prism: 3 }, { board: 16, fiber: 24, tar: 4, crimson_timber: 10, blood_quartz: 4 }, { plank: 14, fiber: 24, resin: 10, spirit_dew: 6, astral_prism: 3 }], snap: 'prop', cat: 'factory', desc: 'Two masts of square sail and a jib on a long hull: a quarter faster than a longship, best with the wind behind and to one side, and fair upwind. Built from what any people of the second ring can give.' },
@@ -503,6 +503,7 @@ function boatD(type, x, y, z) {
   if (type === 'clipper') return max(boxD(x, y, z, 0, 0.05, 0, 1.35, 0.75, 5), boxD(x, y, z, 0, 3.7, -2.2, 0.25, 3.2, 0.25), boxD(x, y, z, 0, 3.7, 1.5, 0.25, 3.2, 0.25));
   if (type === 'foilship') return max(boxD(x, y, z, 0, 0.32, 0.3, 2.3, 0.38, 2.9), boxD(abs(x), y, z, 2.4, 0.2, 0, 0.4, 0.6, 4.8), boxD(abs(x), y, z, 2.4, 3.8, -1.2, 0.22, 3.1, 0.22));
   if (type === 'longship') return max(boxD(x, y, z, 0, 0, 0, 1.15, 0.54, 3.5), boxD(x, y, z, 0, 3.6, -0.5, 0.25, 3.2, 0.25));
+  if (type === 'hulk' || type === 'raider') return max(boxD(x, y, z, 0, 0, 0, 1.35, 0.54, 4), boxD(x, y, z, 0, type === 'hulk' ? 1.3 : 3.8, -0.5, 0.25, type === 'hulk' ? 0.8 : 3.3, 0.25));
   return max(boxD(x, y, z, 0, 0.14, 0, 1.35, 0.22, 2.05), boxD(x, y, z, 0, 2.05, -0.65, 0.34, 1.95, 0.34));
 }
 
@@ -525,7 +526,7 @@ export function buildingPieceD(b, px, py, pz) {
 
   // Quick bounding sphere reject
   const dx = px - b.x, dy = py - b.y, dz = pz - b.z;
-  if (BOATS[b.type]) return dx * dx + dy * dy + dz * dz > BOATS[b.type].reach ** 2 ? -1e3 : boatD(b.type, ...inBoat(b, dx, dy, dz));
+  if (HULLS[b.type]) return dx * dx + dy * dy + dz * dz > HULLS[b.type].reach ** 2 ? -1e3 : boatD(b.type, ...inBoat(b, dx, dy, dz));
   if (dx * dx + dy * dy + dz * dz > 20) return -1e3;
 
   // Transform world point into piece local space (inverse Y rotation by b.rot)

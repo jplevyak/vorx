@@ -32,23 +32,26 @@ export const BOATS = {
   },
   longship: {
     len: 4.6, wid: 1.35, draft: 0.6, ride: 0.04, deck: 0.5, helm: 3.1, eye: 2.15, reach: 8.2,
-    sail: 28.4, row: 4.6, back: 2.6, gain: 1.3, turn: 0.95, rough: 0.08,
+    sail: 28.4, row: 7, back: 3.8, gain: 1.3, turn: 0.95, rough: 0.08,
     heave: 4, sway: 2.6, lean: 0.5, heel: 0.1, surf: 0.8,
     rig: [[50, 0], [70, 0.25], [90, 0.55], [130, 0.9], [160, 1], [180, 1]], slip: 0.8, say: 'Great square sail: very fast before the wind, fair across it, poor against it',
   },
   clipper: {
     len: 6.4, wid: 1.65, draft: 0.95, ride: 0.05, deck: 0.8, helm: 4.4, eye: 2.55, reach: 10.4,
-    sail: 32.3, row: 3.4, back: 2, gain: 0.9, turn: 0.75, rough: 0.06,
+    sail: 32.3, row: 6, back: 3.2, gain: 0.9, turn: 0.75, rough: 0.06,
     heave: 3.4, sway: 2.2, lean: 0.42, heel: 0.11, surf: 0.7,
     rig: [[42, 0], [60, 0.45], [90, 0.78], [130, 1], [155, 0.97], [180, 0.85]], slip: 0.6, say: 'Square sails and a jib: fastest with the wind behind and to one side',
   },
   foilship: {
     len: 5.8, wid: 2.9, draft: 1.05, ride: 0.14, deck: 0.7, helm: 2.6, eye: 2.45, reach: 9.8,
-    sail: 35.2, row: 3.8, back: 2.4, gain: 1.1, turn: 0.95, rough: 0.04,
+    sail: 35.2, row: 6, back: 3.4, gain: 1.1, turn: 0.95, rough: 0.04,
     heave: 3.4, sway: 2, lean: 0.35, heel: 0.05, surf: 0.4, foil: 0.75,
     rig: [[28, 0], [42, 0.6], [70, 0.9], [95, 1], [135, 0.92], [180, 0.68]], slip: 0.35, say: 'Wing sails: point closest to the wind, fastest across it, slower straight before it',
   },
 };
+// those met at sea (seafare.js), which nobody builds or steers: they only float
+const HULL = { len: 5.2, wid: 1.6, draft: 0.75, deck: 0.5, reach: 9, heave: 4, sway: 2.4, lean: 0.45 };
+export const HULLS = { ...BOATS, hulk: { ...HULL, ride: -0.2 }, raider: { ...HULL, ride: 0.04 } };
 export const SAILS = ['Reefed (Rowing)', 'Low Sail (1/3)', 'Half Sail (2/3)', 'Full Sail (3/3)'];
 const SAIL_FRAC = [0, 0.38, 0.70, 1.0], DAMP = 0.7, TILT_MAX = 0.6;
 
@@ -64,7 +67,7 @@ export function inBoat(b, dx, dy, dz) { const q = boatQ(b); return qRot([-q[0], 
 
 // The plane that best fits the water under the hull, or the bottom where it touches. A wave much shorter than the hull evens out.
 function support(b, t, landH, level) {
-  const c = BOATS[b.type], [fx, fz, rx, rz] = ways(b.rot), A = c.len * 0.8, B = c.wid * 0.8;
+  const c = HULLS[b.type], [fx, fz, rx, rz] = ways(b.rot), A = c.len * 0.8, B = c.wid * 0.8;
   const deep = landH(b.x, b.z) < -9;
   let y = 0, up = 0, side = 0, touch = 0;
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
@@ -81,7 +84,7 @@ function support(b, t, landH, level) {
 // Returns the slope ahead (up is positive), and the share of the hull on the ground
 // level(x, z, t): the height of the water there
 export function stepBoat(b, dt, t, landH, heel = 0, level = swellY) {
-  const c = BOATS[b.type], s = support(b, t, landH, level), lean = mix(c.lean, 1, s.touch);
+  const c = HULLS[b.type], s = support(b, t, landH, level), lean = mix(c.lean, 1, s.touch);
   const tilt = (v) => clamp(atan2(v, 1) * lean, -TILT_MAX, TILT_MAX);
   const want = [s.y, tilt(s.up), clamp(tilt(s.side) - heel * (1 - s.touch), -TILT_MAX, TILT_MAX)];
   let p = poses.get(b);

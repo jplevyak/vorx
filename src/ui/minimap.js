@@ -259,6 +259,9 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
         const a = Math.atan2(last.x - px, pz - last.z); mg.save(); mg.translate(c, c); mg.rotate(a); mg.beginPath(); mg.moveTo(0, -(c - 2 * dp)); mg.lineTo(6 * dp, -(c - 13 * dp)); mg.lineTo(-6 * dp, -(c - 13 * dp)); mg.closePath(); mg.fillStyle = '#fde68a'; mg.fill(); mg.lineWidth = dp; mg.strokeStyle = '#03222d'; mg.stroke(); mg.restore();
       }
     }
+    if (st.sea) { // the last thing met on the water: at the rim while it lies further off
+      const dx = st.sea.x - px, dz = st.sea.z - pz, k = Math.min(1, MMR * 0.86 / (Math.hypot(dx, dz) || 1)); mg.font = mmF[1]; mg.fillStyle = '#fff'; mg.fillText({ drift: '🪵', hulk: '🚢', squall: '⛈️', raid: '🏴' }[st.sea.kind], c + dx * k * s, c + dz * k * s);
+    }
     arrow(mg, c, dp, st.yaw);
     if ((mmT += dtr) > 250) {
       mmT = 0;

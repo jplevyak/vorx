@@ -786,7 +786,7 @@ export function addHull(m, { len, beam, keel, gun, sheer, deck }) {
   for (const r of rails) m.tube(r, () => 0.045, 6, true, () => partCode(POLE, 2));
 }
 // a square sail hung from y top: a sheet the shader furls and fills with wind (aux -0.35: 1.75 m tall from 3.9; -0.45: 3.4 m from 6.5)
-function addSail(m, z, w, top, h, aux) {
+export function addSail(m, z, w, top, h, aux) {
   const N = 8, g = [];
   for (let j = 0; j <= N; j++) { g.push([]); for (let i = 0; i <= N; i++) g[j].push(m.v((i / N - 0.5) * w, top - h * j / N, z, aux)); }
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) m.quad(g[j][i], g[j + 1][i], g[j + 1][i + 1], g[j][i + 1]);

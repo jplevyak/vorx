@@ -19,7 +19,7 @@ import { meshFruit, meshFruitTree } from './world/fruitMeshes.js';
 import { createPlanting, homeOf, seedKind } from './world/planting.js';
 import { FLOWER_MESHES, MAX_SHOWN, clearFlowers, createShow, meshFlower } from './world/flowers.js';
 import { NIP, PREY, alarm, hurtPrey, loopYaw, newPrey, noise, posePrey, preyDamage, stepPrey } from './game/prey.js';
-import { DECK, FAR as SIGHT, GIANT, MAST, allMasts, ashore, berth, chestsNear, partNearest, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
+import { DECK, FAR as SIGHT, GIANT, MAST, allMasts, allPlaces, ashore, berth, chestsNear, partNearest, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
 import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
 import { BEAM_Y, inLight, standsAt, trace } from './world/beams.js';
 import { HALF as CITY_HALF, KINDS as CITY_PARTS, cityAt, cityBars, cityD, cityStep, cityStruck, cityOf, cityParts, cityRoof, citiesNear, isBelow, outOf, partOf } from './world/cities.js';
@@ -59,6 +59,8 @@ import { LIGHT, MAX_CRITTERS, WATCH, createCritters, pilfer, raccoonAt } from '.
 import { wreckD, wrecksNear } from './world/wrecks.js';
 import { cavesNear, inCave } from './world/caves.js';
 import { createFlotsam, mapPiece, meshCrate, wayTo } from './world/flotsam.js';
+import { meshHulk, meshRaider } from './world/hulkmesh.js';
+import { AIM, CREW, REACH, createSeas, chase, gust } from './game/seafare.js';
 import { meshHand } from './world/hand.js';
 import { BURNERS, MAX_FIRES, createFires, flicker } from './world/fire.js';
 import { createBurning } from './world/burning.js';
@@ -118,7 +120,7 @@ import { MOB_DEFS, SPAWNER_DEFS } from './game/encounters.js';
 import { getDungeonSites, findNearestDungeon, mazeOf, mazeStep, mazeStruck, mazeWay } from './world/dungeons.js';
 import { DYN_MOB_KEYS, createCombatAI } from './game/combatAI.js';
 import { MAX_SWARMS, SWARMS, createInsects, insectHome, insectMood } from './world/insects.js';
-import { BOATS, SAILS, boatQ, boomAt, driveBoat, packSail, hullPoints, onBoat, stepBoat } from './game/boats.js';
+import { BOATS, HULLS, SAILS, boatQ, boomAt, driveBoat, packSail, hullPoints, onBoat, stepBoat } from './game/boats.js';
 import { BUILD_PIECES, PIECE_MAP, RIDDEN, BUILD_MATERIALS, BUILD_MAT_MAP, isMaterialPiece, costForMaterial, costNow, spareOf, buildingsD, buildingPieceD, snapPlacement, findNearestPort, buildBeltSpline, mastOf, isPowerNode, computePowerLinks, previewPowerTargets, catenarySegments } from './game/buildings.js';
 import { ENOUGH, nightPower, TOOLS, POWER_GEN, POWER_USE, STORAGE_CAP, bufTotal, isMachineType, ensureMachineState, skyYield, tickFactory, windYield } from './game/factory.js';
 import { createHud } from './ui/hud.js';
@@ -588,7 +590,7 @@ async function boot() {
     if (leafN-- <= 0) { leafN = 9; const l = []; for (const c of chunksNear(x, z)) for (const n of c.nodes || []) if (n.type === 'tree' && !n.dead && abs(n.x - x) < 38 && abs(n.z - z) < 38) l.push([n.x - x, n.z - z, n.h]); lv = leavesOf(l); }
     W.shore = ears.shore; W.shorePan = sideOf(ears.shoreX, ears.shoreZ, yaw); W.brook = ears.brook; W.brookPan = sideOf(ears.brookX, ears.brookZ, yaw); W.leaves = lv.leaves; W.leavesPan = sideOf(lv.x, lv.z, yaw);
     W.crickets = F[CY] > 0 ? insectMood(UB[63], h, weather.state.str).night * min(1, insectHome(x, z, snowLine(x, z, h.cold)) + 0.25 * lv.leaves) : 0;
-    playMusic(step, moodOf({ card: cardinalAt(x, z), under: W.under, cave: W.cave && !isBelow(hereCity, x, F[CY], z), city: !!hereCity && !!cityAt(x, z) && hereCity.civ, raid: !!raiders || !!(marshalOf() || heliarchOf() || keeperOf() || elderOf())?.aggro, threat: !!raids.plan && (dayTime >= DUSK || dayTime < DAWN) && hypot(raids.plan.x - x, raids.plan.z - z) < 150 }), UB[63] < 0.25);
+    playMusic(step, moodOf({ card: cardinalAt(x, z), under: W.under, cave: W.cave && !isBelow(hereCity, x, F[CY], z), city: !!hereCity && !!cityAt(x, z) && hereCity.civ, raid: !!raiders || crewed() || !!(marshalOf() || heliarchOf() || keeperOf() || elderOf())?.aggro, threat: !!raids.plan && (dayTime >= DUSK || dayTime < DAWN) && hypot(raids.plan.x - x, raids.plan.z - z) < 150 }), UB[63] < 0.25);
     if (menu) { holdSounds({}); return; }
     callMobs.length = 0; for (const m of dynMobs) if (hypot(m.x - x, m.z - z) < 45) { m.fam ??= MOB_DEFS[m.mobId]?.fam; callMobs.push(m); }
     caller.day = UB[63]; caller.dawn = dayTime > 0.22 && dayTime < 0.34; caller.fair = clamp(1 - h.rain * 1.6, 0, 1) * (1 - h.storm); caller.cold = h.cold; caller.indoors = W.under || W.cave;
@@ -1348,6 +1350,63 @@ async function boot() {
   function frameFlotsam() {
     flotsam.update([F[CX], F[CY], F[CZ]]);
     if (flotsam.pack()) Q.writeBuffer(flotsamBuf, 0, flotsam.data, 0, flotsam.count * 12);
+  }
+  // ---- what is met on open water (game/seafare.js)
+  const startSeas = (saved) => createSeas({ landH, saved }), seaBuf = device.createBuffer({ size: 48 * 40, usage: BU.VERTEX | BU.COPY_DST }), seaData = new Float32Array(12 * 40), seaRuns = [], squallG = { t: 0 };
+  const USE = mob ? 'Act' : 'E'; let seas = startSeas(); const CALLS = { drift: 'drift', hulk: 'hulk', squall: 'squall', raid: 'raid' };
+  const hulkUnder = () => seas.hulls.find((h) => hypot(h.x - F[CX], h.z - F[CZ]) < HULLS[h.type].len && F[WALK] && abs(F[GND] - h.y - HULLS[h.type].deck) < 0.5); // the one you stand on
+  const shipNear = () => buildings.filter((b) => BOATS[b.type]).map((b) => [hypot(b.x - F[CX], b.z - F[CZ]), b]).filter(([d]) => d < 18).sort((a, b) => a[0] - b[0])[0]?.[1]; // to go back to
+  const crewed = () => seas.hulls.some((h) => h.crew?.length);
+  function sight({ kind, x, z, hull }) {
+    const where = `${round(hypot(x - F[CX], z - F[CZ]) / 10) * 10} m to the ${wayTo(x - F[CX], z - F[CZ])}`;
+    if (hull?.crew) for (let k = 0; k < (hull.ring > 2 ? 3 : 2); k++) { const m = spawnDynMob(CREW[hull.land] || CREW.east, x, z, max(2, hull.ring), null, 0); if (m) { Object.assign(m, { apart: true, speed: 0, aggro: true, aggroR: 60, dmg: m.dmg * AIM.dmg, cd: m.cd * AIM.cd, seat: [k % 2 ? 0.55 : -0.55, [-2.6, 1.6, 3.2][k]] }); hull.crew.push(m); } }
+    player.setStatus({ drift: `🪵 Wreckage adrift, ${where}. Look at a piece from your deck and press ${USE} to hook it`, hulk: `🚢 A ship with no sail set, ${where}. Come alongside and press ${USE} to go aboard`,
+      squall: `⛈️ A squall ahead, ${where}. Go round it, or take in some sail and ride its wind`, raid: `🏴 A raiding boat is making for you, ${where}! Outrun it, or beat its crew` }[kind], 8);
+    playSfx(kind === 'raid' ? 'klaxon' : kind === 'squall' ? 'splash' : 'glint', kind === 'raid' ? 1 : 0.6);
+  }
+  function frameSeas(dt) {
+    const b = sailingRaft && !BOATS[sailingRaft.type].paddled ? sailingRaft : null, c = b && cardinalAt(b.x, b.z), t = F[TIME], wx = sin(weather.state.ang) * weather.state.str * 9, wz = -cos(weather.state.ang) * weather.state.str * 9;
+    const met = b && !dev.fly && seas.sail(dt, { x: b.x, z: b.z, rot: b.rot, speed: raftSpeed, ring: c.ring, land: c.dominant }); if (met) sight(met);
+    seas.update(dt, F[CX], F[CZ], [wx, wz]); weather.squall = seas.squall;
+    if (b && !dev.god) { const s = seas.squall, did = gust(squallG, dt, b.sail === 3, !!s && s.k > 0.5 && hypot(s.x - b.x, s.z - b.z) < s.r * 0.7);
+      if (did === 'warns') { player.setStatus('💨 Too much sail for this wind! Take it in', 3); playSfx('creak'); }
+      if (did === 'breaks') { b.sail = 0; raftSpeed *= 0.3; b.rot += Math.random() < 0.5 ? 0.6 : -0.6; player.takeDamage(14, (k) => `🌊 A gust tears your sail loose, and a wave breaks over you (-${k} HP)`, 'blunt'); playSfx('splash'); } }
+    for (const h of [...seas.hulls]) {
+      if (h.crew?.length) {
+        h.crew = h.crew.filter((m) => !m.dead && !m.left);
+        if (!h.crew.length && hypot(h.x - F[CX], h.z - F[CZ]) < 60) { player.showLoot(`🏴 The raiding boat is yours to search. Come alongside and press ${USE}`, 4); playSfx('glint'); }
+        else if (chase(h, dt, F[CX], F[CZ], F[VX], F[VZ]) === 'lost' || !h.crew.length || landH(h.x - sin(h.rot) * 12, h.z - cos(h.rot) * 12) > -2) { // too far behind, or too near the land for them
+          for (const m of h.crew) m.dead = true; seas.drop(h); player.setStatus('🏴 The raiders have given up the chase', 3); continue;
+        }
+      }
+      stepBoat(h, dt, t, landH, h.crew ? 0 : 0.07, boatLevel);
+      for (const m of h.crew || []) { const p = onBoat(h, m.seat[0], HULLS[h.type].deck, m.seat[1]); m.x = p[0]; m.base = p[1]; m.z = p[2]; }
+    }
+    let o = 0; seaRuns.length = 0; const run = (mesh, list, put) => { const first = o; for (const q of list) if (o < 40) put(q, o++ * 12); if (o > first) seaRuns.push([mesh, first, o - first]); };
+    for (const type of ['hulk', 'raider']) run(type, seas.hulls.filter((h) => h.type === type), (h, i) => seaData.set([h.x, h.y, h.z, 1, ...boatQ(h), 15, h.seed, 1, type === 'raider' ? packSail({ sail: h.crew?.length ? 3 : 0, swing: 0 }) : 0], i));
+    for (const f of seas.floats) {
+      if (f.hull) { const [x, z] = f.at || [-0.2, 3.1]; [f.x, f.y, f.z] = onBoat(f.hull, x, HULLS.hulk.deck + 0.03, z); f.q = qMul(boatQ(f.hull), qAxis(0, 1, 0, f.box ? PI : 0.6)); }
+      else { f.y = swellY(f.x, f.z, t) - (f.whole ? 0.27 : 0.1); f.q = qMul(qAxis(0, 1, 0, f.seed * TAU + t * 0.03), qMul(qAxis(1, 0, 0, 0.09 * sin(t * 1.1 + f.seed * 40)), qAxis(0, 0, 1, 0.11 * sin(t * 0.9 + f.seed * 70)))); }
+    }
+    for (let k = 0; k < 5; k++) run(k, seas.floats.filter((f) => (f.box ? 3 + !!f.open : f.whole ? +!!f.open : 2) === k), (f, i) => seaData.set([f.x, f.y, f.z, 1, ...f.q, 15, f.seed, 1, 0], i));
+    if (o) Q.writeBuffer(seaBuf, 0, seaData, 0, o * 12);
+  }
+  // hook or open what the eye is on, or go aboard
+  function useSea(node) {
+    const { float: f, hull: h } = node;
+    if (h) {
+      const left = sailingRaft; if (left) { left.sail = 0; left.sailVis = 0; sailingRaft = null; raftSpeed = 0; rebuildBuildingBuffers(); }
+      const p = onBoat(h, 0.2, HULLS[h.type].deck + 0.04, 1.3); F[CX] = p[0]; F[CY] = p[1] + EYE; F[CZ] = p[2]; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = p[1]; playSfx('splash');
+      player.setStatus(`🚢 Aboard${h.crew ? '' : '. Nobody answers'}. Look for what they left, then press ${USE} to go back to your boat`, 4);
+    } else {
+      const chart = f.box && !f.open && !f.hull.crew, parts = [];
+      for (const [id, n] of seas.take(f)) { const left = player.addItem(id, n); if (n > left) parts.push(`+${n - left} ${ITEMS[id].icon} ${ITEMS[id].name}`); }
+      playSfx('rummage'); if (!f.hull) playSfx('splash', 0.5);
+      const s = player.state, p = chart && allPlaces().filter((q) => !s.places.includes(q.id) && !s.charted.includes(q.id)).sort((m, n) => hypot(m.x - F[CX], m.z - F[CZ]) - hypot(n.x - F[CX], n.z - F[CZ]))[0];
+      if (p) { player.chartPlace(p); mapHud?.markDirty?.(); parts.push(`🗺️ Their chart shows ${p.name}, ${(hypot(p.x - F[CX], p.z - F[CZ]) / 1000).toFixed(1)} km to the ${wayTo(p.x - F[CX], p.z - F[CZ])}`); }
+      player.showLoot(parts.join(' · ') || 'No room for it in your pack', 4);
+    }
+    aimTarget = null; hudUI.setTarget(null); scheduleSave(); hudUI.sync();
   }
   // what is cut into a quay, or the wall of a dungeon without one: where the nearest part for that people's tool of the ring lies
   const PEOPLE = ['north', 'south', 'west', 'east'];
@@ -2217,7 +2276,7 @@ async function boot() {
       buildings,
       explored: packCells(explored),
       weather: weather.export(),
-      burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), vision: readVision(vision), pets: pets.export(), horses: horses.export(), loot: loot.export(),
+      burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), seas: seas.export(), vision: readVision(vision), pets: pets.export(), horses: horses.export(), loot: loot.export(),
     });
     if (toast) { player.showLoot(kept ? '💾 Game Saved' : '⚠️ The game could not be saved', 1.6); hudUI.sync(); }
     return !!kept;
@@ -2398,6 +2457,10 @@ async function boot() {
     caves: () => cavesNear(F[CX], F[CZ], 1500).map((w) => ({ ...w, d: hypot(w.mouth[0] - F[CX], w.mouth[1] - F[CZ]), way: wayTo(w.mouth[0] - F[CX], w.mouth[1] - F[CZ]) })).sort((a, b) => a.d - b.d),
     wrecks: () => wrecksNear(F[CX], F[CZ], 1500).map((w) => ({ ...w, d: hypot(w.x - F[CX], w.z - F[CZ]), way: wayTo(w.x - F[CX], w.z - F[CZ]) })).sort((a, b) => a.d - b.d),
     crates: () => [...flotsam.all.values()].filter((f) => !f.open).map((f) => ({ ...f, d: hypot(f.x - F[CX], f.z - F[CZ]), way: wayTo(f.x - F[CX], f.z - F[CZ]) })).sort((a, b) => a.d - b.d),
+    sea: (kind = 'drift') => { // one thing met now, off the way you look
+      const c = cardinalAt(F[CX], F[CZ]), met = Object.hasOwn(CALLS, kind) && seas.meet(CALLS[kind], { x: F[CX], z: F[CZ], rot: sailingRaft ? sailingRaft.rot : -F[YAW], ring: c.ring, land: c.dominant }); if (!met) return CALLS[kind] ? 'No open water that way' : 'sea [drift|hulk|squall|raid]';
+      sight(met); return `${kind}: ${round(hypot(met.x - F[CX], met.z - F[CZ]))} m to the ${wayTo(met.x - F[CX], met.z - F[CZ])}`;
+    },
     crate: (whole) => flotsam.call(F[CX] + sin(F[YAW]) * 2.6, F[CZ] - cos(F[YAW]) * 2.6, whole),
     grow: (days) => { growTrees(days * DAY_LEN); scheduleSave(); return planting.count(); },
     strikeTree: () => {
@@ -2640,6 +2703,7 @@ async function boot() {
   const CASE_M = meshCase().build(); meshes.push(CASE_M);
   const WREN_M = Object.fromEntries(Object.entries(WREN).map(([k, [make]]) => [k, make().build()])); meshes.push(...Object.values(WREN_M));
   const PROP_M = Object.fromEntries(Object.entries(PROPS).map(([k, [make]]) => [k, make().build()])); meshes.push(...Object.values(PROP_M));
+  const SEA_M = { hulk: meshHulk().build(), raider: meshRaider().build() }; meshes.push(...Object.values(SEA_M));
   const CRATE_M = [0, 1, 2, 3, 4].map((k) => meshCrate(k).build()); meshes.push(...CRATE_M);
   const TIER_MESH = {};
   for (const t of TIER_KEYS) {
@@ -3275,6 +3339,7 @@ async function boot() {
     if (caseThere() && caseAt && hypot(caseAt.at[0] - F[CX], caseAt.at[2] - F[CZ]) < 130) { r.setVertexBuffer(1, caseBuf); r.drawIndexed(CASE_M.ib.length, 1, CASE_M.i0, CASE_M.v0, 0); }
     if (wrenHere?.near) { r.setVertexBuffer(1, wrenBuf); Object.keys(WREN).forEach((k, i) => r.drawIndexed(WREN_M[k].ib.length, 1, WREN_M[k].i0, WREN_M[k].v0, i)); }
     if (scene?.runs.length) { r.setVertexBuffer(1, propBuf); for (const [k, first, n] of scene.runs) r.drawIndexed(PROP_M[k].ib.length, n, PROP_M[k].i0, PROP_M[k].v0, first); }
+    if (seaRuns.length) { r.setVertexBuffer(1, seaBuf); for (const [k, first, n] of seaRuns) { const m = SEA_M[k] || CRATE_M[k]; r.drawIndexed(m.ib.length, n, m.i0, m.v0, first); } }
     if (flotsam.count) { r.setVertexBuffer(1, flotsamBuf); for (const [k, first, n] of flotsam.draws) r.drawIndexed(CRATE_M[k].ib.length, n, CRATE_M[k].i0, CRATE_M[k].v0, first); }
     for (let k = 0; k < 3; k++) for (const c of vis) if (c.pines[k].n) { const m = PINE_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.pines[k].buf); r.drawIndexed(m.ib.length, c.pines[k].n, m.i0, m.v0, 0); }
     for (let k = 0; k < 2; k++) for (const c of vis) if (c.oaks[k].n) { const m = OAK_LOD[treeLod(c)][k]; r.setVertexBuffer(1, c.oaks[k].buf); r.drawIndexed(m.ib.length, c.oaks[k].n, m.i0, m.v0, 0); }
@@ -3722,7 +3787,7 @@ async function boot() {
       const bd = buildingsD(buildings, px, py, pz);
       if (bd > best) best = bd;
     }
-    best = max(best, flotsam.depth(px, py, pz));
+    best = max(best, flotsam.depth(px, py, pz)); for (const h of seas.hulls) best = max(best, buildingPieceD(h, px, py, pz));
     for (const w of wrecksNear(px, pz, 28)) best = max(best, wreckD(w, px, py, pz));
     for (const p of closePlaces) best = max(best, placeD(p, px, py, pz)); if (wrenHere?.near) best = max(best, wrenD(wrenHere.p, wrenHere.home, wrenHere.y, px, py, pz));
     best = max(best, roadD(px, py, pz));
@@ -3754,6 +3819,7 @@ async function boot() {
       const bd = buildingPieceD(ob, px, py, pz);
       if (bd > best) best = bd;
     }
+    for (const h of seas.hulls) best = max(best, buildingPieceD(h, px, py, pz));
     for (const p of closePlaces) best = max(best, placeD(p, px, py, pz, true)); if (wrenHere?.near) best = max(best, wrenD(wrenHere.p, wrenHere.home, wrenHere.y, px, py, pz));
     best = max(best, roadD(px, py, pz));
     return best;
@@ -3841,7 +3907,7 @@ async function boot() {
 
   // ---------------------------------------------------------------- biome minimap, world map & wind gauge (src/ui/minimap.js)
   mapHud = createMapHud({
-    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, marks: player.state.marks, discoveredForges: player.state.discoveredForges, places: player.state.places, charted: player.state.charted, wren: player.state.wren?.met ? placeById(player.state.wren.at) : null, horses: horses.mine.filter((h) => h.state !== 'ride' && !(h.arrive > 0)), vision: vision && !bmBox.hidden ? { ...vision, ...tonight(), r: DISH.life, left: minutes(vision.left), more: vision.todo.length, marks: gathered(vision.marks.filter((m) => !isHarvested(m.id))) } : null, cities: Object.keys(player.state.cities).map(cityOf).filter(Boolean) }),
+    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, sea: seas.spot, marks: player.state.marks, discoveredForges: player.state.discoveredForges, places: player.state.places, charted: player.state.charted, wren: player.state.wren?.met ? placeById(player.state.wren.at) : null, horses: horses.mine.filter((h) => h.state !== 'ride' && !(h.arrive > 0)), vision: vision && !bmBox.hidden ? { ...vision, ...tonight(), r: DISH.life, left: minutes(vision.left), more: vision.todo.length, marks: gathered(vision.marks.filter((m) => !isHarvested(m.id))) } : null, cities: Object.keys(player.state.cities).map(cityOf).filter(Boolean) }),
     fogVis,
     sky: { at: (x, z, out) => weather.at(x, z, out), forecast: (times) => weather.forecast(F[CX], F[CY], F[CZ], times), day: DAY_LEN },
     onMoveReveal: (px, pz) => {
@@ -3954,6 +4020,11 @@ async function boot() {
     }
     if (wrenHere?.near) { const u = wrenOnRay(wrenHere.home.at, [ox, oy, oz], [dx, dy, dz], min(bestT, 4.5)); if (u) { bestT = u; best = { chunk: null, dist: u, node: { id: 'wren', type: 'wren', name: player.state.wren.met ? 'Wren' : 'Somebody', hp: 1, maxHp: 1 } }; } }
     if (caseThere()) { const u = caseOnRay(player.state.goals.at, [ox, oy, oz], [dx, dy, dz], min(bestT, 4.5)); if (u) { bestT = u; best = { chunk: null, dist: u, node: { id: 'case', type: 'case', name: 'Chart Case', hp: 1, maxHp: 1 } }; } }
+    if (seas.floats.length) {
+      const far = min(bestT, sailingRaft ? REACH : 4.5), f = seas.onRay([ox, oy, oz], [dx, dy, dz], far), on = hulkUnder();
+      if (f && (!f.f.hull || on === f.f.hull)) { bestT = f.dist; best = { chunk: null, dist: f.dist, node: { id: f.f.id, type: 'sea', name: f.f.box ? 'Ship’s Chest' : f.f.whole ? (f.f.hull ? 'Crate' : 'Floating Crate') : 'Broken Timbers', hp: 1, maxHp: 1, float: f.f, hint: f.f.hull ? '[E] Open' : '[E] Hook It' } }; }
+      else for (const h of seas.hulls) for (let s = 0.5; h !== on && !h.crew?.length && s < far; s += 0.25) if (buildingPieceD(h, ox + dx * s, oy + dy * s, oz + dz * s) > -0.4) { bestT = s; best = { chunk: null, dist: s, node: { id: h.id, type: 'sea', name: h.crew ? 'Raiding Boat' : 'Abandoned Ship', hp: 1, maxHp: 1, hull: h, hint: '[E] Go Aboard' } }; break; }
+    }
     {
       const f = flotsam.onRay([ox, oy, oz], [dx, dy, dz], min(bestT, 4.5));
       if (f) { bestT = f.dist; best = { chunk: null, dist: f.dist, node: { id: `flotsam${f.f.key}`, type: 'flotsam', name: f.f.box ? 'Strongbox' : f.f.whole ? 'Washed-Up Crate' : 'Broken Crate', hp: 1, maxHp: 1, flotsam: f.f } }; }
@@ -4744,6 +4815,7 @@ async function boot() {
     if (aimTarget?.node.type === 'loot') { if (player.consumeSwing(2, 0.4)) { triggerVmSwing(def, true); openLoot(aimTarget.node.loot); } return; }
     if (aimTarget?.node.type === 'wren') { if (player.state.actionCooldown <= 0) { player.state.actionCooldown = 0.4; talkToWren(); } return; } // nobody raises a hand to Wren
     if (aimTarget?.node.type === 'case') { if (player.consumeSwing(2, 0.4)) { triggerVmSwing(def, true); openCase(); } return; }
+    if (aimTarget?.node.type === 'sea') { if (player.consumeSwing(2, 0.4)) { if (!sailingRaft) triggerVmSwing(def, true); useSea(aimTarget.node); } return; }
     if (aimTarget?.node.type === 'flotsam') { if (player.consumeSwing(2, 0.4)) { triggerVmSwing(def, true); searchFlotsam(aimTarget.node.flotsam); } return; }
     if (aimTarget?.node.type === 'shell') { if (player.state.actionCooldown <= 0) { triggerVmSwing(def, true); pickShell(aimTarget.node.shell); } return; }
     if (aimTarget?.node.type === 'pet' && !def.ammoType && def.kind !== 'wand') return; // never at your own
@@ -5067,7 +5139,7 @@ async function boot() {
   $('btn-export').onclick = async () => {
     const rec = await writeSave({
       seed: WORLD_SEED, land: LAND, shores: SHORES, dayTime, pos: [F[CX], F[CY], F[CZ]], yaw: F[YAW], pitch: F[PIT], walk: F[WALK], gnd: F[GND],
-      player: player.exportState(), buildings, explored: packCells(explored), weather: weather.export(), burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), vision: readVision(vision), pets: pets.export(), horses: horses.export(), loot: loot.export(),
+      player: player.exportState(), buildings, explored: packCells(explored), weather: weather.export(), burnt: burning.export(), picked: orchard.export(), planted: planting.export(), flotsam: flotsam.export(), raids: raids.export(), seas: seas.export(), vision: readVision(vision), pets: pets.export(), horses: horses.export(), loot: loot.export(),
     });
     if (!rec) return;
     const blob = new Blob([JSON.stringify(rec, null, 2)], { type: 'application/json' });
@@ -5158,6 +5230,7 @@ async function boot() {
           if (away) { closeMirror(''); break; }
           if (glassUp) { chartSeen(); break; }
           if (!sailingRaft && !drivingTank && !invOpen && !machOpen && player.getSelectedDef()?.kind === 'build' && repairAimed()) { hudUI.sync(); break; }
+          if (!invOpen && !machOpen && aimTarget?.node?.type === 'sea') { useSea(aimTarget.node); break; }
           if (sailingRaft) {
             sailingRaft.sail = 0;
             sailingRaft.sailVis = 0;
@@ -5179,7 +5252,7 @@ async function boot() {
           if (!invOpen && aimTarget?.node?.type === 'horse') { useHorse(aimTarget.node.horse); break; }
           if (!invOpen && !aimTarget) { // nothing nearer in the way
             const on = buildings.find((b) => BOATS[b.type] && hypot(b.x - F[CX], b.z - F[CZ]) < BOATS[b.type].len && abs(F[GND] - b.y) < 0.8); // the boat you stand in
-            if (on) { board(on); break; }
+            const back = on || (hulkUnder() && shipNear()); if (back) { board(back); break; }
             const w = aimWater();
             if (w === 'fresh') { if (player.drinkFresh()) { playSfx('drink'); scheduleSave(); } hudUI.sync(); break; }
             if (w === 'salt' && player.state.wet < WET.full * 0.6) { player.setStatus('🌊 Salt water. It would only make you thirstier', 1.8); break; }
@@ -5735,6 +5808,7 @@ async function boot() {
           stepBoat(b, dt, F[TIME], landH, 0, boatLevel); moored.add(b.type);
         }
         for (const type of moored) updateBuildingGroupInPlace(type);
+        frameSeas(dt);
 
         const sunFactor = clamp(sin((dayTime - 0.25) * TAU) * 1.4, 0, 1);
         lastGrid = tickFactory(buildings, dt, {
@@ -6010,7 +6084,7 @@ async function boot() {
           }
         }
         if (predAtkCd > 0) predAtkCd = max(0, predAtkCd - dt);
-        const canAggro = !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.god && (landOver(F[CX], F[CY], F[CZ]) > -0.35 || isBelow(hereCity, F[CX], F[CY] - EYE, F[CZ])); // nothing that walks the land can get at you in a sea cave
+        const canAggro = (!sailingRaft || crewed()) && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.god && (landOver(F[CX], F[CY], F[CZ]) > -0.35 || crewed() || isBelow(hereCity, F[CX], F[CY] - EYE, F[CZ])); // nothing that walks the land can get at you in a sea cave
         const ciP = floor(F[CX] / CHK), cjP = floor(F[CZ] / CHK);
         const isNightPred = dayTime < 0.25 || dayTime > 0.73;
         // Dynamic Spawners, Solitary Roamers, Mob Subtype AI & Enemy Bolts
@@ -6330,7 +6404,7 @@ async function boot() {
           hudUI.syncActionHint(`${sp.icon} ${sp.name} (${c} MP) · [LMB] Cast · [R] Switch`);
         } else {
           const st = player.state, fl = st.carry.drink, dry = !aimTarget && (st.wet < WET.full - 30 || (fl && fl.water < ITEMS[fl.id].sips));
-          hudUI.syncActionHint(dry && aimWater() === 'fresh' ? `💧 [E] Drink${fl && fl.water < ITEMS[fl.id].sips ? ' and fill your flask' : ''}` : '');
+          hudUI.syncActionHint(!aimTarget && hulkUnder() && shipNear() ? '⛵ [E] Back to Your Boat' : dry && aimWater() === 'fresh' ? `💧 [E] Drink${fl && fl.water < ITEMS[fl.id].sips ? ' and fill your flask' : ''}` : '');
         }
         hudUI.sync();
       }
@@ -6533,7 +6607,7 @@ async function boot() {
     if (isleAt(F[CX], F[CZ]) > 0 && F[CY] < landH(F[CX], F[CZ])) { F[GND] = landH(F[CX], F[CZ]); F[CY] = F[GND] + EYE; F[WALK] = 1; } // an island has risen where they were at sea
     if (typeof saved.dayTime === 'number') dayTime = saved.dayTime;
     if (saved.weather) { weather = createWeather(WORLD_SEED, saved.weather); weather.step(0.01, F[CX], F[CZ]); }
-    burning = startBurning(saved.burnt); orchard = startOrchard(saved.picked); planting = startPlanting(saved.planted); flotsam = startFlotsam(saved.flotsam); raids = startRaids(saved.raids); vision = startVision(readVision(saved.vision)); pets = createPets(saved.pets); horses = startHorses(saved.horses); loot = startLoot(saved.loot);
+    burning = startBurning(saved.burnt); orchard = startOrchard(saved.picked); planting = startPlanting(saved.planted); flotsam = startFlotsam(saved.flotsam); raids = startRaids(saved.raids); seas = startSeas(saved.seas); vision = startVision(readVision(saved.vision)); pets = createPets(saved.pets); horses = startHorses(saved.horses); loot = startLoot(saved.loot);
     player.loadState(saved.player);
     hereCity = citiesNear(F[CX], F[CZ], CITY_HALF * 1.5 + 60)[0] || null;
     if (hereCity && !player.state.cities[hereCity.civ] && cityAt(F[CX], F[CZ])) { F[CX] = hereCity.x; F[CZ] = hereCity.z + CITY_HALF + 40; F[GND] = landH(F[CX], F[CZ]); F[CY] = F[GND] + EYE; F[WALK] = 1; } // a city has risen where they were

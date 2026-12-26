@@ -26,7 +26,7 @@ import { FUEL, burnAux, cleanFire, createBlaze, fuelOf, refundPart } from '../sr
 import { BUILD_PIECES, BUILD_MATERIALS, MACHINE_PORTS, PIECE_MAP, POWER_MAST_Y, buildingPieceD, computePowerLinks, costNow, costsOf, spareOf, mastOf } from '../src/game/buildings.js';
 import { SANCTUM_RECIPES } from '../src/game/sanctums.js';
 import { PREY, alarm, hurtPrey, newPrey, posePrey, preyDamage, stepPrey } from '../src/game/prey.js';
-import { BOATS, boatQ, boomAt, driveBoat, onBoat, packSail, stepBoat } from '../src/game/boats.js';
+import { BOATS, HULLS, boatQ, boomAt, driveBoat, onBoat, packSail, stepBoat } from '../src/game/boats.js';
 import {
   TOOLS, nightPower, setRecipe, unwired, atWater, partOf, POWER_GEN, POWER_USE, MACHINE_RECIPES, STORAGE_CAP, bufTotal, ensureMachineState, skyYield, takeOut, tickFactory, windYield,
 } from '../src/game/factory.js';
@@ -53,6 +53,8 @@ import { meshCrawler } from '../src/world/crawlers.js';
 import { meshSwimmer } from '../src/world/fish.js';
 import { BIRDS, hipOf, meshBird, meshTurkey } from '../src/world/birds.js';
 import { MAX_BIRDS, WALKERS, createFlocks, walkersAt } from '../src/world/flocks.js';
+import { CREW, DRIFT, HOLD, chase, createSeas, gust, hold } from '../src/game/seafare.js';
+import { meshHulk, meshRaider } from '../src/world/hulkmesh.js';
 import { CHANCES, GOOD, JUNK, MAX_FLOTSAM, TIDE, createFlotsam, mapPiece, meshCrate, unpack, wayTo } from '../src/world/flotsam.js';
 import { isMachine, meshMachine, meshRuin, meshSanctumForge } from '../src/world/machines.js';
 import { caveCuts, caveD, cavesNear, inCave } from '../src/world/caves.js';
@@ -902,12 +904,17 @@ describe('Weather', () => {
   it('has a boat for each ring that makes the pace its width is set by, payable in the goods of any of its peoples', () => {
     ['longship', 'clipper', 'foilship'].forEach((type, i) => {
       let m = 0; for (let k = 0; k < 72; k++) { const a = k / 36 * Math.PI, w = [Math.sin(a), -Math.cos(a)]; m += Math.max(...[1, 2, 3].map((sail) => driveBoat({ type, rot: 0, sail }, w, 0.61, 0, 0, 0.6).speed), driveBoat({ type, rot: 0, sail: 0 }, w, 0.61, 1, 0, 0.6).speed) / 72; }
-      assert.ok(Math.abs(m / RING_PACE[i] - 1) < 0.03, `${type} ${m}`);
+      assert.ok(m / RING_PACE[i] > 0.97 && m / RING_PACE[i] < 1.12, `${type} ${m}`); // with rowing against the wind, a little over it
       if (i) assert.equal(costsOf(PIECE_MAP[type]).length, 4);
     });
     const bag = { ...PIECE_MAP.clipper.alt[1] }, who = { countItem: (id) => bag[id] || 0, hasIngredients: (c) => Object.entries(c).every(([id, n]) => (bag[id] || 0) >= n) };
     assert.equal(costNow(PIECE_MAP.clipper, who), PIECE_MAP.clipper.alt[1]); bag.blood_quartz = 1; assert.equal(costNow(PIECE_MAP.clipper, who), PIECE_MAP.clipper.alt[1], 'the nearest to being met');
     const b = { type: 'foilship', x: 0, y: 0, z: 0, rot: 0, lift: 1 }; for (let i = 0; i < 400; i++) stepBoat(b, 1 / 60, i / 60, () => -30, 0, () => 0); assert.ok(b.y > 0.7, 'lifted');
+  });
+
+  it('lets the first proper boat be built from what grows on the home islands, and the big ones be rowed', () => {
+    assert.deepEqual(costsOf(PIECE_MAP.outrigger).map((c) => 'resin' in c), [true, false]); assert.deepEqual(Object.keys(costsOf(PIECE_MAP.outrigger)[1]).sort(), ['board', 'coconut', 'fiber', 'wood']);
+    for (const t of ['longship', 'clipper', 'foilship']) { const v = driveBoat({ type: t, rot: 0, sail: 0 }, [0, 1], 0.61, 1, 0, 0.6).speed; assert.ok(v > 4.8, `${t} ${v}`); }
   });
 
   it('tilts with the beach it rests on, and is solid where it is drawn', () => {
@@ -3782,6 +3789,50 @@ describe('the balance of arms, tools and masters', async () => {
       const ai = createCombatAI({ device: { createBuffer: () => ({}) }, queue: { writeBuffer() {} }, BU: {}, player: { ...createPlayer(), takeDamage: () => 0 }, playSfx() {}, onDamageFlash() {} }), chunks = new Map([['0,0', { solitarySpawns: [ss], nodes: [] }]]); let t = 0;
       const run = (n) => { for (let k = 0; k < n * 30; k++) { t += 1 / 30; ai.tick({ dt: 1 / 30, tNow: t, px: s.x, py: landH(s.x, s.z) + 1.7, pz: s.z, vx: 0, vz: 0, canAggro: false, ciP: 0, cjP: 0, chunks, ckey: (i, j) => `${i},${j}` }); } };
       run(0.2); const [b] = ai.dynMobs; assert.ok(b && b.maxHp >= 3 * starStats(MOB_DEFS[b.mobId], 0, 3).maxHp - 2); run(1); assert.equal(ai.dynMobs.length, 1); b.hp = b.maxHp * 0.45; run(0.2); assert.equal(ai.dynMobs.length, 3); assert.ok(b.braced > 3 && b.stun > 0); run(5); assert.equal(b.guard, 1); assert.equal(ai.dynMobs.length, 3, 'only once');
+    }
+  });
+});
+
+describe('What is met at sea', () => {
+  const seq = (n) => () => (n = (n * 16807) % 2147483647) / 2147483647, deep = () => -20;
+  const trip = (seas, secs, at = {}) => { const met = []; for (let k = 0; k < secs; k++) { const m = seas.sail(1, { x: 0, z: 0, rot: 0, speed: 8, ring: 3, land: 'west', ...at }); if (m) { met.push({ ...m, k }); if (m.hull) seas.drop(m.hull); } } return met; };
+  it('sets something down ahead about every four minutes under way, wreckage first, and raiders only from the second ring', () => {
+    const far = trip(createSeas({ landH: deep, rnd: seq(7) }), 40000), near = trip(createSeas({ landH: deep, rnd: seq(7) }), 40000, { ring: 1 });
+    assert.equal(far[0].kind, 'drift'); assert.ok(far[0].k < 130); const every = 40000 / far.length; assert.ok(every > 200 && every < 260, `${every}`);
+    assert.deepEqual([...new Set(far.map((m) => m.kind))].sort(), ['drift', 'hulk', 'raid', 'squall']); assert.ok(!near.some((m) => m.kind === 'raid'));
+    far.forEach((m, i) => { if (i && m.kind !== 'drift') assert.notEqual(m.kind, far[i - 1].kind); if (m.kind !== 'raid') assert.ok(m.z < -60, 'ahead'); });
+    assert.equal(trip(createSeas({ landH: deep }), 2000, { speed: 0.5 }).length, 0, 'not while lying to'); assert.equal(trip(createSeas({ landH: () => -3 }), 2000).length, 0, 'nor in the shallows');
+  });
+  it('keeps ships and wreckage to deep water, and lets go of what is left behind', () => {
+    const landH = (x) => (x > 40 ? 3 : -20), seas = createSeas({ landH, rnd: seq(3) });
+    for (const kind of ['drift', 'hulk', 'raid']) for (let k = 0; k < 30; k++) { const m = seas.meet(kind, { x: 0, z: 0, rot: 0, ring: 2, land: 'east' }); if (m) assert.ok(landH(m.x, m.z) < -6, kind); }
+    assert.ok(seas.floats.length && seas.hulls.length); seas.update(1, 9000, 0, [0, 0]); assert.equal(seas.hulls.filter((h) => !h.crew?.length).length + seas.floats.length, 0);
+    assert.equal(createSeas({ landH: () => 5 }).meet('hulk', { x: 0, z: 0, rot: 0, ring: 1, land: 'north' }), null);
+  });
+  it('holds raw goods that exist, once each, and remembers how long it is since the last', () => {
+    for (const [id] of [...DRIFT, ...Object.values(HOLD).flat()]) assert.ok(ITEMS[id], id);
+    const made = ['steel_sheet', 'prism_panel', 'obsidian_slab', 'plank', 'glass', 'tungsten_plate', 'laminate']; assert.ok(!Object.values(HOLD).flat().some(([id]) => made.includes(id)));
+    for (const land in HOLD) for (let ring = 0; ring < 4; ring++) assert.equal(new Set(hold(ring, land, seq(5)).map(([id]) => id)).size, 3);
+    for (const id of Object.values(CREW)) assert.equal(MOB_DEFS[id].role, 'ranged', id);
+    const seas = createSeas({ landH: deep, rnd: seq(9) }); seas.meet('hulk', { x: 0, z: 0, rot: 0, ring: 2, land: 'south' }); const f = seas.floats[0]; assert.ok(seas.take(f).length >= 3); assert.equal(seas.take(f).length, 0);
+    for (let k = 0; k < 50; k++) seas.sail(1, { x: 0, z: 0, rot: 0, speed: 8, ring: 1, land: 'south' }); assert.deepEqual(createSeas({ landH: deep, saved: seas.export() }).export(), seas.export()); assert.equal(seas.export().t, 50);
+  });
+  it('has raiders come up alongside and keep off your hull, but lose a faster boat', () => {
+    const run = (v, secs) => { const r = { x: 60, z: 70, rot: 0, pace: 8 }; let z = 0, end = 'on', least = 1e9; for (let k = 0; k < secs * 30 && end === 'on'; k++) { z -= v / 30; end = chase(r, 1 / 30, 0, z, 0, -v); least = Math.min(least, Math.hypot(r.x, r.z - z)); } return { end, least, off: Math.hypot(r.x, r.z - z) }; };
+    const slow = run(5, 90); assert.equal(slow.end, 'on'); assert.ok(slow.off > 8 && slow.off < 22, `${slow.off}`); assert.ok(slow.least > 6, `${slow.least}`);
+    const still = run(0, 90); assert.ok(still.off < 24 && still.least > 6, `${still.off} ${still.least}`); assert.equal(run(12, 60).end, 'lost');
+  });
+  it('makes a squall a storm in one place, which takes a full sail after a warning', () => {
+    const w = createWeather(5); w.force('clear'); for (let k = 0; k < 10; k++) w.step(1, 0, 0); const calm = w.at(0, 0).storm;
+    w.squall = { x: 0, z: -900, r: 520, k: 1 }; assert.equal(w.at(0, 0).storm, calm); assert.ok(w.at(0, -900).storm > 0.95 && w.at(0, -900).wind > 0.95); w.squall = null; assert.ok(w.at(0, -900).storm < 0.1);
+    const g = { t: 0 }, said = []; for (let k = 0; k < 100; k++) { const d = gust(g, 0.1, true, true); if (d) said.push(d); } assert.deepEqual(said, ['warns', 'breaks']);
+    const h = { t: 0 }; for (let k = 0; k < 600; k++) assert.equal(gust(h, 0.1, false, true), null);
+  });
+  it('gives the ships met a deck to stand on where it is drawn, afloat', () => {
+    for (const type of ['hulk', 'raider']) {
+      const b = { type, x: 0, y: 0, z: 0, rot: 0.7 }, c = HULLS[type]; for (let i = 0; i < 200; i++) stepBoat(b, 1 / 60, i / 60, () => -30, 0, () => 0);
+      assert.ok(Math.abs(b.y - c.ride) < 0.05); assert.ok(b.y + c.deck > 0.2, 'dry'); for (const z of [-3, 0, 3]) assert.ok(buildingPieceD(b, ...onBoat(b, 0.8, c.deck - 0.1, z)) > 0 && buildingPieceD(b, ...onBoat(b, 0.8, c.deck + 0.4, z)) < 0);
+      const m = type === 'hulk' ? meshHulk() : meshRaider(); let deck = 0; for (let i = 0; i < m.p.length; i += 3) if (Math.abs(m.p[i + 1] - c.deck) < 0.01) deck++; assert.ok(deck > 20); assert.ok(m.p.every(Number.isFinite));
     }
   });
 });

@@ -70,7 +70,7 @@ export function createDevConsole(api) {
         case 'help':
           print('Movement: tp <x> <z> [y] | tp <N|S|E|W|NE|NW|SE|SW> [0..3] | fly | noclip | speed <mult>');
           print('Creative: creative | god | heal | hunger <0..100> | thirst <0..100> | give <item|mats|all> [qty] | clearinv [all]');
-          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | raid | weather [clear|fair|cloudy|overcast|rain|snow|storm|drystorm|fog|auto] | lightning [tree] | burn | grow [days] | birds <name> [metres] | critter <fox|fennec|rat|frog|owl|raccoon|roach|bat> [metres] | crate [broken|find] | wreck | save | clearbuildings | resetworld [seed]');
+          print('World:    time <0..24> | wind <deg> [0..1] | wind auto | raid | sea [drift|hulk|squall|raid] | weather [clear|fair|cloudy|overcast|rain|snow|storm|drystorm|fog|auto] | lightning [tree] | burn | grow [days] | birds <name> [metres] | critter <fox|fennec|rat|frog|owl|raccoon|roach|bat> [metres] | crate [broken|find] | wreck | save | clearbuildings | resetworld [seed]');
           print('Progress: research <all|t1..t4|reset> | upgrade <all|tunic|satchel|amulet|glider|reset>');
           print('Debug:    debug [on|off] | inspect | biome | spawn <mob|spawner> [0..2] | clear');
           break;
@@ -247,6 +247,10 @@ export function createDevConsole(api) {
           print(near.length ? near.map((w) => `Wreck ${w.d.toFixed(0)} m ${w.way} (${w.x.toFixed(0)}, ${w.z.toFixed(0)})`).join(' | ') : 'No wreck within 1500 m.', 'ok');
           break;
         }
+
+        case 'sea':
+          print(api.sea(args[0]), 'ok');
+          break;
 
         case 'crate':
           if (args[0] === 'find') {

@@ -64,6 +64,7 @@ export function createWeather(seed, saved) {
   const st = { t: 0, ang: 0.75, str: 0.62, wet: 0, snow: 0, sea: 1 }; // sea: how high it runs, 1 = a fresh breeze; wet, snow: how soaked the ground is, how thick the snow lies
   st.waves = null; // of each wave: the way it runs, its height, its phase
   for (const [k] of LAYERS) st[k] = [0, 0];
+  let squall = null; // one small storm, met at sea: { x, z, r, k: how far it has gathered }
   let windLock = false, forced = null, forceK = 0, forceTo = 0;
 
   // settled (0) .. violent (1), before any forcing
@@ -88,6 +89,7 @@ export function createWeather(seed, saved) {
     out.cover = clamp(out.cover * (1 + q * 0.7), 0, 1);
     out.type = clamp(out.type + q * 0.22 * (1 - out.storm), 0, 1);
     if (forceK > 0) for (const f of FIELDS) out[f] = mix(out[f], forced[f], forceK);
+    if (squall) { const k = squall.k * (1 - sstep(squall.r * 0.6, squall.r, Math.hypot(x - squall.x, z - squall.z))); if (k > 0) for (const f of FIELDS) out[f] = mix(out[f], PRESETS.storm[f], k); }
     return out;
   }
 
@@ -169,6 +171,7 @@ export function createWeather(seed, saved) {
       sea.k = st.sea;
       st.waves.forEach(([a, h, ph], i) => sea.waves.set([cos(a), sin(a), h, ph], i * 4));
     },
+    set squall(s) { squall = s; },
     state: st, here, at, severity, step, strike,
     get forced() { return forceTo ? Object.keys(PRESETS).find((k) => PRESETS[k] === forced) : null; },
     // hold one kind of weather everywhere (null: let it change again)
