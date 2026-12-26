@@ -22,11 +22,13 @@ import { NIP, PREY, alarm, hurtPrey, loopYaw, newPrey, noise, posePrey, preyDama
 import { DECK, FAR as SIGHT, GIANT, MAST, allMasts, allPlaces, ashore, berth, chestsNear, partNearest, fromPlace, onPlace, placeById, placeD, placesNear } from './world/places.js';
 import { LAMP_Y, PLACE_MESHES, partsOf } from './world/placemesh.js';
 import { BEAM_Y, inLight, standsAt, trace } from './world/beams.js';
+import { OUT_KINDS, allOutposts, isTaken, leaveOut, livedOn, nextOutpost, outpostAt, outpostsNear, takenOf } from './world/outposts.js';
+import { FINE as OUT_FINE, OUTPOST_KINDS, SEEN as OUT_SEEN, meshOutpost } from './world/outpostmesh.js';
 import { HALF as CITY_HALF, KINDS as CITY_PARTS, cityAt, cityBars, cityD, cityStep, cityStruck, cityOf, cityParts, cityRoof, citiesNear, isBelow, outOf, partOf } from './world/cities.js';
 import { createCityDraw, sphereSeen } from './world/citydraw.js';
 import { createRoadDraw } from './world/roaddraw.js';
 import { roadD, roadOf, roadParts, roadsNear } from './world/roads.js';
-import { BURNS_ROOT, CORD, ELDER, HEALED, ROOTS, WATER as DRAWN, burrow, chorus, cutKnot, stepElder, DARK, FLAME, LAMPS, LORDS, MISCALLED, SPOILS, freshWar, getsUp, inLamp, known, ringAt, shroud, speakName, stepKeeper, turnRing, wardOf, holds, FEED, SUN as GLASS, VENT, batterGate, sear, shieldOf, stepHeliarch, sunStrikes, isOpen, scald, standGuard, stepMarshal, takeWard, turnTo, undone } from './game/conquest.js';
+import { STEPS, STEP_OF, stepOf, weaken, BURNS_ROOT, CORD, ELDER, HEALED, ROOTS, WATER as DRAWN, burrow, chorus, cutKnot, stepElder, DARK, FLAME, LAMPS, LORDS, MISCALLED, SPOILS, freshWar, getsUp, inLamp, known, ringAt, shroud, speakName, stepKeeper, turnRing, wardOf, holds, FEED, SUN as GLASS, VENT, batterGate, sear, shieldOf, stepHeliarch, sunStrikes, isOpen, scald, standGuard, stepMarshal, takeWard, turnTo, undone } from './game/conquest.js';
 import { lightAt } from './world/sunlight.js';
 import { DAY_LEN, LAND, packCells, unpackCells } from './world/rings.js';
 import { beginWorld, biomeAt, biomeSpec, cardinalAt, isleAt, kindOf, landH, regionName, SHORES, WORLD_SEED } from './world/terrain.js';
@@ -565,7 +567,7 @@ async function boot() {
     weatherSound.wind = windStr * (snowy ? 0.85 : 1); weatherSound.sea = sea.k; weatherSound.under = F[CY] < 0 && !UB[59];
     if ((roofT -= dt) > 0) return;
     roofT = 0.3;
-    weatherSound.cave = inCave(F[CX], F[CY], F[CZ]) || isBelow(hereCity, F[CX], F[CY], F[CZ]); weatherSound.roof = +(weatherSound.cave || roofOver(F[CX], F[CY], F[CZ]) || (!!hereCity && cityRoof(hereCity, F[CX], F[CY], F[CZ])));
+    weatherSound.cave = inCave(F[CX], F[CY], F[CZ]) || isBelow(hereCity, F[CX], F[CY], F[CZ]); weatherSound.roof = +(weatherSound.cave || roofOver(F[CX], F[CY], F[CZ]) || (!!hereWalls() && cityRoof(hereWalls(), F[CX], F[CY], F[CZ])));
   }
   // the country about you (earshot.js): surf, running water, leaves and crickets, and whoever calls
   const survey = createSurvey({ landH, waterAt }), callers = createCallers(), any = (l) => l[Math.random() * l.length | 0]; let earT = 0, leafN = 0, lv = leavesOf([]);
@@ -958,7 +960,7 @@ async function boot() {
   const growTrees = (dt) => { orchard.tick(dt, () => chunks.values()); planting.tick(dt); flotsam.tick(dt); loot.tick(dt); wrenWaits(dt); };
   function frameFires(dt) {
     const yw = F[YAW], cp = cos(F[PIT]), right = [cos(yw), sin(yw)];
-    fires.snuffed = scene?.snuffed || null; fires.update(dt, F[TIME], [F[CX], F[CY], F[CZ]], buildings, [UB[76], UB[77]], lightOrbs, UB[63] * UB[99]); cityFires(UB[63]); groundStirs();
+    fires.snuffed = scene?.snuffed || null; fires.update(dt, F[TIME], [F[CX], F[CY], F[CZ]], buildings, [UB[76], UB[77]], lightOrbs, UB[63] * UB[99]); cityFires(UB[63]); outFires(UB[63]); groundStirs();
     for (const c of cavesNear(F[CX], F[CZ], 75)) for (const [from, to, reach, k] of [[0, 3, 10, 1.1], [3, 7, 11, 0.8]]) { // sea caves are lit by their crystals, those on the ledge and those in the pool, till you mine them
       const left = c.gems.slice(from, to).filter((g, i) => !isHarvested(`${c.id}:${from + i}`)); if (!left.length) continue;
       const mid = (v) => left.reduce((t, g) => t + g[v], 0) / left.length; fires.light(mid('x'), mid('y') + 1.2, mid('z'), reach, CAVE_GLOW, k * (left.length / (to - from)));
@@ -1272,7 +1274,7 @@ async function boot() {
   }
   const grazing = createGrazing((x, z) => chunksNear(x, z), (c, from, to) => Q.writeBuffer(c.grass.buf, from * GRASS_STRIDE, c.grass.data, from * GRASS_STRIDE, (to - from) * GRASS_STRIDE));
   // what the sea has left on the beaches
-  const startFlotsam = (saved) => createFlotsam({ landH, saved, wrecks: (x, z, r) => [...wrecksNear(x, z, r), ...cavesNear(x, z, r), ...chestsNear(x, z, r), ...allMasts().filter((p) => hypot(p.x - x, p.z - z) <= r)], clear: (x, y, z) => (chunkAt(x, z) ? standClear(x, y, z) : null) });
+  const startFlotsam = (saved) => createFlotsam({ landH, saved, wrecks: (x, z, r) => [...wrecksNear(x, z, r), ...cavesNear(x, z, r), ...chestsNear(x, z, r), ...outpostsNear(x, z, r + 30), ...allMasts().filter((p) => hypot(p.x - x, p.z - z) <= r)], clear: (x, y, z) => (chunkAt(x, z) ? standClear(x, y, z) : null) });
   const startLoot = (saved) => createLoot(saved, { landH });
   let loot = startLoot(); // what fell far off (game/loot.js)
   const lootBuf = device.createBuffer({ size: MAX_CHESTS * 48, usage: BU.VERTEX | BU.COPY_DST }), GOLD = [2.4, 1.5, 0.45, 0.05];
@@ -1433,10 +1435,66 @@ async function boot() {
   }
   const quayTalk = (p) => { if (p.type === 'harbor' && p.kind < 4) carving(PEOPLE[p.kind], p.ring, p.x, p.z, 'quay'); };
   // ---------------------------------------------------------------- the capitals (world/cities.js, game/conquest.js)
+
+  // ---------------------------------------------------------------- the outposts of the third ring (world/outposts.js): small cities, each with one ward, that are held by whoever took them last
+  let hereOut = null, outT = 0; const outMen = new Map(), steamAt = new Map(), felt = new WeakMap(); // about you; its guards; when a boiler blew off; which step each capital's war has been told of
+  const hereWalls = () => hereCity || hereOut, SORT = { station: 'a pumping station', fort: 'a rail fort' };
+  const outLook = (o, p) => { const w = warOf(o); return p.kind === 'bars' && gatesOf(o)(p.id) ? 'bars_down' : p.kind === 'mast' && w.done.includes(p.id) ? 'mast_down' : p.kind === 'valve' && w.done.includes(p.id) ? 'valve_shut' : p.kind === 'beacon' && w.won.length ? 'won' : p.kind; };
+  const outBeds = () => allOutposts().filter((o) => isTaken(player.state.outposts, o.id)).map((o) => { const p = partOf(o, 'bunk'); return { id: `${o.id}:bunk`, type: 'bed', x: p.x, y: p.y + 0.5, z: p.z, rot: 0 }; });
+  const locked = (f) => /^outpost/.test(f.key || '') && !isTaken(player.state.outposts, f.key);
+  function seeOutpost(o) { const s = player.state.outposts; if (s.seen.includes(o.id)) return false; s.seen.push(o.id); mapHud?.markDirty?.(); scheduleSave(); return true; }
+  function frameOut(dt) {
+    const x = F[CX], z = F[CZ], was = hereOut, s = player.state.outposts;
+    if ((outT -= dt) <= 0) { outT = 0.7; for (const o of outpostsNear(x, z, 260)) if (seeOutpost(o)) { playSfx('mana', 0.6); player.showLoot(`⚑ ${o.name}, ${SORT[o.kind]}, on your map`, 3.5); } }
+    hereOut = hereCity ? null : outpostAt(x, z, 85); if (hereOut !== was) outMen.clear(); const o = hereOut; if (!o) return;
+    const w = (s.wars[o.id] ||= freshWar()), fell = standGuard(o, w, outMen, x, z, (g) => spawnDynMob(g.mob, o.x + g.u, o.z + g.v, 3, `${o.id}:${g.id}`, g.stars), F[TIME]);
+    if (fell.length) { takeOutpost(o, w); scheduleSave(); }
+  }
+  // its guards are down and its work is stopped: it is yours, for good
+  function takeOutpost(o, w) {
+    const [ward] = o.wards, left = holds(w, ward).length, todo = undone(w, ward).length; if (w.won.length) return;
+    if (left || todo) { const jobs = o.kind === 'fort' ? 'pull down the signal mast' : `shut ${todo} valve${todo > 1 ? 's' : ''}`; player.setStatus(`${o.name}: ${[left && `${left} of its guards left`, todo && jobs].filter(Boolean).join(', ')}`, 3); return; }
+    w.won.push(ward.id); player.setStatus('', 0); seeOutpost(o); mapHud?.markDirty?.(); outDraw.again(); playSfx('mana', 1.4); const n = takenOf(player.state.outposts, o.civ), step = stepOf(n), c = cityOf(o.civ);
+    const next = n % STEP_OF === 0 && n / STEP_OF === step ? `${n} taken. ${c.name}: ${STEPS[step].replace(/^\w/, (l) => l.toLowerCase())}` : step < 4 ? `${STEP_OF - n % STEP_OF} more and ${c.name} will feel it` : '';
+    player.showLoot(`⚑ ${o.name} is yours. Its bunk is a bed for you, and its strongbox is unlocked${next ? ` · ${next}` : ''}`, 7); if (step) feelLoss(c); scheduleSave();
+  }
+  // what a capital has lost with its outposts (conquest.js)
+  function feelLoss(c) {
+    const step = stepOf(takenOf(player.state.outposts, c.civ)), w = player.state.cities[c.civ]; if (!step) return; if (!w) { player.state.cities[c.civ] = freshWar(); mapHud?.markDirty?.(); return feelLoss(c); }
+    if (felt.get(w) === step) return; felt.set(w, step); if (weaken(c, w, step)) scheduleSave();
+  }
+  const outNode = (o, p) => {
+    const w = warOf(o), won = !!w.won.length, node = { id: `${o.id}:${p.id}`, type: 'city', part: p, hp: 1, maxHp: 1 }, say = (name, hint, more) => ({ ...node, id: `${node.id}:${hint}`, name, hint, ...more });
+    if (p.kind === 'bunk') return won ? { ...node, type: 'bed', name: 'Garrison Bunk', building: outBeds().find((b) => b.id === node.id) } : say('Garrison Bunk', 'Yours to sleep in once the place is taken');
+    if (p.kind === 'valve') return say('Well Valve', w.done.includes(p.id) ? 'Shut' : '[E] Shut the Valve · the boiler will blow off steam');
+    if (p.kind === 'mast') return say('Signal Mast', w.done.includes(p.id) ? 'It will pass no more word' : '[E] Pull It Down');
+    const G = o.gates[p.id], hp = G.hp - (w.hurt[p.id] || 0); return { ...say(G.name, 'Beat it down', { hp, maxHp: G.hp }), id: node.id };
+  };
+  function useOut(o, p) {
+    const w = warOf(o), at = [p.x, p.y + 1.2, p.z]; if (w === NO_WAR) return;
+    if (p.kind === 'bars') { player.setStatus('It is barred from within. Beat it down: blunt weapons and shells do most', 2.6); return; } if (w.done.includes(p.id) || !['valve', 'mast'].includes(p.kind)) return;
+    w.done.push(p.id); rouse(o, p.x, p.z, 60); outDraw.again(); patchShadow(`${o.id}:${p.id}`, p.x, p.y + 8, p.z, 30);
+    if (p.kind === 'valve') {
+      const b = o.parts.find((q) => q.kind === 'boiler'); steamAt.set(o.id, F[TIME]); playSfx('clunk', 1, at); playSfx('steam', 2, [b.x, b.y + 4, b.z]); let n = 0;
+      for (const m of dynMobs) if (!m.dead && hypot(m.x - b.x, m.z - b.z) < VENT.reach) { m.stun = VENT.stun * 0.6; n++; }
+      if (n) player.setStatus('💨 Steam bursts from the boiler, and staggers those beside it', 2.4);
+    } else { playSfx('erupt', 1.8, at); playSfx('setmetal', 1.6, at); }
+    takeOutpost(o, w); scheduleSave(); hudUI.sync();
+  }
+  function outFires(day) {
+    const o = hereOut; if (!o) return; const w = warOf(o), WARM = [2.3, 1.35, 0.55, 0.05], blew = F[TIME] - (steamAt.get(o.id) ?? -99), idle = w.done.length >= 3;
+    for (const p of o.parts) {
+      if (p.kind === 'lamp' && day < 0.5) fires.light(p.x, p.y + 6, p.z, 20, WARM, 1 - day * 2); else if (p.kind === 'hut') fires.light(p.x, p.y + 2.8, p.z, 7, WARM, 0.7);
+      else if (p.kind === 'boiler') {
+        const [sx, sz] = outOf(p, 0, -2.8), [vx, vz] = outOf(p, 0, 0.9); if (!idle) { const [fx, fz] = outOf(p, 0, 4.4); fires.light(fx, p.y + 1.6, fz, 9, [3, 1.1, 0.25, 0.06], 0.9); fires.add(sx, p.y + 14.2, sz, 0.7, 0.5, { seed: p.x % 7, on: 0, smoke: 1.2 }); }
+        if (blew < 4) fires.add(vx, p.y + 5.2, vz, 1.6, 0.9, { seed: F[TIME] % 5, on: 0, smoke: 2.2 });
+      }
+    }
+  }
   let cityT = 0, hereCity = null; // the one whose walls are near enough to walk into
-  const NO_WAR = freshWar(), warOf = (c) => player.state.cities[c.civ] || NO_WAR, gateKeys = new Map(), posts = new Map();
-  function gatesOf(c) { let f = gateKeys.get(c); if (!f) gateKeys.set(c, f = (id) => isOpen(c, warOf(c), id)); return f; }
-  const wallD = (x, y, z) => (hereCity ? cityD(hereCity, x, y, z, gatesOf(hereCity)) : -1e3);
+  const NO_WAR = freshWar(), warOf = (c) => (c.type === 'outpost' ? player.state.outposts.wars[c.id] : player.state.cities[c.civ]) || NO_WAR, gateKeys = new Map(), posts = new Map();
+  function gatesOf(c) { let f = gateKeys.get(c); if (!f) gateKeys.set(c, f = c.type === 'outpost' ? (id) => isOpen(c, warOf(c), id) || warOf(c).done.includes(id) : (id) => isOpen(c, warOf(c), id)); return f; }
+  const wallD = (x, y, z) => (hereCity ? cityD(hereCity, x, y, z, gatesOf(hereCity)) : hereOut ? hereOut.depth(x, y, z, gatesOf(hereOut)) : -1e3);
   // a bunk in every ward you hold is as good as a bed of your own
   const cityBeds = () => Object.keys(player.state.cities).map(cityOf).filter(Boolean).flatMap((c) => c.wards.filter((w) => w.bunk && warOf(c).won.includes(w.id)).map((w) => { const p = partOf(c, w.bunk); return { id: `${c.id}:${p.id}`, type: 'bed', x: p.x, y: p.y + 0.5, z: p.z, rot: 0 }; }));
   const gunYaw = new Map(), gunCd = new Map(), ventAt = new Map(); // by part id: which way a gun points, when it may fire again; when a vent was opened
@@ -1456,7 +1514,7 @@ async function boot() {
       player.state.cities[c.civ] = freshWar(); mapHud?.markDirty?.(); scheduleSave(); playSfx('mana');
       player.showLoot(`♜ ${c.name}, ${c.title}, on your map`, 4.5);
     }
-    const w = warOf(c), fell = standGuard(c, w, posts, x, z, (g, ward) => { const m = spawnDynMob(g.mob, c.x + g.u, c.z + g.v, 3, `${c.id}:${g.id}`, g.stars); if (m) { if (ward.up) { m.base = c.y + ward.up; m.y = m.base + m.hoverY; } if (g.name) m.name = g.name; if (g.still) { m.still = true; m.yaw = 0; } } return m; }, F[TIME], F[CY] - EYE - c.y);
+    feelLoss(c); const w = warOf(c), fell = standGuard(c, w, posts, x, z, (g, ward) => { const m = spawnDynMob(g.mob, c.x + g.u, c.z + g.v, 3, `${c.id}:${g.id}`, g.stars); if (m) { if (ward.up) { m.base = c.y + ward.up; m.y = m.base + m.hoverY; } if (g.name) m.name = g.name; if (g.still) { m.still = true; m.yaw = 0; } } return m; }, F[TIME], F[CY] - EYE - c.y);
     const M = MASTERS_SAY[c.civ], master = alive(M.id), line = master ? lineOf(master) : -1; if (line >= 0) hudUI.speak(M.who, M.says[line]);
     for (const g of fell) { if (g.id === M.id) hudUI.speak(M.who, M.says[5], 9); const ward = c.wards.find((q) => q.guard.includes(g)), left = holds(w, ward).length; player.setStatus(left ? `${ward.name}: ${left} of its garrison left` : ward.id === c.prize.last ? BOSS[c.civ].fell : `${ward.name} has no defenders left. ${c.civ === 'east' ? 'Heal its heart-tree' : 'Take its command post'}`, 3); scheduleSave(); }
     const boss = marshalOf(); if (boss && stepMarshal(boss, dt) === 'lock') {
@@ -1671,14 +1729,14 @@ async function boot() {
     }
     scheduleSave(); hudUI.sync();
   }
-  const rouse = (c, x, z, r) => { for (const m of dynMobs) if (!m.dead && m.spawnerId?.startsWith(c.id) && hypot(m.x - x, m.z - z) < r) m.aggro = true; };
+  const rouse = (c, x, z, r) => { for (const m of dynMobs) if (!m.dead && m.spawnerId?.startsWith(`${c.id}:`) && hypot(m.x - x, m.z - z) < r) m.aggro = true; };
   // a blow at a gate, from a hand weapon or a shell: loud, and heard by all who hold it
   const GATE_TAKES = { blunt: 1.5, ballistic: 1, fire: 0.5, acid: 1.3, slash: 0.5, pierce: 0.35 };
   function hitGate(p, dmg, type) {
     if (hereCity?.civ === 'east' && (p?.kind === 'knot' || p?.kind === 'cord') && warOf(hereCity) !== NO_WAR) return hitRoot(hereCity, p, dmg, type);
-    const c = hereCity, r = c && p?.kind === 'bars' && warOf(c) !== NO_WAR && batterGate(c, warOf(c), p.id, dmg * ((c.civ === 'east' ? BURNS_ROOT : GATE_TAKES)[type] ?? 0.7)); if (!r) return false;
-    playSfx('build', 1.8, [p.x, c.y + 2, p.z]); rouse(c, p.x, p.z, 70);
-    if (r.broke) { playSfx('cannon', 1.5, [p.x, c.y + 2, p.z]); liftGate(c, p.id); player.showLoot(`💥 ${c.gates[p.id].name} gives way`, 3); } else player.setStatus(`${c.gates[p.id].name}: ${ceil(r.left)}/${c.gates[p.id].hp}`, 1);
+    const c = hereWalls(), r = c && p?.kind === 'bars' && warOf(c) !== NO_WAR && batterGate(c, warOf(c), p.id, dmg * ((c.civ === 'east' ? BURNS_ROOT : GATE_TAKES)[type] ?? 0.7)); if (!r) return false;
+    playSfx('build', 1.8, [p.x, p.y + 2, p.z]); rouse(c, p.x, p.z, 70);
+    if (r.broke) { playSfx('cannon', 1.5, [p.x, p.y + 2, p.z]); liftGate(c, p.id); if (c === hereOut) outDraw.again(); player.showLoot(`💥 ${c.gates[p.id].name} gives way`, 3); } else player.setStatus(`${c.gates[p.id].name}: ${ceil(r.left)}/${c.gates[p.id].hp}`, 1);
     scheduleSave(); return true;
   }
   // light in the streets after dark and in the rooms at all hours, and steam and smoke
@@ -1705,7 +1763,7 @@ async function boot() {
   function liftGate(c, id) { const p = partOf(c, id); playSfx('setmetal', 1.4, [p.x, p.y + 3, p.z]); patchShadow(`${c.id}:${id}`, p.x, p.y + 4, p.z, 18); }
   // the first thing in a city that the eye's line meets, within a reach: { t, part: one of those that do something, or null }
   function cityAim(ox, oy, oz, dx, dy, dz, reach) {
-    if (!hereCity) return null;
+    if (!hereWalls()) return null;
     for (let s = 0.4; s < reach; s += 0.15) {
       const x = ox + dx * s, y = oy + dy * s, z = oz + dz * s; if (wallD(x, y, z) < -0.05) continue;
       return { t: s, part: cityPartAt(x, y, z) };
@@ -1713,10 +1771,11 @@ async function boot() {
     return null;
   }
   const PASSED = new Set(['beacon', 'lamp']);
-  const cityPartAt = (x, y, z) => cityParts(hereCity).find((p) => p.id && !PASSED.has(p.kind) && abs(p.y - y) < 12 && abs(p.x - x) < 6 && abs(p.z - z) < 6 && !(p.kind === 'bars' && gatesOf(hereCity)(p.id)) && CITY_PARTS[p.kind].solid.some((b) => { const [ax, az] = outOf(p, b[0], b[4]), [bx, bz] = outOf(p, b[1], b[5]), e = 0.2; return x > min(ax, bx) - e && x < max(ax, bx) + e && z > min(az, bz) - e && z < max(az, bz) + e && y - p.y < b[3] + e; })) || null;
+  const cityPartAt = (x, y, z) => cityParts(hereWalls()).find((p) => p.id && !PASSED.has(p.kind) && abs(p.y - y) < 12 && abs(p.x - x) < 6 && abs(p.z - z) < 6 && !(p.kind === 'bars' && gatesOf(hereWalls())(p.id)) && (hereCity ? CITY_PARTS : OUT_KINDS)[p.kind].solid.some((b) => { const [ax, az] = outOf(p, b[0], b[4]), [bx, bz] = outOf(p, b[1], b[5]), e = 0.2; return x > min(ax, bx) - e && x < max(ax, bx) + e && z > min(az, bz) - e && z < max(az, bz) + e && y - p.y < b[3] + e; })) || null;
   // the pack was too full for the part a master carried
   function noRoom(m) { if (m.part && !player.countItem(m.part)) player.setStatus(`No room for the ${ITEMS[m.part].name}! Make some, go a good way off, and its keeper will be back`, 12); }
   function searchFlotsam(f) {
+    if (locked(f)) { player.setStatus('🔒 Locked. It is yours once the place is', 2.2); return; }
     const { map, items, chart } = flotsam.take(f), parts = [], from = f.box ? 'Strongbox' : f.whole ? 'Crate' : 'Broken Crate';
     const piece = map && mapPiece({ x: f.x, z: f.z, landH, cell: FOG_CELL, known: (i, j) => fogAllRevealed || explored.has(`${i},${j}`), rnd: Math.random });
     playSfx(map ? 'crystal' : 'rummage');
@@ -1727,6 +1786,9 @@ async function boot() {
       player.showLoot(`🗺️ Piece of a Map! It shows country ${round(hypot(piece.x - f.x, piece.z - f.z) / 10) * 10} m to the ${wayTo(piece.x - f.x, piece.z - f.z)}${parts.length ? ` · ${parts.join(' · ')}` : ''}`, 4);
     } else {
       player.showLoot(parts.length ? `${from}: ${parts.join(' · ')}` : `${from}: nothing but wet sand`, 2.4);
+    }
+    const o = /^outpost/.test(f.key || '') && nextOutpost(player.state.outposts, f.x, f.z); if (o) { // and in an outpost's, where the next of them is
+      seeOutpost(o); const d = hypot(o.x - f.x, o.z - f.z); player.setStatus(`📜 A chart: ${o.name}, ${SORT[o.kind]}, lies ${(d / 1000).toFixed(1)} km to the ${wayTo(o.x - f.x, o.z - f.z)}`, 7);
     }
     const c = chart && cityOf(chart); if (c) { // where that people's capital lies
       if (!player.state.cities[c.civ]) { player.state.cities[c.civ] = freshWar(); mapHud?.markDirty?.(); }
@@ -2348,6 +2410,14 @@ async function boot() {
       const c = cityOf({ N: 'north', S: 'south', E: 'east', W: 'west' }[dir]); if (!c) return null; const W = c.civ === 'west' ? 1 : c.civ === 'east' ? -1 : 0, x = c.x + W * (CITY_HALF + 40), z = c.z + (W ? 0 : CITY_HALF + 40), y = landH(x, z);
       sailingRaft = null; drivingTank = null; offMount(); F[CX] = x; F[CY] = y + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; F[YAW] = W * -PI / 2; F[PIT] = 0.1; revealFogAt(x, z); return `Teleported before ${c.name} → (${round(x)}, ${round(z)})`;
     },
+    tpOutpost: (n) => {
+      const o = allOutposts()[n - 1]?.settle(); if (!o) return null; const [x, z] = outOf(o, 0, 62), y = landH(x, z);
+      sailingRaft = null; drivingTank = null; offMount(); F[CX] = x; F[CY] = max(y, 0.5) + EYE + 0.05; F[CZ] = z; F[VX] = F[VY] = F[VZ] = 0; F[WALK] = 1; F[GND] = y; F[YAW] = Math.atan2(o.x - x, -(o.z - z)); F[PIT] = 0.05; revealFogAt(x, z); return `Teleported before ${o.name}, ${SORT[o.kind]} → (${round(x)}, ${round(z)})`;
+    },
+    outposts: (n) => {
+      const s = player.state.outposts, l = allOutposts(); if (Number.isFinite(n)) { l.forEach((o, i) => { if (i < n && !isTaken(s, o.id)) { s.wars[o.id] = { ...freshWar(), won: ['post'], done: [...o.wards[0].jobs], down: o.wards[0].guard.map((g) => g.id) }; seeOutpost(o); } }); feelLoss(cityOf('north')); outDraw.again(); mapHud?.markDirty?.(); scheduleSave(); }
+      const t = takenOf(s, 'north'); return `${t} of ${l.length} northern outposts taken · ${STEPS.slice(1, stepOf(t) + 1).join(' · ') || 'Ironhold has not felt it yet'}`;
+    },
     tpForge: (dir, ring) => {
       const cmap = { N: 'north', S: 'south', E: 'east', W: 'west', NORTH: 'north', SOUTH: 'south', EAST: 'east', WEST: 'west' };
       const civ = cmap[dir] || 'west';
@@ -2792,13 +2862,13 @@ async function boot() {
       chunkWorker = new Worker(wUrl);
       URL.revokeObjectURL(wUrl);
       chunkWorker.onmessage = (ev) => {
-        const { id, col, T, Wd, ground, sights, news, error } = ev.data;
+        const { id, col, T, Wd, ground, sights, plan, news, error } = ev.data;
         if (news) learn(news);
         const job = workerJobs.get(id);
         if (!job) return;
         workerJobs.delete(id);
         if (error) job.reject(new Error(error));
-        else job.resolve(ground || sights || { col, T, Wd });
+        else job.resolve(ground || sights || plan || { col, T, Wd });
       };
       chunkWorker.onerror = (err) => {
         console.warn('[worx] chunkWorker fallback:', err?.message || err);
@@ -2962,6 +3032,11 @@ async function boot() {
     if (parts.length) Q.writeBuffer(placeBuf, 0, placeData, 0, parts.length * 12);
   }
   const cityDraw = createCityDraw({ device, queue: Q, BU, buf, onReady: () => { lastSunSh = [0, -1, 0]; } }); // the shadows are drawn anew once there is something to cast them
+  // those whose ground has been worked out, which the worker is asked for as they come in sight
+  const asked = new Set(), outpostsReady = (x, z, r) => outpostsNear(x, z, r).filter((o) => {
+    if (o.ready || !chunkWorker) return true; if (!asked.has(o.id)) { asked.add(o.id); askWorker({ outpost: o.id }).then((p) => { o.adopt(p); }).catch(() => {}).finally(() => { asked.delete(o.id); outDraw.again(); }); } return false;
+  });
+  const outDraw = createCityDraw({ device, queue: Q, BU, buf, onReady: () => { lastSunSh = [0, -1, 0]; }, all: { find: outpostsReady, kinds: OUTPOST_KINDS, mesh: meshOutpost, of: OUT_KINDS, high: Object.fromEntries(Object.entries(OUT_KINDS).map(([k, v]) => [k, v.high || 8])), seen: OUT_SEEN, fine: OUT_FINE, far: 1500, looks: outLook } });
   const roadDraw = createRoadDraw({ device, queue: Q, BU, buf, onReady: () => { lastSunSh = [0, -1, 0]; } });
   // ---------------------------------------------------------------- rolling shadow maps
   const shS = [0, 1].map(() => ({ cx: 0, cz: 0, set: new Set(), clear: true, view: null }));
@@ -3020,6 +3095,7 @@ async function boot() {
       for (const [k, first, n] of placeParts) for (let i = first; i < first + n; i++) { const p = placeOwner[i], m = PLACE_M[k]; if (floor(p.x / CHK) === c.ci && floor(p.z / CHK) === c.cj) r.drawIndexed(m.ib.length, 1, m.i0, m.v0, i); }
     }
     if (cityDraw.casts(c.ci, c.cj)) { r.setPipeline(pSolidSh.gpu); cityDraw.shade(r, c.ci, c.cj, (id) => !!hereCity && gatesOf(hereCity)(id)); }
+    if (outDraw.casts(c.ci, c.cj)) { r.setPipeline(pSolidSh.gpu); outDraw.shade(r, c.ci, c.cj, () => false); }
     if (roadDraw.casts(c.ci, c.cj)) { r.setPipeline(pSolidSh.gpu); roadDraw.shade(r, c.ci, c.cj); }
     if (c.big.n) { r.setPipeline(pLeafSh.gpu); r.setVertexBuffer(0, c.big.buf); r.draw(6, c.big.n); }
     r.end();
@@ -3296,7 +3372,7 @@ async function boot() {
     vis.sort((a, b) => a.dist - b.dist);
 
     framePlaces();
-    const eyeAt = { x: cx, y: cy, z: cz, sees: sphereSeen(cx, cy, cz, [fx, fy, fz], [rx, 0, rz], [ux, uy, uz], fTx, viewT) }; roadDraw.frame(eyeAt, clamp(F[TIME] - cityT, 0, 0.1));
+    const eyeAt = { x: cx, y: cy, z: cz, sees: sphereSeen(cx, cy, cz, [fx, fy, fz], [rx, 0, rz], [ux, uy, uz], fTx, viewT) }; roadDraw.frame(eyeAt, clamp(F[TIME] - cityT, 0, 0.1)); outDraw.frame(eyeAt, 0, () => false, outLook, () => undefined);
     cityDraw.frame(eyeAt, clamp(F[TIME] - cityT, 0, 0.1), (c, id) => gatesOf(c)(id), cityLook, partYaw, hereCity?.civ === 'south' ? (flash ? [...beamParts, ...flash.parts] : beamParts) : []); cityT = F[TIME];
     const e = device.createCommandEncoder();
     updateShadow(e, blocking ? 1e9 : 3); patchShadows(e);
@@ -3360,7 +3436,7 @@ async function boot() {
     }
     if (F[CY] > 0) { r.setPipeline(pGrass.gpu); r.setIndexBuffer(ibGrass, 'uint16'); for (const c of vis) if (c.dist < GRASS.range * GRASS.range) drawGrass(r, c); }
     r.setPipeline(pSolid.gpu); r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32');
-    if ([cityDraw.draw(r), roadDraw.draw(r)].some(Boolean)) { r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); }
+    if ([cityDraw.draw(r), roadDraw.draw(r), outDraw.draw(r)].some(Boolean)) { r.setVertexBuffer(0, vbMesh); r.setIndexBuffer(ibMesh, 'uint32'); }
     if (placeParts.length && F[CY] > -2) { r.setVertexBuffer(1, placeBuf); for (const [k, first, n] of placeParts) r.drawIndexed(PLACE_M[k].ib.length, n, PLACE_M[k].i0, PLACE_M[k].v0, first); }
     for (const c of vis) if (c.crystals.n) { r.setVertexBuffer(1, c.crystals.buf); r.drawIndexed(CRYSTAL.ib.length, c.crystals.n, CRYSTAL.i0, CRYSTAL.v0, 0); }
     for (let k = 0; k < 5; k++) for (const c of vis) if (c.ruins[k].n) { r.setVertexBuffer(1, c.ruins[k].buf); r.drawIndexed(RUIN[k].ib.length, c.ruins[k].n, RUIN[k].i0, RUIN[k].v0, 0); }
@@ -3736,7 +3812,7 @@ async function boot() {
     for (const [ch, f] of nearPreds) if (hunting(f)) { const w = (f.asFoe ||= { r: 0.6, wild: f }); w.x = f.ai.x; w.z = f.ai.z; w.dead = f.dead; w.ch = ch; petFoes.push(w); }
     pets.step({ dt: min(dt, 0.05), x: F[CX], z: F[CZ], ashore: !!F[WALK] && !sailingRaft && footing(F[CX], F[CZ]) > 0.2, foes: petFoes, dry: petDry, ground: footing, bite,
       walled: (x, z, tx, tz) => mazeStruck(x, footing(x, z) + 0.8, z, tx, footing(tx, tz) + 0.8, tz) !== null, way: mazeWay,
-      stop: (x, y, z, nx, nz, p) => { const c = cityAt(x, z, 2), at = { x: nx, z: nz, round: p.round }; if (c) { cityStep(c, at, x, z, 0.45, gatesOf(c)); p.round = at.round; } return stopAt(buildings, x, y, z, ...mazeStep(x, z, at.x, at.z, 0.45), 0.45); } });
+      stop: (x, y, z, nx, nz, p) => { const c = cityAt(x, z, 2) || outpostAt(x, z, 4), at = { x: nx, z: nz, round: p.round }; if (c) { cityStep(c, at, x, z, 0.45, gatesOf(c)); p.round = at.round; } return stopAt(buildings, x, y, z, ...mazeStep(x, z, at.x, at.z, 0.45), 0.45); } });
     for (const [i, p] of pets.list.entries()) posePet(p, petRows, i * 8);
     Q.writeBuffer(petBuf, 0, petRows, 0, pets.list.length * 8);
   }
@@ -3907,7 +3983,7 @@ async function boot() {
 
   // ---------------------------------------------------------------- biome minimap, world map & wind gauge (src/ui/minimap.js)
   mapHud = createMapHud({
-    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, sea: seas.spot, marks: player.state.marks, discoveredForges: player.state.discoveredForges, places: player.state.places, charted: player.state.charted, wren: player.state.wren?.met ? placeById(player.state.wren.at) : null, horses: horses.mine.filter((h) => h.state !== 'ride' && !(h.arrive > 0)), vision: vision && !bmBox.hidden ? { ...vision, ...tonight(), r: DISH.life, left: minutes(vision.left), more: vision.todo.length, marks: gathered(vision.marks.filter((m) => !isHarvested(m.id))) } : null, cities: Object.keys(player.state.cities).map(cityOf).filter(Boolean) }),
+    getState: () => ({ x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], dayTime, menu, windAngle, windStr, sailingRaft, sailPowerPct, sea: seas.spot, marks: player.state.marks, discoveredForges: player.state.discoveredForges, places: player.state.places, charted: player.state.charted, wren: player.state.wren?.met ? placeById(player.state.wren.at) : null, horses: horses.mine.filter((h) => h.state !== 'ride' && !(h.arrive > 0)), vision: vision && !bmBox.hidden ? { ...vision, ...tonight(), r: DISH.life, left: minutes(vision.left), more: vision.todo.length, marks: gathered(vision.marks.filter((m) => !isHarvested(m.id))) } : null, cities: Object.keys(player.state.cities).map(cityOf).filter(Boolean).map((c) => (stepOf(takenOf(player.state.outposts, c.civ)) ? { ...c, chart: c.wards.map((w) => ({ name: w.name, won: warOf(c).won.includes(w.id), ...(({ x, z }) => ({ x, z }))(partOf(c, w.desk)) })) } : c)), outposts: allOutposts().filter((o) => player.state.outposts.seen.includes(o.id)).map((o) => ({ x: o.x, z: o.z, name: o.name, won: isTaken(player.state.outposts, o.id) })) }),
     fogVis,
     sky: { at: (x, z, out) => weather.at(x, z, out), forecast: (times) => weather.forecast(F[CX], F[CY], F[CZ], times), day: DAY_LEN },
     onMoveReveal: (px, pz) => {
@@ -4027,7 +4103,7 @@ async function boot() {
     }
     {
       const f = flotsam.onRay([ox, oy, oz], [dx, dy, dz], min(bestT, 4.5));
-      if (f) { bestT = f.dist; best = { chunk: null, dist: f.dist, node: { id: `flotsam${f.f.key}`, type: 'flotsam', name: f.f.box ? 'Strongbox' : f.f.whole ? 'Washed-Up Crate' : 'Broken Crate', hp: 1, maxHp: 1, flotsam: f.f } }; }
+      if (f) { bestT = f.dist; best = { chunk: null, dist: f.dist, node: { id: `flotsam${f.f.key}`, type: 'flotsam', name: f.f.box ? (locked(f.f) ? 'Locked Strongbox' : 'Strongbox') : f.f.whole ? 'Washed-Up Crate' : 'Broken Crate', hp: 1, maxHp: 1, flotsam: f.f } }; }
     }
     if (oy < 3) {
       const near = [];
@@ -4059,7 +4135,7 @@ async function boot() {
       }
     }
     const stone = cityAim(ox, oy, oz, dx, dy, dz, min(bestT, maxDist)); // nothing is reached through a city's walls
-    if (stone) { bestT = stone.t; best = stone.part ? { chunk: null, node: cityNode(hereCity, stone.part), dist: stone.t } : null; }
+    if (stone) { bestT = stone.t; best = stone.part ? { chunk: null, node: hereCity ? cityNode(hereCity, stone.part) : outNode(hereOut, stone.part), dist: stone.t } : null; }
     { const far = min(bestT, faunaDist), k = mazeStruck(ox, oy, oz, ox + dx * far, oy + dy * far, oz + dz * far); if (k !== null && k * far < bestT - 0.1) { bestT = k * far; best = null; } } // nor through a dungeon's
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
@@ -4584,6 +4660,7 @@ async function boot() {
     const eye = { x: F[CX], y: F[CY], z: F[CZ], yaw: F[YAW], pitch: F[PIT] }, k = clearness(weather.here, UB[63]), list = [];
     for (const p of seenPlaces) list.push({ x: p.x, y: p.y, z: p.z, r: p.type === 'landmark' ? 16 : 10, h: p.type === 'landmark' ? 90 : 12, far: G.places * k, name: p.name, place: p });
     for (const c of citiesNear(F[CX], F[CZ], G.places * k)) list.push({ x: c.x, y: c.y, z: c.z, r: CITY_HALF, h: 50, far: G.places * k, name: c.name });
+    for (const o of outpostsNear(F[CX], F[CZ], min(1500, G.places * k))) list.push({ x: o.x, y: o.y, z: o.z, r: 14, h: 50, far: G.places * k, name: o.name });
     list.push(...living(G.beasts * k));
     glassOf = lookedAt(list, eye, 0.24 / G.zoom, /* half way out to the rim */ (t, d) => plain(eye, t, d));
     const p = glassOf?.thing.place, on = p && (player.state.places.includes(p.id) || player.state.charted.includes(p.id));
@@ -5341,7 +5418,7 @@ async function boot() {
             break;
           }
           if (!invOpen && aimTarget?.node?.type === 'harbor') { const p = placeById(aimTarget.node.id); player.discoverPlace(p); playSfx('build'); toggleMach(aimTarget.node); break; }
-          if (!invOpen && aimTarget?.node?.type === 'city') { useCity(hereCity, aimTarget.node.part); break; }
+          if (!invOpen && aimTarget?.node?.type === 'city') { if (hereCity) useCity(hereCity, aimTarget.node.part); else if (hereOut) useOut(hereOut, aimTarget.node.part); break; }
           if (!invOpen && aimTarget?.node?.type === 'landmark') {
             const nd = aimTarget.node; if (nd.scanned || isHarvested(nd.id)) { nd.scanned = true; player.setStatus('You have surveyed the land from here', 1.6); break; }
             nd.scanned = true; markHarvested(nd.id); player.discoverPlace(placeById(nd.id)); revealFogAt(nd.x, nd.z, 1500); mapHud?.markDirty?.();
@@ -5860,7 +5937,7 @@ async function boot() {
           if (small) { hitCritter(small.q, b.dmg); bolts.splice(i, 1); continue; }
           const steed = horses.onLine([b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt], [b.x, b.y, b.z], 0.1);
           if (steed) { if (!steed.h.mine) hurtHorse(steed.h, b.dmg); bolts.splice(i, 1); continue; }
-          const struck = hereCity && cityStruck(hereCity, b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt, b.x, b.y, b.z, gatesOf(hereCity)); if (struck) [b.x, b.y, b.z] = struck;
+          const walls = hereWalls(), struck = walls && cityStruck(walls, b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt, b.x, b.y, b.z, gatesOf(walls)); if (struck) [b.x, b.y, b.z] = struck;
           let hit = !!struck || mazeStruck(b.x - b.vx * dt, b.y - b.vy * dt, b.z - b.vz * dt, b.x, b.y, b.z) !== null || b.life <= 0 || rockD(b.x, b.y, b.z) > 0;
           if (hit) { flocks.startle(b.x, b.y, b.z, 5); critters.startle(b.x, b.y, b.z, 5); horses.startle(b.x, b.z, 9); }
           if (struck) hitGate(cityPartAt(b.x, b.y, b.z), b.dmg, b.dmgType || 'pierce');
@@ -6090,7 +6167,7 @@ async function boot() {
         // Dynamic Spawners, Solitary Roamers, Mob Subtype AI & Enemy Bolts
         combatAI.tick({ dt, tNow, loud: mount?.kind === 'bike' ? loudness(mount) : 1, px: F[CX], py: F[CY], pz: F[CZ], vx: F[VX], vz: F[VZ], shaded, canAggro, fx: F[FX], fz: F[FZ], ciP, cjP, chunks, ckey,
           dark: isNightPred, lit: torchAt.on, lures: [...lightOrbs, ...buildings.filter((b) => b.type === 'campfire' && !b.out)] });
-        frameCity(dt); frameRaids(); frameDoze(dt);
+        frameCity(dt); frameOut(dt); frameRaids(); frameDoze(dt);
         frameHunters(dt, !sailingRaft && !drivingTank && !invOpen && !machOpen && calmTimer <= 0 && !inSanctuary && !dev.fly && !dev.noclip && !dev.god && F[CY] - EYE < -0.9 && !waterAt(F[CX], F[CZ]));
         frameReef(dt, !dev.god && F[CY] - EYE < -0.9 && !inSanctuary && calmTimer <= 0 && !invOpen && !machOpen);
         framePrey(dt, !dev.fly && !dev.noclip && !drivingTank, canAggro);
@@ -6319,7 +6396,7 @@ async function boot() {
           player.state.stamina = player.state.maxStamina;
           player.state.mana = player.state.maxMana;
           player.state.oxygen = player.state.maxOxygen;
-          const woke = wakeIn(player.state.beds, [...buildings, ...cityBeds()], (b) => blaze.near(b.x, b.z, 25)), { bed } = woke;
+          const woke = wakeIn(player.state.beds, [...buildings, ...cityBeds(), ...outBeds()], (b) => blaze.near(b.x, b.z, 25)), { bed } = woke;
           player.state.beds = woke.beds; ride = null;
           if (bed) {
             const baseY = max(bed.y + 0.6, landOver(bed.x, bed.y + 1.6, bed.z), 1.5);
@@ -6600,6 +6677,7 @@ async function boot() {
   }
   await say('Sculpting starting coast…', 0.20, 800);
   for (const civ of ['north', 'south', 'west', 'east']) { cityOf(civ); roadOf(civ); } // sought now, not in the middle of a voyage
+  allOutposts();
   if (saved && Array.isArray(saved.pos)) {
     F[CX] = saved.pos[0]; F[CY] = saved.pos[1]; F[CZ] = saved.pos[2];
     F[YAW] = saved.yaw || 0; F[PIT] = saved.pitch || 0;
@@ -6615,6 +6693,10 @@ async function boot() {
       buildings = saved.buildings; buildings.forEach(cleanFire); for (const b of buildings) if (b.up) { b.y -= b.up; b.up = b.lean = b.nose = 0; } // a hovercar, saved as it was ridden
       rebuildBuildingBuffers();
     }
+    if (saved.player && !saved.player.outposts) { // from before there were any: none stands where they have built, or where they are
+      player.state.outposts.none = livedOn([...buildings, { x: F[CX], z: F[CZ] }]);
+    }
+    leaveOut(player.state.outposts.none);
     if (Array.isArray(saved.explored)) {
       unpackCells(saved.explored, explored);
     }

@@ -10,6 +10,7 @@ import {
   surfaceNets, sampler3,
 } from '../engine/math.js';
 import { cityAt, cityCuts } from './cities.js';
+import { onOutpost } from './outposts.js';
 import { onRoad, roadRuin } from './roads.js';
 import { wrecksNear } from './wrecks.js';
 import { caveCuts, cavesNear, lodesNear } from './caves.js';
@@ -542,7 +543,7 @@ export function* makeChunk(D, T, ci, cj) {
   const placePalm = (x, z, isFan, pSc, pTag, starter) => {
     const maxPalmH = starter ? 18.0 : 5.8;
     const b = biomeAt(x, z), lh = b.h;
-    if (lh < 1.3 || lh > maxPalmH || b.mystic > 0.65 || nearSpawn(x, z, 7) || isInsideDungeon(x, z)) return false;
+    if (lh < 1.3 || lh > maxPalmH || b.mystic > 0.65 || nearSpawn(x, z, 7) || (isInsideDungeon(x, z) || onOutpost(x, z))) return false;
     if (!starter && b.card.dominant === 'south' && lh > 4 && !isWet(x, z, 16) && hash2u(floor(x * 4), floor(z * 4), 1523) > 0.1) return false; // in the desert they stand by the shore and round water
     const clearR = max(0.85, 1.15 * pSc);
     if (!treeFits(x, z, clearR)) return false;
@@ -741,7 +742,7 @@ export function* makeChunk(D, T, ci, cj) {
 
   const placePine = (x, z, v, tRing, age) => {
     const b = biomeAt(x, z), lh = b.h;
-    if (isStarterZone(x, z) || lh < 4.0 || lh > 24.5 || nearSpawn(x, z, 10) || isInsideDungeon(x, z)) return false;
+    if (isStarterZone(x, z) || lh < 4.0 || lh > 24.5 || nearSpawn(x, z, 10) || (isInsideDungeon(x, z) || onOutpost(x, z))) return false;
     if (b.card.dominant === 'south' && b.moist < 0.45) return false;
     const sc = age.sc;
     const clearR = max(0.95, 1.35 * sc);
@@ -766,7 +767,7 @@ export function* makeChunk(D, T, ci, cj) {
 
   const placeOak = (x, z, v, tRing, age) => {
     const b = biomeAt(x, z), lh = b.h;
-    if (isStarterZone(x, z) || lh < 3.2 || lh > 16.8 || b.mystic > 0.58 || nearSpawn(x, z, 11) || isInsideDungeon(x, z)) return false;
+    if (isStarterZone(x, z) || lh < 3.2 || lh > 16.8 || b.mystic > 0.58 || nearSpawn(x, z, 11) || (isInsideDungeon(x, z) || onOutpost(x, z))) return false;
     if ((b.card.dominant === 'south' || b.card.dominant === 'north' || b.card.dominant === 'west') && b.moist < 0.45) return false;
     const oakSc = (b.card.dominant === 'east' && tRing >= 2) ? age.sc * 1.18 : age.sc;
     const clearR = max(1.35, 1.95 * oakSc);
@@ -856,7 +857,7 @@ export function* makeChunk(D, T, ci, cj) {
     for (let gz = Z0 + 4; gz < Z1; gz += 8) {
       const x = gx + rr(-3.2, 3.2), z = gz + rr(-3.2, 3.2), u = rnd(), sc = rr(0.65, 1.45), sd = rnd();
       const b = biomeAt(x, z), lh = b.h;
-      if (isStarterZone(x, z) || lh < 0.8 || nearSpawn(x, z, 10) || cityAt(x, z, 3) || onRoad(x, z, 1)) continue;
+      if (isStarterZone(x, z) || lh < 0.8 || nearSpawn(x, z, 10) || cityAt(x, z, 3) || onRoad(x, z, 1) || onOutpost(x, z, 1)) continue;
       const chance = b.mystic > 0.42 ? 0.36 * sstep(0.42, 0.72, b.mystic) : (lh > 14 ? 0.035 : 0.008);
       if (u > chance) continue;
       const lo = topSurf(x, z);
@@ -893,7 +894,7 @@ export function* makeChunk(D, T, ci, cj) {
   if (maxLandY > -1.5) {
     let seqRk = 0;
     const stone = (x, z, sc, kind, lh, fallen = '') => {
-      if (!inC(x, z) || nearSpawn(x, z, 6) || cityAt(x, z, 3) || onRoad(x, z, sc)) return;
+      if (!inC(x, z) || nearSpawn(x, z, 6) || cityAt(x, z, 3) || onRoad(x, z, sc) || onOutpost(x, z, sc)) return;
       const y = topSurf(x, z);
       if (y === null || abs(y - lh) > 2.2) return;
       const sy = y - sc * rr(0.2, 0.45);
@@ -1023,7 +1024,7 @@ export function* makeChunk(D, T, ci, cj) {
       let at = null;
       for (let go = 0; go < 4 && !at; go++) {
         const a = rnd() * TAU, d = t.clearR + rr(0.4, 0.9 + 1.5 * t.sc), x = t.x + cos(a) * d, z = t.z + sin(a) * d;
-        if (!inC(x, z) || !treeFits(x, z, 0.3) || isInsideDungeon(x, z)) continue;
+        if (!inC(x, z) || !treeFits(x, z, 0.3) || (isInsideDungeon(x, z) || onOutpost(x, z))) continue;
         const lo = topSurf(x, z);
         if (lo === null || lo < 1.2 || grad(x, lo, z)[1] < 0.75) continue;
         let clear = true;
@@ -1358,7 +1359,7 @@ export function* makeChunk(D, T, ci, cj) {
     return ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => claim(i + a, j + b) > own && high(i + a, j + b));
   };
   const landLoopOk = (cx, cz, R, kz, minH, maxH, allowMystic = false) => {
-    if (cityAt(cx, cz, R + 2) || onRoad(cx, cz, R + 2)) return false;
+    if (cityAt(cx, cz, R + 2) || onRoad(cx, cz, R + 2) || onOutpost(cx, cz, R + 2)) return false;
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * TAU;
       const b = biomeAt(cx + R * cos(a), cz + R * kz * sin(a));
@@ -1633,7 +1634,7 @@ export function* makeChunk(D, T, ci, cj) {
           const rx = T.wp[k], ry = T.wp[k + 1], rz = T.wp[k + 2];
           if (ry < 2.2 || T.wn[k + 1] < 0.84) continue;
           const cAt = cardinalAt(rx, rz);
-          if (cAt.ring < 1 || cityAt(rx, rz, 6) || onRoad(rx, rz, 4)) continue;
+          if (cAt.ring < 1 || cityAt(rx, rz, 6) || onRoad(rx, rz, 4) || onOutpost(rx, rz, 8)) continue;
           stand(rx, ry, rz, cAt, `ruin:${ci}:${cj}:${seqR++}`);
           break;
         }
@@ -1756,7 +1757,7 @@ export function* makeChunk(D, T, ci, cj) {
     for (let t = 0; t < 24 && seqSp < wantSp; t++) {
       const x = X0 + rr(12, CHK - 12), z = Z0 + rr(12, CHK - 12);
       const sp = biomeSpec(x, z);
-      if (sp.h < 3.4 || sp.card.ring <= 0 || isWet(x, z, 3) || cityAt(x, z, 60) || onRoad(x, z, 3)) continue; // no nests under a city's walls
+      if (sp.h < 3.4 || sp.card.ring <= 0 || isWet(x, z, 3) || cityAt(x, z, 60) || onRoad(x, z, 3) || onOutpost(x, z, 65)) continue; // no nests under a city's walls
       if (abs(landH(x + 2, z) - landH(x - 2, z)) > 2.2 || abs(landH(x, z + 2) - landH(x, z - 2)) > 2.2) continue;
       const kind = pickSpawnerKind(sp.card, sp.subBiome, rnd());
       if (kind < 0) continue;
@@ -1782,7 +1783,7 @@ export function* makeChunk(D, T, ci, cj) {
       for (let t = 0; t < 12; t++) {
         const x = X0 + rr(14, CHK - 14), z = Z0 + rr(14, CHK - 14);
         const sp = biomeSpec(x, z);
-        if (sp.h < 3.6 || sp.card.ring <= 0 || isWet(x, z, 1) || cityAt(x, z, 20) || onRoad(x, z, 1)) continue;
+        if (sp.h < 3.6 || sp.card.ring <= 0 || isWet(x, z, 1) || cityAt(x, z, 20) || onRoad(x, z, 1) || onOutpost(x, z, 1)) continue;
         const mobId = pickSolitaryMob(sp.card, sp.subBiome, rnd());
         if (!mobId) continue;
         solitarySpawns.push({ id: `sol:${ci}:${cj}:0`, mobId, x, z, ring: sp.card.ring, spawned: false });
@@ -1827,7 +1828,7 @@ export function* makeChunk(D, T, ci, cj) {
     for (let i = 0; i < count; i++) {
       const a = i * 2.39996 + rr(-0.35, 0.35), d = i ? S.reach * 1.9 * sqrt(i + 0.4) * rr(0.95, 1.2) : 0, x = px + cos(a) * d, z = pz + sin(a) * d, age = rnd(), yaw = rnd() * TAU, lean = rr(-0.05, 0.05), tint = rnd();
       const sc = age < 0.18 ? rr(0.4, 0.58) : age < 0.9 ? rr(0.85, 1.2) : rr(1.25, 1.5), lh = landH(x, z), room = S.reach * max(0.7, sc), id = `ft:${ci}:${cj}:${p}:${i}`;
-      if (lh < 2.4 || lh > 21 || x < X0 + 1 || x > X1 - 1 || z < Z0 + 1 || z > Z1 - 1 || nearSpawn(x, z, 8) || isInsideDungeon(x, z, 3) || !treeFits(x, z, room)) continue;
+      if (lh < 2.4 || lh > 21 || x < X0 + 1 || x > X1 - 1 || z < Z0 + 1 || z > Z1 - 1 || nearSpawn(x, z, 8) || (isInsideDungeon(x, z, 3) || onOutpost(x, z, 3)) || !treeFits(x, z, room)) continue;
       const y = topSurf(x, z);
       if (y === null || abs(y - lh) > 1.2 || grad(x, y, z)[1] < 0.8) continue;
       let clear = !nodes.some((n) => n.type !== 'tree' && hypot(n.x - x, n.z - z) < 0.5 * sc + (n.r || 0.5));
@@ -1853,7 +1854,7 @@ export function* makeChunk(D, T, ci, cj) {
     for (let i = 0; i < count; i++) {
       const a = i * 2.4 + rr(-0.5, 0.5), d = i ? rr(1.1, 2.6) : 0, x = px + cos(a) * d, z = pz + sin(a) * d, sc = rr(0.85, 1.25), yaw = rnd() * TAU, sd = (k + rr(0.05, 0.95)) / 4;
       const lh = landH(x, z), room = H.reach * sc;
-      if (lh < H.lo || lh > H.hi || isInsideDungeon(x, z, 1) || !treeFits(x, z, room)) continue;
+      if (lh < H.lo || lh > H.hi || (isInsideDungeon(x, z, 1) || onOutpost(x, z, 1)) || !treeFits(x, z, room)) continue;
       const y = topSurf(x, z);
       if (y === null || abs(y - lh) > 1.2 || grad(x, y, z)[1] < 0.8) continue;
       let clear = !nodes.some((n) => hypot(n.x - x, n.z - z) < room + (n.type === 'herb' ? 0.35 : n.type === 'tree' ? min(2.6, 0.4 + n.h * 0.28) : n.r || 0.5));
@@ -1874,7 +1875,7 @@ export function* makeChunk(D, T, ci, cj) {
     const f = FLOWERS[k], n = round(rr(f.drift[0], f.drift[1])), list = flowers[meshIndex(k)], hue = rnd();
     for (let i = 0; i < n; i++) {
       const a = i * 2.39996 + rr(-0.5, 0.5), d = f.spread * sqrt((i + rnd() * 0.6) / n), x = px + cos(a) * d, z = pz + sin(a) * d, sc = rr(0.8, 1.25), yaw = rnd() * TAU, tint = rnd() < 0.8 ? hue : rnd(), lh = landH(x, z);
-      if (lh < 1.9 || lh > 27 || x < X0 || x > X1 || z < Z0 || z > Z1 || isInsideDungeon(x, z, 1) || !treeFits(x, z, 0.15 - 0.55 * (lh > 3))) continue;
+      if (lh < 1.9 || lh > 27 || x < X0 || x > X1 || z < Z0 || z > Z1 || (isInsideDungeon(x, z, 1) || onOutpost(x, z, 1)) || !treeFits(x, z, 0.15 - 0.55 * (lh > 3))) continue;
       const y = topSurf(x, z);
       if (y === null || abs(y - lh) > 1.2 || grad(x, y, z)[1] < 0.76) continue;
       let clear = !nodes.some((q) => q.type !== 'tree' && hypot(q.x - x, q.z - z) < 0.25 + min(q.r || 0.5, 1.6));
@@ -1904,7 +1905,7 @@ export function* makeChunk(D, T, ci, cj) {
   // grass on open ground: not in caves (well below the land surface) nor on dungeon floors
   const grass = packGrass(T, ci, cj, (x, y, z) => {
     const i = clamp(floor((x - X0) / CHK * 128), 0, 127), j = clamp(floor((z - Z0) / CHK * 128), 0, 127);
-    return y < gm[(i + 128 * j) * 4 + 1] / 255 * 96 - 52 - 2.5 || isInsideDungeon(x, z, 0.5) || isWet(x, z, -0.15);
+    return y < gm[(i + 128 * j) * 4 + 1] / 255 * 96 - 52 - 2.5 || (isInsideDungeon(x, z, 0.5) || onOutpost(x, z, -4)) || isWet(x, z, -0.15);
   });
 
   return {

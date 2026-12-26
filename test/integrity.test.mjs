@@ -3793,6 +3793,55 @@ describe('the balance of arms, tools and masters', async () => {
   });
 });
 
+describe('The outposts of the north', () => {
+  const O = import('../src/world/outposts.js'), C = import('../src/game/conquest.js'), K = import('../src/world/cities.js');
+  it('are twenty-four, half of each kind, well apart, on dry level ground clear of all that stood there', async () => {
+    const { allOutposts, REACH } = await O, { onRoad } = await import('../src/world/roads.js'), { getDungeonSites } = await import('../src/world/dungeons.js'), { allPlaces } = await import('../src/world/places.js'), { cityOf, HALF, SKIRT } = await K, { rawH, landH } = await import('../src/world/terrain.js'), { isWet } = await import('../src/world/water.js'), { ringOf } = await import('../src/world/rings.js');
+    const l = allOutposts(), c = cityOf('north'); assert.equal(l.length, 24); assert.equal(l.filter((o) => o.kind === 'fort').length, 12); assert.equal(new Set(l.map((o) => o.name)).size, 24); assert.equal(new Set(l.map((o) => o.id)).size, 24);
+    const others = [...getDungeonSites(), ...allPlaces()];
+    for (const o of l) {
+      o.settle(); assert.equal(ringOf(Math.hypot(o.x, o.z)), 3, o.name); assert.ok(o.z < -Math.abs(o.x), `${o.name} is in the north`); assert.ok(!onRoad(o.x, o.z, REACH), `${o.name} is off the road`); assert.ok(Math.max(Math.abs(o.x - c.x), Math.abs(o.z - c.z)) > HALF + SKIRT + 60);
+      assert.ok(others.every((p) => Math.hypot(p.x - o.x, p.z - o.z) > 250), `${o.name} stands by itself`); assert.ok(l.every((q) => q === o || Math.hypot(q.x - o.x, q.z - o.z) > 260));
+      let lo = 99, hi = -99; for (let a = -18; a <= 18; a += 6) for (let b = -18; b <= 18; b += 6) { const y = rawH(o.x + a, o.z + b); lo = Math.min(lo, y); hi = Math.max(hi, y); } assert.ok(lo > 1 && hi - lo < 3.6, `${o.name} lies level: ${(hi - lo).toFixed(1)}`); assert.ok(!isWet(o.x, o.z, 8), `${o.name} is dry`);
+      for (const g of o.wards[0].guard) assert.ok(o.depth(o.x + g.u, landH(o.x + g.u, o.z + g.v) + 0.9, o.z + g.v) < -0.5, `${o.name}: ${g.id} has room`);
+      const k = o.parts.find((p) => p.kind === 'hut'); assert.ok(Math.hypot(o.box.x - k.x, o.box.z - k.z) < 3 && Math.abs(o.box.y - k.y - 0.1) < 1e-6, 'its strongbox is on the floor of the hut'); assert.ok(o.roof(o.box.x, o.box.y + 1, o.box.z));
+    }
+  });
+  it('are found alike by those who make the land, and nothing grows on them', async () => {
+    const { allOutposts, onOutpost, outpostAt, leaveOut, livedOn } = await O, o = allOutposts()[5].settle();
+    assert.ok(onOutpost(o.x + 15, o.z - 15)); assert.ok(!onOutpost(o.x + 40, o.z)); assert.equal(outpostAt(o.x + 20, o.z), o); assert.equal(outpostAt(0, 0), null); assert.equal(outpostAt(o.x, -o.z), null);
+    assert.deepEqual(livedOn([{ x: o.x + 30, z: o.z }]), [o.id]); assert.deepEqual(livedOn([{ x: o.x + 90, z: o.z }, { x: 0, z: 0 }]), []);
+    leaveOut([o.id]); assert.equal(outpostAt(o.x, o.z), null); assert.equal(allOutposts().length, 23); assert.ok(onOutpost(o.x, o.z), 'the makers of the land are not told'); leaveOut([]);
+    const at = execFileSync(process.execPath, ['--input-type=module', '-e', `const O = await import('${new URL('../src/world/outposts.js', import.meta.url).href}'); const o = O.outpostById('${o.id}'); O.onOutpost(${o.x}, ${o.z}); console.log(o.x, o.z)`], { encoding: 'utf8' }).trim(); assert.equal(at, `${o.x} ${o.z}`, 'the same when it is the first asked for');
+    const src = `const O = await import('${new URL('../src/world/outposts.js', import.meta.url).href}'); const o = O.outpostById('${o.id}'), p = o.plan(); console.log(JSON.stringify([p, o.parts.map((q) => [q.kind, q.x, q.y, q.z])]))`, [plan, parts] = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', src], { encoding: 'utf8' })); assert.deepEqual(o.parts.map((q) => [q.kind, q.x, q.y, q.z]), parts); assert.deepEqual(JSON.parse(JSON.stringify(o.plan())), plan);
+    const taken = `const O = await import('${new URL('../src/world/outposts.js', import.meta.url).href}'); const o = O.outpostById('${o.id}'); o.adopt(${JSON.stringify(plan)}); console.log(JSON.stringify([o.plan(), o.parts.map((q) => [q.kind, q.x, q.y, q.z])]))`; assert.deepEqual(JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', taken], { encoding: 'utf8' })), [plan, parts], 'taken over as it was sent');
+  });
+  it('have walls that stop you until the gate is broken, and a way in once it is', async () => {
+    const { allOutposts } = await O, { cityBars, cityStep, outOf, partOf } = await K, o = allOutposts().find((q) => q.kind === 'fort').settle(), g = partOf(o, 'gate'), y = g.y + 1, a = outOf(g, 0, 4), b = outOf(g, 0, -4), shut = () => false, open = (id) => id === 'gate';
+    assert.ok(cityBars(o, a[0], y, a[1], b[0], y, b[1], shut)); assert.ok(!cityBars(o, a[0], y, a[1], b[0], y, b[1], open));
+    const w = o.parts.find((p) => p.kind === 'plates'), m = {}; const [x0, z0] = outOf(w, 0, 1.4); [m.x, m.z] = outOf(w, 0, 0); cityStep(o, m, x0, z0, 0.5, shut); assert.ok(o.depth(m.x, w.y + 1, m.z) < -0.45, 'nobody walks through its plates');
+    const mast = partOf(o, 'mast'); assert.ok(o.depth(mast.x, mast.y + 20, mast.z) > 0); assert.ok(o.depth(mast.x, mast.y + 20, mast.z, (id) => id === 'mast') < 0, 'a mast pulled down is gone from the air');
+  });
+  it('are taken when their guards are down and their work is stopped, and stay so in a save', async () => {
+    const { allOutposts, freshOutposts, readOutposts, isTaken, takenOf, nextOutpost } = await O, { freshWar, standGuard, batterGate, undone } = await C, l = allOutposts(), o = l[1], s = freshOutposts(), w = (s.wars[o.id] = freshWar()), posts = new Map();
+    const spawn = (g) => ({ id: g.id, hp: 10 }); standGuard(o, w, posts, o.x, o.z, spawn); assert.equal(posts.size, o.wards[0].guard.length); for (const m of posts.values()) { m.hp = 0; m.dead = true; } assert.equal(standGuard(o, w, posts, o.x, o.z, spawn).length, 4); assert.equal(undone(w, o.wards[0]).length, 1); assert.ok(!isTaken(s, o.id));
+    assert.equal(batterGate(o, w, 'gate', 100).left, 1700); assert.deepEqual(readOutposts(JSON.parse(JSON.stringify(s))), s); assert.ok(batterGate(o, w, 'gate', 1800).broke); w.done.push('mast'); w.won.push('post'); s.seen.push(o.id);
+    const back = readOutposts(JSON.parse(JSON.stringify(s))); assert.deepEqual(back, s); assert.equal(takenOf(back, 'north'), 1); assert.equal(takenOf(back, 'south'), 0); const n = nextOutpost(back, o.x, o.z); assert.ok(n && n !== o); assert.ok(l.every((q) => q === o || Math.hypot(q.x - o.x, q.z - o.z) >= Math.hypot(n.x - o.x, n.z - o.z) - 1e-6));
+    assert.deepEqual(readOutposts(null), freshOutposts()); assert.deepEqual(readOutposts({ seen: [3, 'outpost:north:2'], wars: { bad: {}, 'outpost:north:1': 4 } }), { none: [], seen: ['outpost:north:2'], wars: {} }); assert.equal(standGuard(o, w, new Map(), o.x, o.z, spawn).length, 0);
+  });
+  it('weaken Ironhold by a step for every three, up to the fourth, and leave its Marshal as he was', async () => {
+    const { stepOf, weaken, leavers, freshWar, isOpen, standGuard, holds } = await C, c = (await K).cityOf('north'); assert.deepEqual([0, 2, 3, 6, 9, 11, 12, 24].map(stepOf), [0, 0, 1, 2, 3, 3, 4, 4]);
+    const w = freshWar(); assert.equal(weaken(c, w, 1), false); assert.deepEqual([w.down, w.open, w.slow], [[], [], 1]); weaken(c, w, 2); assert.equal(w.slow, 2); assert.equal(w.down.length, 0);
+    assert.ok(weaken(c, w, 3)); assert.ok(!isOpen(c, w, 'gate')); const plain = c.wards.slice(0, 3).flatMap((q) => q.guard).filter((g) => !g.name && !g.stars && !g.still); assert.ok(Math.abs(w.down.length / plain.length - 0.25) < 0.05, `${w.down.length} of ${plain.length}`); assert.ok(leavers(c).every((id) => plain.some((g) => g.id === id)));
+    w.hurt.gate = 300; assert.ok(weaken(c, w, 4)); assert.ok(isOpen(c, w, 'gate') && !isOpen(c, w, 'inner') && !isOpen(c, w, 'silo')); assert.equal(w.hurt.gate, undefined); assert.equal(weaken(c, w, 4), false, 'once is enough'); assert.equal(holds(w, c.wards[3]).length, c.wards[3].guard.length);
+    const again = (step) => { const v = freshWar(), posts = new Map(), at = c.wards[1].guard[0]; weaken(c, v, step); const go = (t) => standGuard(c, v, posts, c.x + at.u, c.z + at.v, (g) => ({ id: g.id, hp: 10 }), t); go(0); const m = posts.get('f-master'); m.hp = 0; m.dead = true; go(1); return posts.get('f-master').until - 1; }; assert.equal(again(0), 35); assert.equal(again(2), 70);
+  });
+  it('have a mesh for every part they show, and goods that are raw', async () => {
+    const { OUT_KINDS, allOutposts } = await O, { OUTPOST_KINDS, meshOutpost } = await import('../src/world/outpostmesh.js'), { ITEMS } = await import('../src/game/items.js');
+    for (const k of [...Object.keys(OUT_KINDS), 'bars_down', 'mast_down', 'valve_shut', 'won']) assert.ok(OUTPOST_KINDS.includes(k), k); for (const k of OUTPOST_KINDS) for (const far of [true, false]) { const m = meshOutpost(k, far); assert.ok(m.p.length && m.p.every(Number.isFinite), k); assert.ok(m.i.length / 3 < (far ? 5000 : 26000), `${k}: ${m.i.length / 3}`); }
+    for (const o of allOutposts()) for (const [id] of o.goods) assert.ok(ITEMS[id] && ['ore_tungsten', 'ore_iron', 'ore_copper', 'coal', 'resin'].includes(id), id);
+  });
+});
 describe('What is met at sea', () => {
   const seq = (n) => () => (n = (n * 16807) % 2147483647) / 2147483647, deep = () => -20;
   const trip = (seas, secs, at = {}) => { const met = []; for (let k = 0; k < secs; k++) { const m = seas.sail(1, { x: 0, z: 0, rot: 0, speed: 8, ring: 3, land: 'west', ...at }); if (m) { met.push({ ...m, k }); if (m.hull) seas.drop(m.hull); } } return met; };

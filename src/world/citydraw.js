@@ -7,8 +7,10 @@ import { CITY_KINDS, FINE, SEEN, meshCity } from './citymesh.js';
 
 const FAR = 3150, MAX = 900, HIGH = { base: 42, mid: 66, crown: 98, pylon: 8, cooler: 36, ladle: 23, furnace: 12, keep: 145, tower: 30, hall: 42, gate: 30, wall: 16, drain: 16, barrow: 26, obelisk: 13, chapel: 9, lining: 10, steps: 14, column: 10, pillar: 22, dwelling: 10, temple: 17, deadgate: 17, portal: 11, greatlamp: 8, turf: 1, hedge: 11, gaphedge: 11, bower: 15, treehome: 27, longhall: 8, rootstair: 14, deck: 31, walk: 25, hearttree: 29, worldtree: 150, bloom: 2 };
 
-export function createCityDraw({ device, queue, BU, buf, onReady }) {
-  const made = new Map(), queueUp = CITY_KINDS.flatMap((k) => [[k, 1], [k, 0]]); // the coarse ones first
+// all: the capitals, unless told of others in the same form: find(x, z, r) those about, which kinds they have and their meshes, how high and how far seen, and whether what has changed casts a shadow of its own (looks)
+const CITIES = { find: citiesNear, kinds: CITY_KINDS, mesh: meshCity, of: KINDS, high: HIGH, seen: SEEN, fine: FINE, far: FAR };
+export function createCityDraw({ device, queue, BU, buf, onReady, all: { find, kinds, mesh, of: KINDS, high: HIGH, seen: SEEN, fine: FINE, far: FAR, looks = null } = CITIES }) {
+  const made = new Map(), queueUp = kinds.flatMap((k) => [[k, 1], [k, 0]]); // the coarse ones first
   const data = new Float32Array(MAX * 12), inst = device.createBuffer({ size: data.byteLength, usage: BU.VERTEX | BU.COPY_DST });
   const runs = []; let near = [], at = [1e9, 0], still = null; // still: every part once, by chunk, for the shadows
   const lifts = new Map(); // how far up each set of bars is, 0 to 1
@@ -16,9 +18,9 @@ export function createCityDraw({ device, queue, BU, buf, onReady }) {
   const put = (D, o, p, lift, s, yaw) => { const q = yaw === undefined ? turnQ(p.turn) : [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)]; D[o] = p.x; D[o + 1] = p.y + lift * (p.id === 'rubble' || p.sinks ? -9.2 : 8.6); D[o + 2] = p.z; D[o + 3] = 1; D[o + 4] = q[0]; D[o + 5] = q[1]; D[o + 6] = q[2]; D[o + 7] = q[3]; D[o + 8] = p.mat[0]; D[o + 9] = p.mat[1]; D[o + 10] = s; D[o + 11] = 0; };
   function layShadows() {
     const by = new Map(), all = [];
-    for (const c of near) for (const p of cityParts(c)) if (!(p.up < 0) && p.kind !== 'slab' && p.kind !== 'pave' && p.kind !== 'turf' && p.kind !== 'bloom' && p.kind !== 'beacon' && p.kind !== 'barrel') { const k = `${floor(p.x / CHK)},${floor(p.z / CHK)}`; if (!by.has(k)) by.set(k, []); by.get(k).push({ ...p, mat: c.mat }); }
+    for (const c of near) for (const p of cityParts(c)) if (!(p.up < 0) && p.kind !== 'slab' && p.kind !== 'pave' && p.kind !== 'turf' && p.kind !== 'bloom' && p.kind !== 'beacon' && p.kind !== 'barrel') { const k = `${floor(p.x / CHK)},${floor(p.z / CHK)}`; if (!by.has(k)) by.set(k, []); by.get(k).push({ ...p, mat: c.mat, of: c }); }
     const cast = new Map();
-    for (const [k, l] of by) { l.sort((a, b) => (a.kind < b.kind ? -1 : 1)); cast.set(k, l.map((p) => { all.push(p); return [p.kind, p.id, all.length - 1]; })); }
+    for (const [k, l] of by) { l.sort((a, b) => (a.kind < b.kind ? -1 : 1)); cast.set(k, l.map((p) => { all.push(p); return [looks ? looks(p.of, p) : p.kind, p.id, all.length - 1]; })); }
     const D = new Float32Array(max(1, all.length) * 12); all.forEach((p, i) => put(D, i * 12, p, 0, 1));
     still?.buf.destroy(); still = { buf: buf(D, BU.VERTEX), cast };
   }
@@ -27,12 +29,12 @@ export function createCityDraw({ device, queue, BU, buf, onReady }) {
   function frame(cam, dt, open, look, yawOf, more = []) {
     runs.length = 0;
     if (hypot(cam.x - at[0], cam.z - at[1]) > 60) {
-      at = [cam.x, cam.z]; const was = near; near = citiesNear(cam.x, cam.z, FAR + 300);
+      at = [cam.x, cam.z]; const was = near; near = find(cam.x, cam.z, FAR + 300);
       if (near.length !== was.length || near.some((c, i) => c !== was[i])) { for (const c of near) for (const p of cityParts(c)) if (p.kind === 'bars') lifts.set(p, +open(c, p.id)); layShadows(); }
     }
     if (!near.length || cam.y < -2) return;
     if (queueUp.length) {
-      const [k, far] = queueUp.shift(), m = meshCity(k, !!far).build(), ib = new Uint32Array(m.ib);
+      const [k, far] = queueUp.shift(), m = mesh(k, !!far).build(), ib = new Uint32Array(m.ib);
       made.set(keyOf(k, far), { vb: buf(new Uint8Array(m.vb), BU.VERTEX), ib: buf(ib, BU.INDEX), n: ib.length }); if (!queueUp.length) onReady();
     }
     const lists = new Map(); let n = 0; // 1.5: seen from afar (fogFar in wgsl.js)
@@ -55,6 +57,6 @@ export function createCityDraw({ device, queue, BU, buf, onReady }) {
     r.setVertexBuffer(1, still.buf);
     for (const [kind, id, i] of still.cast.get(`${ci},${cj}`)) { const m = made.get(keyOf(kind, 1)); if (!m || (kind === 'bars' && open(id))) continue; r.setVertexBuffer(0, m.vb); r.setIndexBuffer(m.ib, 'uint32'); r.drawIndexed(m.n, 1, 0, 0, i); }
   }
-  return { frame, draw, casts, shade, again: () => { at = [1e9, 0]; }, lifting: (p) => lifts.get(p) || 0, get near() { return near; }, stats: () => ({ runs: runs.length, parts: runs.reduce((a, q) => a + q[2], 0), tris: runs.reduce((a, q) => a + q[0].n / 3 * q[2], 0), left: queueUp.length }) };
+  return { frame, draw, casts, shade, again: () => { at = [1e9, 0]; near = []; }, lifting: (p) => lifts.get(p) || 0, get near() { return near; }, stats: () => ({ runs: runs.length, parts: runs.reduce((a, q) => a + q[2], 0), tris: runs.reduce((a, q) => a + q[0].n / 3 * q[2], 0), left: queueUp.length }) };
 }
 export const sphereSeen = (cx, cy, cz, f, r, u, tx, ty) => { const kx = Math.sqrt(1 + tx * tx), ky = Math.sqrt(1 + ty * ty); return (x, y, z, R) => { const a = x - cx, b = y - cy, c = z - cz, d = a * f[0] + b * f[1] + c * f[2]; return d > -R && abs(a * r[0] + b * r[1] + c * r[2]) < max(d, 0) * tx + R * kx && abs(a * u[0] + b * u[1] + c * u[2]) < max(d, 0) * ty + R * ky; }; };

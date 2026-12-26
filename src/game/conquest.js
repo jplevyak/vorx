@@ -33,7 +33,7 @@ export function standGuard(city, war, posts, x, z, spawn, now = 0, up = 0) {
       if (m?.until !== undefined) { if (!left) drop(g); else if (now >= m.until) posts.delete(g.id); continue; }
       if (m) {
         m.veil = veil; if (abs(up - (w.up || 0)) > gone) { posts.delete(g.id); if (m.hp > 0) { m.dead = true; continue; } drop(g); continue; }
-        if (m.dead || m.left) { if (m.hp > 0) posts.delete(g.id); else if (w.remakes && left) posts.set(g.id, { until: now + w.remakes }); else drop(g); }
+        if (m.dead || m.left) { if (m.hp > 0) posts.delete(g.id); else if (w.remakes && left) posts.set(g.id, { until: now + w.remakes * (war.slow || 1) }); else drop(g); }
         continue;
       }
       if (war.down.includes(g.id) || hypot(city.x + g.u - x, city.z + g.v - z) > WAKE || abs(up - (w.up || 0)) > near) continue;
@@ -54,6 +54,18 @@ export function batterGate(city, war, id, dmg) {
   const G = city.gates[id]; if (!G?.hp || isOpen(city, war, id)) return null;
   war.hurt[id] = (war.hurt[id] || 0) + dmg; const left = G.hp - war.hurt[id];
   if (left > 0) return { left }; delete war.hurt[id]; war.open.push(id); return { broke: true };
+}
+// What the loss of its outposts does to a capital: a step for every three taken. Its master does not change
+export const STEP_OF = 3, STEPS = ['', 'Their charts show how its wards lie', 'Its works rebuild fallen guards half as fast', 'A quarter of its ordinary guards have gone', 'Its outer gate stands open'];
+export const stepOf = (taken) => min(4, Math.floor(taken / STEP_OF));
+// those who leave: every fourth of the guards that have no name, no rank and no gun to serve, but none who stand with its master
+export const leavers = (city) => city.wards.filter((w) => w.id !== city.prize.last).flatMap((w) => w.guard.filter((g) => !g.name && !g.stars && !g.still)).filter((_, i) => i % 4 === 1).map((g) => g.id);
+// may be done again and again: true if it changed anything that is kept
+export function weaken(city, war, step) {
+  war.slow = step > 1 ? 2 : 1; let did = false; const add = (l, id) => { if (!l.includes(id)) { l.push(id); did = true; } };
+  if (step > 2) for (const id of leavers(city)) add(war.down, id);
+  if (step > 3 && city.gates.gate && !isOpen(city, war, 'gate')) { delete war.hurt.gate; add(war.open, 'gate'); }
+  return did;
 }
 // What a ward gives up: the one rare thing, raw goods, and what its people took from other lands, which their greatest machine is built of (buildings.js). The rest of the way out has to be made
 export const SPOILS = { gate: { prism_panel: 3, obsidian_slab: 4, steel_plate: 4 }, foundry: { ore_tungsten: 6, coal: 12 }, reactor: { uranium_rod: 1, copper_wire: 8 }, silo: { launch_core: 1, mech_frame: 1 },

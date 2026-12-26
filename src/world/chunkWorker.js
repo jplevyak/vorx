@@ -5,6 +5,7 @@ import { CHK, GN, MG, NY, VS } from '../engine/math.js';
 import { setHarvestedList } from '../engine/save.js';
 import { sightsOf } from '../game/dish.js';
 import { keepNews, takeNews } from './memo.js';
+import { outpostById } from './outposts.js';
 import { groundMap } from './water.js';
 import { buildCollide, buildTerrain, chunkPrims, makeChunk } from './world.js';
 
@@ -46,8 +47,9 @@ function collectBuffers(val, out) {
 
 keepNews();
 self.onmessage = (e) => {
-  const { id, ci, cj, D, harvested, look } = e.data;
+  const { id, ci, cj, D, harvested, look, outpost } = e.data;
   try {
+    if (outpost) { self.postMessage({ id, plan: outpostById(outpost).plan(), news: takeNews() }); return; }
     if (!D) { // before the rock is made: the ground it is made to, and the shapes in it
       const H = groundMap(GN, GN, ci * CHK - MG * VS, cj * CHK - MG * VS, VS);
       self.postMessage({ id, ground: { H, pr: chunkPrims(ci, cj) }, news: takeNews() }, [H.buffer]);

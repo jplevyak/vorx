@@ -353,6 +353,12 @@ export function createMapHud({ getState, fogVis, sky, onMoveReveal }) {
       const sx = c + (q.x - px) * s, sy = c + (q.z - pz) * s; if (sx < 14 || sx > S - 14 || sy < 14 || sy > S - 14) continue;
       const k = Math.max(7 * dp, HALF * s); bg.fillStyle = '#031520a0'; bg.fillRect(sx - k, sy - k, 2 * k, 2 * k); bg.strokeStyle = '#ffd58a'; bg.lineWidth = 2 * dp; bg.strokeRect(sx - k, sy - k, 2 * k, 2 * k);
       bg.fillStyle = '#ffd58a'; bg.fillText('♜', sx, sy); bg.fillStyle = '#031520cc'; bg.fillRect(sx - 40 * dp, sy + k + 2 * dp, 80 * dp, 14 * dp); bg.fillStyle = '#ffd58a'; bg.fillText(q.name, sx, sy + k + 9 * dp);
+      if (k > 60 * dp) for (const w of q.chart || []) { const wx = c + (w.x - px) * s, wy = c + (w.z - pz) * s; const t = w.name.replace(/^The /, ''), l = bg.measureText(t).width / 2 + 3 * dp; bg.fillStyle = '#031520cc'; bg.fillRect(wx - l, wy - 7 * dp, 2 * l, 14 * dp); bg.fillStyle = w.won ? '#8dffb0' : '#ffe3b0'; bg.fillText(t, wx, wy); } // its wards, from the charts of its outposts
+    }
+    for (const q of st.outposts || []) { // gold once they are yours
+      const sx = c + (q.x - px) * s, sy = c + (q.z - pz) * s; if (sx < 14 || sx > S - 14 || sy < 14 || sy > S - 14) continue;
+      bg.fillStyle = '#031520d0'; bg.beginPath(); bg.arc(sx, sy, 8 * dp, 0, TAU); bg.fill(); bg.fillStyle = q.won ? '#ffd58a' : '#ff9d7a'; bg.fillText(q.won ? '⚑' : '⚐', sx, sy);
+      if (BMR < 5000) { bg.fillStyle = '#031520cc'; bg.fillRect(sx - 50 * dp, sy + 9 * dp, 100 * dp, 14 * dp); bg.fillStyle = q.won ? '#ffd58a' : '#ffd0bf'; bg.fillText(q.name, sx, sy + 16 * dp); }
     }
     if (st.wren) { // a sail by the harbour where Wren lies
       const sx = c + (st.wren.x - px) * s, sy = c + (st.wren.z - pz) * s; if (sx > 14 && sx < S - 14 && sy > 14 && sy < S - 14) { bg.fillStyle = '#031520d0'; bg.beginPath(); bg.arc(sx + 17 * dp, sy - 9 * dp, 9 * dp, 0, TAU); bg.fill(); bg.fillStyle = '#fff'; bg.fillText('⛵', sx + 17 * dp, sy - 9 * dp); if (BMR < 5000) { bg.fillStyle = '#031520cc'; bg.fillRect(sx + 28 * dp, sy - 16 * dp, 40 * dp, 14 * dp); bg.fillStyle = '#ffe3b0'; bg.fillText('Wren', sx + 48 * dp, sy - 9 * dp); } }

@@ -1,6 +1,7 @@
 // ============================================================================
 // player state: vitals (health, stamina, mana), 27-slot inventory & crafting
 // ============================================================================
+import { freshOutposts, readOutposts } from '../world/outposts.js';
 import { readBeds } from './beds.js';
 import { readWars } from './conquest.js';
 import { met, readGoals } from './goals.js';
@@ -77,6 +78,7 @@ export function createPlayer() {
     wren: null, // where they are and what has passed between you (wren.js), once a harbour has been seen
     marks: [], // on the map, by their own hand (marks.js)
     places: [], charted: [], // harbours and landmarks come upon (ids: world/places.js)
+    outposts: freshOutposts(), // those of the third ring (world/outposts.js)
     cities: {}, // the capitals come upon, by people, and how far each has been taken (conquest.js)
     unlockedBuildMats: ['wood'],
     seenItems: ['hands'],
@@ -1119,7 +1121,7 @@ export function createPlayer() {
       discoveredEndgame: { ...state.discoveredEndgame },
       discoveredForges: state.discoveredForges.map((f) => ({ ...f })),
       wren: state.wren && structuredClone(state.wren), marks: state.marks.map((m) => ({ ...m })), places: [...state.places], charted: [...state.charted],
-      cities: readWars(state.cities),
+      cities: readWars(state.cities), outposts: readOutposts(state.outposts),
       beds: state.beds.map((p) => [...p]),
       ownedAugs: [...state.ownedAugs],
       skills: Object.fromEntries(SKILL_DEFS.map((d) => [d.id, { lvl: state.skills[d.id].lvl, xp: Math.round(state.skills[d.id].xp * 10) / 10 }])),
@@ -1182,7 +1184,7 @@ export function createPlayer() {
       const at = new Map(getDungeonSites().map((s) => [s.siteId, s])); // some have been moved since, off the sea bed
       state.discoveredForges = data.discoveredForges.filter((f) => f && f.siteId).map((f) => { const s = at.get(f.siteId); return s ? { ...f, x: s.x, z: s.z } : f; });
     }
-    state.beds = readBeds(data); state.cities = readWars(data.cities);
+    state.beds = readBeds(data); state.cities = readWars(data.cities); state.outposts = readOutposts(data.outposts);
     if (data.augments) {
       for (const k of ['head', 'body', 'legs', 'feet', 'socket', 'offhand', 'implant', 'relic']) {
         const id = data.augments[k];

@@ -359,7 +359,7 @@ export function cityOf(civ) {
 const partsOfCity = new WeakMap();
 // its parts with their place in the world, and by id those that something is done with
 export function cityParts(c) {
-  let P = partsOfCity.get(c); if (P) return P;
+  if (c.parts) return c.parts; let P = partsOfCity.get(c); if (P) return P;
   P = MADE[c.civ].plan().map((p) => ({ ...p, x: c.x + p.u, y: c.y + p.up, z: c.z + p.v }));
   partsOfCity.set(c, P); return P;
 }
@@ -424,7 +424,9 @@ export function cityCuts(ci, cj, margin) {
   return out;
 }
 // how deep a point is in its walls and floors; negative outside. open(id): whether the bars of that name are up
+// (an outpost knows for itself: outposts.js)
 export function cityD(c, x, y, z, open = () => false) {
+  if (c.depth) return c.depth(x, y, z, open);
   const l = max(abs(x - c.x), abs(z - c.z)); if (l > HALF || y > c.y + 130) return -1e3;
   let best = l < 204 ? min(FLOOR + c.y - y, 204 - l) : -1e3; if (c.delved && best > -4) best = min(best, -delvedD(c, x, y, z));
   for (const { p, s } of gridOf(c).get((floor((x - c.x) / CELL) + 64) * 128 + floor((z - c.z) / CELL) + 64) || []) {
@@ -450,7 +452,7 @@ export function cityStruck(c, ax, ay, az, bx, by, bz, open) {
 }
 // a step for one who walks in a city: along a wall that is in the way, or round its corner. m keeps which way it turned; m.base: the height of the storey it is on, whose edge it does not step over
 export function cityStep(c, m, ox, oz, r, open) {
-  const y = m.base ?? c.y, free = (x, z) => cityD(c, x, y + 0.9, z, open) < -r && ((!c.delved && y - c.y < 1) || cityD(c, x, y - 0.25, z, open) > -0.01);
+  const y = m.base ?? c.ground?.(ox, oz) ?? c.y, free = (x, z) => cityD(c, x, y + 0.9, z, open) < -r && (c.ground || (!c.delved && y - c.y < 1) || cityD(c, x, y - 0.25, z, open) > -0.01);
   if (free(m.x, m.z) || !free(ox, oz)) return;
   const dx = m.x - ox, dz = m.z - oz, side = (m.round ||= 1);
   for (const s of [side, -side]) for (const a of [0.6, 1.2, 1.7, 2.3]) {
@@ -462,6 +464,7 @@ export function cityStep(c, m, ox, oz, r, open) {
 const ROOMS = { command: [-10.3, 10.3, -7.3, 7.3, 5.4], drain: [-1.5, 1.5, -4, 4, 2.6], gate: [-5, 5, -8, 8, 9], keep: [-24, 24, -24, 30, 30], base: [-44, 44, -44, 48, 24], mid: [-24, 24, -26, 24, 50, 34], barrow: [-6, 6, -24, 24, 9], chapel: [-10.3, 10.3, -7.3, 7.3, 5.4], worldtree: [-22, 22, -22, 30, 28] };
 // under a roof there?
 export function cityRoof(c, x, y, z) {
+  if (c.roof) return c.roof(x, y, z);
   if (isBelow(c, x, y + 1, z) && y < c.y - 5) return true;
   return cityParts(c).some((p) => { const R = ROOMS[p.kind]; if (!R || abs(p.x - x) > 49 || abs(p.z - z) > 49) return false; const dx = x - p.x, dz = z - p.z, u = COS[p.turn] * dx - SIN[p.turn] * dz, v = SIN[p.turn] * dx + COS[p.turn] * dz; return u > R[0] && u < R[1] && v > R[2] && v < R[3] && y - p.y < R[4] && y - p.y > (R[5] ?? -9); });
 }
